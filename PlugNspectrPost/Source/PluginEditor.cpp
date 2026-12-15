@@ -65,14 +65,13 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     // ── Dock — test-tone frequency knob ────────────────────────────────────
     m_toneFreqSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     m_toneFreqSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    m_toneFreqSlider.setRange (100.0, 8000.0, 1.0);
+    m_toneFreqSlider.setRange (20.0, 20000.0, 1.0);   // full audio band
     m_toneFreqSlider.setSkewFactorFromMidPoint (1000.0);
     m_toneFreqSlider.setValue (1000.0, juce::dontSendNotification);
     m_toneFreqSlider.onValueChange = [this]
     {
         m_toneFreq = m_toneFreqSlider.getValue();
-        writeCmdBlock();
-        m_harmView.setToneFreq (m_toneFreq);
+        writeCmdBlock();   // also hands Harmonics the snapped tone
         repaint();   // update the tone readout
     };
     addAndMakeVisible (m_toneFreqSlider);
@@ -162,8 +161,13 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 //──────────────────────────────────────────────────────────────────────────────
 void PlugNspectrPostEditor::writeCmdBlock()
 {
+    // The Harmonics engine snaps the tone to an odd bin of its FFT (a shift of
+    // under 1 Hz) so the tone repeats exactly once per frame; Pre plays that.
+    const double toneHz = audioProcessor.setHarmonicsTone (m_toneFreq, m_toneLevel, m_toneActive);
+    m_harmView.setToneFreq (toneHz);
+
     pns::PNS_CmdBlock c;
-    c.testToneFrequency = m_toneFreq;
+    c.testToneFrequency = toneHz;
     c.testToneLevelDb   = m_toneLevel;
     c.testToneActive    = m_toneActive ? 1u : 0u;
     // Noise stimulus only while the Linear tab is showing AND Measure is on.

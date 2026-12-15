@@ -56,6 +56,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
         m_thdPct.fill (0.0f); m_thdValid.fill (0); m_thdFresh.fill (0); m_thdPos = 0;
     }
     resetStereo();
+    prepareHarmonics (sampleRate);
     m_stPrePos = m_stPostPos = 0;
     std::fill (m_alignRing.begin(), m_alignRing.end(), 0.0f);
     m_alignWrite = 0;
@@ -479,6 +480,139 @@ void PlugNspectrPostProcessor::injectThdSweepBlock (const float* post, int n, do
 }
 
 //==============================================================================
+// Harmonics: coherent averaging on the audio thread, FFT on the reader's.
+void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
+{
+    const int maxN = pns::analysis::harmonicsMaxFftSize (sampleRate);
+    const int n    = pns::analysis::harmonicsFftSize (sampleRate, m_harmToneHz > 0.0 ? m_harmToneHz : 1000.0);
+    juce::ScopedLock sl (m_harmLock);
+    m_harmPendingN.store (n);
+    for (auto* ch : { &m_harmPre, &m_harmPost })
+    {
+        ch->frame.assign ((size_t) maxN, 0.0f);
+        ch->avg  .assign ((size_t) maxN, 0.0);
+        ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = 1;
+    }
+    m_harmResetReq.store (false);
+    ++m_harmGen;
+}
+
+double PlugNspectrPostProcessor::harmonicsToneHz (double requestedHz) const
+{
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    if (sr <= 0.0) return requestedHz;
+    return pns::analysis::coherentToneHz (requestedHz, sr,
+                                          pns::analysis::harmonicsFftSize (sr, requestedHz));
+}
+
+double PlugNspectrPostProcessor::setHarmonicsTone (double requestedHz, double levelDb, bool measuring)
+{
+    const double sr    = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    const double toneHz = harmonicsToneHz (requestedHz);
+    const bool wasOn = m_harmMeasuring.load();
+    bool restart = false;
+    {
+        juce::ScopedLock sl (m_harmLock);
+        restart = measuring && (! wasOn || toneHz != m_harmToneHz || levelDb != m_harmLevelDb);
+        m_harmToneHz  = toneHz;
+        m_harmLevelDb = levelDb;
+        if (sr > 0.0)
+            m_harmPendingN.store (juce::jmin (pns::analysis::harmonicsFftSize (sr, requestedHz),
+                                              (int) m_harmPost.frame.size()));
+    }
+    if (restart) resetHarmonics();
+    m_harmMeasuring.store (measuring);
+    return toneHz;
+}
+
+void PlugNspectrPostProcessor::resetHarmonics()
+{
+    {
+        juce::ScopedLock sl (m_harmLock);
+        for (auto* ch : { &m_harmPre, &m_harmPost })
+        {
+            std::fill (ch->avg.begin(), ch->avg.end(), 0.0);
+            ch->frames = 0;
+        }
+    }
+    // The frame being filled belongs to the audio thread: ask it to restart.
+    m_harmResetReq.store (true);
+    ++m_harmGen;
+}
+
+void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const float* x, int n)
+{
+    const int N = ch.n;
+    if (x == nullptr || N == 0) return;
+    for (int i = 0; i < n; ++i)
+    {
+        ch.frame[(size_t) ch.pos] = x[i];
+        if (++ch.pos < N) continue;
+        ch.pos = 0;
+        // Drop the first frame after a (re)start: it holds the tone's onset,
+        // whose splatter would sit in the average long after.
+        if (ch.skip > 0) { --ch.skip; continue; }
+
+        juce::ScopedLock sl (m_harmLock);
+        // Running mean over the first kHarmAvg frames, then exponential with the
+        // same weight, so a long run keeps tracking a plugin being adjusted.
+        const double a = 1.0 / (double) juce::jmin (ch.frames + 1, kHarmAvg);
+        for (int k = 0; k < N; ++k)
+            ch.avg[(size_t) k] += (ch.frame[(size_t) k] - ch.avg[(size_t) k]) * a;
+        ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
+        ++m_harmGen;
+    }
+}
+
+void PlugNspectrPostProcessor::takeHarmonicsReset()
+{
+    if (! m_harmResetReq.exchange (false)) return;
+    const int n = juce::jmin (m_harmPendingN.load(), (int) m_harmPost.frame.size());
+    juce::ScopedLock sl (m_harmLock);   // getHarmonics reads n
+    for (auto* ch : { &m_harmPre, &m_harmPost }) { ch->n = n; ch->pos = 0; ch->skip = 1; }
+}
+
+void PlugNspectrPostProcessor::injectHarmonicsBlock (const float* pre, const float* post, int n)
+{
+    takeHarmonicsReset();
+    pushHarmonicsSamples (m_harmPre,  pre,  n);
+    pushHarmonicsSamples (m_harmPost, post, n);
+}
+
+void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
+{
+    int n = 0;
+    {
+        juce::ScopedLock sl (m_harmLock);
+        n              = m_harmPost.n;
+        out.toneHz     = m_harmToneHz;
+        out.frames     = m_harmPost.frames;
+        out.preFrames  = m_harmPre.frames;
+        m_harmSnapPre .assign (m_harmPre .avg.begin(), m_harmPre .avg.begin() + n);
+        m_harmSnapPost.assign (m_harmPost.avg.begin(), m_harmPost.avg.begin() + n);
+    }
+    out.fftSize    = n;
+    out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    out.pre = out.post = {};
+    out.specPreDb.assign  ((size_t) (n / 2 + 1), -300.0f);
+    out.specPostDb.assign ((size_t) (n / 2 + 1), -300.0f);
+    if (n == 0 || out.sampleRate <= 0.0) return;
+
+    std::vector<double> amp;
+    auto run = [&] (const std::vector<double>& frame, int frames, std::vector<float>& db,
+                    pns::analysis::Harmonics& h)
+    {
+        if (frames == 0) return;
+        pns::analysis::amplitudeSpectrum (frame.data(), n, amp);   // first n of the max-size buffer
+        for (size_t k = 0; k < amp.size(); ++k)
+            db[k] = (float) (20.0 * std::log10 (juce::jmax (amp[k], 1.0e-15)));
+        h = pns::analysis::measureHarmonics (amp, n, out.sampleRate, out.toneHz);
+    };
+    run (m_harmSnapPre,  out.preFrames, out.specPreDb,  out.pre);
+    run (m_harmSnapPost, out.frames,    out.specPostDb, out.post);
+}
+
+//==============================================================================
 void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                              juce::MidiBuffer& /*midiMessages*/)
 {
@@ -587,6 +721,15 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     // ── FFT accumulation (on the derived analysis channel) ────────────────
     pushSamplesToAccum (m_anaPost.data(), numSmp,
                         m_postAccum, m_postAccumPos, m_postSpectrum);
+
+    // ── Harmonics: coherent averaging, only while the test tone is on ─────
+    if (m_harmMeasuring.load())
+    {
+        takeHarmonicsReset();
+        pushHarmonicsSamples (m_harmPost, m_anaPost.data(), numSmp);
+        if (preSmp > 0)
+            pushHarmonicsSamples (m_harmPre, m_anaPre.data(), preSmp);
+    }
 
     // ── Pre aligned to Post for the measurement engines ──────────────────
     // Written every block, Pre or not, so the ring stays on Post's clock.

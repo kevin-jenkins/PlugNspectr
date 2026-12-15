@@ -7,7 +7,8 @@
 #include "ViewOptions.h"
 
 //==============================================================================
-// Harmonics view — THD analysis using an internal test tone
+// Harmonics view — THD analysis using an internal test tone, on the processor's
+// measurement-grade Harmonics FFT (coherent averaging, 7-term Blackman-Harris).
 //==============================================================================
 class HarmonicsView : public juce::Component
 {
@@ -30,18 +31,14 @@ private:
     double m_toneFreq       = 1000.0;
 
     // ── Harmonic analysis ─────────────────────────────────────────────────
-    static constexpr int kNumH = 8;   // H1 .. H8
+    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
+    static constexpr float kMinDb = -200.0f, kMaxDb = 0.0f;       // graph range, dBFS
 
-    // Smoothed magnitudes in linear scale (not dB) — H1=index 0
-    std::array<float, kNumH> m_harmPre  {};
-    std::array<float, kNumH> m_harmPost {};
+    PlugNspectrPostProcessor::HarmResult m_res;   // latest averaged measurement
+    uint32_t m_lastGen = 0xffffffffu;             // processor generation it came from
 
-    float m_thdPre  = 0.0f;
-    float m_thdPost = 0.0f;
-
-    // Local copies of the FFT spectra for painting
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_specPre  {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_specPost {};
+    float thdPre()  const { return (float) m_res.pre.thdPct;  }
+    float thdPost() const { return (float) m_res.post.thdPct; }
 
     // Hover state for harmonic dot tooltips
     int m_hoveredHarmonic = -1;   // 0-based index into H2-H8 (stored as H index 1-7)

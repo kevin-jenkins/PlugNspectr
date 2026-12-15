@@ -341,7 +341,7 @@ public:
     // The views that react to the test tone (Harmonics draws only while it's on),
     // without sending a command to a Pre that isn't there.
     void setToneActiveForTest (bool on)   { m_toneActive = on; m_toneBtn.setToggleState (on, juce::dontSendNotification);
-                                            m_harmView.setToneActive (on); repaint(); }
+                                            m_harmView.setToneActive (on); writeCmdBlock(); repaint(); }
 
 private:
     void timerCallback      () override;
