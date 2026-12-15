@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -409,5 +410,62 @@ namespace pns::analysis
             r.thdPct = 100.0 * std::sqrt (sumSq) / r.amp[0];
         }
         return r;
+    }
+
+    //==========================================================================
+    // Tone headline bands: how much the plugin changed Lows / Mids / Highs,
+    // from long-term Pre and Post magnitude spectra (linear, bin k at k * binW).
+    //
+    // A band whose Pre has almost nothing to compare against would otherwise
+    // read as an enormous "change": a pan or widener turning a near-mono
+    // source into Side content, for example. When `preRef` is given (Pre's
+    // L+R, while the analysis channel is Side, L or R), a band where Pre's
+    // channel sits more than kContentAddedMarginDb below Pre's L+R, and Post
+    // rose there, is reported as content added instead of as a dB change
+    // (kevin-jenkins/biltroy-bench-backlog#29).
+    //==========================================================================
+    static constexpr float kContentAddedMarginDb = 30.0f;
+
+    struct ToneBand
+    {
+        const char* name = "";
+        double lo = 0.0, hi = 0.0;
+        bool   valid        = false;   // both sides have energy: changeDb means something
+        bool   contentAdded = false;   // Pre had next to nothing here and Post rose
+        float  changeDb     = 0.0f;    // Post over Pre, energy in the band
+    };
+
+    inline std::array<ToneBand, 3> toneBands (const float* pre, const float* post, const float* preRef,
+                                              int numBins, double binW)
+    {
+        std::array<ToneBand, 3> bands {{ { "Lows",    20.0,   250.0 },
+                                          { "Mids",   250.0,  4000.0 },
+                                          { "Highs", 4000.0, 20000.0 } }};
+        const double margin = std::pow (10.0, -kContentAddedMarginDb / 10.0);
+        for (auto& b : bands)
+        {
+            double ePre = 0.0, ePost = 0.0, eRef = 0.0;
+            for (int k = 1; k < numBins; ++k)
+            {
+                const double f = k * binW;
+                if (f < b.lo || f >= b.hi) continue;
+                ePre  += (double) pre [k] * pre [k];
+                ePost += (double) post[k] * post[k];
+                if (preRef != nullptr) eRef += (double) preRef[k] * preRef[k];
+            }
+            if (ePost < 1.0e-12) continue;
+            const bool preNegligible = ePre < 1.0e-12
+                                    || (preRef != nullptr && eRef > 1.0e-12 && ePre < eRef * margin);
+            if (preNegligible)
+            {
+                // Rising from (next to) nothing is "added"; anything else there
+                // is too small to describe as a change.
+                b.contentAdded = ePre < 1.0e-12 || 10.0 * std::log10 (ePost / ePre) >= 1.0;
+                continue;
+            }
+            b.valid    = true;
+            b.changeDb = (float) (10.0 * std::log10 (ePost / ePre));
+        }
+        return bands;
     }
 }

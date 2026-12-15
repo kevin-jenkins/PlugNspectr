@@ -141,6 +141,10 @@ public:
     // Fills outPre / outPost with the latest FFT magnitude spectra (linear scale).
     void getSpectra (std::array<float, kNumSpecBins>& outPre,
                      std::array<float, kNumSpecBins>& outPost) const;
+    // Pre's L+R spectrum, kept only while the analysis channel is Side, L or R:
+    // the reference the Tone headline needs to tell "Pre had nothing in this
+    // channel" from a real change. False (and out untouched) on L+R.
+    bool getPreReferenceSpectrum (std::array<float, kNumSpecBins>& out) const;
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
@@ -423,6 +427,7 @@ private:
     juce::ValueTree                        m_uiState { "UI" };
     std::atomic<int>                       m_stateGen { 0 };
     std::array<float, kAnaBlock>           m_anaPre  {};
+    std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};
 
     // Pre delayed by m_alignLag, for the measurement engines. The ring runs
@@ -444,10 +449,13 @@ private:
     std::array<float, kFftSize>          m_preAccum  {};
     int                                  m_postAccumPos = 0;
     int                                  m_preAccumPos  = 0;
+    std::array<float, kFftSize>          m_preRefAccum {};
+    int                                  m_preRefAccumPos = 0;
     std::array<float, 2 * kFftSize>      m_fftWorkBuf {};
 
     std::array<float, kNumSpecBins>      m_postSpectrum {};
     std::array<float, kNumSpecBins>      m_preSpectrum  {};
+    std::array<float, kNumSpecBins>      m_preRefSpectrum {};
     mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================

@@ -111,6 +111,7 @@ target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_stereo.cpp"
     "${TESTS_DIR}/test_capture_ring.cpp"
     "${TESTS_DIR}/test_analysis.cpp"
+    "${TESTS_DIR}/test_tone_bands.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
     "${TESTS_DIR}/test_eq_resolution.cpp"

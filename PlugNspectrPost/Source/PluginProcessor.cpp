@@ -1070,6 +1070,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         const float* pre1 = preRaw1;
         for (int i = 0; i < preSmp; ++i)
             m_anaPre[i] = (pre0 != nullptr) ? derive (pre0[i], pre1[i]) : 0.0f;
+        if (mode != ChanLR)
+            for (int i = 0; i < preSmp; ++i)
+                m_anaPreRef[i] = (pre0 != nullptr) ? 0.5f * (pre0[i] + pre1[i]) : 0.0f;
 
         // ── Stereo image analysis ─────────────────────────────────────────────
         // Reuses the raw L/R pointers above. Costs four extra FFTs per frame, so
@@ -1146,6 +1149,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     {
         pushSamplesToAccum (m_anaPre.data(), preSmp,
                             m_preAccum, m_preAccumPos, m_preSpectrum);
+        if (m_channelMode.load() != ChanLR)
+            pushSamplesToAccum (m_anaPreRef.data(), preSmp,
+                                m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
 
         // ── Linear transfer-function measurement (Pre → Post) ─────────────
         // Only while the noise stimulus is armed, so pausing Measure holds the
@@ -1349,6 +1355,14 @@ void PlugNspectrPostProcessor::getSpectra (
     juce::ScopedLock sl (m_specLock);
     outPre  = m_preSpectrum;
     outPost = m_postSpectrum;
+}
+
+bool PlugNspectrPostProcessor::getPreReferenceSpectrum (std::array<float, kNumSpecBins>& out) const
+{
+    if (m_channelMode.load() == ChanLR) return false;
+    juce::ScopedLock sl (m_specLock);
+    out = m_preRefSpectrum;
+    return true;
 }
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const

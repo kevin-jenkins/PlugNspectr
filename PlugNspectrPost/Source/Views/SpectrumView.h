@@ -49,6 +49,13 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPost {};
     static constexpr float kAvgDecay = 299.0f / 300.0f;
 
+    // Pre's L+R, raw and long-term averaged, while the channel is Side, L or R:
+    // lets the headline say "content added" where Pre had nothing to compare.
+    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPreRef {};
+    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPreRef {};
+    bool m_hasPreRef = false;
+    int  m_lastChannelMode = -1;   // averages restart when the channel changes
+
     bool m_showAvg = true;
 
     ViewOptions      m_options;   // smoothing, long-term average, start over

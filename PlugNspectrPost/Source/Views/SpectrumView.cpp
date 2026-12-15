@@ -31,6 +31,7 @@ void SpectrumView::reset()
     m_pre      = m_rawPre;   m_post      = m_rawPost;
     m_peakPre  = m_rawPre;   m_peakPost  = m_rawPost;
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
+    m_avgPreRef = m_rawPreRef;
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_warmupN  = 0;
@@ -108,6 +109,16 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 void SpectrumView::update()
 {
     m_proc.getSpectra (m_rawPre, m_rawPost);
+    m_hasPreRef = m_proc.getPreReferenceSpectrum (m_rawPreRef);
+
+    // A different analysis channel is a different signal: start the averages
+    // over instead of blending two channels' readings into one headline.
+    const int mode = m_proc.getChannelMode();
+    if (mode != m_lastChannelMode)
+    {
+        if (m_lastChannelMode >= 0) reset();
+        m_lastChannelMode = mode;
+    }
 
     const float attack = 1.0f - m_decay;
     const float avgAtt = 1.0f - kAvgDecay;
@@ -122,6 +133,8 @@ void SpectrumView::update()
 
         m_avgPre [k] = m_avgPre [k] * kAvgDecay + m_rawPre [k] * avgAtt;
         m_avgPost[k] = m_avgPost[k] * kAvgDecay + m_rawPost[k] * avgAtt;
+        if (m_hasPreRef)
+            m_avgPreRef[k] = m_avgPreRef[k] * kAvgDecay + m_rawPreRef[k] * avgAtt;
     }
 
     // ── Silence detection and warmup gating ──────────────────────────────
@@ -911,29 +924,47 @@ PnsTheme::Summary SpectrumView::summary() const
     if (sr <= 0.0) return {};
     const double binW = sr / PlugNspectrPostProcessor::kFftSize;
 
-    struct Band { const char* name; double lo, hi; };
-    static constexpr Band bands[] = { { "Lows", 20.0, 250.0 }, { "Mids", 250.0, 4000.0 },
-                                      { "Highs", 4000.0, 20000.0 } };
-    juce::StringArray parts;
+    const auto bands = pns::analysis::toneBands (m_avgPre.data(), m_avgPost.data(),
+                                                 m_hasPreRef ? m_avgPreRef.data() : nullptr,
+                                                 PlugNspectrPostProcessor::kNumSpecBins, binW);
+    juce::StringArray parts, added;
     float biggest = 0.0f;
+    bool  anyValid = false;
     for (const auto& b : bands)
     {
-        double ePre = 0.0, ePost = 0.0;
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-        {
-            const double f = k * binW;
-            if (f < b.lo || f >= b.hi) continue;
-            ePre  += (double) m_avgPre [(size_t) k] * m_avgPre [(size_t) k];
-            ePost += (double) m_avgPost[(size_t) k] * m_avgPost[(size_t) k];
-        }
-        if (ePre < 1.0e-12 || ePost < 1.0e-12) continue;
-        const float d = (float) (10.0 * std::log10 (ePost / ePre));
-        if (std::abs (d) >= 1.0f)
-            parts.add (juce::String (b.name) + " " + PnsTheme::fmtDb (d));
-        if (std::abs (d) > std::abs (biggest)) biggest = d;
+        if (b.contentAdded) { added.add (b.name); continue; }
+        if (! b.valid) continue;
+        anyValid = true;
+        if (std::abs (b.changeDb) >= 1.0f)
+            parts.add (juce::String (b.name) + " " + PnsTheme::fmtDb (b.changeDb));
+        if (std::abs (b.changeDb) > std::abs (biggest)) biggest = b.changeDb;
     }
-    const juce::String hero = (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1);
+
+    // Bands where Pre had (next to) nothing in this channel: the plugin
+    // created the content, so there is no tone to compare (#29).
+    juce::String addedText;
+    if (! added.isEmpty())
+    {
+        const int mode = m_proc.getChannelMode();
+        addedText = mode == PlugNspectrPostProcessor::ChanSide
+                  ? "Creates Side content in " + added.joinIntoString (", ") + "  -  panning or widening"
+                  : "Creates content in " + added.joinIntoString (", ")
+                        + (mode == PlugNspectrPostProcessor::ChanL ? " on L" : " on R");
+    }
+
+    // Hero: the biggest real change; blank when only added content is left.
+    const juce::String hero = anyValid ? (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1)
+                                       : juce::String();
+    const juce::String unit = anyValid ? "dB" : "";
+
     if (parts.isEmpty())
-        return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, "dB" };
-    return { "Tone change:  " + parts.joinIntoString (",  "), false, "Biggest change", hero, "dB" };
+    {
+        if (addedText.isNotEmpty())
+            return { addedText, false, "Biggest change", hero, unit };
+        return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, unit };
+    }
+    juce::String text = "Tone change:  " + parts.joinIntoString (",  ");
+    if (addedText.isNotEmpty())
+        text << ";  " << addedText.substring (0, 1).toLowerCase() << addedText.substring (1);
+    return { text, false, "Biggest change", hero, unit };
 }
