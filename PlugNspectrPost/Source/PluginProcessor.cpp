@@ -1018,6 +1018,9 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (preReady)
     {
         if (m_preSeqValid && seq == m_preSeq) preReady = false;
+        // Pre wrote more than once since the last read (each write adds 2):
+        // a Pre block was lost, so the align ring is no longer continuous.
+        else if (m_preSeqValid && seq != m_preSeq + 2u) m_preSeqGap = true;
         m_preSeq = seq;
         m_preSeqValid = true;
     }
@@ -1147,7 +1150,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
             m_alignStaleUntil = (int64_t) m_alignWrite - 1;   // everything already in the ring
             m_nullMode = mode;
         }
-        if (preSmp < numSmp)
+        if (preSmp < numSmp || std::exchange (m_preSeqGap, false))
             m_alignStaleUntil = (int64_t) (m_alignWrite + (uint64_t) numSmp) - 1;
         constexpr int mask = kAlignRingLen - 1;
         for (int i = 0; i < numSmp; ++i)

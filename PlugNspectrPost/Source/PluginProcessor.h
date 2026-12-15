@@ -470,6 +470,7 @@ private:
     // ring that is not real, current Pre: zero-filled for a missed Pre block,
     // or written under another channel mode. -1: none. Audio thread.
     int64_t                                m_alignStaleUntil = -1;
+    bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================
     // FFT

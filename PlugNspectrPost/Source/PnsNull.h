@@ -21,7 +21,9 @@
       a block invalid when its aligned Pre was zero-filled (a missed Pre
       block) or written under another channel mode; every frame that
       overlaps it is dropped. One glitch would otherwise cap the null for good.
-    - Not frames where Pre and Post are both silent (a stopped transport).
+    - Not frames where Pre is silent (a stopped transport). Post may still
+      sound then (a reverb tail, noise), and counting it would wash the
+      null out within seconds of pressing stop.
     - A running mean over the first kMaxAvgFrames frames, then an exponential
       average with that length (about 5.5 s at 48 kHz), so a change to the
       plugin under test shows within seconds.
@@ -258,7 +260,7 @@ private:
             m_work[(size_t) i]     = m_pre[(size_t) i]  * m_win[(size_t) i];
             m_workPost[(size_t) i] = m_post[(size_t) i] * m_win[(size_t) i];
         }
-        if (msPre / kFftSize < kSilence && msPost / kFftSize < kSilence) return;   // transport stopped
+        if (msPre / kFftSize < kSilence) return;   // Pre silent: transport stopped, hold the reading
 
         std::fill (m_work.begin() + kFftSize, m_work.end(), 0.0f);
         std::fill (m_workPost.begin() + kFftSize, m_workPost.end(), 0.0f);

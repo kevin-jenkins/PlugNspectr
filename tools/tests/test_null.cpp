@@ -209,6 +209,22 @@ TEST_CASE ("Null: silence leaves the average and its levels alone")
     CHECK (std::abs (after.postDbfs - before.postDbfs) < 1.0);
 }
 
+TEST_CASE ("Null: a Post tail after stop (Pre silent) doesn't wash out the null")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000 * 2, 15);
+    feed (e, x, x);
+    pns::NullEngine::Result before; e.getResult (before);
+    REQUIRE (before.nullDepthDb < -90.0);
+    // Ten seconds of stopped transport: Pre is silent, Post keeps a -60 dBFS noise tail.
+    const std::vector<float> quiet ((size_t) 48000 * 10, 0.0f);
+    const auto tail = noise (48000 * 10, 16, 0.001f);
+    feed (e, quiet, tail);
+    pns::NullEngine::Result after; e.getResult (after);
+    CHECK (after.frames <= before.frames + 2);
+    CHECK (after.nullDepthDb < -60.0);   // only the straddling frames carry any tail
+}
+
 TEST_CASE ("Null: a change in the plugin shows within the averaging length")
 {
     pns::NullEngine e; e.prepare (kSr);
