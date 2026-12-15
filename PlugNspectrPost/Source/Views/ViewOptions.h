@@ -43,6 +43,26 @@ public:
         refresh();
         return rowIdx;
     }
+    // Saved state: each row's chosen text under a key made from its title, so
+    // a reordered or new row never picks up another row's setting.
+    void saveState (juce::ValueTree& v) const
+    {
+        for (const auto& row : m_rows)
+            v.setProperty (keyFor (row.title), row.choices[row.selected], nullptr);
+    }
+    void loadState (const juce::ValueTree& v)
+    {
+        for (size_t r = 0; r < m_rows.size(); ++r)
+        {
+            const auto key = keyFor (m_rows[r].title);
+            if (! v.hasProperty (key)) continue;
+            const int i = m_rows[r].choices.indexOf (v[key].toString());
+            if (i >= 0 && i != m_rows[r].selected) pick ((int) r, i);
+        }
+    }
+    int  selected (int row) const { return m_rows[(size_t) row].selected; }
+    void select (int row, int i)  { pick (row, i); }
+
     void setResetAction (const juce::String& hint, std::function<void()> fn)
     {
         m_resetHint = hint; m_onReset = std::move (fn);
@@ -161,6 +181,13 @@ private:
     static constexpr int kPillH = 26, kPanelW = 290, kPanelPad = 14, kRowH = 70;
 
     juce::Rectangle<int> panelBounds() const { return getLocalBounds().withTrimmedTop (kPillH + 8); }
+
+    static juce::Identifier keyFor (const juce::String& title)
+    {
+        juce::String k;
+        for (auto c : title) k << (juce::CharacterFunctions::isLetterOrDigit (c) ? juce::String::charToString (c) : "_");
+        return k.isEmpty() ? juce::Identifier ("row") : juce::Identifier ("opt_" + k);
+    }
 
     void pick (int rowIdx, int i)
     {

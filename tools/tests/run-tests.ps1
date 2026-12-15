@@ -10,11 +10,11 @@ $bld = Join-Path $src "build"
 & $cmake -S $src -B $bld | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "CMake configure failed" -ForegroundColor Red; exit 1 }
 
-& $cmake --build $bld --config Release --target PnsTests PnsTestsPre | Out-Null
+& $cmake --build $bld --config Release --target PnsTests PnsTestsPre PnsTestsUi | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "Build failed" -ForegroundColor Red; exit 1 }
 
 $fail = 0
-foreach ($t in @("PnsTests", "PnsTestsPre")) {
+foreach ($t in @("PnsTests", "PnsTestsPre", "PnsTestsUi")) {
     $exe = Get-ChildItem $bld -Recurse -Filter "$t.exe" | Select-Object -First 1
     Write-Host "`n=== $t ===" -ForegroundColor Cyan
     & $exe.FullName

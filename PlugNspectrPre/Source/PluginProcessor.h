@@ -58,8 +58,15 @@ public:
     const juce::String getProgramName    (int)                       override { return {}; }
     void               changeProgramName (int, const juce::String&)  override {}
 
-    void getStateInformation (juce::MemoryBlock&)    override {}
-    void setStateInformation (const void*, int)      override {}
+    // Saved state (kevin-jenkins/biltroy-bench-backlog#13). Pre has no settings
+    // of its own today (Post drives it), so it saves a versioned, empty
+    // <PlugNspectrPreState version="1"/>. That gives later releases a format
+    // to add to, and lets them tell a Pre project apart from a foreign blob.
+    static constexpr int         kStateVersion = 1;
+    static constexpr const char* kStateTag     = "PlugNspectrPreState";
+    void getStateInformation (juce::MemoryBlock&)    override;
+    void setStateInformation (const void*, int)      override;
+    int  loadedStateVersion() const { return m_loadedStateVersion; }   // 0: none loaded
 
     // Test seam — feed a command directly so the stimulus generators can be
     // driven without any shared memory (used by the unit tests).
@@ -72,6 +79,7 @@ private:
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
+    int                m_loadedStateVersion = 0;
 
     // Sine test-tone generator state
     double m_tonePhase = 0.0;

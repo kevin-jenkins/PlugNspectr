@@ -16,6 +16,8 @@ public:
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  ();
+    void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
+    void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void reset   ();   // clear rolling averages, peak-hold, and fluctuation markers
 
