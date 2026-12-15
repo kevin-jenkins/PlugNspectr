@@ -49,6 +49,8 @@ public:
 private:
     // Frames before a curve with no trusted bins is reported as unmeasurable.
     static constexpr int kSettleFrames = 16;
+    // Frames before any bin's coherence is believed.
+    static constexpr int kMinTrustFrames = 4;
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
@@ -70,8 +72,10 @@ private:
     void selectCurves (int c);
     void selectFftSize (int n);
     // Phase de-rotated by the bulk delay, and group delay from it.
+    // Fills c.phaseDeg / c.groupMs; appends the trusted bins' group delay,
+    // smoothed over ~1/30 octave, for the panel's scale.
     void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency,
-                      float& gdLo, float& gdHi) const;
+                      std::vector<float>& gdTrusted) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     static juce::Colour curveColour (int i);
 

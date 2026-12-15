@@ -176,7 +176,7 @@ float LinearView::freqToX (double f, juce::Rectangle<float> r) const
 }
 
 void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int L,
-                              float& gdLo, float& gdHi) const
+                              std::vector<float>& gdTrusted) const
 {
     const int    N  = m_n;
     const int    kBins = (int) phaseRad.size();
@@ -217,10 +217,30 @@ void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int 
         const double slope = (uw[(size_t) k1] - uw[(size_t) k0]) / (2.0 * pi * df * (k1 - k0));
         const auto K = (size_t) k;
         c.groupMs[K] = (float) (-slope * 1000.0);
+    }
 
-        const double f = (double) k * df;
-        if (f >= 40.0 && f <= top && K < c.coh.size() && c.coh[K] > kJudgeCoh)
-        { gdLo = juce::jmin (gdLo, c.groupMs[K]); gdHi = juce::jmax (gdHi, c.groupMs[K]); }
+    // For the scale: each trusted bin's group delay averaged over the trusted
+    // bins within about 1/30 octave, as the drawn curve averages a pixel
+    // column on its log axis. Single bins at 32k-64k are too noisy to scale
+    // by, but a narrow real feature (a low Q-4 bell) still spans the window.
+    std::vector<double> sum ((size_t) kBins + 1, 0.0);
+    std::vector<int>    cnt ((size_t) kBins + 1, 0);
+    auto trusted = [&] (int k) { const double f = (double) k * df;
+                                 return f >= 40.0 && f <= top && (size_t) k < c.coh.size()
+                                        && c.coh[(size_t) k] > kJudgeCoh; };
+    for (int k = 0; k < kBins; ++k)
+    {
+        const bool t = trusted (k);
+        sum[(size_t) k + 1] = sum[(size_t) k] + (t ? c.groupMs[(size_t) k] : 0.0);
+        cnt[(size_t) k + 1] = cnt[(size_t) k] + (t ? 1 : 0);
+    }
+    for (int k = 0; k < kBins; ++k)
+    {
+        if (! trusted (k)) continue;
+        const int w  = juce::jmax (1, (int) ((double) k * 0.0116));   // ±1/60 octave
+        const int a  = juce::jmax (0, k - w), b = juce::jmin (kBins - 1, k + w);
+        const int n  = cnt[(size_t) b + 1] - cnt[(size_t) a];
+        if (n > 0) gdTrusted.push_back ((float) ((sum[(size_t) b + 1] - sum[(size_t) a]) / n));
     }
 }
 
@@ -259,15 +279,26 @@ void LinearView::update()
     }
     if (m_sampleRate <= 0.0 || m_n <= 0) return;
 
+    // Coherence from fewer than a few frames means nothing (one frame reads
+    // exactly 1 in every bin): trust no bin until there are enough.
+    if (m_frames < kMinTrustFrames)
+        for (auto& c : m_curve) std::fill (c.coh.begin(), c.coh.end(), 0.0f);
+
     // The processor already removed alignSamples by delaying Pre, so `latency`
     // is only what is left; the plugin's delay is the sum.
     m_latMs = (float) (1000.0 * m_latSamples / m_sampleRate);
 
-    float gdLo = 1.0e9f, gdHi = -1.0e9f;
+    // Group-delay scale from the smoothed trusted values (see derivePhase).
+    std::vector<float> gd;
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     for (int i = 0; i < nCurves; ++i)
-        derivePhase (m_curve[i], phase[i], latency, gdLo, gdHi);
-    if (gdHi < gdLo) { gdLo = -2.0f; gdHi = 10.0f; }
+        derivePhase (m_curve[i], phase[i], latency, gd);
+    float gdLo = -2.0f, gdHi = 10.0f;
+    if (! gd.empty())
+    {
+        const auto mm = std::minmax_element (gd.begin(), gd.end());
+        gdLo = *mm.first; gdHi = *mm.second;
+    }
     const float pad = juce::jmax (1.0f, (gdHi - gdLo) * 0.15f);
     m_gdLo = gdLo - pad; m_gdHi = gdHi + pad;
 }
