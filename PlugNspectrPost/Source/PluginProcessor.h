@@ -10,6 +10,7 @@
 #include <complex>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
+#include "PnsNull.h"
 
 class PlugNspectrPostProcessor  : public juce::AudioProcessor
 {
@@ -188,6 +189,20 @@ public:
     void resetStereo ();
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
     void setStereoActive (bool b) { m_stereoActive.store (b); }
+
+    //==========================================================================
+    // Null (difference) measurement (kevin-jenkins/biltroy-bench-backlog#51):
+    // Post minus Pre, with Pre delayed by the alignment lag (setAlignLag) and
+    // scaled by a fitted gain. Averages while active; the S2 null view gates
+    // it on tab visibility, like setStereoActive; turning it on restarts the
+    // average. nullDifference() holds the difference for the last analysed
+    // block (up to kAnaBlock samples; silence where Pre wasn't valid or the
+    // null is off). Audio thread only.
+    void setNullActive (bool b) { m_nullActive.store (b); }
+    bool isNullActive () const  { return m_nullActive.load(); }
+    void resetNull ()           { m_null.reset(); }
+    void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
+    const float* nullDifference () const { return m_anaNull.data(); }
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -444,6 +459,18 @@ private:
     uint64_t                               m_alignWrite = 0;
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
+
+    // Null measurement, fed from m_anaPreAligned and m_anaPost.
+    pns::NullEngine                        m_null;
+    std::atomic<bool>                      m_nullActive { false };
+    std::array<float, kAnaBlock>           m_anaNull {};
+    bool                                   m_nullWasActive = false;   // audio thread
+    int                                    m_nullMode = -1;           // audio thread
+    // Ring position (m_alignWrite timeline) of the last sample in the align
+    // ring that is not real, current Pre: zero-filled for a missed Pre block,
+    // or written under another channel mode. -1: none. Audio thread.
+    int64_t                                m_alignStaleUntil = -1;
+    bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================
     // FFT
