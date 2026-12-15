@@ -57,7 +57,7 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_thdView);
 
     // Measure toggles re-publish the cmd block (stimulus on/off).
-    m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); repaint(); };
+    m_linearView.onMeasureChanged   = [this] { updateChannelSelector(); writeCmdBlock(); repaint(); };
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); repaint(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); repaint(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); repaint(); };
@@ -103,12 +103,16 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     };
     addAndMakeVisible (m_toneBtn);
 
-    // ── Header — L+R / Side segmented channel selector (all analysis) ──────
+    // ── Header — L+R / L / R / Side segmented channel selector (all analysis) ─
     {
-        juce::TextButton* segs[2] = { &m_chLR, &m_chSide };
-        const char* tip[2] = { "L+R \xe2\x80\x94 both channels combined, (L+R)/2",
-                               "Side \xe2\x80\x94 stereo difference, (L-R)/2" };
-        for (int i = 0; i < 2; ++i)
+        using P = PlugNspectrPostProcessor;
+        juce::TextButton* segs[4] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
+        const int modes[4] = { P::ChanLR, P::ChanL, P::ChanR, P::ChanSide };
+        const char* tip[4] = { "L+R \xe2\x80\x94 both channels combined, (L+R)/2; test signals play on both",
+                               "L \xe2\x80\x94 left only; test signals play on the left only",
+                               "R \xe2\x80\x94 right only; test signals play on the right only",
+                               "Side \xe2\x80\x94 stereo difference, (L-R)/2; test signals play anti-phase" };
+        for (int i = 0; i < 4; ++i)
         {
             segs[i]->setClickingTogglesState (true);
             segs[i]->setRadioGroupId (7001);
@@ -116,10 +120,12 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
             segs[i]->setColour (juce::TextButton::buttonOnColourId,  PnsTheme::kAccentPrimary.withAlpha (0.22f));
             segs[i]->setColour (juce::TextButton::textColourOnId,    PnsTheme::kAccentPrimary);
             segs[i]->setColour (juce::TextButton::textColourOffId,   PnsTheme::kTextSecondary);
-            segs[i]->onClick = [this, i] { audioProcessor.setChannelMode (i); };
+            const int mode = modes[i];
+            segs[i]->onClick = [this, mode] { audioProcessor.setChannelMode (mode); writeCmdBlock(); };
             addAndMakeVisible (segs[i]);
+            if (mode == audioProcessor.getChannelMode())
+                segs[i]->setToggleState (true, juce::dontSendNotification);
         }
-        segs[juce::jlimit (0, 1, audioProcessor.getChannelMode())]->setToggleState (true, juce::dontSendNotification);
     }
 
     // ── About modal + the info icon that opens it ──────────────────────────
@@ -157,6 +163,7 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
     // And the EQ-curve accumulation gate, or with Measure on it keeps
     // averaging programme material into the held curve after the window closes.
     audioProcessor.setLinearMeasuring (false);
+    audioProcessor.setStereoMeasuring (false);
     setLookAndFeel (nullptr);
     stopTimer();
 }
@@ -177,6 +184,17 @@ void PlugNspectrPostEditor::writeCmdBlock()
     c.measureActive     = (m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
     // Dynamics stimulus: level ramp on the Transfer tab, level step on the
     // Envelope tab, THD sweep on the Distortion tab — only while showing + Measure on.
+    // Routing: the two-curve EQ needs independent noise on L and R; everything
+    // else follows the analysis channel, so Side measures with an anti-phase
+    // signal and L / R with that channel alone.
+    using P = PlugNspectrPostProcessor;
+    const bool twoCurve = (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+    const int  chMode   = audioProcessor.getChannelMode();
+    c.stimRouting       = twoCurve              ? pns::StimStereo
+                        : chMode == P::ChanSide ? pns::StimSide
+                        : chMode == P::ChanL    ? pns::StimLeft
+                        : chMode == P::ChanR    ? pns::StimRight
+                                                : pns::StimInPhase;
     c.dynMeasureMode    = (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
                         : (m_activeTab == TabThd      && m_thdView.isMeasureActive())      ? 3u
@@ -185,7 +203,21 @@ void PlugNspectrPostEditor::writeCmdBlock()
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so
     // pausing/leaving the tab/stopping transport all hold the curve.
-    audioProcessor.setLinearMeasuring (c.measureActive != 0);
+    audioProcessor.setLinearMeasuring (c.measureActive != 0 && ! twoCurve);
+    audioProcessor.setStereoMeasuring (c.measureActive != 0 &&   twoCurve);
+}
+
+void PlugNspectrPostEditor::updateChannelSelector()
+{
+    // Meaningless on Stereo (it uses both channels inherently) and on a two-
+    // curve EQ measurement (which shows both).
+    const bool on = m_activeTab != TabStereo
+                 && ! (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
+    {
+        b->setEnabled (on);
+        b->setAlpha (on ? 1.0f : 0.4f);
+    }
 }
 
 bool PlugNspectrPostEditor::isStimulusActive() const
@@ -243,7 +275,9 @@ void PlugNspectrPostEditor::timerCallback()
 
         // Setup problems that make every reading unreliable.
         const juce::String warning =
-            audioProcessor.isSecondPreActive()
+            (audioProcessor.getSampleRate() > 0.0 && ! audioProcessor.isIpcOpen())
+                ? "Can't reach PlugNspectr Pre: a different version of PlugNspectr is loaded somewhere. Update Pre and Post together, then restart the host."
+          : audioProcessor.isSecondPreActive()
                 ? "Two PlugNspectr Pre plugins are active. Only the first one is used: remove the other."
           : audioProcessor.isHostBlockTooLarge()
                 ? "The host buffer is over " + juce::String (pns::kMaxSamples)
@@ -568,12 +602,7 @@ void PlugNspectrPostEditor::switchTab (int index)
 
     // Four extra FFTs — only run them while the Stereo tab is actually showing.
     audioProcessor.setStereoActive (index == TabStereo);
-    // The L+R / Side selector is meaningless on Stereo: it uses both inherently.
-    const bool chOn = (index != TabStereo);
-    m_chLR  .setEnabled (chOn);
-    m_chSide.setEnabled (chOn);
-    m_chLR  .setAlpha (chOn ? 1.0f : 0.4f);
-    m_chSide.setAlpha (chOn ? 1.0f : 0.4f);
+    updateChannelSelector();
 
     // Entering a tab that doesn't own the tone kills a stray tone so it can't
     // override the measurement stimulus (Pre prioritises the tone otherwise).
@@ -741,11 +770,13 @@ void PlugNspectrPostEditor::resized()
     constexpr int kPadX = 28;
 
     // ── Header controls, top right: logo · L+R/Side · info ─────────────────
-    constexpr int infoSz = 18, segW = 46, segH = 24, rowY = 10;
+    constexpr int infoSz = 18, segW = 46, segNarrow = 30, segH = 24, rowY = 10;
     m_infoBtn.setBounds (W - kPadX + 4 - infoSz, rowY + (segH - infoSz) / 2, infoSz, infoSz);
     const int segRight = m_infoBtn.getX() - 12;
-    m_chLR  .setBounds (segRight - segW * 2, rowY, segW, segH);
-    m_chSide.setBounds (segRight - segW,     rowY, segW, segH);
+    m_chSide.setBounds (segRight - segW,                         rowY, segW,      segH);
+    m_chR   .setBounds (m_chSide.getX() - segNarrow,             rowY, segNarrow, segH);
+    m_chL   .setBounds (m_chR.getX()    - segNarrow,             rowY, segNarrow, segH);
+    m_chLR  .setBounds (m_chL.getX()    - segW,                  rowY, segW,      segH);
     m_logoX = m_pnsLogo.isValid()
                 ? m_chLR.getX() - 16 - juce::roundToInt (20.0f * (float) m_pnsLogo.getWidth()
                                                                / (float) m_pnsLogo.getHeight())
