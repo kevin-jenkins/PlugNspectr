@@ -154,11 +154,16 @@ void SpectrumView::update()
             maxMag = juce::jmax (maxMag, m_rawPost[k]);
         const bool isSilent = (maxMag < 1.0e-5f);   // below ~-100 dB
 
-        // The chosen channel silent while Post has audio: Side of a mono
-        // signal, or L / R of a hard-panned one. Say so instead of asking for
-        // audio that is already playing.
-        const bool channelEmpty = isSilent && m_hasPreRef
-                               && m_proc.getPostInputDb() > kAudioPresentDb;
+        // The chosen channel (next to) empty while Post has audio: Side of a
+        // mono signal, or L / R of a hard-panned one. Say so instead of asking
+        // for audio that is already playing.
+        const auto dbToPow = [] (float db) { return std::pow (10.0f, db / 10.0f); };
+        m_chanPowAvg = m_chanPowAvg * kLevelSmoothing + dbToPow (m_proc.getRms().postDb)   * (1.0f - kLevelSmoothing);
+        m_inPowAvg   = m_inPowAvg   * kLevelSmoothing + dbToPow (m_proc.getPostInputDb()) * (1.0f - kLevelSmoothing);
+        const float inDb   = 10.0f * std::log10 (juce::jmax (m_inPowAvg,   1.0e-12f));
+        const float chanDb = 10.0f * std::log10 (juce::jmax (m_chanPowAvg, 1.0e-12f));
+        const bool channelEmpty = m_hasPreRef && inDb > kAudioPresentDb
+                               && chanDb < inDb - kEmptyBelowInputDb;
         m_emptyChannelN = channelEmpty ? juce::jmin (m_emptyChannelN + 1, kEmptyChannelFrames) : 0;
 
         if (isSilent)

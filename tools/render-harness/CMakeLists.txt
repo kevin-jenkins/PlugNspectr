@@ -156,6 +156,7 @@ juce_generate_juce_header(PnsTestsUi)
 target_sources(PnsTestsUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
     "${TESTS_DIR}/test_state_ui.cpp"
+    "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
     ${POST_VIEW_SOURCES})

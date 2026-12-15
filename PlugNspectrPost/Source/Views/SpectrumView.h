@@ -57,9 +57,14 @@ private:
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
     // Frames in a row where the chosen channel (Side, L or R) is silent while
     // Post has audio: the channel is empty here, not the song (#29 follow-up).
-    int  m_emptyChannelN = 0;
-    static constexpr int kEmptyChannelFrames = 30;   // 1 s at 30 Hz
-    static constexpr float kAudioPresentDb   = -70.0f;
+    // Judged against Post's own level, smoothed, so a faint trace or a blip
+    // from a plugin in the chain doesn't keep the channel from reading empty.
+    int   m_emptyChannelN = 0;
+    float m_chanPowAvg = 0.0f, m_inPowAvg = 0.0f;   // linear power, smoothed
+    static constexpr int   kEmptyChannelFrames = 30;      // 1 s at 30 Hz
+    static constexpr float kAudioPresentDb     = -70.0f;  // Post has audio
+    static constexpr float kEmptyBelowInputDb  = 50.0f;   // channel this far under it is empty
+    static constexpr float kLevelSmoothing     = 0.9f;    // per update: about 0.3 s
 
     bool m_showAvg = true;
 
