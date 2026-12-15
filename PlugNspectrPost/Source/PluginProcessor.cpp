@@ -213,7 +213,7 @@ void PlugNspectrPostProcessor::computeLatency()
     m_latencySamples = phatLatency (m_SxyRe.data(), m_SxyIm.data());
 }
 
-int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im)
+int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im, float* peakOut)
 {
     // PHAT (phase-transform) weighting → unit-magnitude cross-spectrum, whose
     // inverse FFT is a sharp correlation peak at the bulk delay.
@@ -239,6 +239,7 @@ int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im)
         const float v = std::abs (m_measIfft[(size_t) n]);
         if (v > best) { best = v; peak = n; }
     }
+    if (peakOut != nullptr) *peakOut = best;   // compare between calls only
     // Indices past N/2 are negative lags; Post lagging Pre (causal) is positive.
     return (peak <= N / 2) ? peak : peak - N;
 }
@@ -327,6 +328,13 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
     const float* src[4] = { preL, preR, postL, postR };
     const int N = m_eqN, bins = eqBins();
 
+    // A reset from the UI: the frame being filled is the audio thread's.
+    if (m_mimoResetReq.exchange (false))
+    {
+        m_mimoPos = 0;
+        for (auto& a : m_mimoAcc) std::fill (a.begin(), a.end(), 0.0f);
+    }
+
     for (int i = 0; i < n; ++i)
     {
         for (int c = 0; c < 4; ++c) m_mimoAcc[c][(size_t) m_mimoPos] = src[c][i];
@@ -361,17 +369,26 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
         }
         m_mimoFrames = juce::jmin (m_mimoFrames + 1, 1 << 20);
 
-        // Bulk latency from the two direct paths together (PHAT, as computeLatency).
+        // Bulk latency (PHAT, as computeLatency), from whichever of the four
+        // paths correlates best: summing the direct paths cancels on a plugin
+        // that flips one channel, encodes M/S or swaps L and R. Every frame
+        // until the first estimate, then every eighth.
         // conj: phatLatency takes conj(Pre)·Post, the mono engine's convention.
-        if (m_mimoFrames % 8 == 0)
+        if (m_mimoFrames <= 8 || m_mimoFrames % 8 == 0)
         {
-            for (int k = 0; k < bins; ++k)
+            float bestPeak = -1.0f;
+            for (int path = 0; path < 4; ++path)
             {
-                const auto s = m_mimo.syx[0][0][(size_t) k] + m_mimo.syx[1][1][(size_t) k];
-                m_mimoLatRe[(size_t) k] = s.real();
-                m_mimoLatIm[(size_t) k] = s.imag();
+                const auto& s = m_mimo.syx[path / 2][path % 2];
+                for (int k = 0; k < bins; ++k)
+                {
+                    m_mimoLatRe[(size_t) k] = s[(size_t) k].real();
+                    m_mimoLatIm[(size_t) k] = s[(size_t) k].imag();
+                }
+                float pk = 0.0f;
+                const int lat = phatLatency (m_mimoLatRe.data(), m_mimoLatIm.data(), &pk);
+                if (pk > bestPeak) { bestPeak = pk; m_mimoLatency = lat; }
             }
-            m_mimoLatency = phatLatency (m_mimoLatRe.data(), m_mimoLatIm.data());
         }
     }
 }
@@ -446,11 +463,26 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
 
 void PlugNspectrPostProcessor::resetStereoMeasurement()
 {
-    juce::ScopedLock sl (m_mimoLock);
-    m_mimo        = MimoAccum (eqBins());
-    m_mimoFrames  = 0;
-    m_mimoPos     = 0;
-    m_mimoLatency = 0;
+    MimoAccum fresh (eqBins());                    // allocate outside the lock the audio thread takes
+    {
+        juce::ScopedLock sl (m_mimoLock);
+        std::swap (m_mimo, fresh);
+        m_mimoFrames  = 0;
+        m_mimoLatency = 0;
+    }
+    m_mimoResetReq.store (true);          // and the old vectors are freed here, unlocked
+}
+
+void PlugNspectrPostProcessor::setChannelMode (int m)
+{
+    m = juce::jlimit (0, 3, m);
+    if (m_channelMode.exchange (m) == m) return;
+    // The derived signal changed: restart what averages it, rather than
+    // blending two channels' readings (the two-curve EQ reads raw L/R).
+    resetHarmonics();
+    resetMeasurement();
+    resetDynamics();
+    resetEnvelope();
 }
 
 void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
@@ -694,15 +726,23 @@ void PlugNspectrPostProcessor::injectThdSweepBlock (const float* post, int n, do
 // Harmonics: coherent averaging on the audio thread, FFT on the reader's.
 void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
 {
+    juce::ScopedLock sl (m_harmLock);   // m_harmRequestedHz is the editor's
     const int maxN = pns::analysis::harmonicsMaxFftSize (sampleRate);
-    const int n    = pns::analysis::harmonicsFftSize (sampleRate, m_harmToneHz > 0.0 ? m_harmToneHz : 1000.0);
-    juce::ScopedLock sl (m_harmLock);
+    const double req = m_harmRequestedHz > 0.0 ? m_harmRequestedHz : 1000.0;
+    const int n    = pns::analysis::harmonicsFftSize (sampleRate, req);
     m_harmPendingN.store (n);
     for (auto* ch : { &m_harmPre, &m_harmPost })
     {
         ch->frame.assign ((size_t) maxN, 0.0f);
         ch->avg  .assign ((size_t) maxN, 0.0);
-        ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = 1;
+        ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = kHarmWarmup; ch->dirty = false;
+    }
+    // A new rate moves the odd bins: re-snap the tone, and tell the editor
+    // (harmonicsToneRevision) so it sends Pre the new frequency.
+    if (m_harmRequestedHz > 0.0)
+    {
+        const double hz = pns::analysis::coherentToneHz (m_harmRequestedHz, sampleRate, n);
+        if (hz != m_harmToneHz) { m_harmToneHz = hz; ++m_harmToneRev; }
     }
     m_harmResetReq.store (false);
     ++m_harmGen;
@@ -724,6 +764,7 @@ double PlugNspectrPostProcessor::setHarmonicsTone (double requestedHz, double le
     bool restart = false;
     {
         juce::ScopedLock sl (m_harmLock);
+        m_harmRequestedHz = requestedHz;
         restart = measuring && (! wasOn || toneHz != m_harmToneHz || levelDb != m_harmLevelDb);
         m_harmToneHz  = toneHz;
         m_harmLevelDb = levelDb;
@@ -739,14 +780,13 @@ double PlugNspectrPostProcessor::setHarmonicsTone (double requestedHz, double le
 void PlugNspectrPostProcessor::resetHarmonics()
 {
     {
+        // frames = 0 is enough: the next frame overwrites the average (a = 1).
         juce::ScopedLock sl (m_harmLock);
-        for (auto* ch : { &m_harmPre, &m_harmPost })
-        {
-            std::fill (ch->avg.begin(), ch->avg.end(), 0.0);
-            ch->frames = 0;
-        }
+        for (auto* ch : { &m_harmPre, &m_harmPost }) ch->frames = 0;
     }
     // The frame being filled belongs to the audio thread: ask it to restart.
+    // It clears frames again when it does, so a frame it finished in between
+    // (old tone or level) cannot stay in the new average.
     m_harmResetReq.store (true);
     ++m_harmGen;
 }
@@ -760,11 +800,15 @@ void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const floa
         ch.frame[(size_t) ch.pos] = x[i];
         if (++ch.pos < N) continue;
         ch.pos = 0;
-        // Drop the first frame after a (re)start: it holds the tone's onset,
-        // whose splatter would sit in the average long after.
+        // Drop the first frames after a (re)start: they hold the tone's onset
+        // (and Pre's switch over IPC), whose splatter would sit in the average
+        // long after. Drop a frame with a gap in it too (pushHarmonicsGap).
         if (ch.skip > 0) { --ch.skip; continue; }
+        if (ch.dirty)    { ch.dirty = false; continue; }
 
-        juce::ScopedLock sl (m_harmLock);
+        // Never wait on the reader here: if it holds the lock, lose the frame.
+        const juce::ScopedTryLock sl (m_harmLock);
+        if (! sl.isLocked()) continue;
         // Running mean over the first kHarmAvg frames, then exponential with the
         // same weight, so a long run keeps tracking a plugin being adjusted.
         const double a = 1.0 / (double) juce::jmin (ch.frames + 1, kHarmAvg);
@@ -775,12 +819,34 @@ void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const floa
     }
 }
 
+// Samples of a channel that never arrived (Pre's block was missed or short).
+// The frame grid keeps time, so later frames stay in phase with the tone; the
+// frames the gap touches are dropped.
+void PlugNspectrPostProcessor::pushHarmonicsGap (HarmChannel& ch, int n)
+{
+    const int N = ch.n;
+    if (N == 0 || n <= 0) return;
+    const long total = (long) ch.pos + n;
+    if (total < N) { ch.pos = (int) total; ch.dirty = true; return; }
+    long completed = total / N;            // frames that ended inside the gap: lost
+    ch.pos   = (int) (total % N);
+    ch.dirty = ch.pos > 0;                 // the frame now filling started in the gap
+    // A warm-up frame lost to the gap still counts as dropped.
+    ch.skip  = (int) juce::jmax (0L, (long) ch.skip - completed);
+}
+
 void PlugNspectrPostProcessor::takeHarmonicsReset()
 {
     if (! m_harmResetReq.exchange (false)) return;
     const int n = juce::jmin (m_harmPendingN.load(), (int) m_harmPost.frame.size());
-    juce::ScopedLock sl (m_harmLock);   // getHarmonics reads n
-    for (auto* ch : { &m_harmPre, &m_harmPost }) { ch->n = n; ch->pos = 0; ch->skip = 1; }
+    const juce::ScopedTryLock sl (m_harmLock);   // getHarmonics reads n
+    if (! sl.isLocked()) { m_harmResetReq.store (true); return; }   // next block
+    for (auto* ch : { &m_harmPre, &m_harmPost })
+    {
+        ch->n = n; ch->pos = 0; ch->skip = kHarmWarmup; ch->dirty = false;
+        ch->frames = 0;
+    }
+    ++m_harmGen;
 }
 
 void PlugNspectrPostProcessor::injectHarmonicsBlock (const float* pre, const float* post, int n)
@@ -942,6 +1008,8 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         pushHarmonicsSamples (m_harmPost, m_anaPost.data(), numSmp);
         if (preSmp > 0)
             pushHarmonicsSamples (m_harmPre, m_anaPre.data(), preSmp);
+        // Pre's block missed or short: keep its frame grid on Post's clock.
+        pushHarmonicsGap (m_harmPre, numSmp - preSmp);
     }
 
     // ── Pre aligned to Post for the measurement engines ──────────────────
@@ -981,6 +1049,10 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         if (m_linearMeasuring.load())
             injectMeasurementBlock (m_anaPreAligned.data(), m_anaPost.data(), measN);
         // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
+        if (m_stereoMeasuring.load() && measN > 0)
+            m_stereoMeasBlocked.store (numCh < 2 || preCh < 2);
+        else if (! m_stereoMeasuring.load())
+            m_stereoMeasBlocked.store (false);
         if (m_stereoMeasuring.load() && numCh > 1 && preCh > 1)
             injectStereoMeasurementBlock (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
                                           buffer.getReadPointer (0), buffer.getReadPointer (1), measN);

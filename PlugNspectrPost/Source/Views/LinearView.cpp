@@ -535,7 +535,13 @@ void LinearView::paint (juce::Graphics& g)
         }
     }
 
-    if (m_frames == 0)
+    if (nCurves == 2 && m_proc.isStereoMeasureBlocked())
+    {
+        g.setFont (PnsTheme::fontPrimary());
+        g.setColour (PnsTheme::kWarn);
+        g.drawText (kMonoBusText, getLocalBounds().reduced (20), juce::Justification::centred);
+    }
+    else if (m_frames == 0)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
@@ -547,6 +553,12 @@ void LinearView::paint (juce::Graphics& g)
 
 PnsTheme::Summary LinearView::summary() const
 {
+    if (m_curves != CurvesOne && m_proc.isStereoMeasureBlocked())
+    {
+        PnsTheme::Summary s { kMonoBusText };
+        s.warn = true;
+        return s;
+    }
     if (m_frames == 0)
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
 
@@ -580,10 +592,23 @@ PnsTheme::Summary LinearView::summary() const
     Ext ext[2];
     juce::String s;
     float best = 0.0f;
+    int trusted = 0;
+    for (int i = 0; i < nCurves; ++i)
+        if (ext[i] = extremes (m_curve[i]); ext[i].hiV >= ext[i].loV) ++trusted;
+    // Nothing trusted yet: still settling. One curve trusted and the other
+    // not after a while: that one has no signal of its own to measure.
+    if (trusted == 0 && nCurves == 2 && m_frames >= kSettleFrames)
+        return { "Neither curve can be measured yet: L and R must carry separate signals. Keep Measure on and playback running." };
+    if (trusted == 0 || (trusted < nCurves && m_frames < kSettleFrames))
+        return { "Measuring... keep playback running." };
     for (int i = 0; i < nCurves; ++i)
     {
-        ext[i] = extremes (m_curve[i]);
-        if (ext[i].hiV < ext[i].loV) return { "Measuring... keep playback running." };
+        if (ext[i].hiV < ext[i].loV)
+        {
+            s << (i > 0 ? "  -  " : "") << curveName (i)
+              << " can't be measured: no signal of its own reaches it, or its output is silent";
+            continue;
+        }
         if (nCurves == 2) s << (i > 0 ? "  -  " : "") << curveName (i) << " " << describe (ext[i]);
         else              s = describe (ext[i]);
         for (float v : { ext[i].hiV, ext[i].loV })
