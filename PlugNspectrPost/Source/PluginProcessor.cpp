@@ -1234,6 +1234,20 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         juce::ScopedLock sl (m_rmsLock);
         m_lastRms = { preDb, postDb, preValid };
     }
+
+    // ── Post's level before the channel is derived: the loudest of its raw
+    //    channels. Lets the Tone view tell "Side is empty" from "no audio" ──
+    {
+        float most = 0.0f;
+        for (int c = 0; c < numCh; ++c)
+        {
+            const float* x = buffer.getReadPointer (c);
+            float sumSq = 0.0f;
+            for (int i = 0; i < numSmp; ++i) sumSq += x[i] * x[i];
+            most = juce::jmax (most, sumSq / (float) juce::jmax (numSmp, 1));
+        }
+        m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
+    }
 }
 
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,

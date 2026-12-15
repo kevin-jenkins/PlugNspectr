@@ -421,8 +421,9 @@ namespace pns::analysis
     // source into Side content, for example. When `preRef` is given (Pre's
     // L+R, while the analysis channel is Side, L or R), a band where Pre's
     // channel sits more than kContentAddedMarginDb below Pre's L+R is not
-    // given a dB figure: it is content added if Post rose there, and too
-    // quiet to compare otherwise (kevin-jenkins/biltroy-bench-backlog#29).
+    // given a dB figure: it is content added if Post rose to within that
+    // margin, too quiet to compare if Post did not rise, and left out if it
+    // rose but stayed faint (kevin-jenkins/biltroy-bench-backlog#29).
     // The margin is a hard edge: a band near it reads either way.
     //==========================================================================
     static constexpr float kContentAddedMarginDb = 30.0f;
@@ -463,10 +464,12 @@ namespace pns::analysis
             if (! preThere && ePre < 1.0e-12) continue;
             if (preThere && ePre < eRef * margin)
             {
-                // Rising from next to nothing is content the plugin added;
-                // anything else is too little to put a number on.
+                // Content the plugin added: Post rose out of the negligible
+                // zone (a faint spill, like a shelf's tail on one side, is
+                // not worth naming). Not rising at all: too little to put a
+                // number on. Rising but still faint: neither.
                 const bool rose = ePre < 1.0e-12 || 10.0 * std::log10 (ePost / ePre) >= 1.0;
-                b.contentAdded = rose;
+                b.contentAdded = rose && ePost >= eRef * margin;
                 b.tooQuiet     = ! rose;
                 continue;
             }

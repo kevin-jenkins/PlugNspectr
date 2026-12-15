@@ -114,6 +114,17 @@ TEST_CASE ("Tone bands: a Side cut on near-mono material reads as too quiet, not
     }
 }
 
+TEST_CASE ("Tone bands: a faint spill into an empty channel is not called added")
+{
+    // A high shelf on L only, heard in the lows of a mono source: Side rises
+    // from -60 to -45 dB under L+R. Real, but not content worth naming.
+    const Spec preRef = flat (1.0e-2f);
+    const Spec preSide  = flat (1.0e-2f * std::pow (10.0f, -60.0f / 20.0f));
+    const Spec postSide = flat (1.0e-2f * std::pow (10.0f, -45.0f / 20.0f));
+    for (const auto& x : an::toneBands (preSide.data(), postSide.data(), preRef.data(), kBins, kBinW))
+        CHECK_FALSE ((x.valid || x.contentAdded || x.tooQuiet));
+}
+
 TEST_CASE ("Tone bands: with no Pre at all nothing is called added")
 {
     const Spec zero {}, post = flat (1.0e-3f);
@@ -195,4 +206,29 @@ TEST_CASE ("Processor: a channel change drops the old channel's spectra")
     float most = 0.0f;
     for (int k = 0; k < kBins; ++k) most = std::max ({ most, p[(size_t) k], q[(size_t) k] });
     CHECK (most == 0.0f);   // nothing from the Side readings survives the switch
+}
+
+TEST_CASE ("Processor: Post's input level is reported whatever the channel, so an empty Side is told from silence")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    proc->setChannelMode (P::ChanSide);
+
+    // Mono music: Side is exactly zero, but audio is plainly arriving.
+    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+    juce::Random rng (16);
+    for (int i = 0; i < 4800; ++i)
+    {
+        const float x = 0.5f * (rng.nextFloat() - 0.5f);
+        pre.setSample (0, i, x); pre.setSample (1, i, x);
+        post.setSample (0, i, x); post.setSample (1, i, x);
+    }
+    proc->injectProgramBlock (pre, post);
+    CHECK (proc->getRms().postDb < -100.0f);        // the Side channel: silent
+    CHECK (proc->getPostInputDb() > -30.0f);        // Post itself: about -22 dB
+
+    post.clear(); pre.clear();
+    proc->injectProgramBlock (pre, post);
+    CHECK (proc->getPostInputDb() < -100.0f);       // real silence reads as silence
 }

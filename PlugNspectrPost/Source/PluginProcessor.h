@@ -151,6 +151,9 @@ public:
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
+    // RMS (dB) of Post's loudest raw channel in the last block, whatever the
+    // analysis channel: audio is arriving even when Side, L or R is empty.
+    float getPostInputDb() const { return m_postInputDb.load(); }
 
     //==========================================================================
     // Stereo image analysis — what the plugin does to the stereo field.
@@ -459,6 +462,7 @@ private:
     std::array<float, kNumSpecBins>      m_postSpectrum {};
     std::array<float, kNumSpecBins>      m_preSpectrum  {};
     std::array<float, kNumSpecBins>      m_preRefSpectrum {};
+    std::atomic<float>                   m_postInputDb { -120.0f };
     int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
     mutable juce::CriticalSection        m_specLock;
 

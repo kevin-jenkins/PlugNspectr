@@ -37,6 +37,7 @@ void SpectrumView::reset()
     m_warmupN  = 0;
     m_markerN  = 0;
     m_silenceN = 0;
+    m_emptyChannelN = 0;
     m_peakMarkers.clear();
     m_topBins.fill (-1);
     m_topScores.fill (0.0f);
@@ -152,6 +153,13 @@ void SpectrumView::update()
         for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
             maxMag = juce::jmax (maxMag, m_rawPost[k]);
         const bool isSilent = (maxMag < 1.0e-5f);   // below ~-100 dB
+
+        // The chosen channel silent while Post has audio: Side of a mono
+        // signal, or L / R of a hard-panned one. Say so instead of asking for
+        // audio that is already playing.
+        const bool channelEmpty = isSilent && m_hasPreRef
+                               && m_proc.getPostInputDb() > kAudioPresentDb;
+        m_emptyChannelN = channelEmpty ? juce::jmin (m_emptyChannelN + 1, kEmptyChannelFrames) : 0;
 
         if (isSilent)
         {
@@ -926,6 +934,13 @@ void SpectrumView::paint (juce::Graphics& g)
 
 PnsTheme::Summary SpectrumView::summary() const
 {
+    if (m_emptyChannelN >= kEmptyChannelFrames)
+        return m_lastChannelMode == PlugNspectrPostProcessor::ChanSide
+             ? PnsTheme::Summary { "No Side content  -  the signal is mono at this point, so Side is silent" }
+             : PnsTheme::Summary { juce::String ("Nothing on ")
+                                   + (m_lastChannelMode == PlugNspectrPostProcessor::ChanL ? "L" : "R")
+                                   + "  -  this channel is silent at this point" };
+
     if (m_warmupN < kWarmupFrames)
         return { "Play some audio  -  this compares the tone going in with the tone coming out." };
 

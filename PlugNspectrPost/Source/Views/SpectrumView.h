@@ -55,6 +55,11 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPreRef {};
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
+    // Frames in a row where the chosen channel (Side, L or R) is silent while
+    // Post has audio: the channel is empty here, not the song (#29 follow-up).
+    int  m_emptyChannelN = 0;
+    static constexpr int kEmptyChannelFrames = 30;   // 1 s at 30 Hz
+    static constexpr float kAudioPresentDb   = -70.0f;
 
     bool m_showAvg = true;
 
