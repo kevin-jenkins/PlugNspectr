@@ -192,11 +192,17 @@ void PlugNspectrPostEditor::pushState()
     { auto t = child ("EqCurve");     m_linearView  .saveState (t); }
     { auto t = child ("Compression"); m_transferView.saveState (t); }
     { auto t = child ("Distortion");  m_thdView     .saveState (t); }
-    audioProcessor.setUiState (ui);
+    // Refused if a host load arrived since we last applied one (this editor's
+    // tree is then stale); the timer applies the load first.
+    audioProcessor.setUiStateFromEditor (ui, m_stateGen);
 }
 
 void PlugNspectrPostEditor::applyState()
 {
+    // A load must never start a test signal: whatever was armed stops first
+    // (a view's Measure stays armed while another tab is showing).
+    disarmAllStimuli();
+
     m_stateGen = audioProcessor.stateGeneration();
     const auto ui = audioProcessor.getUiState();
 
@@ -228,8 +234,20 @@ void PlugNspectrPostEditor::applyState()
         if (ui["tab"].toString() == kTabKeys[i]) tab = i;
     switchTab (tab);
 
-    if (ui.hasProperty ("width") && ui.hasProperty ("height"))
-        setSize (juce::jlimit (960, 2560, (int) ui["width"]), juce::jlimit (600, 1600, (int) ui["height"]));
+    // Window size: only when the editor opens (a preset load must not resize
+    // an open window), and never larger than the screen it will open on.
+    if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height"))
+    {
+        int maxW = 2560, maxH = 1600;
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        {
+            maxW = juce::jmax (960, d->userArea.getWidth()  - 40);
+            maxH = juce::jmax (600, d->userArea.getHeight() - 80);
+        }
+        setSize (juce::jlimit (960, juce::jmin (2560, maxW), (int) ui["width"]),
+                 juce::jlimit (600, juce::jmin (1600, maxH), (int) ui["height"]));
+    }
+    m_sizeApplied = true;
 
     updateChannelSelector();
     writeCmdBlock();
@@ -319,9 +337,9 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
 //==============================================================================
 void PlugNspectrPostEditor::timerCallback()
 {
-    // ── Saved state: re-read after a host load, hand ours over twice a second
+    // ── Saved state: re-read after a host load, hand ours over ten times a second
     if (audioProcessor.stateGeneration() != m_stateGen) applyState();
-    if (m_tickCounter % 30 == 0) pushState();
+    if (m_tickCounter % 6 == 0) pushState();   // 10 Hz: a host save is at most 0.1 s behind
 
     // ── The processor re-snapped the test tone (sample-rate change): send
     //    Pre the new frequency, or it keeps playing one off the frame grid.

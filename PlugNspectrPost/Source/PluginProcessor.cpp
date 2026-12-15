@@ -1568,7 +1568,9 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
     if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
     if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
     const auto ui = root.getChildWithName ("UI");
-    setUiState (ui.isValid() ? ui : juce::ValueTree ("UI"));
+    auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
+    juce::ScopedLock sl (m_stateLock);   // new tree and generation together:
+    m_uiState = std::move (copy);        // an editor push can't land between them
     ++m_stateGen;
 }
 
@@ -1583,6 +1585,20 @@ void PlugNspectrPostProcessor::setUiState (const juce::ValueTree& ui)
     auto copy = ui.createCopy();
     juce::ScopedLock sl (m_stateLock);
     m_uiState = std::move (copy);
+}
+
+bool PlugNspectrPostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, int gen)
+{
+    {
+        auto copy = ui.createCopy();
+        juce::ScopedLock sl (m_stateLock);
+        if (gen != m_stateGen.load() || m_uiState.isEquivalentTo (copy)) return false;
+        m_uiState = std::move (copy);
+    }
+    // Post has no parameters, so this is how a host learns the project changed
+    // (VST3: setDirty). Without it a freeze could be lost with no save prompt.
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    return true;
 }
 
 //==============================================================================

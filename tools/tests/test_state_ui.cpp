@@ -98,8 +98,54 @@ TEST_CASE ("State UI: a host load while the editor is open is applied")
     auto e = openEditor (b);
     CHECK (e->activeTabForTest() == E::TabSpectrum);
     b.setStateInformation (blob.getData(), (int) blob.getSize());
-    // The editor's timer notices the new generation; drive one tick by hand.
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    // The editor's timer notices the new generation (up to 2 s on a busy machine).
+    for (int i = 0; i < 40 && e->activeTabForTest() != E::TabTransfer; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     CHECK (e->activeTabForTest() == E::TabTransfer);
     CHECK (e->transferFrozenForTest());
+}
+
+TEST_CASE ("State UI: a host load never starts a test signal")
+{
+    auto pa = std::make_unique<P>(); auto& a = *pa;
+    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    juce::MemoryBlock blob;
+    {
+        auto e = openEditor (a);
+        e->selectTabForTest (E::TabLinear);              // saved on the EQ tab
+    }
+    blob = stateOf (a);
+
+    auto pb = std::make_unique<P>(); auto& b = *pb;
+    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (b);
+    e->selectTabForTest (E::TabLinear);
+    e->armMeasureForTest();                             // EQ Measure armed
+    REQUIRE (e->isStimulusActiveForTest());
+    b.setStateInformation (blob.getData(), (int) blob.getSize());
+    for (int i = 0; i < 40 && e->isStimulusActiveForTest(); ++i)   // the editor's timer
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (e->activeTabForTest() == E::TabLinear);
+    CHECK_FALSE (e->isStimulusActiveForTest());
+}
+
+TEST_CASE ("State UI: closing the editor right after a host load keeps the load")
+{
+    auto pa = std::make_unique<P>(); auto& a = *pa;
+    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    juce::MemoryBlock blob;
+    {
+        auto e = openEditor (a);
+        e->selectTabForTest (E::TabThd);
+    }
+    blob = stateOf (a);
+
+    auto pb = std::make_unique<P>(); auto& b = *pb;
+    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    {
+        auto e = openEditor (b);
+        e->selectTabForTest (E::TabStereo);
+        b.setStateInformation (blob.getData(), (int) blob.getSize());
+    }   // closed before its timer saw the load
+    CHECK (b.getUiState()["tab"].toString() == "distortion");
 }

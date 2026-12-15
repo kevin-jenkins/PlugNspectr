@@ -143,7 +143,15 @@ void LinearView::doFreeze()
     }
     m_frozenN   = m_n;
     m_frozenSr  = m_sampleRate;
-    m_hasFrozen = (m_frames > 0 && ! m_curve[0].magDb.empty());
+    // Every curve the mode shows must be complete (one curve can still be
+    // empty right after a switch to L/R or M/S), or the saved freeze would be
+    // refused on load.
+    const auto bins = (size_t) (m_n / 2 + 1);
+    const int  n    = (m_curves == CurvesOne) ? 1 : 2;
+    m_hasFrozen = m_frames > 0 && m_n > 0;
+    for (int i = 0; i < n; ++i)
+        m_hasFrozen = m_hasFrozen && m_curve[i].frozenMag.size() == bins
+                   && m_curve[i].frozenPhase.size() == bins && m_curve[i].frozenGroup.size() == bins;
     ++m_frozenRev;
 }
 

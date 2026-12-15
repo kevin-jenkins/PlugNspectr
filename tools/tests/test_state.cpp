@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "PnsState.h"
 
+#include <limits>
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
@@ -121,4 +122,54 @@ TEST_CASE ("State: float and bool encoding rejects the wrong length")
     CHECK (pns::state::decodeBools (juce::String ("1011"), bb));
     CHECK (bb == b);
     CHECK_FALSE (pns::state::decodeBools (juce::String ("101"), bb));
+}
+
+TEST_CASE ("State: an editor push marks the project dirty, and is refused after a host load")
+{
+    struct Spy : juce::AudioProcessorListener
+    {
+        int dirty = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        { if (d.nonParameterStateChanged) ++dirty; }
+    } spy;
+
+    auto p = std::make_unique<P>();
+    p->addListener (&spy);
+    const int gen = p->stateGeneration();
+
+    juce::ValueTree ui ("UI");
+    ui.setProperty ("tab", "harmonics", nullptr);
+    CHECK (p->setUiStateFromEditor (ui, gen));          // a change: stored, host told
+    CHECK (spy.dirty == 1);
+    CHECK_FALSE (p->setUiStateFromEditor (ui, gen));    // the same again: nothing to tell
+    CHECK (spy.dirty == 1);
+
+    // A host load arrives; the editor has not applied it yet.
+    juce::ValueTree loaded ("UI");
+    loaded.setProperty ("tab", "distortion", nullptr);
+    {
+        auto other = std::make_unique<P>();
+        other->setUiState (loaded);
+        juce::MemoryBlock mb;
+        other->getStateInformation (mb);
+        p->setStateInformation (mb.getData(), (int) mb.getSize());
+    }
+    CHECK (p->stateGeneration() != gen);
+    ui.setProperty ("tab", "spectrum", nullptr);
+    CHECK_FALSE (p->setUiStateFromEditor (ui, gen));    // stale editor: refused
+    CHECK (p->getUiState()["tab"].toString() == "distortion");
+    p->removeListener (&spy);
+}
+
+TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
+{
+    std::vector<float> good { 1.0f, 2.0f, 3.0f }, out;
+    CHECK (pns::state::decodeFloats (pns::state::encodeFloats (good), out, 3));
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    {
+        std::vector<float> v { 1.0f, bad, 3.0f }, o { 9.0f };
+        CHECK_FALSE (pns::state::decodeFloats (pns::state::encodeFloats (v), o, 3));
+        CHECK (o.size() == 1);                           // untouched
+    }
 }

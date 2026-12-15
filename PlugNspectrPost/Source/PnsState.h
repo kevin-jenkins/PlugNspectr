@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 
+#include <cmath>
 #include <vector>
 
 //==============================================================================
@@ -10,8 +11,10 @@
 // State is an XML tree, so it stays readable by eye and by later releases.
 // The root carries `version`: a reader takes the properties it knows and
 // ignores the rest, and a missing property keeps its default, so a newer
-// release can add fields without breaking older projects (and an older
-// release can open a newer project, losing only what it does not know).
+// release can add fields without breaking older projects. An older release
+// can open a newer project, but what it does not know is gone from the
+// project once it saves (it writes only what it knows): open a project in
+// an older build only to look, or keep a copy.
 //
 // Curves (frozen A/B references) are float arrays stored as base64 text.
 //==============================================================================
@@ -24,7 +27,8 @@ namespace pns::state
     inline juce::String encodeFloats (const std::vector<float>& v) { return encodeFloats (v.data(), v.size()); }
 
     // Decodes into `out`; false (and `out` untouched) if the text is not a
-    // whole number of floats, or not exactly `expect` of them when expect > 0.
+    // whole number of floats, not exactly `expect` of them when expect > 0,
+    // or holds a NaN or infinity.
     inline bool decodeFloats (const juce::String& text, std::vector<float>& out, size_t expect = 0)
     {
         juce::MemoryOutputStream mo;
@@ -33,8 +37,11 @@ namespace pns::state
         if (bytes % sizeof (float) != 0) return false;
         const size_t n = bytes / sizeof (float);
         if (expect > 0 && n != expect) return false;
-        out.resize (n);
-        if (n > 0) std::memcpy (out.data(), mo.getData(), bytes);
+        std::vector<float> v (n);
+        if (n > 0) std::memcpy (v.data(), mo.getData(), bytes);
+        for (const float x : v)                    // a corrupt project: NaN / Inf would
+            if (! std::isfinite (x)) return false; // break the plots' scales
+        out = std::move (v);
         return true;
     }
 

@@ -113,6 +113,11 @@ public:
     juce::ValueTree getUiState() const;
     void setUiState (const juce::ValueTree& ui);
     int  stateGeneration() const { return m_stateGen.load(); }
+    // The editor's push: refused (false) if a host load came in since the
+    // editor last applied state (generation `gen`), so a stale editor never
+    // overwrites it; also false when nothing changed. On a change the host is
+    // told the project has unsaved changes.
+    bool setUiStateFromEditor (const juce::ValueTree& ui, int gen);
 
     //==========================================================================
     // Editor API — all called from the message thread at ~30 fps.

@@ -364,6 +364,7 @@ private:
     void pushState();
     void applyState();
     int  m_stateGen = -1;   // processor stateGeneration() last applied
+    bool m_sizeApplied = false;   // saved window size is applied once, on open
 
     PlugNspectrPostProcessor& audioProcessor;
 
