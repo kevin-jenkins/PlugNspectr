@@ -202,7 +202,9 @@ public:
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
     enum ChannelMode { ChanLR = 0, ChanSide = 1, ChanL = 2, ChanR = 3 };
-    void setChannelMode (int m) { m_channelMode.store (juce::jlimit (0, 3, m)); }
+    // A change restarts the averaging engines that read the derived signal,
+    // so they never blend two channels' readings.
+    void setChannelMode (int m);
     int  getChannelMode () const { return m_channelMode.load(); }
 
     // Test seam — feed a known Pre/Post pair straight into the measurement
@@ -238,6 +240,10 @@ public:
     // Test seam: time-aligned raw Pre/Post L and R straight into the engine.
     void injectStereoMeasurementBlock (const float* preL, const float* preR,
                                        const float* postL, const float* postR, int n);
+    // The inject* seams do the FFTs on the caller's thread; the live path
+    // (processBlock, injectProgramBlock) hands frames to the EQ worker. Test
+    // seam: wait until it has done all it was given. False on timeout.
+    bool waitForEqWorkerForTest (int timeoutMs);
 
     //==========================================================================
     // Dynamics transfer curve — output level vs input level, measured by Pre
@@ -286,6 +292,7 @@ public:
     // 7-term Blackman-Harris FFT and harmonic search on the caller's thread.
     // See pns::analysis::measureHarmonics for the method.
     static constexpr int kHarmAvg = 16;     // frames in the running coherent average
+    static constexpr int kHarmWarmup = 2;   // frames dropped after a (re)start
     struct HarmResult
     {
         std::vector<float>       specPreDb, specPostDb;   // fftSize/2+1 bins, dBFS (peak-scaled)
@@ -306,10 +313,15 @@ public:
     // Bumped whenever a new averaged frame is published (or on reset), so the
     // view only redoes the FFT when there is something new.
     uint32_t harmonicsGeneration() const { return m_harmGen.load(); }
+    // Moves when the processor re-snapped the tone by itself (a sample-rate
+    // change): the editor then sends Pre the new frequency.
+    uint32_t harmonicsToneRevision() const { return m_harmToneRev.load(); }
     void getHarmonics (HarmResult& out) const;
     void resetHarmonics ();
     // Test seam: feed Pre/Post straight into the averager (ignores the gate).
     void injectHarmonicsBlock (const float* pre, const float* post, int n);
+    // Test seam: n samples of Pre that never arrived (as analyseBlock on a miss).
+    void injectHarmonicsPreGap (int n) { pushHarmonicsGap (m_harmPre, n); }
 
     // Returns true if PlugNspectrPre has set a heartbeat within the last 500ms.
     bool isPreActive() const
@@ -327,6 +339,12 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
+    // False when the shared-memory link could not be opened, which in practice
+    // means a Pre (or Post) of another version holds it.
+    bool isIpcOpen() const { return m_ipc.isOpen(); }
+    // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
+    // so there is no L/R pair to measure.
+    bool isStereoMeasureBlocked() const { return m_stereoMeasBlocked.load(); }
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
@@ -485,6 +503,29 @@ private:
     juce::SpinLock                       m_eqResizeLock;
     int eqBins() const { return m_eqN / 2 + 1; }
 
+    // EQ worker. At 32k-64k one frame's FFTs take milliseconds, more than a
+    // small host buffer leaves, so the audio thread only gathers samples and
+    // hands each finished frame over (one slot per engine; a frame arriving
+    // while the slot is full is dropped). The worker holds m_eqWorkLock while
+    // it processes; setEqFftSize takes it to resize between frames.
+    struct EqWorker : juce::Thread
+    {
+        explicit EqWorker (PlugNspectrPostProcessor& p) : juce::Thread ("PnsEqWorker"), m_p (p) {}
+        void run() override;
+        PlugNspectrPostProcessor& m_p;
+    };
+    std::unique_ptr<EqWorker>            m_eqWorker;
+    juce::WaitableEvent                  m_eqWake;
+    juce::CriticalSection                m_eqWorkLock;
+    std::vector<float>                   m_eqJobMono[2], m_eqJobSt[4];   // m_eqN each
+    std::atomic<bool>                    m_eqJobMonoReady { false }, m_eqJobStReady { false };
+    uint32_t                             m_eqJobMonoGen = 0, m_eqJobStGen = 0;
+    // Bumped by a reset or resize: the audio thread restarts its frame and
+    // the worker drops frames gathered before it.
+    std::atomic<uint32_t>                m_measGen { 0 }, m_mimoGen { 0 };
+    uint32_t                             m_measSeenGen = 0, m_mimoSeenGen = 0;   // audio thread
+    void runEqJobs();
+
     std::vector<float>                   m_measPreAccum, m_measPostAccum;   // m_eqN
     int                                  m_measPos = 0;
     std::vector<float>                   m_measPreFft, m_measPostFft;       // 2·m_eqN
@@ -510,17 +551,21 @@ private:
 
     // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
     // accumulating the cross-spectrum once per full frame.
-    void pushMeasurementSamples (const float* pre, const float* post, int n);
+    // inlineFft: do the FFTs here (test seams) instead of on the EQ worker.
+    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft);
+    void processMeasurementFrame (const float* pre, const float* post, uint32_t gen);
 
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
     // delay. Called under m_measLock from pushMeasurementSamples.
     void computeLatency();
     // The same for any cross-spectrum (uses m_eqFft and m_measIfft).
-    int  phatLatency (const double* re, const double* im);
+    // peakOut, if given, gets the correlation peak's height, to compare paths.
+    int  phatLatency (const double* re, const double* im, float* peakOut = nullptr);
 
     //==========================================================================
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
     std::atomic<bool>                    m_stereoMeasuring { false };
+    std::atomic<bool>                    m_stereoMeasBlocked { false };
     // Raw Pre L/R delayed by m_alignLag, like m_alignRing for the derived signal.
     std::vector<float>                   m_alignRingL = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
     std::vector<float>                   m_alignRingR = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
@@ -548,7 +593,8 @@ private:
     mutable juce::CriticalSection        m_mimoLock;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
-                                       const float* postL, const float* postR, int n);
+                                       const float* postL, const float* postR, int n, bool inlineFft);
+    void processStereoFrame (const float* const* frame, uint32_t gen);
 
     //==========================================================================
     // Dynamics transfer-curve engine — windowed RMS of Pre/Post, binned by input.
@@ -600,10 +646,13 @@ private:
         std::vector<double> avg;          // published average (m_harmLock)
         int                 frames = 0;   // frames averaged so far
         int                 skip   = 1;   // warm-up frames still to drop
+        bool                dirty  = false;   // the frame filling has a gap in it
     };
     HarmChannel                          m_harmPre, m_harmPost;
     std::atomic<int>                     m_harmPendingN { 0 };   // frame length for the next restart
     double                               m_harmToneHz = 0.0, m_harmLevelDb = 0.0;
+    double                               m_harmRequestedHz = 0.0;   // before snapping
+    std::atomic<uint32_t>                m_harmToneRev { 0 };
     std::atomic<bool>                    m_harmMeasuring { false };
     std::atomic<bool>                    m_harmResetReq  { false };
     std::atomic<uint32_t>                m_harmGen { 0 };
@@ -611,6 +660,7 @@ private:
     mutable juce::CriticalSection        m_harmLock;
 
     void pushHarmonicsSamples (HarmChannel& ch, const float* x, int n);
+    void pushHarmonicsGap     (HarmChannel& ch, int n);
     void prepareHarmonics (double sampleRate);
     void takeHarmonicsReset();   // audio thread: honour a resetHarmonics request
 

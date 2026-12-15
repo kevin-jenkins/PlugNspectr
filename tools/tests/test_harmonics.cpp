@@ -11,6 +11,7 @@
 
 #include <complex>
 #include <functional>
+#include <memory>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -47,7 +48,7 @@ Run runTone (double sr, double requestedHz, double levelDb, int frames,
     std::vector<float> pre (4800), post (4800);
     Run out;
     out.post.resize ((size_t) N);
-    const long total = (long) N * (frames + 1);
+    const long total = (long) N * (frames + P::kHarmWarmup);
     for (long done = 0; done < total; )
     {
         const int n = (int) std::min<long> (4800, total - done);
@@ -93,9 +94,76 @@ TEST_CASE ("Harmonics: tone snaps to an odd bin of the measurement FFT")
             const double k = s * n / sr;
             CHECK (std::abs (k - std::round (k)) < 1.0e-9);
             CHECK (((long) std::lround (k) & 1) == 1);
-            CHECK (std::abs (s - f) <= sr / n);
+            CHECK (std::abs (s - f) <= 2.0 * sr / n);         // one bin, two at the band edges
+            // Pre clamps its tone to 20 Hz..20 kHz: the snapped tone must be
+            // one it will play, or the coherent average cancels it.
+            CHECK (s >= 20.0);
+            CHECK (s <= 20000.0);
         }
     }
+}
+
+TEST_CASE ("Harmonics: a sample-rate change re-snaps the tone and says so")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (44100.0, 512);
+    const double at441 = proc->setHarmonicsTone (1000.0, -6.0, true);
+    const auto rev = proc->harmonicsToneRevision();
+
+    proc->prepareToPlay (48000.0, 512);
+    const double at48 = proc->harmonicsToneHz (1000.0);
+    CHECK (at48 != at441);                                   // the 44.1k bin is off-grid at 48k
+    CHECK (proc->harmonicsToneRevision() != rev);            // the editor resends the tone
+    P::HarmResult r;
+    proc->getHarmonics (r);
+    CHECK (r.toneHz == at48);
+    const double k = at48 * r.fftSize / 48000.0;
+    CHECK (std::abs (k - std::round (k)) < 1.0e-9);
+}
+
+TEST_CASE ("Harmonics: a missed Pre block keeps the Pre frames in phase")
+{
+    // Pre's samples for a stretch never arrive (IPC miss); time goes on. The
+    // frames the gap touches are dropped and the rest still average the tone
+    // coherently, so H1 reads its true level.
+    constexpr double sr = 48000.0;
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (sr, 4800);
+    const double hz = proc->setHarmonicsTone (1000.0, -6.0, true);
+    const int    N  = an::harmonicsFftSize (sr, 1000.0);
+    const float  amp = (float) std::pow (10.0, -6.0 / 20.0);
+    double phase = 0.0;
+    std::vector<float> x (4800);
+    auto play = [&] (int n, bool deliver)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            phase += 2.0 * kPi * hz / sr;
+            if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+            x[(size_t) i] = amp * (float) std::sin (phase);
+        }
+        if (deliver) proc->injectHarmonicsBlock (x.data(), x.data(), n);
+        else
+        {
+            proc->injectHarmonicsBlock (nullptr, x.data(), n);
+            proc->injectHarmonicsPreGap (n);
+        }
+    };
+    long done = 0;
+    const long total = (long) N * 12;
+    for (int b = 0; done < total; ++b)
+    {
+        const int n = (int) std::min<long> (1000 + 37 * (b % 7), total - done);   // odd sizes
+        play (n, b != 3 && b != 70);                         // two blocks lost
+        done += n;
+    }
+    P::HarmResult r;
+    proc->getHarmonics (r);
+    REQUIRE (r.preFrames > 0);
+    CHECK (r.preFrames < r.frames);                          // gap frames were dropped
+    INFO ("Pre H1 " << db (r.pre.amp[0]) << " dB");
+    CHECK (std::abs (db (r.pre.amp[0]) - db (amp)) < 0.05);
+    CHECK (r.pre.floorDb < -140.0);
 }
 
 TEST_CASE ("Harmonics: 7-term Blackman-Harris leaks below -160 dB")

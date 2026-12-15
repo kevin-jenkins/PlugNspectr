@@ -232,14 +232,23 @@ namespace pns::analysis
     }
     inline int harmonicsMaxFftSize (double sampleRate) { return 2 * harmonicsFftSize (sampleRate); }
 
-    // Nearest odd-bin frequency to `hz` for an n-point frame at `sampleRate`.
-    inline double coherentToneHz (double hz, double sampleRate, int n)
+    // Nearest odd-bin frequency to `hz` for an n-point frame at `sampleRate`,
+    // kept inside [loHz, hiHz]: Pre clamps its tone to 20 Hz..20 kHz, and a
+    // tone it plays off the snapped bin no longer repeats once per frame, so
+    // the coherent average would cancel it.
+    inline double coherentToneHz (double hz, double sampleRate, int n,
+                                  double loHz = 20.0, double hiHz = 20000.0)
     {
         if (sampleRate <= 0.0 || n <= 0) return hz;
         const double binW = sampleRate / n;
         long k = std::lround (hz / binW);
         if ((k & 1) == 0) k += (hz / binW >= (double) k) ? 1 : -1;
-        k = std::max (1L, std::min (k, (long) (n / 2 - 1)));   // n/2 - 1 is odd
+        long kLo = std::max (1L, (long) std::ceil (loHz / binW - 1.0e-9));
+        long kHi = std::min ((long) (n / 2 - 1), (long) std::floor (hiHz / binW + 1.0e-9));
+        if ((kLo & 1) == 0) ++kLo;                                 // lowest odd bin >= loHz
+        if ((kHi & 1) == 0) --kHi;                                 // highest odd bin <= hiHz
+        if (kLo <= kHi) k = std::max (kLo, std::min (k, kHi));
+        else            k = std::max (1L, std::min (k, (long) (n / 2 - 1)));   // n/2 - 1 is odd
         return (double) k * binW;
     }
 

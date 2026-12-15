@@ -168,3 +168,58 @@ TEST_CASE ("EQ resolution: a 16 kHz air shelf reads correctly up to 20 kHz")
     CHECK (err < 0.1);
     CHECK (cohMin > 0.99f);
 }
+
+TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
+{
+    // processBlock (here injectProgramBlock) only gathers samples and hands
+    // finished frames to the EQ worker. The result matches the inline seam,
+    // and no audio callback pays for a 64k frame's FFTs.
+    constexpr int blk = 128;
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, blk);
+    proc->setTestPreActive (true);
+    proc->setEqFftSize (65536);
+    proc->setLinearMeasuring (true);
+    proc->setStereoMeasuring (true);
+    proc->resetMeasurement();
+    proc->resetStereoMeasurement();
+
+    juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+    juce::Random rng (11);
+    double worstMs = 0.0;
+    const int blocks = 6 * 65536 / blk;
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blk; ++i)
+            {
+                const float x = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
+                pre.setSample (ch, i, x);
+                post.setSample (ch, i, 0.5f * x);
+            }
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        proc->injectProgramBlock (pre, post);
+        const auto t1 = juce::Time::getHighResolutionTicks();
+        worstMs = std::max (worstMs, 1000.0 * juce::Time::highResolutionTicksToSeconds (t1 - t0));
+        // Give the worker time for each frame, as real time would (a 64k
+        // frame lands every 0.68 s), so none is dropped here.
+        if ((b + 1) % (32768 / blk) == 0) REQUIRE (proc->waitForEqWorkerForTest (5000));
+    }
+    REQUIRE (proc->waitForEqWorkerForTest (5000));
+
+    P::MeasResult m;
+    proc->getMeasurement (m);
+    REQUIRE (m.frames > 0);
+    const int k = pnst::binAt (1000.0, m.fftSize);
+    CHECK (std::abs (m.magDb[(size_t) k] - (-6.02f)) < 0.2f);
+
+    P::StereoMeasResult s;
+    proc->getStereoMeasurement (s, false);
+    REQUIRE (s.frames > 0);
+    CHECK (std::abs (s.magDb[0][(size_t) k] - (-6.02f)) < 0.3f);
+
+    // A 128-sample callback at 48 kHz has 2.67 ms; the inline FFTs took
+    // 4 ms (mono) and 9 ms (two-curve) at 64k on the development machine.
+    INFO ("worst callback " << worstMs << " ms");
+    CHECK (worstMs < 2.0);
+}
