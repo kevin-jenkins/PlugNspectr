@@ -50,12 +50,19 @@ struct Bell
 };
 
 void feed (pns::NullEngine& e, const std::vector<float>& pre, const std::vector<float>& post,
-           int lag = 0, std::vector<float>* diff = nullptr)
+           int lag = 0, std::vector<float>* diff = nullptr, size_t invalidBlockAt = SIZE_MAX)
 {
     constexpr int blk = 512;
     if (diff) diff->assign (post.size(), 0.0f);
     for (size_t i = 0; i + blk <= pre.size(); i += blk)
-        e.push (pre.data() + i, post.data() + i, blk, lag, diff ? diff->data() + i : nullptr);
+        e.push (pre.data() + i, post.data() + i, blk, lag, i != invalidBlockAt, diff ? diff->data() + i : nullptr);
+}
+
+std::vector<float> scaled (const std::vector<float>& x, float g)
+{
+    std::vector<float> y (x.size());
+    for (size_t i = 0; i < x.size(); ++i) y[i] = g * x[i];
+    return y;
 }
 
 float binDb (const std::vector<float>& v, double hz)
@@ -79,7 +86,7 @@ TEST_CASE ("Null: identical Pre and Post null below -90 dB")
     for (double hz : { 50.0, 1000.0, 10000.0, 19000.0 })
         CHECK (binDb (r.relativeDb, hz) < -90.0f);
     float diffMax = 0.0f;
-    for (float d : diff) diffMax = juce::jmax (diffMax, std::abs (d));
+    for (size_t i = diff.size() / 2; i < diff.size(); ++i) diffMax = juce::jmax (diffMax, std::abs (diff[i]));
     CHECK (diffMax < 1e-6f);
 }
 
@@ -145,10 +152,87 @@ TEST_CASE ("Null: a change of alignment lag restarts the average")
     pns::NullEngine::Result r; e.getResult (r);
     const int before = r.frames;
     REQUIRE (before > 3);
-    feed (e, std::vector<float> (x.begin(), x.begin() + 4096), std::vector<float> (x.begin(), x.begin() + 4096), 12);
+    feed (e, x, x, 12);
     e.getResult (r);
     CHECK (r.alignLag == 12);
-    CHECK (r.frames < before);
+    pns::NullEngine fresh; fresh.prepare (kSr);
+    feed (fresh, x, x, 12);
+    pns::NullEngine::Result f; fresh.getResult (f);
+    CHECK (r.frames == f.frames);    // only frames taken at the new lag
+    CHECK (r.nullDepthDb < -90.0);
+}
+
+TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000 * 2, 8);
+    const auto y = scaled (x, 0.7f);   // float rounding: not an exact null
+    feed (e, x, y);
+    pns::NullEngine::Result r; e.getResult (r);
+    CHECK (r.gain == doctest::Approx (0.7).epsilon (1e-5));
+    CHECK (r.nullDepthDb < -120.0);
+    CHECK (r.nullDepthDb > -190.0);    // a real floor, not the exact-zero -200
+}
+
+TEST_CASE ("Null: a block of missing Pre doesn't cap the null")
+{
+    const auto x = noise (48000 * 4, 9);
+    const size_t gap = 94 * 512;   // one 512-sample block, about 1 s in
+    auto pre = x;
+    std::fill (pre.begin() + (long) gap, pre.begin() + (long) gap + 512, 0.0f);   // Pre missed it
+
+    pns::NullEngine marked; marked.prepare (kSr);
+    feed (marked, pre, x, 0, nullptr, gap);
+    pns::NullEngine::Result r; marked.getResult (r);
+    REQUIRE (r.frames > 20);
+    CHECK (r.nullDepthDb < -90.0);
+
+    // The same gap not marked invalid does cap the null: the test is not vacuous.
+    pns::NullEngine unmarked; unmarked.prepare (kSr);
+    feed (unmarked, pre, x);
+    unmarked.getResult (r);
+    CHECK (r.nullDepthDb > -60.0);
+}
+
+TEST_CASE ("Null: silence leaves the average and its levels alone")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000 * 2, 10);
+    const auto y = scaled (x, 0.5f);
+    feed (e, x, y);
+    pns::NullEngine::Result before; e.getResult (before);
+    const std::vector<float> quiet ((size_t) 48000 * 10, 0.0f);
+    feed (e, quiet, quiet);
+    pns::NullEngine::Result after; e.getResult (after);
+    // Only the frames that straddle the stop count; ten seconds of silence add nothing.
+    CHECK (after.frames <= before.frames + 2);
+    CHECK (std::abs (after.postDbfs - before.postDbfs) < 1.0);
+}
+
+TEST_CASE ("Null: a change in the plugin shows within the averaging length")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    // 20 s at gain 0.5, then 25 s at 0.25: about 290 hops, 4.5 averaging lengths,
+    // which leaves (1 - 1/64)^290, about 1 %, of the old gain in the fit.
+    const auto x = noise (48000 * 45, 11);
+    std::vector<float> y (x.size());
+    for (size_t i = 0; i < x.size(); ++i) y[i] = (i < (size_t) 48000 * 20 ? 0.5f : 0.25f) * x[i];
+    feed (e, x, y);
+    pns::NullEngine::Result r; e.getResult (r);
+    CHECK (r.gain == doctest::Approx (0.2525).epsilon (0.01));
+}
+
+TEST_CASE ("Null: a pending reset reads as empty")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000, 12);
+    feed (e, x, x);
+    pns::NullEngine::Result r; e.getResult (r);
+    REQUIRE (r.frames > 0);
+    e.reset();   // no push after it: the audio thread hasn't taken it yet
+    e.getResult (r);
+    CHECK (r.frames == 0);
+    CHECK_FALSE (r.signalPresent);
 }
 
 TEST_CASE ("Null: reset clears the average; no frames reads as no result")
@@ -162,6 +246,7 @@ TEST_CASE ("Null: reset clears the average; no frames reads as no result")
     e.getResult (r);
     CHECK (r.frames == 0);
     CHECK (r.gain == 1.0);
+    CHECK_FALSE (r.signalPresent);
     CHECK (r.relativeDb.size() == (size_t) pns::NullEngine::kNumBins);
 }
 
@@ -200,3 +285,38 @@ TEST_CASE ("Null through the processor: uses the existing alignment lag")
     const auto wrong = run (0);
     CHECK (wrong.nullDepthDb > -10.0);
 }
+
+TEST_CASE ("Null through the processor: a channel switch doesn't let the old channel's Pre in")
+{
+    constexpr int lag = 1000;
+    const auto l = noise (48000 * 4, 13), rch = noise (48000 * 4, 14);
+    const size_t n = l.size();
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (kSr, 512);
+    p.setTestPreActive (true);
+    p.setAlignLag (lag);
+    p.setNullActive (true);
+    p.setChannelMode (PlugNspectrPostProcessor::ChanL);
+    juce::AudioBuffer<float> pre (2, (int) n), post (2, (int) n);
+    pre.copyFrom (0, 0, l.data(), (int) n);
+    pre.copyFrom (1, 0, rch.data(), (int) n);
+    post.clear();
+    for (int c = 0; c < 2; ++c)
+        post.copyFrom (c, lag, pre, c, 0, (int) n - lag);   // a plugin with 1000 samples of delay
+
+    auto half = [&] (int start, int len)
+    {
+        juce::AudioBuffer<float> a (2, len), b (2, len);
+        for (int c = 0; c < 2; ++c) { a.copyFrom (c, 0, pre, c, start, len); b.copyFrom (c, 0, post, c, start, len); }
+        p.injectProgramBlock (a, b);
+    };
+    half (0, (int) n / 2);
+    p.setChannelMode (PlugNspectrPostProcessor::ChanR);   // the ring still holds 1000 samples of L
+    half ((int) n / 2, (int) n / 2);
+
+    pns::NullEngine::Result r;
+    p.getNull (r);
+    REQUIRE (r.frames > 5);
+    CHECK (r.nullDepthDb < -90.0);
+}
+

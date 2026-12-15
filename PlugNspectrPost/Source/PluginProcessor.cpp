@@ -1141,6 +1141,14 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     // Written every block, Pre or not, so the ring stays on Post's clock.
     const int alignLag = m_alignLag.load();
     {
+        // Track which ring samples are not real, current Pre, for the null.
+        if (mode != m_nullMode)
+        {
+            m_alignStaleUntil = (int64_t) m_alignWrite - 1;   // everything already in the ring
+            m_nullMode = mode;
+        }
+        if (preSmp < numSmp)
+            m_alignStaleUntil = (int64_t) (m_alignWrite + (uint64_t) numSmp) - 1;
         constexpr int mask = kAlignRingLen - 1;
         for (int i = 0; i < numSmp; ++i)
             m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i) & mask)] = (i < preSmp) ? m_anaPre[(size_t) i] : 0.0f;
@@ -1162,6 +1170,26 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         m_alignWrite += (uint64_t) numSmp;
     }
 
+    // ── Null: Post minus aligned, gain-matched Pre ───────────────────────
+    // Every block while active, Pre or not, so the engine stays on Post's
+    // clock; a block whose aligned Pre isn't all real, current Pre is pushed
+    // as invalid and keeps its frames out of the average.
+    {
+        const bool active = m_nullActive.load();
+        if (active && ! m_nullWasActive) m_null.reset();
+        m_nullWasActive = active;
+        if (active)
+        {
+            const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
+            m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
+                         firstAligned > m_alignStaleUntil, m_anaNull.data());
+        }
+        else
+        {
+            std::fill_n (m_anaNull.begin(), numSmp, 0.0f);
+        }
+    }
+
     if (preReady)
     {
         pushSamplesToAccum (m_anaPre.data(), preSmp,
@@ -1174,10 +1202,6 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         // Only while the noise stimulus is armed, so pausing Measure holds the
         // last curve instead of drifting onto program material.
         const int measN = juce::jmin (preSmp, numSmp);
-
-        // ── Null: Post minus aligned, gain-matched Pre ───────────────────
-        if (m_nullActive.load() && measN > 0)
-            m_null.push (m_anaPreAligned.data(), m_anaPost.data(), measN, alignLag, m_anaNull.data());
         if (m_linearMeasuring.load())
         {
             juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
