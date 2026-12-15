@@ -218,8 +218,12 @@ TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
     REQUIRE (s.frames > 0);
     CHECK (std::abs (s.magDb[0][(size_t) k] - (-6.02f)) < 0.3f);
 
-    // A 128-sample callback at 48 kHz has 2.67 ms; the inline FFTs took
-    // 4 ms (mono) and 9 ms (two-curve) at 64k on the development machine.
-    INFO ("worst callback " << worstMs << " ms");
-    CHECK (worstMs < 2.0);
+    // Every frame was processed on the worker, none on the calling (audio)
+    // thread. Timing is only reported: wall-clock limits fail on a loaded
+    // machine. A 128-sample callback at 48 kHz has 2.67 ms; inline FFTs took
+    // 9 ms (16.6 ms on this path) at 64k on the development machine, the
+    // worker version about 0.5 ms.
+    CHECK (proc->eqFramesOnWorkerForTest() > 0);
+    CHECK (proc->eqFramesElsewhereForTest() == 0);
+    MESSAGE ("worst callback " << worstMs << " ms");
 }
