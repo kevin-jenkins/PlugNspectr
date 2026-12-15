@@ -7,12 +7,12 @@ on:
     inputs:
       juce_ref:
         description: "JUCE git tag/branch to build against"
-        default: "8.0.4"
+        default: "8.0.12"
         required: false
 
 jobs:
   build:
-    runs-on: macos-14        # Apple Silicon runner
+    runs-on: macos-15        # Apple Silicon runner (macos-14 images are retired)
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: juce-framework/JUCE
-          ref: ${{ github.event.inputs.juce_ref || '8.0.4' }}
+          ref: ${{ github.event.inputs.juce_ref || '8.0.12' }}
           path: JUCE
 
       - name: Configure (universal arm64 + x86_64)
@@ -36,6 +36,19 @@ jobs:
             BIN="build/PlugNspectr${p}_artefacts/Release/VST3/PlugNspectr${p}.vst3/Contents/MacOS/PlugNspectr${p}"
             echo "== PlugNspectr${p} =="; lipo -info "$BIN"
           done
+
+      - name: Check VST3 class IDs match the released ones
+        # Same guard as packaging/make-release.ps1: a different class ID makes
+        # hosts treat the plugin as new, and saved projects lose their instances.
+        run: |
+          check() {
+            INFO="build/PlugNspectr$1_artefacts/Release/VST3/PlugNspectr$1.vst3/Contents/Resources/moduleinfo.json"
+            CID=$(grep -o '"CID": *"[0-9A-F]*"' "$INFO" | head -1 | grep -o '[0-9A-F]\{32\}')
+            echo "PlugNspectr$1 CID $CID (expected $2)"
+            [ "$CID" = "$2" ] || { echo "::error::PlugNspectr$1 class ID $CID is not the released $2"; return 1; }
+          }
+          check Pre  565354424E5350706C75676E73706563
+          check Post 565354424E5351706C75676E73706563
 
       - name: Install pluginval
         run: |
