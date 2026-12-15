@@ -22,17 +22,16 @@ void HarmonicsView::setToneActive (bool active)
 {
     if (active)
     {
-        // Reactivating — clear freeze and start fresh
+        // Reactivating — clear freeze and start fresh (the processor restarts
+        // its average when the tone starts).
         m_toneActive      = true;
         m_harmonicsPaused = false;
-        m_harmPre .fill (0.0f);
-        m_harmPost.fill (0.0f);
-        m_thdPre  = 0.0f;
-        m_thdPost = 0.0f;
+        m_res             = {};
+        m_lastGen         = 0xffffffffu;
     }
     else
     {
-        // Deactivating — freeze the last captured frame
+        // Deactivating — freeze the last measurement
         m_toneActive      = false;
         m_harmonicsPaused = true;
     }
@@ -52,56 +51,16 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
 }
 
 //──────────────────────────────────────────────────────────────────────────────
-
-//──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::update()
 {
-    if (m_harmonicsPaused) return;
+    if (m_harmonicsPaused || ! m_toneActive) return;
 
-    m_proc.getSpectra (m_specPre, m_specPost);
-
-    const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) return;
-
-    const float binW     = (float) (sr / PlugNspectrPostProcessor::kFftSize);
-    const float fund     = (float) m_toneFreq;
-    constexpr float kDecay  = 0.9f;
-    constexpr float kAttack = 1.0f - kDecay;
-
-    for (int h = 0; h < kNumH; ++h)  // h=0 → H1, h=1 → H2, …
-    {
-        const float targetFreq   = fund * (float) (h + 1);
-        const int   targetBin    = juce::roundToInt (targetFreq / binW);
-        // Peak search, ±3 bins at most but kept under half the harmonic
-        // spacing so a harmonic's window never reaches the fundamental's
-        // main lobe (a fixed ±3 did at low tones / high sample rates — at
-        // 96 kHz H2's window held the fundamental's own bin).
-        const int   searchRadius = juce::jlimit (0, 3, (int) (fund / binW / 2.0f) - 1);
-        const int   lo = juce::jmax (1, targetBin - searchRadius);
-        const int   hi = juce::jmin (PlugNspectrPostProcessor::kNumSpecBins - 1,
-                                     targetBin + searchRadius);
-
-        float peakPre = 0.0f, peakPost = 0.0f;
-        for (int k = lo; k <= hi; ++k)
-        {
-            peakPre  = juce::jmax (peakPre,  m_specPre [k]);
-            peakPost = juce::jmax (peakPost, m_specPost[k]);
-        }
-
-        m_harmPre [h] = m_harmPre [h] * kDecay + peakPre  * kAttack;
-        m_harmPost[h] = m_harmPost[h] * kDecay + peakPost * kAttack;
-    }
-
-    // THD: sqrt(H2²+…+H8²) / H1  (linear amplitudes)
-    auto calcThd = [this] (const std::array<float, kNumH>& harm) -> float {
-        if (harm[0] < 1.0e-9f) return 0.0f;
-        float sumSq = 0.0f;
-        for (int h = 1; h < kNumH; ++h) sumSq += harm[h] * harm[h];
-        return 100.0f * std::sqrt (sumSq) / harm[0];
-    };
-
-    m_thdPre  = calcThd (m_harmPre);
-    m_thdPost = calcThd (m_harmPost);
+    // The FFT (32k points or more, double precision) runs only when the
+    // processor has averaged a new frame — about once every 0.7 s.
+    const uint32_t gen = m_proc.harmonicsGeneration();
+    if (gen == m_lastGen) return;
+    m_lastGen = gen;
+    m_proc.getHarmonics (m_res);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -120,7 +79,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     }
 
     // ── Split area: spectrum left, readouts right ─────────────────────────
-    constexpr int kReadoutW = 160;
+    constexpr int kReadoutW = 176;
     const float W = (float) getWidth(), H = (float) getHeight();
     const auto specArea    = juce::Rectangle<float> (0, 0, W - kReadoutW, H);
     const auto readoutArea = juce::Rectangle<float> (W - kReadoutW, 0, (float) kReadoutW, H);
@@ -128,36 +87,34 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawSpectrumArea (g, specArea);
     drawReadouts     (g, readoutArea);
 
-    // ── "PAUSED" badge in top-left of spectrum area ───────────────────────
-    if (m_harmonicsPaused)
-    {
-        constexpr float kML = 44.0f, kMT = 28.0f;
-        g.setFont (PnsTheme::fontLabel());
-        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.65f));
-        g.drawText ("PAUSED", (int) kML + 4, (int) kMT + 4, 60, 12,
-                    juce::Justification::centredLeft);
-    }
+    // ── Status badge in top-left of spectrum area ─────────────────────────
+    constexpr float kML = 52.0f, kMT = 28.0f;
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary.withAlpha (0.65f));
+    const juce::String badge = m_harmonicsPaused ? juce::String ("PAUSED")
+                             : m_res.frames == 0 ? juce::String ("MEASURING...")
+                             : "AVERAGING " + juce::String (juce::jmin (m_res.frames, PlugNspectrPostProcessor::kHarmAvg))
+                               + "/" + juce::String (PlugNspectrPostProcessor::kHarmAvg);
+    g.drawText (badge, (int) kML + 4, (int) kMT + 4, 140, 12, juce::Justification::centredLeft);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    const double sr = m_proc.getSampleRate();
+    const double sr = m_res.sampleRate > 0.0 ? m_res.sampleRate : m_proc.getSampleRate();
     if (sr <= 0.0) return;
 
-    constexpr float kML = 44.0f, kMR = 8.0f, kMT = 28.0f, kMB = 22.0f;
+    constexpr float kML = 52.0f, kMR = 8.0f, kMT = 28.0f, kMB = 22.0f;
     const float px = area.getX() + kML,  py = area.getY() + kMT;
     const float pw = area.getWidth()  - kML - kMR;
     const float ph = area.getHeight() - kMT - kMB;
     if (pw <= 0 || ph <= 0) return;
 
-    const float fund     = (float) m_toneFreq;
+    const float fund     = (float) (m_res.toneHz > 0.0 ? m_res.toneHz : m_toneFreq);
     const float xMin     = fund * 0.8f;
-    const float xMax     = fund * 8.0f * 1.5f;
+    const float xMax     = juce::jmin (fund * 8.0f * 1.5f, (float) sr * 0.5f);
     const float kLogMin  = std::log10 (xMin);
-    const float kLogMax  = std::log10 (xMax);
-    constexpr float kMinDb = -60.0f, kMaxDb = 0.0f;
-    const float binW     = (float) (sr / PlugNspectrPostProcessor::kFftSize);
+    const float kLogMax  = std::log10 (juce::jmax (xMax, xMin * 1.01f));
 
     auto freqToX = [&] (float f) -> float {
         f = juce::jlimit (xMin, xMax, f);
@@ -167,17 +124,17 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
         db = juce::jlimit (kMinDb, kMaxDb, db);
         return py + ph * (1.0f - (db - kMinDb) / (kMaxDb - kMinDb));
     };
-    auto magToDb = [] (float m) { return 20.0f * std::log10 (juce::jmax (m, 1.0e-6f)); };
+    auto ampToDb = [] (double a) { return (float) (20.0 * std::log10 (juce::jmax (a, 1.0e-15))); };
 
     // Background
     PnsTheme::drawPlotCard (g, { px, py, pw, ph });
 
     // Title
-    PnsTheme::drawPanelTitle (g, area.withHeight (kMT), "WHAT IT ADDS", "harmonic spectrum");
+    PnsTheme::drawPanelTitle (g, area.withHeight (kMT), "WHAT IT ADDS", "harmonic spectrum, dBFS");
 
     // dB grid
     g.setFont (PnsTheme::fontLabel());
-    for (float db : { 0.0f, -10.0f, -20.0f, -30.0f, -40.0f, -50.0f, -60.0f })
+    for (float db = kMaxDb; db >= kMinDb; db -= 20.0f)
     {
         const float y = dbToY (db);
         g.setColour (db == 0.0f ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
@@ -189,17 +146,6 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
     }
 
     // Harmonic marker lines and labels (H1-H8)
-    const juce::Colour kHarmCols[8] = {
-        PnsTheme::kColorPost,
-        PnsTheme::kColorPost.interpolatedWith (PnsTheme::kTextPrimary, 1.0f/6.0f),
-        PnsTheme::kColorPost.interpolatedWith (PnsTheme::kTextPrimary, 2.0f/6.0f),
-        PnsTheme::kColorPost.interpolatedWith (PnsTheme::kTextPrimary, 3.0f/6.0f),
-        PnsTheme::kColorPost.interpolatedWith (PnsTheme::kTextPrimary, 4.0f/6.0f),
-        PnsTheme::kColorPost.interpolatedWith (PnsTheme::kTextPrimary, 5.0f/6.0f),
-        PnsTheme::kTextPrimary,
-        PnsTheme::kTextPrimary,
-    };
-
     for (int h = 0; h < kNumH; ++h)
     {
         const float freq = fund * (float) (h + 1);
@@ -212,46 +158,55 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
         g.drawText ("H" + juce::String (h + 1),
                     juce::roundToInt (x) - 10, juce::roundToInt (py) - (int) kMT + 2,
                     20, 12, juce::Justification::centred);
-        (void) kHarmCols;
     }
 
-    // PRE spectrum — ghosted lavender at 40%, 1px
+    // Spectra: tens of thousands of bins, so draw the loudest bin per pixel
+    // column (a peak-hold decimation, so no harmonic disappears between pixels).
+    const int  n    = m_res.fftSize;
+    const auto binW = n > 0 ? sr / n : 0.0;
+    auto buildPath = [&] (const std::vector<float>& spec) -> juce::Path
     {
         juce::Path p;
+        if (n == 0 || spec.size() < (size_t) (n / 2 + 1)) return p;
+        const int cols = juce::jmax (1, (int) pw);
         bool started = false;
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+        for (int c = 0; c < cols; ++c)
         {
-            const float f = (float) k * binW;
-            if (f < xMin) continue;
-            if (f > xMax) break;
-            const float x = freqToX (f);
-            const float y = dbToY (juce::jlimit (kMinDb, kMaxDb, magToDb (m_specPre[k])));
-            if (!started) { p.startNewSubPath (x, y); started = true; }
-            else          { p.lineTo (x, y); }
+            const double f0 = std::pow (10.0, kLogMin + (kLogMax - kLogMin) * (double) c / cols);
+            const double f1 = std::pow (10.0, kLogMin + (kLogMax - kLogMin) * (double) (c + 1) / cols);
+            const int k0 = juce::jlimit (1, n / 2, (int) std::floor (f0 / binW));
+            const int k1 = juce::jlimit (k0, n / 2, (int) std::ceil (f1 / binW));
+            float pk = -1000.0f;
+            for (int k = k0; k <= k1; ++k) pk = juce::jmax (pk, spec[(size_t) k]);
+            const float x = px + (float) c, y = dbToY (pk);
+            if (! started) { p.startNewSubPath (x, y); started = true; }
+            else             p.lineTo (x, y);
         }
-        if (started)
-        {
-            g.setColour (PnsTheme::kColorPre.withAlpha (0.40f));
-            g.strokePath (p, juce::PathStrokeType (1.0f));
-        }
+        return p;
+    };
+
+    // PRE spectrum — ghosted at 40%, 1px
+    if (m_res.preFrames > 0)
+    {
+        g.setColour (PnsTheme::kColorPre.withAlpha (0.40f));
+        g.strokePath (buildPath (m_res.specPreDb), juce::PathStrokeType (1.0f));
     }
 
     // POST spectrum — teal with glow
+    if (m_res.frames > 0)
+        PnsTheme::drawGlowLine (g, buildPath (m_res.specPostDb), PnsTheme::kColorPost, 1.5f);
+
+    // Noise floor (Post) — dashed, labelled at the right
+    if (m_res.frames > 0)
     {
-        juce::Path p;
-        bool started = false;
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-        {
-            const float f = (float) k * binW;
-            if (f < xMin) continue;
-            if (f > xMax) break;
-            const float x = freqToX (f);
-            const float y = dbToY (juce::jlimit (kMinDb, kMaxDb, magToDb (m_specPost[k])));
-            if (!started) { p.startNewSubPath (x, y); started = true; }
-            else          { p.lineTo (x, y); }
-        }
-        if (started)
-            PnsTheme::drawGlowLine (g, p, PnsTheme::kColorPost, 1.5f);
+        const float fy = dbToY ((float) m_res.post.floorDb);
+        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.6f));
+        const float dash[] = { 4.0f, 4.0f };
+        g.drawDashedLine ({ px, fy, px + pw, fy }, dash, 2, 1.0f);
+        g.setFont (PnsTheme::fontLabel());
+        g.drawText ("floor " + juce::String (juce::roundToInt (m_res.post.floorDb)) + " dB",
+                    juce::roundToInt (px + pw) - 90, juce::roundToInt (fy) - 13, 86, 12,
+                    juce::Justification::centredRight);
     }
 
     // Harmonic peak dots on POST (H2-H8): cyan→pink gradient with glow + hover tooltip
@@ -260,11 +215,10 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
     for (int h = 1; h < kNumH; ++h)   // H2-H8
     {
         const float freq  = fund * (float) (h + 1);
-        if (freq < xMin || freq > xMax) continue;
+        if (freq < xMin || freq > xMax || m_res.post.amp[h] <= 0.0) continue;
         const float x     = freqToX (freq);
-        const float db    = magToDb (m_harmPost[h]);
-        if (db < kMinDb + 1.0f) continue;
-        const float y     = dbToY (juce::jlimit (kMinDb, kMaxDb, db));
+        const float db    = ampToDb (m_res.post.amp[h]);
+        const float y     = dbToY (db);
         const float t     = (float) (h - 1) / (float) (kNumH - 2);  // 0=H2, 1=H8
         const juce::Colour col = PnsTheme::kColorHarmLow.interpolatedWith (PnsTheme::kColorHarmHigh, t);
 
@@ -286,18 +240,18 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
     if (m_hoveredHarmonic >= 1)
     {
         const float freq = fund * (float) (m_hoveredHarmonic + 1);
-        const float db   = magToDb (m_harmPost[m_hoveredHarmonic]);
+        const float db   = ampToDb (m_res.post.amp[m_hoveredHarmonic]);
         const juce::String tip = "H" + juce::String (m_hoveredHarmonic + 1)
                                + ": " + juce::String (db, 1) + " dB";
         const float tx = freqToX (freq);
-        const float ty = dbToY (juce::jlimit (kMinDb, kMaxDb, db)) - 18.0f;
+        const float ty = dbToY (db) - 18.0f;
         g.setColour (PnsTheme::kBgWidget);
-        g.fillRoundedRectangle (tx - 2.0f, ty - 2.0f, 70.0f, 15.0f, 3.0f);
+        g.fillRoundedRectangle (tx - 2.0f, ty - 2.0f, 76.0f, 15.0f, 3.0f);
         g.setColour (PnsTheme::kBorderSubtle);
-        g.drawRoundedRectangle (tx - 2.0f, ty - 2.0f, 70.0f, 15.0f, 3.0f, 1.0f);
+        g.drawRoundedRectangle (tx - 2.0f, ty - 2.0f, 76.0f, 15.0f, 3.0f, 1.0f);
         g.setFont (PnsTheme::fontLabel());
         g.setColour (PnsTheme::kTextPrimary);
-        g.drawText (tip, (int) tx - 2, (int) ty - 2, 70, 15, juce::Justification::centred);
+        g.drawText (tip, (int) tx - 2, (int) ty - 2, 76, 15, juce::Justification::centred);
     }
 
     g.setColour (PnsTheme::kBorderSubtle);
@@ -305,12 +259,22 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
 }
 
 //──────────────────────────────────────────────────────────────────────────────
+// THD as a percentage while it is readable that way, in dB once it is tiny.
+static juce::String fmtThd (double pct, bool valid)
+{
+    if (! valid) return "---";
+    if (pct >= 0.001) return juce::String (pct, pct < 0.1 ? 4 : 2) + " %";
+    return juce::String (juce::roundToInt (20.0 * std::log10 (juce::jmax (pct / 100.0, 1.0e-15)))) + " dB";
+}
+
 void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    auto magToDb = [] (float m) { return 20.0f * std::log10 (juce::jmax (m, 1.0e-6f)); };
-    auto harmDbStr = [&] (const std::array<float, kNumH>& harm, int h) -> juce::String {
-        const float db = magToDb (harm[h]);
-        return (db < -59.0f) ? "---" : juce::String (juce::roundToInt (db));
+    // A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
+    auto harmDbStr = [] (const pns::analysis::Harmonics& h, int k, int frames) -> juce::String {
+        if (frames == 0)      return "---";
+        if (! h.inBand[k])    return "n/a";
+        if (h.amp[k] <= 0.0)  return "<fl";
+        return juce::String (juce::roundToInt (20.0 * std::log10 (h.amp[k])));
     };
 
     const int lx = (int) area.getX() + PnsTheme::kPaddingSmall;
@@ -318,9 +282,9 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     int y = (int) area.getY() + PnsTheme::kPaddingLarge + 16;
     constexpr int rowH = 15;
 
-    // Frosted panel — covers all readout content (176px: THD+Harmonics rows)
+    // Frosted panel — covers all readout content (THD, harmonics, floor rows)
     {
-        constexpr int kPanelH = 182;   // measured span + padding
+        constexpr int kPanelH = 226;   // measured span + padding
         PnsTheme::drawFrostedPanel (g, juce::Rectangle<float> (
             (float) lx, (float) (y - PnsTheme::kPaddingSmall),
             (float) (rx - lx), (float) kPanelH));
@@ -332,14 +296,11 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     g.drawText ("DISTORTION (THD)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
     y += 14;
 
-    auto thdStr = [] (float v) -> juce::String {
-        return juce::String (v, 2) + " %";
-    };
-
     g.drawText ("Pre",  lx, y, 30, 12, juce::Justification::centredLeft);
     g.setFont (PnsTheme::fontReadout());
     g.setColour (PnsTheme::kTextPrimary);
-    g.drawText (thdStr (m_thdPre), lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
+    g.drawText (fmtThd (m_res.pre.thdPct, m_res.preFrames > 0), lx + 28, y - 1, rx - lx - 28, 14,
+                juce::Justification::centredRight);
     y += rowH;
 
     g.setFont (PnsTheme::fontLabel());
@@ -347,7 +308,8 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     g.drawText ("Post", lx, y, 30, 12, juce::Justification::centredLeft);
     g.setFont (PnsTheme::fontReadout());
     g.setColour (PnsTheme::kColorPost);
-    g.drawText (thdStr (m_thdPost), lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
+    g.drawText (fmtThd (m_res.post.thdPct, m_res.frames > 0), lx + 28, y - 1, rx - lx - 28, 14,
+                juce::Justification::centredRight);
     y += rowH + 4;
 
     // Divider
@@ -355,47 +317,58 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     g.drawHorizontalLine (y, (float) lx, (float) rx);
     y += 6;
 
-    // ── HARMONICS (dB) ────────────────────────────────────────────────────
+    // ── HARMONICS (dBFS) ──────────────────────────────────────────────────
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("EACH HARMONIC (dB)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
+    g.drawText ("EACH HARMONIC (dBFS)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
     y += 14;
 
-    for (int h = 1; h < kNumH; ++h)   // H2-H8
+    auto row = [&] (const juce::String& label, const juce::String& pre, const juce::String& post)
     {
         g.setFont (PnsTheme::fontLabel());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("H" + juce::String (h + 1) + ":", lx, y, 20, 12, juce::Justification::centredLeft);
-
-        // PRE value
+        g.drawText (label, lx, y, 34, 12, juce::Justification::centredLeft);
         g.setColour (PnsTheme::kColorPreAvg);
-        g.drawText (harmDbStr (m_harmPre, h),  lx + 22, y, 30, 12, juce::Justification::centredLeft);
-
-        // Separator
+        g.drawText (pre,  lx + 36, y, 34, 12, juce::Justification::centredLeft);
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("/", lx + 54, y, 8, 12, juce::Justification::centred);
-
-        // POST value
+        g.drawText ("/",  lx + 70, y, 8, 12, juce::Justification::centred);
         g.setColour (PnsTheme::kColorPost);
-        g.drawText (harmDbStr (m_harmPost, h), lx + 64, y, 30, 12, juce::Justification::centredLeft);
-
+        g.drawText (post, lx + 80, y, 34, 12, juce::Justification::centredLeft);
         y += rowH;
-    }
+    };
+
+    for (int h = 1; h < kNumH; ++h)   // H2-H8
+        row ("H" + juce::String (h + 1) + ":",
+             harmDbStr (m_res.pre, h, m_res.preFrames), harmDbStr (m_res.post, h, m_res.frames));
+
+    // Divider
+    y += 2;
+    g.setColour (PnsTheme::kBorderSubtle);
+    g.drawHorizontalLine (y, (float) lx, (float) rx);
+    y += 6;
+
+    // ── Noise floor: the deepest level the harmonics above can be read to ──
+    auto floorStr = [] (double db, int frames) {
+        return frames > 0 ? juce::String (juce::roundToInt (db)) : juce::String ("---");
+    };
+    row ("Floor:", floorStr (m_res.pre.floorDb, m_res.preFrames), floorStr (m_res.post.floorDb, m_res.frames));
 }
 
 PnsTheme::Summary HarmonicsView::summary() const
 {
     if (! m_toneActive && ! m_harmonicsPaused)
         return { "Turn on Test Tone  -  Pre plays a pure tone through your plugin." };
+    if (m_res.frames == 0)
+        return { "Measuring...  the first reading takes about a second." };
 
-    const float added = m_thdPost - m_thdPre;
-    const juce::String hero = PnsTheme::fmtPct (m_thdPost).dropLastCharacters (1);
-    if (m_thdPost < 0.01f || added < 0.005f)
+    const float added = thdPost() - thdPre();
+    const juce::String hero = PnsTheme::fmtPct (thdPost()).dropLastCharacters (1);
+    if (thdPost() < 0.01f || added < 0.005f)
         return { "Clean  -  no measurable harmonics added", false, "Distortion", hero, "%" };
 
     int dom = 1;                                 // loudest of H2..H8 at the output
     for (int h = 2; h < kNumH; ++h)
-        if (m_harmPost[(size_t) h] > m_harmPost[(size_t) dom]) dom = h;
+        if (m_res.post.amp[(size_t) h] > m_res.post.amp[(size_t) dom]) dom = h;
     const int n = dom + 1;
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
