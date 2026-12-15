@@ -78,7 +78,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** grab the latest build from the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. `PlugNspectr-1.2.0-Windows-x64.zip` has both plugins. (Or [build from source](#building-from-source).)
+> **Download:** grab the latest build from the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. `PlugNspectr-1.3.0-Windows-x64.zip` has both plugins. (Or [build from source](#building-from-source).)
 
 1. Unzip and copy **both** plugins to your plugin folder:
 
@@ -102,7 +102,7 @@ Two complementary kinds of analysis:
 
 3. Both plugins will appear under **Biltroy Audio** in your plugin manager.
 
-> **Upgrading?** Replace both plugins at the same time. Pre and Post only connect when they're the same version, so a 1.2.0 Post won't talk to a 1.1.0 Pre.
+> **Upgrading?** Replace both plugins at the same time. Pre and Post only connect when they're the same version, so a 1.3.0 Post won't talk to a 1.2.0 Pre.
 
 > **Both must be on the same track/bus** to communicate (see below). You can install both formats on macOS; use whichever your DAW prefers (AU for Logic, VST3 for Cubase/Reaper, etc.).
 
@@ -577,6 +577,7 @@ A tracked **pre-push hook** runs the suites before every push; enable it once pe
 - **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI (beta; see macOS status above)
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
+- **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
 
 ### Planned
 - IMD (two-tone intermodulation) and THD+N
