@@ -65,14 +65,13 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     // ── Dock — test-tone frequency knob ────────────────────────────────────
     m_toneFreqSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     m_toneFreqSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    m_toneFreqSlider.setRange (100.0, 8000.0, 1.0);
+    m_toneFreqSlider.setRange (20.0, 20000.0, 1.0);   // full audio band
     m_toneFreqSlider.setSkewFactorFromMidPoint (1000.0);
     m_toneFreqSlider.setValue (1000.0, juce::dontSendNotification);
     m_toneFreqSlider.onValueChange = [this]
     {
         m_toneFreq = m_toneFreqSlider.getValue();
-        writeCmdBlock();
-        m_harmView.setToneFreq (m_toneFreq);
+        writeCmdBlock();   // also hands Harmonics the snapped tone
         repaint();   // update the tone readout
     };
     addAndMakeVisible (m_toneFreqSlider);
@@ -149,6 +148,9 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 {
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     audioProcessor.postCommand (pns::PNS_CmdBlock{});
+    // And the Harmonics averager, which would otherwise keep averaging the
+    // silence (or programme) into the held result.
+    audioProcessor.setHarmonicsTone (m_toneFreq, m_toneLevel, false);
     // Drop the stereo gate too — otherwise closing the window while the Stereo
     // tab is showing leaves four FFTs per frame running with nothing reading them.
     audioProcessor.setStereoActive (false);
@@ -162,8 +164,13 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 //──────────────────────────────────────────────────────────────────────────────
 void PlugNspectrPostEditor::writeCmdBlock()
 {
+    // The Harmonics engine snaps the tone to an odd bin of its FFT (a shift of
+    // under 1 Hz) so the tone repeats exactly once per frame; Pre plays that.
+    const double toneHz = audioProcessor.setHarmonicsTone (m_toneFreq, m_toneLevel, m_toneActive);
+    m_harmView.setToneFreq (toneHz);
+
     pns::PNS_CmdBlock c;
-    c.testToneFrequency = m_toneFreq;
+    c.testToneFrequency = toneHz;
     c.testToneLevelDb   = m_toneLevel;
     c.testToneActive    = m_toneActive ? 1u : 0u;
     // Noise stimulus only while the Linear tab is showing AND Measure is on.
@@ -212,6 +219,14 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
 //==============================================================================
 void PlugNspectrPostEditor::timerCallback()
 {
+    // ── The processor re-snapped the test tone (sample-rate change): send
+    //    Pre the new frequency, or it keeps playing one off the frame grid.
+    if (audioProcessor.harmonicsToneRevision() != m_harmToneRev)
+    {
+        m_harmToneRev = audioProcessor.harmonicsToneRevision();
+        writeCmdBlock();
+    }
+
     // ── Transport-stop auto-defeat ──────────────────────────────────────────
     // A measurement stimulus replaces your audio; when the host transport goes
     // from playing to stopped, auto-disarm it so a tone can't keep running.

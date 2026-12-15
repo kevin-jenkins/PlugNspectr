@@ -343,8 +343,9 @@ The two lanes are mathematically linked — both derive from the same measuremen
 Harmonic-distortion analysis using a pure sine test tone. Identifies the character and intensity of even and odd harmonics H2–H8.
 
 - **TONE** (dock) sets the tone frequency; **LEVEL** (dock) sets its level; **Test Tone** arms it.
-- **Pre** spectrum shows the clean fundamental; **Post** shows the plugin's output — any added frequencies are harmonics. Vertical markers sit at H1–H8 with colored diamonds at each peak.
-- **Readouts:** THD Pre %, THD Post %, and individual H2–H8 levels (Pre/Post). Values below −60 dB show as `---`.
+- **Pre** spectrum shows the clean fundamental; **Post** shows the plugin's output — any added frequencies are harmonics. Vertical markers sit at H1–H8 with colored diamonds at each peak. The graph runs from 0 down to −200 dBFS.
+- **Measurement-grade FFT.** Harmonics has its own FFT: 32,768 points at 44.1/48 kHz (65,536 at 88.2/96 kHz, 131,072 at 176.4/192 kHz; doubled for tones below about 35 Hz) with a 7-term Blackman-Harris window. The tone is nudged by under 1 Hz onto the FFT's bin grid, so successive frames line up and are averaged coherently (16 frames, about 11 s at 48 kHz; the badge shows progress). On a clean plugin the floor sits near −190 dBFS.
+- **Readouts:** THD Pre and Post (in %, or in dB once it is below 0.001 %), individual H2–H8 levels in dBFS (Pre/Post), and the noise **Floor**. A harmonic less than 10 dB above the floor shows as `<fl`; one above Nyquist as `n/a`. The floor is also drawn as a dashed line.
 - **Even harmonics** (H2/H4/H6/H8) → warm, tube/tape character; **odd** (H3/H5/H7) → harsher, transistor/digital character. THD Post near 0% = clean; 1–5% = subtle coloration; >10% = significant saturation.
 
 ---
@@ -411,7 +412,7 @@ The right end of the dock holds the test-tone controls:
 
 | Control | Function |
 |---|---|
-| **TONE** | Test-tone frequency (100 Hz – 8000 Hz, default 1000 Hz) |
+| **TONE** | Test-tone frequency (20 Hz – 20 kHz, default 1000 Hz) |
 | **LEVEL** | Test-tone level (dBFS) |
 | **Test Tone** | Arms / disarms the sine test tone (turns amber while active) |
 
@@ -503,7 +504,8 @@ A tracked **pre-push hook** runs the suites before every push; enable it once pe
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
 | Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
-| Measurement FFT | 4096-point (magnitude / phase / group-delay, THD) |
+| Measurement FFT | 4096-point (magnitude / phase / group-delay, THD sweep) |
+| Harmonics FFT | 32,768-point at 48 kHz (bins of 1.5 Hz or finer at any rate), 7-term Blackman-Harris, 16-frame coherent average, double precision |
 | Latency measurement | PHAT cross-correlation of the Pre→Post impulse |
 | Spectrum smoothing | Exponential moving average (0.6 / 0.85 / 0.95) |
 | Target frame rate | 60 fps |
