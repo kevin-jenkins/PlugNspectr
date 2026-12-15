@@ -20,6 +20,11 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 #endif
 {
+    for (int c = 0; c < 4; ++c)
+    {
+        m_mimoAcc[c].assign ((size_t) kMeasFftSize, 0.0f);
+        m_mimoFft[c].assign ((size_t) (2 * kMeasFftSize), 0.0f);
+    }
 }
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
@@ -49,6 +54,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     }
 
     resetMeasurement();
+    resetStereoMeasurement();
     resetDynamics();
     resetEnvelope();
     {   // full wipe on (re)prepare — no ghost carried across a sample-rate change
@@ -58,7 +64,9 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     resetStereo();
     prepareHarmonics (sampleRate);
     m_stPrePos = m_stPostPos = 0;
-    std::fill (m_alignRing.begin(), m_alignRing.end(), 0.0f);
+    std::fill (m_alignRing.begin(),  m_alignRing.end(),  0.0f);
+    std::fill (m_alignRingL.begin(), m_alignRingL.end(), 0.0f);
+    std::fill (m_alignRingR.begin(), m_alignRingR.end(), 0.0f);
     m_alignWrite = 0;
 }
 
@@ -166,15 +174,20 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 
 void PlugNspectrPostProcessor::computeLatency()
 {
+    m_latencySamples = phatLatency (m_SxyRe.data(), m_SxyIm.data());
+}
+
+int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im)
+{
     // PHAT (phase-transform) weighting → unit-magnitude cross-spectrum, whose
     // inverse FFT is a sharp correlation peak at the bulk delay.
     for (int k = 0; k <= kMeasFftSize / 2; ++k)
     {
-        const double mag = std::sqrt (m_SxyRe[k] * m_SxyRe[k] + m_SxyIm[k] * m_SxyIm[k]);
+        const double mag = std::sqrt (re[k] * re[k] + im[k] * im[k]);
         if (mag > 1.0e-12)
         {
-            m_measIfft[k * 2]     = (float) (m_SxyRe[k] / mag);
-            m_measIfft[k * 2 + 1] = (float) (m_SxyIm[k] / mag);
+            m_measIfft[k * 2]     = (float) (re[k] / mag);
+            m_measIfft[k * 2 + 1] = (float) (im[k] / mag);
         }
         else { m_measIfft[k * 2] = 0.0f; m_measIfft[k * 2 + 1] = 0.0f; }
     }
@@ -189,7 +202,7 @@ void PlugNspectrPostProcessor::computeLatency()
         if (v > best) { best = v; peak = n; }
     }
     // Indices past N/2 are negative lags; Post lagging Pre (causal) is positive.
-    m_latencySamples = (peak <= kMeasFftSize / 2) ? peak : peak - kMeasFftSize;
+    return (peak <= kMeasFftSize / 2) ? peak : peak - kMeasFftSize;
 }
 
 void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
@@ -247,6 +260,152 @@ void PlugNspectrPostProcessor::resetMeasurement()
 void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const float* post, int n)
 {
     pushMeasurementSamples (pre, post, n);
+}
+
+//==============================================================================
+// Two-curve (2x2) measurement: average the input / output spectral matrices.
+PlugNspectrPostProcessor::MimoAccum::MimoAccum()
+{
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 2; ++j)
+        {
+            sxx[i][j].assign ((size_t) kMeasBins, {});
+            syx[i][j].assign ((size_t) kMeasBins, {});
+            syy[i][j].assign ((size_t) kMeasBins, {});
+        }
+}
+
+void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, const float* preR,
+                                                             const float* postL, const float* postR, int n)
+{
+    if (preL == nullptr || preR == nullptr || postL == nullptr || postR == nullptr) return;
+    constexpr double kDecay = 0.9;   // as pushMeasurementSamples
+    const float* src[4] = { preL, preR, postL, postR };
+
+    for (int i = 0; i < n; ++i)
+    {
+        for (int c = 0; c < 4; ++c) m_mimoAcc[c][(size_t) m_mimoPos] = src[c][i];
+        if (++m_mimoPos < kMeasFftSize) continue;
+        m_mimoPos = 0;
+
+        for (int c = 0; c < 4; ++c)
+        {
+            std::copy (m_mimoAcc[c].begin(), m_mimoAcc[c].end(), m_mimoFft[c].begin());
+            std::fill (m_mimoFft[c].begin() + kMeasFftSize, m_mimoFft[c].end(), 0.0f);
+            m_measWindow.multiplyWithWindowingTable (m_mimoFft[c].data(), kMeasFftSize);
+            m_measFft.performRealOnlyForwardTransform (m_mimoFft[c].data(), true);
+        }
+
+        juce::ScopedLock sl (m_mimoLock);
+        for (int k = 0; k < kMeasBins; ++k)
+        {
+            using C = std::complex<double>;
+            const C x[2] = { { m_mimoFft[0][(size_t) (2 * k)], m_mimoFft[0][(size_t) (2 * k + 1)] },
+                             { m_mimoFft[1][(size_t) (2 * k)], m_mimoFft[1][(size_t) (2 * k + 1)] } };
+            const C y[2] = { { m_mimoFft[2][(size_t) (2 * k)], m_mimoFft[2][(size_t) (2 * k + 1)] },
+                             { m_mimoFft[3][(size_t) (2 * k)], m_mimoFft[3][(size_t) (2 * k + 1)] } };
+            for (int a = 0; a < 2; ++a)
+                for (int b = 0; b < 2; ++b)
+                {
+                    auto upd = [&] (std::vector<C>& v, C s) { v[(size_t) k] = v[(size_t) k] * kDecay + s * (1.0 - kDecay); };
+                    upd (m_mimo.sxx[a][b], x[a] * std::conj (x[b]));
+                    upd (m_mimo.syx[a][b], y[a] * std::conj (x[b]));
+                    upd (m_mimo.syy[a][b], y[a] * std::conj (y[b]));
+                }
+        }
+        m_mimoFrames = juce::jmin (m_mimoFrames + 1, 1 << 20);
+
+        // Bulk latency from the two direct paths together (PHAT, as computeLatency).
+        // conj: phatLatency takes conj(Pre)·Post, the mono engine's convention.
+        if (m_mimoFrames % 8 == 0)
+        {
+            for (int k = 0; k < kMeasBins; ++k)
+            {
+                const auto s = m_mimo.syx[0][0][(size_t) k] + m_mimo.syx[1][1][(size_t) k];
+                m_mimoLatRe[(size_t) k] = s.real();
+                m_mimoLatIm[(size_t) k] = s.imag();
+            }
+            m_mimoLatency = phatLatency (m_mimoLatRe.data(), m_mimoLatIm.data());
+        }
+    }
+}
+
+void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool midSide) const
+{
+    using C = std::complex<double>;
+    {
+        juce::ScopedLock sl (m_mimoLock);
+        m_mimoSnap         = m_mimo;
+        out.frames         = m_mimoFrames;
+        out.latencySamples = m_mimoLatency;
+    }
+    out.alignSamples = m_alignLag.load();
+    out.sampleRate   = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+
+    for (int k = 0; k < kMeasBins; ++k)
+    {
+        C sxx[2][2], syx[2][2], syy[2][2];
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b)
+            {
+                sxx[a][b] = m_mimoSnap.sxx[a][b][(size_t) k];
+                syx[a][b] = m_mimoSnap.syx[a][b][(size_t) k];
+                syy[a][b] = m_mimoSnap.syy[a][b][(size_t) k];
+            }
+
+        // Mid/Side basis: every spectral matrix becomes T·S·T (T real, symmetric).
+        if (midSide)
+        {
+            auto toMs = [] (C s[2][2])
+            {
+                const C a = s[0][0], b = s[0][1], c = s[1][0], d = s[1][1];
+                s[0][0] = 0.25 * (a + b + c + d);  s[0][1] = 0.25 * (a - b + c - d);
+                s[1][0] = 0.25 * (a + b - c - d);  s[1][1] = 0.25 * (a - b - c + d);
+            };
+            toMs (sxx); toMs (syx); toMs (syy);
+        }
+
+        // H = Syx · Sxx⁻¹ (Sxx is Hermitian, so its determinant is real).
+        const double det = (sxx[0][0] * sxx[1][1] - sxx[0][1] * sxx[1][0]).real();
+        const double scale = sxx[0][0].real() * sxx[1][1].real();
+        C H[2][2] {};
+        const bool ok = scale > 1.0e-30 && det > 1.0e-9 * scale;   // both inputs driven, independently
+        if (ok)
+            for (int i = 0; i < 2; ++i)
+            {
+                H[i][0] = ( syx[i][0] * sxx[1][1] - syx[i][1] * sxx[1][0]) / det;
+                H[i][1] = (-syx[i][0] * sxx[0][1] + syx[i][1] * sxx[0][0]) / det;
+            }
+
+        auto toDb = [] (C h) { return (float) (20.0 * std::log10 (juce::jmax (std::abs (h), 1.0e-9))); };
+        for (int i = 0; i < 2; ++i)
+        {
+            out.magDb[i][(size_t) k] = ok ? toDb (H[i][i]) : -120.0f;
+            out.phase[i][(size_t) k] = ok ? (float) std::arg (H[i][i]) : 0.0f;
+            // Multiple coherence of output i: the share of its power the two
+            // inputs explain, h·Sxx·hᴴ / Syy = Re Σ_j Syx[i][j]·conj(H[i][j]) / Syy.
+            const double yy = syy[i][i].real();
+            const double ex = (syx[i][0] * std::conj (H[i][0]) + syx[i][1] * std::conj (H[i][1])).real();
+            out.coh[i][(size_t) k] = (ok && yy > 1.0e-30) ? (float) juce::jlimit (0.0, 1.0, ex / yy) : 0.0f;
+        }
+        out.xtalkDb[0][(size_t) k] = ok ? toDb (H[1][0]) : -120.0f;
+        out.xtalkDb[1][(size_t) k] = ok ? toDb (H[0][1]) : -120.0f;
+    }
+}
+
+void PlugNspectrPostProcessor::resetStereoMeasurement()
+{
+    juce::ScopedLock sl (m_mimoLock);
+    m_mimo        = MimoAccum {};
+    m_mimoFrames  = 0;
+    m_mimoPos     = 0;
+    m_mimoLatency = 0;
+}
+
+void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
+                                                             const float* postL, const float* postR, int n)
+{
+    pushStereoMeasurementSamples (preL, preR, postL, postR, n);
 }
 
 //==============================================================================
@@ -673,8 +832,10 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         const int mode = m_channelMode.load();
         auto derive = [mode] (float l, float r) -> float
         {
-            return (mode == 1) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
-                               : 0.5f * (l + r);    // L+R  — both channels combined (L+R)/2 [default]
+            return (mode == ChanSide) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
+                 : (mode == ChanL)    ? l                  // L only
+                 : (mode == ChanR)    ? r                  // R only
+                                      : 0.5f * (l + r);    // L+R  — both channels combined (L+R)/2 [default]
         };
 
         const float* post0 = (numCh > 0) ? buffer.getReadPointer (0) : nullptr;
@@ -740,6 +901,19 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
             m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i) & mask)] = (i < preSmp) ? m_anaPre[(size_t) i] : 0.0f;
         for (int i = 0; i < numSmp; ++i)
             m_anaPreAligned[(size_t) i] = m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask)];
+        // Raw L and R too, for the two-curve EQ measurement.
+        for (int i = 0; i < numSmp; ++i)
+        {
+            const size_t w = (size_t) ((m_alignWrite + (uint64_t) i) & mask);
+            m_alignRingL[w] = (i < preSmp) ? preRaw0[i] : 0.0f;
+            m_alignRingR[w] = (i < preSmp) ? preRaw1[i] : 0.0f;
+        }
+        for (int i = 0; i < numSmp; ++i)
+        {
+            const size_t r = (size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask);
+            m_anaPreAlignedL[(size_t) i] = m_alignRingL[r];
+            m_anaPreAlignedR[(size_t) i] = m_alignRingR[r];
+        }
         m_alignWrite += (uint64_t) numSmp;
     }
 
@@ -754,6 +928,10 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         const int measN = juce::jmin (preSmp, numSmp);
         if (m_linearMeasuring.load())
             pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
+        // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
+        if (m_stereoMeasuring.load() && numCh > 1 && preCh > 1)
+            pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
+                                          buffer.getReadPointer (0), buffer.getReadPointer (1), measN);
 
         // ── Dynamics engines — gated by Pre's active stimulus mode so each
         //    only runs (and interprets dynEnvPos) when its stimulus is live ──

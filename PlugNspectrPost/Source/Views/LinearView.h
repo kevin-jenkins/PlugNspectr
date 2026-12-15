@@ -22,6 +22,12 @@ public:
     bool isMeasureActive() const { return m_measureActive; }
     std::function<void()> onMeasureChanged;   // editor wires this to writeCmdBlock()
 
+    // One curve (the header's analysis channel), or two from one stereo
+    // measurement: L and R, or Mid and Side (see StereoMeasResult).
+    enum Curves { CurvesOne = 0, CurvesLR = 1, CurvesMS = 2 };
+    int  curvesMode() const { return m_curves; }
+    void setCurvesForTest (int c) { selectCurves (c); }
+
     // Snapshot the current curves as a dimmed reference overlay (A/B compare).
     void freezeForTest();
     void setMeasureForTest (bool on) { m_measureActive = on;
@@ -40,30 +46,45 @@ private:
     static constexpr int kBins = PlugNspectrPostProcessor::kMeasBins;
     HoverCursor m_cursor;
 
+    // One measured curve with what the panels draw from it.
+    struct Curve
+    {
+        std::array<float, kBins> magDb {}, phaseDeg {}, groupMs {}, coh {};
+        std::array<float, kBins> frozenMag {}, frozenPhase {}, frozenGroup {};
+    };
+    enum Quantity { QMag, QPhase, QGroup };
+
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
-                    const std::array<float, kBins>& vals, float vMin, float vMax,
-                    const juce::String& unit, juce::Colour curve,
-                    const std::array<float, kBins>* frozen) const;
+                    Quantity q, float vMin, float vMax) const;
     float freqToX (double f, juce::Rectangle<float> r) const;
     void doFreeze();
+    void selectCurves (int c);
+    // Phase de-rotated by the bulk delay, and group delay from it.
+    void derivePhase (Curve& c, const std::array<float, kBins>& phaseRad, int latency,
+                      float& gdLo, float& gdHi) const;
+    juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
+    static juce::Colour curveColour (int i);
 
     PlugNspectrPostProcessor& m_proc;
 
-    PlugNspectrPostProcessor::MeasResult m_meas;
-    std::array<float, kBins> m_phaseDeg {};   // wrapped, degrees (display)
-    std::array<float, kBins> m_groupMs  {};   // group delay, ms (from unwrapped phase)
+    PlugNspectrPostProcessor::MeasResult       m_meas;     // one-curve mode
+    PlugNspectrPostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
+    int    m_frames = 0;                       // frames behind what is shown
+    double m_sampleRate = 0.0;
+    Curve  m_curve[2];                         // [1] used in two-curve mode only
+    int    m_curves = CurvesOne;
+    float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
     float m_gdLo = -2.0f, m_gdHi = 10.0f;     // auto-scaled group-delay range
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
-    // Frozen reference (A/B compare)
+    // Frozen reference (A/B compare), per curve (in Curve)
     bool m_hasFrozen = false;
-    std::array<float, kBins> m_frozenMag {};
-    std::array<float, kBins> m_frozenPhase {};
-    std::array<float, kBins> m_frozenGroup {};
 
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };
+    juce::TextButton m_curveBtn[3] { juce::TextButton { "One" }, juce::TextButton { "L / R" },
+                                     juce::TextButton { "M / S" } };
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LinearView)

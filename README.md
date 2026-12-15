@@ -186,14 +186,16 @@ The top-right **ⓘ** icon opens an **About** box (version, plugin format, OS, a
 
 ### Analysis Channel
 
-The top-right **`L+R · Side`** selector that picks which signal *all* analysis runs on:
+The top-right **`L+R · L · R · Side`** selector that picks which signal *all* analysis runs on:
 
-| Mode | Signal | What it is |
-|---|---|---|
-| **L+R** (default) | (L + R) / 2 | both channels combined — the whole signal (a.k.a. Mid / Mono) |
-| **Side** | (L − R) / 2 | the stereo difference — what lives only in the sides |
+| Mode | Signal | What it is | Test signals play |
+|---|---|---|---|
+| **L+R** (default) | (L + R) / 2 | both channels combined — the whole signal (a.k.a. Mid / Mono) | on both channels, in phase |
+| **L** | L | the left channel only | on the left only |
+| **R** | R | the right channel only | on the right only |
+| **Side** | (L − R) / 2 | the stereo difference — what lives only in the sides | anti-phase (L = −R), so all side and no mid |
 
-This is **analysis-only** — your audio always passes through untouched in full stereo. Switch to **Side** to see exactly what a plugin does to the stereo image (a widener's added top-end, M/S EQ on the sides, etc.) on *any* tab — spectrum, compression curve, distortion, and so on.
+Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is greyed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
 
 ### Measurement Safety
 
@@ -361,6 +363,8 @@ The full **linear transfer function** of the plugin, measured with a white-noise
 - **Group Delay (ms)** — frequency-dependent delay.
 
 A **Latency** readout reports the measured Pre→Post delay in samples / ms. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout (frequency + magnitude/phase/group-delay at the hairline); **Freeze** to A/B against another plugin or setting.
+
+**One · L / R · M / S** picks one curve (on the analysis channel) or two. For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
 ---
 

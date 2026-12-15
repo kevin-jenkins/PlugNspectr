@@ -329,6 +329,7 @@ public:
     void selectTabForTest     (int index) { switchTab (index); }
     void freezeLinearForTest()            { m_linearView.freezeForTest(); }
     void armMeasureForTest()              { m_linearView.setMeasureForTest (true); writeCmdBlock(); repaint(); }
+    void setLinearCurvesForTest (int c)   { m_linearView.setCurvesForTest (c); }
     bool isStimulusActiveForTest() const  { return isStimulusActive(); }
     void setLinearCursorForTest (int x)   { m_linearView.setCursorForTest (x);   m_linearView.repaint(); }
     void setTransferCursorForTest (int x) { m_transferView.setCursorForTest (x); m_transferView.repaint(); }
@@ -375,8 +376,11 @@ private:
     juce::Slider     m_toneLevelSlider;
     juce::TextButton m_toneBtn { "Test Tone" };
 
-    // Header channel selector — L+R (combined) / Side (L-R)/2, all analysis.
-    juce::TextButton m_chLR { "L+R" }, m_chSide { "Side" };
+    // Header channel selector — L+R (combined) / L / R / Side (L-R)/2, all
+    // analysis. The test signals follow it (Side sends them anti-phase, L or R
+    // to that channel only) so every test tab measures what you are looking at.
+    juce::TextButton m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
+    void updateChannelSelector();   // greyed where it doesn't apply
 
     // True while any stimulus (test tone, noise, ramp, step, sweep) is being
     // emitted — drives the amber "measuring" border + banner.

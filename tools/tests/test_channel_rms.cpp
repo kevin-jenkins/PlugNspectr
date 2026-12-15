@@ -36,9 +36,16 @@ TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
     const float lr   = postDbFor (proc, 0, L, R);   // L+R combined = (L+R)/2
     const float side = postDbFor (proc, 1, L, R);   // Side = (L-R)/2
 
-    INFO ("L+R=" << lr << " Side=" << side);
+    const float left  = postDbFor (proc, P::ChanL, L, R);   // L only
+    const float right = postDbFor (proc, P::ChanR, L, R);   // R only
+
+    INFO ("L+R=" << lr << " Side=" << side << " L=" << left << " R=" << right);
     CHECK (std::abs (lr   - dbOf (0.5f * (L + R))) < 0.1f);   // (0.3) -10.46
     CHECK (std::abs (side - dbOf (0.5f * (L - R))) < 0.1f);   // (0.2) -13.98
+    CHECK (std::abs (left  - dbOf (L)) < 0.1f);               // (0.5)  -6.02
+    CHECK (std::abs (right - dbOf (R)) < 0.1f);               // (0.1) -20.00
+    CHECK (P::ChanLR == 0);                                   // saved projects keep these numbers
+    CHECK (P::ChanSide == 1);
 }
 
 // Note: there is intentionally no "preValid == false when not connected" case.
