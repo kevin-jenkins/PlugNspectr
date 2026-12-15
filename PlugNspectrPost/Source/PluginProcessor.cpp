@@ -39,6 +39,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_measSampleRate = sampleRate;
+    m_null.prepare (sampleRate);
     if (m_eqWorker == nullptr)
     {
         m_eqWorker = std::make_unique<EqWorker> (*this);
@@ -549,6 +550,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
     resetMeasurement();
     resetDynamics();
     resetEnvelope();
+    resetNull();
 }
 
 void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
@@ -1172,6 +1174,10 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         // Only while the noise stimulus is armed, so pausing Measure holds the
         // last curve instead of drifting onto program material.
         const int measN = juce::jmin (preSmp, numSmp);
+
+        // ── Null: Post minus aligned, gain-matched Pre ───────────────────
+        if (m_nullActive.load() && measN > 0)
+            m_null.push (m_anaPreAligned.data(), m_anaPost.data(), measN, alignLag, m_anaNull.data());
         if (m_linearMeasuring.load())
         {
             juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
