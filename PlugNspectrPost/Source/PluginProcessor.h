@@ -230,6 +230,10 @@ public:
     // (processBlock, injectProgramBlock) hands frames to the EQ worker. Test
     // seam: wait until it has done all it was given. False on timeout.
     bool waitForEqWorkerForTest (int timeoutMs);
+    // Test seam: EQ frames processed on the worker, and on any other thread
+    // (the inject* seams; the live path must never add to this one).
+    int eqFramesOnWorkerForTest() const { return m_eqFramesOnWorker.load(); }
+    int eqFramesElsewhereForTest() const { return m_eqFramesElsewhere.load(); }
 
     //==========================================================================
     // Dynamics transfer curve — output level vs input level, measured by Pre
@@ -506,6 +510,9 @@ private:
     std::atomic<uint32_t>                m_measGen { 0 }, m_mimoGen { 0 };
     uint32_t                             m_measSeenGen = 0, m_mimoSeenGen = 0;   // audio thread
     void runEqJobs();
+    std::atomic<int>                     m_eqFramesOnWorker { 0 }, m_eqFramesElsewhere { 0 };
+    void countEqFrame() { if (m_eqWorker != nullptr && juce::Thread::getCurrentThread() == m_eqWorker.get())
+                              ++m_eqFramesOnWorker; else ++m_eqFramesElsewhere; }
 
     std::vector<float>                   m_measPreAccum, m_measPostAccum;   // m_eqN
     int                                  m_measPos = 0;

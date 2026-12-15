@@ -213,6 +213,7 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
 {
     if (gen != m_measGen.load()) return;   // reset or resized since: stale
+    countEqFrame();
     // Exponential forgetting — converges in a few seconds while still
     // tracking parameter changes on the plugin under analysis.
     constexpr double kDecay = 0.9;
@@ -404,6 +405,7 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
 void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, uint32_t gen)
 {
     if (gen != m_mimoGen.load()) return;   // reset or resized since: stale
+    countEqFrame();
     constexpr double kDecay = 0.9;         // as processMeasurementFrame
     const int N = m_eqN, bins = eqBins();
     {
