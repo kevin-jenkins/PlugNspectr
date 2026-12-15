@@ -1049,10 +1049,25 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     const float* preRaw0 = preReady ? m_preIn.preData[0] + preOffset : nullptr;
     const float* preRaw1 = (preReady && preCh > 1) ? m_preIn.preData[1] + preOffset : preRaw0;
 
+    // The analysis channel, read once per block: every use below must agree.
+    const int mode = m_channelMode.load();
+
+    // A new channel is a new signal: drop the spectra and part-filled frames
+    // of the old one, so the Tone view's averages restart from this channel
+    // only (#29). Audio thread owns the accumulators; spectra under the lock.
+    if (mode != m_specMode)
+    {
+        m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+        juce::ScopedLock sl (m_specLock);
+        m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
+        m_preSpectrum.fill (0.0f);
+        m_postSpectrum.fill (0.0f);
+        m_preRefSpectrum.fill (0.0f);
+    }
+
     // ── Derive the analysis channel (L / R / Mid / Side) once, then feed it
     //    to every downstream measurement and the capture display ───────────
     {
-        const int mode = m_channelMode.load();
         auto derive = [mode] (float l, float r) -> float
         {
             return (mode == ChanSide) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
@@ -1070,6 +1085,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         const float* pre1 = preRaw1;
         for (int i = 0; i < preSmp; ++i)
             m_anaPre[i] = (pre0 != nullptr) ? derive (pre0[i], pre1[i]) : 0.0f;
+        if (mode != ChanLR)
+            for (int i = 0; i < preSmp; ++i)
+                m_anaPreRef[i] = (pre0 != nullptr) ? 0.5f * (pre0[i] + pre1[i]) : 0.0f;
 
         // ── Stereo image analysis ─────────────────────────────────────────────
         // Reuses the raw L/R pointers above. Costs four extra FFTs per frame, so
@@ -1146,6 +1164,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     {
         pushSamplesToAccum (m_anaPre.data(), preSmp,
                             m_preAccum, m_preAccumPos, m_preSpectrum);
+        if (mode != ChanLR)
+            pushSamplesToAccum (m_anaPreRef.data(), preSmp,
+                                m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
 
         // ── Linear transfer-function measurement (Pre → Post) ─────────────
         // Only while the noise stimulus is armed, so pausing Measure holds the
@@ -1212,6 +1233,20 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
 
         juce::ScopedLock sl (m_rmsLock);
         m_lastRms = { preDb, postDb, preValid };
+    }
+
+    // ── Post's level before the channel is derived: the loudest of its raw
+    //    channels. Lets the Tone view tell "Side is empty" from "no audio" ──
+    {
+        float most = 0.0f;
+        for (int c = 0; c < numCh; ++c)
+        {
+            const float* x = buffer.getReadPointer (c);
+            float sumSq = 0.0f;
+            for (int i = 0; i < numSmp; ++i) sumSq += x[i] * x[i];
+            most = juce::jmax (most, sumSq / (float) juce::jmax (numSmp, 1));
+        }
+        m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
     }
 }
 
@@ -1349,6 +1384,17 @@ void PlugNspectrPostProcessor::getSpectra (
     juce::ScopedLock sl (m_specLock);
     outPre  = m_preSpectrum;
     outPost = m_postSpectrum;
+}
+
+int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& outPre,
+                                              std::array<float, kNumSpecBins>& outPost,
+                                              std::array<float, kNumSpecBins>& outPreRef) const
+{
+    juce::ScopedLock sl (m_specLock);
+    outPre  = m_preSpectrum;
+    outPost = m_postSpectrum;
+    if (m_specMode != ChanLR) outPreRef = m_preRefSpectrum;
+    return m_specMode;
 }
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const

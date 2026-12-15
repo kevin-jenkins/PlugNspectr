@@ -31,11 +31,13 @@ void SpectrumView::reset()
     m_pre      = m_rawPre;   m_post      = m_rawPost;
     m_peakPre  = m_rawPre;   m_peakPost  = m_rawPost;
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
+    m_avgPreRef = m_rawPreRef;
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_warmupN  = 0;
     m_markerN  = 0;
     m_silenceN = 0;
+    m_emptyChannelN = 0;
     m_peakMarkers.clear();
     m_topBins.fill (-1);
     m_topScores.fill (0.0f);
@@ -107,7 +109,26 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 
 void SpectrumView::update()
 {
-    m_proc.getSpectra (m_rawPre, m_rawPost);
+    const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
+    m_hasPreRef = mode != PlugNspectrPostProcessor::ChanLR;
+
+    // A different analysis channel is a different signal: start the averages
+    // over instead of blending two channels' readings into one headline. The
+    // processor has already dropped the old channel's spectra, and the long
+    // averages restart from zero rather than from a frame of the old channel:
+    // Pre and Post then build up together, so their ratio - all the headline
+    // reads - is right from the first fresh frame (#29).
+    if (mode != m_lastChannelMode)
+    {
+        if (m_lastChannelMode >= 0)
+        {
+            reset();
+            m_avgPre.fill (0.0f);
+            m_avgPost.fill (0.0f);
+            m_avgPreRef.fill (0.0f);
+        }
+        m_lastChannelMode = mode;
+    }
 
     const float attack = 1.0f - m_decay;
     const float avgAtt = 1.0f - kAvgDecay;
@@ -122,6 +143,8 @@ void SpectrumView::update()
 
         m_avgPre [k] = m_avgPre [k] * kAvgDecay + m_rawPre [k] * avgAtt;
         m_avgPost[k] = m_avgPost[k] * kAvgDecay + m_rawPost[k] * avgAtt;
+        if (m_hasPreRef)
+            m_avgPreRef[k] = m_avgPreRef[k] * kAvgDecay + m_rawPreRef[k] * avgAtt;
     }
 
     // ── Silence detection and warmup gating ──────────────────────────────
@@ -130,6 +153,18 @@ void SpectrumView::update()
         for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
             maxMag = juce::jmax (maxMag, m_rawPost[k]);
         const bool isSilent = (maxMag < 1.0e-5f);   // below ~-100 dB
+
+        // The chosen channel (next to) empty while Post has audio: Side of a
+        // mono signal, or L / R of a hard-panned one. Say so instead of asking
+        // for audio that is already playing.
+        const auto dbToPow = [] (float db) { return std::pow (10.0f, db / 10.0f); };
+        m_chanPowAvg = m_chanPowAvg * kLevelSmoothing + dbToPow (m_proc.getRms().postDb)   * (1.0f - kLevelSmoothing);
+        m_inPowAvg   = m_inPowAvg   * kLevelSmoothing + dbToPow (m_proc.getPostInputDb()) * (1.0f - kLevelSmoothing);
+        const float inDb   = 10.0f * std::log10 (juce::jmax (m_inPowAvg,   1.0e-12f));
+        const float chanDb = 10.0f * std::log10 (juce::jmax (m_chanPowAvg, 1.0e-12f));
+        const bool channelEmpty = m_hasPreRef && inDb > kAudioPresentDb
+                               && chanDb < inDb - kEmptyBelowInputDb;
+        m_emptyChannelN = channelEmpty ? juce::jmin (m_emptyChannelN + 1, kEmptyChannelFrames) : 0;
 
         if (isSilent)
         {
@@ -904,6 +939,13 @@ void SpectrumView::paint (juce::Graphics& g)
 
 PnsTheme::Summary SpectrumView::summary() const
 {
+    if (m_emptyChannelN >= kEmptyChannelFrames)
+        return m_lastChannelMode == PlugNspectrPostProcessor::ChanSide
+             ? PnsTheme::Summary { "No Side content  -  the signal is mono at this point, so Side is silent" }
+             : PnsTheme::Summary { juce::String ("Nothing on ")
+                                   + (m_lastChannelMode == PlugNspectrPostProcessor::ChanL ? "L" : "R")
+                                   + "  -  this channel is silent at this point" };
+
     if (m_warmupN < kWarmupFrames)
         return { "Play some audio  -  this compares the tone going in with the tone coming out." };
 
@@ -911,29 +953,52 @@ PnsTheme::Summary SpectrumView::summary() const
     if (sr <= 0.0) return {};
     const double binW = sr / PlugNspectrPostProcessor::kFftSize;
 
-    struct Band { const char* name; double lo, hi; };
-    static constexpr Band bands[] = { { "Lows", 20.0, 250.0 }, { "Mids", 250.0, 4000.0 },
-                                      { "Highs", 4000.0, 20000.0 } };
-    juce::StringArray parts;
+    const auto bands = pns::analysis::toneBands (m_avgPre.data(), m_avgPost.data(),
+                                                 m_hasPreRef ? m_avgPreRef.data() : nullptr,
+                                                 PlugNspectrPostProcessor::kNumSpecBins, binW);
+    juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
+    bool  anyValid = false;
     for (const auto& b : bands)
     {
-        double ePre = 0.0, ePost = 0.0;
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-        {
-            const double f = k * binW;
-            if (f < b.lo || f >= b.hi) continue;
-            ePre  += (double) m_avgPre [(size_t) k] * m_avgPre [(size_t) k];
-            ePost += (double) m_avgPost[(size_t) k] * m_avgPost[(size_t) k];
-        }
-        if (ePre < 1.0e-12 || ePost < 1.0e-12) continue;
-        const float d = (float) (10.0 * std::log10 (ePost / ePre));
-        if (std::abs (d) >= 1.0f)
-            parts.add (juce::String (b.name) + " " + PnsTheme::fmtDb (d));
-        if (std::abs (d) > std::abs (biggest)) biggest = d;
+        if (b.contentAdded) { added.add (b.name); continue; }
+        if (b.tooQuiet)     { quiet.add (b.name); continue; }
+        if (! b.valid) continue;
+        anyValid = true;
+        if (std::abs (b.changeDb) >= 1.0f)
+            parts.add (juce::String (b.name) + " " + PnsTheme::fmtDb (b.changeDb));
+        if (std::abs (b.changeDb) > std::abs (biggest)) biggest = b.changeDb;
     }
-    const juce::String hero = (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1);
+
+    // Bands where Pre had (next to) nothing in this channel: the plugin
+    // created the content, so there is no tone to compare (#29).
+    // Only ever set off L+R (toneBands needs Pre's L+R to call a band added
+    // or too quiet), so the mode here is Side, L or R.
+    const int mode = m_lastChannelMode;
+    const juce::String chan = mode == PlugNspectrPostProcessor::ChanSide ? "Side"
+                            : mode == PlugNspectrPostProcessor::ChanL    ? "L" : "R";
+    juce::String addedText;
+    if (! added.isEmpty())
+        addedText = mode == PlugNspectrPostProcessor::ChanSide
+                  ? "Creates Side content in " + added.joinIntoString (", ") + "  -  panning or widening"
+                  : "Creates content on " + chan + " in " + added.joinIntoString (", ");
+
+    // Hero: the biggest real change; blank when only added content is left.
+    const juce::String hero = anyValid ? (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1)
+                                       : juce::String();
+    const juce::String unit = anyValid ? "dB" : "";
+
     if (parts.isEmpty())
-        return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, "dB" };
-    return { "Tone change:  " + parts.joinIntoString (",  "), false, "Biggest change", hero, "dB" };
+    {
+        if (addedText.isNotEmpty())
+            return { addedText, false, "Biggest change", hero, unit };
+        if (! anyValid && ! quiet.isEmpty())
+            return { "Too little " + chan + " going in to compare  -  " + quiet.joinIntoString (", "),
+                     false, "Biggest change", hero, unit };
+        return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, unit };
+    }
+    juce::String text = "Tone change:  " + parts.joinIntoString (",  ");
+    if (addedText.isNotEmpty())
+        text << ";  " << addedText.substring (0, 1).toLowerCase() << addedText.substring (1);
+    return { text, false, "Biggest change", hero, unit };
 }
