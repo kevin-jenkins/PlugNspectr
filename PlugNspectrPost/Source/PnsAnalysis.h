@@ -188,4 +188,210 @@ namespace pns::analysis
         if (crestDelta >  1.0f)          return ShapeChange::Sharper;
         return ShapeChange::Unchanged;
     }
+
+    //==========================================================================
+    // Harmonics measurement (measurement-grade, deep floor).
+    //
+    // Method: Pre plays a tone snapped to an odd bin of an N-point frame
+    // (coherentToneHz), so the tone, and every harmonic of it, repeats exactly
+    // once per frame. Post averages successive frames in the time domain
+    // (coherent averaging: the tone adds up, uncorrelated noise does not), then
+    // one double-precision FFT with a 7-term Blackman-Harris window (sidelobes
+    // about -180 dB) turns the averaged frame into a spectrum. An odd bin keeps
+    // float rounding of the sine from repeating at a shorter period, which
+    // would gather it into spurs instead of spreading it below the floor.
+    //==========================================================================
+
+    // Frame length for the Harmonics FFT: bins of 1.5 Hz or finer at any rate,
+    // doubled for a tone under 24 bins (below ~35 Hz) so its harmonics stay
+    // clear of each other's main lobes (±7 bins) with room between them to
+    // read the floor. harmonicsMaxFftSize is the most it can ask for.
+    inline int harmonicsFftSize (double sampleRate, double toneHz = 1000.0)
+    {
+        int n = sampleRate <= 50000.0  ? 1 << 15     // 32768: 1.46 Hz at 48 kHz
+              : sampleRate <= 100000.0 ? 1 << 16     // 65536: 1.46 Hz at 96 kHz
+                                       : 1 << 17;    // 131072: 1.46 Hz at 192 kHz
+        if (sampleRate > 0.0 && toneHz * n / sampleRate < 24.0) n <<= 1;
+        return n;
+    }
+    inline int harmonicsMaxFftSize (double sampleRate) { return 2 * harmonicsFftSize (sampleRate); }
+
+    // Nearest odd-bin frequency to `hz` for an n-point frame at `sampleRate`,
+    // kept inside [loHz, hiHz]: Pre clamps its tone to 20 Hz..20 kHz, and a
+    // tone it plays off the snapped bin no longer repeats once per frame, so
+    // the coherent average would cancel it.
+    inline double coherentToneHz (double hz, double sampleRate, int n,
+                                  double loHz = 20.0, double hiHz = 20000.0)
+    {
+        if (sampleRate <= 0.0 || n <= 0) return hz;
+        const double binW = sampleRate / n;
+        long k = std::lround (hz / binW);
+        if ((k & 1) == 0) k += (hz / binW >= (double) k) ? 1 : -1;
+        long kLo = std::max (1L, (long) std::ceil (loHz / binW - 1.0e-9));
+        long kHi = std::min ((long) (n / 2 - 1), (long) std::floor (hiHz / binW + 1.0e-9));
+        if ((kLo & 1) == 0) ++kLo;                                 // lowest odd bin >= loHz
+        if ((kHi & 1) == 0) --kHi;                                 // highest odd bin <= hiHz
+        if (kLo <= kHi) k = std::max (kLo, std::min (k, kHi));
+        else            k = std::max (1L, std::min (k, (long) (n / 2 - 1)));   // n/2 - 1 is odd
+        return (double) k * binW;
+    }
+
+    // 7-term Blackman-Harris (periodic form, for FFT analysis).
+    inline constexpr double kBh7[7] = { 0.27105140069342, 0.43329793923448, 0.21812299954311,
+                                        0.06592544638803, 0.01081174209837, 0.00077658482522,
+                                        0.00001388721735 };
+
+    // Its equivalent noise bandwidth in bins: for a cosine sum,
+    // sum(w) = n·a0 and sum(w²) = n·(a0² + ½·Σ a_t²).
+    inline double blackmanHarris7Enbw()
+    {
+        double s = kBh7[0] * kBh7[0];
+        for (int t = 1; t < 7; ++t) s += 0.5 * kBh7[t] * kBh7[t];
+        return s / (kBh7[0] * kBh7[0]);
+    }
+
+    inline void blackmanHarris7 (std::vector<double>& w, int n)
+    {
+        const double* a = kBh7;
+        constexpr double twoPi = 6.283185307179586476925;
+        w.assign ((size_t) n, 0.0);
+        for (int i = 0; i < n; ++i)
+        {
+            double v = 0.0, sign = 1.0;
+            for (int t = 0; t < 7; ++t, sign = -sign)
+                v += sign * a[t] * std::cos (twoPi * t * i / n);
+            w[(size_t) i] = v;
+        }
+    }
+
+    // In-place iterative radix-2 complex FFT, double precision. n = 2^m.
+    inline void fftInPlace (std::vector<double>& re, std::vector<double>& im)
+    {
+        const size_t n = re.size();
+        for (size_t i = 1, j = 0; i < n; ++i)
+        {
+            size_t bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); }
+        }
+        constexpr double pi = 3.14159265358979323846;
+        for (size_t len = 2; len <= n; len <<= 1)
+        {
+            const double ang = -2.0 * pi / (double) len;
+            const size_t half = len >> 1;
+            for (size_t k = 0; k < half; ++k)
+            {
+                // Twiddles from cos/sin directly (not by recurrence) so the
+                // rounding error stays at double epsilon for any N.
+                const double wr = std::cos (ang * (double) k), wi = std::sin (ang * (double) k);
+                for (size_t s = 0; s < n; s += len)
+                {
+                    const size_t a = s + k, b = a + half;
+                    const double xr = re[b] * wr - im[b] * wi;
+                    const double xi = re[b] * wi + im[b] * wr;
+                    re[b] = re[a] - xr;  im[b] = im[a] - xi;
+                    re[a] += xr;         im[a] += xi;
+                }
+            }
+        }
+    }
+
+    // Amplitude spectrum (peak-scaled: a bin-centred sine of amplitude A reads
+    // A at its bin) of one n-point frame, n = 2^m, through the 7-term window.
+    // `out` gets n/2 + 1 bins; `powerOut`, if given, the raw |X|² per bin.
+    inline void amplitudeSpectrum (const double* x, int n, std::vector<double>& out,
+                                   std::vector<double>* powerOut = nullptr)
+    {
+        // The window costs 7n cosines; keep the last one (one size in use at a time).
+        static thread_local std::vector<double> w;
+        if ((int) w.size() != n) blackmanHarris7 (w, n);
+        std::vector<double> re ((size_t) n), im ((size_t) n, 0.0);
+        double sumW = 0.0;
+        for (int i = 0; i < n; ++i) { re[(size_t) i] = x[i] * w[(size_t) i]; sumW += w[(size_t) i]; }
+        fftInPlace (re, im);
+        const int bins = n / 2 + 1;
+        out.assign ((size_t) bins, 0.0);
+        if (powerOut != nullptr) powerOut->assign ((size_t) bins, 0.0);
+        const double scale = 2.0 / sumW;
+        for (int k = 0; k < bins; ++k)
+        {
+            const double p = re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k];
+            out[(size_t) k] = std::sqrt (p) * scale;
+            if (powerOut != nullptr) (*powerOut)[(size_t) k] = p;
+        }
+    }
+
+    struct Harmonics
+    {
+        static constexpr int kNum = 8;            // H1..H8
+        double amp[kNum] {};                      // linear peak amplitude, 0 = not measurable
+        bool   inBand[kNum] {};                   // below Nyquist
+        double thdPct  = 0.0;                     // sqrt(H2²+..+H8²)/H1, %
+        double floorDb = -300.0;                  // median per-bin level around the harmonics, dBFS
+    };
+
+    // Reads H1..H8 of fundamental f0 from an amplitude spectrum made by
+    // amplitudeSpectrum (n-point frame). Each harmonic is the power summed over
+    // its window main lobe (±kLobe bins), less the noise expected in those
+    // bins, so a tone a little off its bin still reads its full level. The
+    // floor is the median bin level between the harmonics; a harmonic less
+    // than 10 dB above it reads as not measurable (amp 0) and leaves THD alone.
+    inline Harmonics measureHarmonics (const std::vector<double>& ampSpec, int n,
+                                       double sampleRate, double f0)
+    {
+        Harmonics r;
+        const int bins = (int) ampSpec.size();
+        if (n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || bins < n / 2 + 1) return r;
+        constexpr int kLobe = 7;
+        const double binW = sampleRate / n;
+
+        // Floor: bins from half the fundamental to past H8, clear of every lobe.
+        std::vector<double> floorBins;
+        const int lo = std::max (1, (int) (0.5 * f0 / binW));
+        const int hi = std::min (bins - 2, (int) (8.5 * f0 / binW));
+        for (int k = lo; k <= hi; ++k)
+        {
+            const double h = k * binW / f0;                 // position in harmonic units
+            const double nearest = std::max (1.0, std::round (h));
+            if (std::abs (k - nearest * f0 / binW) <= kLobe + 2) continue;
+            floorBins.push_back (ampSpec[(size_t) k]);
+        }
+        double floorAmp = 0.0;
+        if (! floorBins.empty())
+        {
+            auto mid = floorBins.begin() + (long) (floorBins.size() / 2);
+            std::nth_element (floorBins.begin(), mid, floorBins.end());
+            floorAmp = *mid;
+        }
+        r.floorDb = 20.0 * std::log10 (std::max (floorAmp, 1.0e-15));
+
+        // Power over a lobe, converted back to a peak amplitude. For a peak-
+        // scaled spectrum the sum of squares over a tone's whole lobe is A²·ENBW
+        // (in bins).
+        const double enbw = blackmanHarris7Enbw();
+
+        for (int h = 0; h < Harmonics::kNum; ++h)
+        {
+            const double fh = f0 * (h + 1);
+            if (fh >= 0.5 * sampleRate - (kLobe + 1) * binW) break;
+            r.inBand[h] = true;
+            const int c = (int) std::lround (fh / binW);
+            double p = 0.0;
+            int    m = 0;
+            for (int k = std::max (1, c - kLobe); k <= std::min (bins - 1, c + kLobe); ++k, ++m)
+                p += ampSpec[(size_t) k] * ampSpec[(size_t) k];
+            // Noise bins have a Rayleigh amplitude: mean power = median² / ln 2.
+            p = std::max (0.0, p - m * floorAmp * floorAmp / 0.693147);
+            const double a = std::sqrt (p / enbw);
+            r.amp[h] = (h == 0 || a > floorAmp * 3.1623) ? a : 0.0;   // 10 dB over the floor
+        }
+        if (r.amp[0] > 0.0)
+        {
+            double sumSq = 0.0;
+            for (int h = 1; h < Harmonics::kNum; ++h) sumSq += r.amp[h] * r.amp[h];
+            r.thdPct = 100.0 * std::sqrt (sumSq) / r.amp[0];
+        }
+        return r;
+    }
 }

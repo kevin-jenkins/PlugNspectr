@@ -387,9 +387,20 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
     pre.clear();
     rd->read (&pre, 0, total, (juce::int64) (a[6].getDoubleValue() * sr), true, true);
     if (fx == "tone")
-        for (int c = 0; c < 2; ++c)
-            for (int i = 0; i < total; ++i)
-                pre.setSample (c, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 1000.0 * i / sr));
+    {
+        // As PlugNspectrPre plays it: snapped to the Harmonics FFT's bin grid,
+        // double phase accumulator, float samples.
+        PlugNspectrPostProcessor snap;
+        snap.prepareToPlay (sr, 1024);
+        const double inc = juce::MathConstants<double>::twoPi * snap.harmonicsToneHz (1000.0) / sr;
+        double ph = 0.0;
+        for (int i = 0; i < total; ++i)
+        {
+            ph += inc;
+            if (ph > juce::MathConstants<double>::twoPi) ph -= juce::MathConstants<double>::twoPi;
+            for (int c = 0; c < 2; ++c) pre.setSample (c, i, 0.5f * (float) std::sin (ph));
+        }
+    }
 
     juce::AudioBuffer<float> post (pre);
     applyEffect (fx, post, sr);
