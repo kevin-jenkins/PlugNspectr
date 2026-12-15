@@ -1,0 +1,42 @@
+name: Unit tests
+
+# Runs the doctest suites (tools/tests/run-tests.ps1) on every pull request,
+# the same script the local pre-push hook runs. A failing test, a failed build
+# or a missing test binary fails the check.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # Same JUCE as the release builds (C:\Program Files\JUCE on Kevin's machine).
+      JUCE_REF: "8.0.12"
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-${{ env.JUCE_REF }}
+
+      - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - name: Build and run tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
