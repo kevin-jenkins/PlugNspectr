@@ -44,6 +44,10 @@ public:
 
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kMeasBins;
+    // Frames before a curve with no trusted bins is reported as unmeasurable.
+    static constexpr int kSettleFrames = 16;
+    static constexpr const char* kMonoBusText =
+        "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
 
     // One measured curve with what the panels draw from it.

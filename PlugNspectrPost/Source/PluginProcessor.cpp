@@ -177,7 +177,7 @@ void PlugNspectrPostProcessor::computeLatency()
     m_latencySamples = phatLatency (m_SxyRe.data(), m_SxyIm.data());
 }
 
-int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im)
+int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im, float* peakOut)
 {
     // PHAT (phase-transform) weighting → unit-magnitude cross-spectrum, whose
     // inverse FFT is a sharp correlation peak at the bulk delay.
@@ -201,6 +201,7 @@ int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im)
         const float v = std::abs (m_measIfft[n]);
         if (v > best) { best = v; peak = n; }
     }
+    if (peakOut != nullptr) *peakOut = best;   // compare between calls only
     // Indices past N/2 are negative lags; Post lagging Pre (causal) is positive.
     return (peak <= kMeasFftSize / 2) ? peak : peak - kMeasFftSize;
 }
@@ -282,6 +283,13 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
     constexpr double kDecay = 0.9;   // as pushMeasurementSamples
     const float* src[4] = { preL, preR, postL, postR };
 
+    // A reset from the UI: the frame being filled is the audio thread's.
+    if (m_mimoResetReq.exchange (false))
+    {
+        m_mimoPos = 0;
+        for (auto& a : m_mimoAcc) std::fill (a.begin(), a.end(), 0.0f);
+    }
+
     for (int i = 0; i < n; ++i)
     {
         for (int c = 0; c < 4; ++c) m_mimoAcc[c][(size_t) m_mimoPos] = src[c][i];
@@ -315,17 +323,26 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
         }
         m_mimoFrames = juce::jmin (m_mimoFrames + 1, 1 << 20);
 
-        // Bulk latency from the two direct paths together (PHAT, as computeLatency).
+        // Bulk latency (PHAT, as computeLatency), from whichever of the four
+        // paths correlates best: summing the direct paths cancels on a plugin
+        // that flips one channel, encodes M/S or swaps L and R. Every frame
+        // until the first estimate, then every eighth.
         // conj: phatLatency takes conj(Pre)·Post, the mono engine's convention.
-        if (m_mimoFrames % 8 == 0)
+        if (m_mimoFrames <= 8 || m_mimoFrames % 8 == 0)
         {
-            for (int k = 0; k < kMeasBins; ++k)
+            float bestPeak = -1.0f;
+            for (int path = 0; path < 4; ++path)
             {
-                const auto s = m_mimo.syx[0][0][(size_t) k] + m_mimo.syx[1][1][(size_t) k];
-                m_mimoLatRe[(size_t) k] = s.real();
-                m_mimoLatIm[(size_t) k] = s.imag();
+                const auto& s = m_mimo.syx[path / 2][path % 2];
+                for (int k = 0; k < kMeasBins; ++k)
+                {
+                    m_mimoLatRe[(size_t) k] = s[(size_t) k].real();
+                    m_mimoLatIm[(size_t) k] = s[(size_t) k].imag();
+                }
+                float pk = 0.0f;
+                const int lat = phatLatency (m_mimoLatRe.data(), m_mimoLatIm.data(), &pk);
+                if (pk > bestPeak) { bestPeak = pk; m_mimoLatency = lat; }
             }
-            m_mimoLatency = phatLatency (m_mimoLatRe.data(), m_mimoLatIm.data());
         }
     }
 }
@@ -395,11 +412,26 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
 
 void PlugNspectrPostProcessor::resetStereoMeasurement()
 {
-    juce::ScopedLock sl (m_mimoLock);
-    m_mimo        = MimoAccum {};
-    m_mimoFrames  = 0;
-    m_mimoPos     = 0;
-    m_mimoLatency = 0;
+    MimoAccum fresh;                      // allocate outside the lock the audio thread takes
+    {
+        juce::ScopedLock sl (m_mimoLock);
+        std::swap (m_mimo, fresh);
+        m_mimoFrames  = 0;
+        m_mimoLatency = 0;
+    }
+    m_mimoResetReq.store (true);          // and the old vectors are freed here, unlocked
+}
+
+void PlugNspectrPostProcessor::setChannelMode (int m)
+{
+    m = juce::jlimit (0, 3, m);
+    if (m_channelMode.exchange (m) == m) return;
+    // The derived signal changed: restart what averages it, rather than
+    // blending two channels' readings (the two-curve EQ reads raw L/R).
+    resetHarmonics();
+    resetMeasurement();
+    resetDynamics();
+    resetEnvelope();
 }
 
 void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
@@ -965,6 +997,10 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         if (m_linearMeasuring.load())
             pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
         // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
+        if (m_stereoMeasuring.load() && measN > 0)
+            m_stereoMeasBlocked.store (numCh < 2 || preCh < 2);
+        else if (! m_stereoMeasuring.load())
+            m_stereoMeasBlocked.store (false);
         if (m_stereoMeasuring.load() && numCh > 1 && preCh > 1)
             pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
                                           buffer.getReadPointer (0), buffer.getReadPointer (1), measN);

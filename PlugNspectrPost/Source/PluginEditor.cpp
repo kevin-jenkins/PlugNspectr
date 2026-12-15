@@ -275,7 +275,9 @@ void PlugNspectrPostEditor::timerCallback()
 
         // Setup problems that make every reading unreliable.
         const juce::String warning =
-            audioProcessor.isSecondPreActive()
+            (audioProcessor.getSampleRate() > 0.0 && ! audioProcessor.isIpcOpen())
+                ? "Can't reach PlugNspectr Pre: a different version of PlugNspectr is loaded somewhere. Update Pre and Post together, then restart the host."
+          : audioProcessor.isSecondPreActive()
                 ? "Two PlugNspectr Pre plugins are active. Only the first one is used: remove the other."
           : audioProcessor.isHostBlockTooLarge()
                 ? "The host buffer is over " + juce::String (pns::kMaxSamples)

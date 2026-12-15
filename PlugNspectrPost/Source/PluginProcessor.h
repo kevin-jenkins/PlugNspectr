@@ -177,7 +177,9 @@ public:
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
     enum ChannelMode { ChanLR = 0, ChanSide = 1, ChanL = 2, ChanR = 3 };
-    void setChannelMode (int m) { m_channelMode.store (juce::jlimit (0, 3, m)); }
+    // A change restarts the averaging engines that read the derived signal,
+    // so they never blend two channels' readings.
+    void setChannelMode (int m);
     int  getChannelMode () const { return m_channelMode.load(); }
 
     // Test seam — feed a known Pre/Post pair straight into the measurement
@@ -307,6 +309,12 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
+    // False when the shared-memory link could not be opened, which in practice
+    // means a Pre (or Post) of another version holds it.
+    bool isIpcOpen() const { return m_ipc.isOpen(); }
+    // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
+    // so there is no L/R pair to measure.
+    bool isStereoMeasureBlocked() const { return m_stereoMeasBlocked.load(); }
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
@@ -483,11 +491,14 @@ private:
     // delay. Called under m_measLock from pushMeasurementSamples.
     void computeLatency();
     // The same for any cross-spectrum (uses m_measFft and m_measIfft).
-    int  phatLatency (const double* re, const double* im);
+    // peakOut, if given, gets the correlation peak's height, to compare paths.
+    int  phatLatency (const double* re, const double* im, float* peakOut = nullptr);
 
     //==========================================================================
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
     std::atomic<bool>                    m_stereoMeasuring { false };
+    std::atomic<bool>                    m_stereoMeasBlocked { false };
+    std::atomic<bool>                    m_mimoResetReq { false };   // audio thread clears pos / frame
     // Raw Pre L/R delayed by m_alignLag, like m_alignRing for the derived signal.
     std::vector<float>                   m_alignRingL = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
     std::vector<float>                   m_alignRingR = std::vector<float> ((size_t) kAlignRingLen, 0.0f);

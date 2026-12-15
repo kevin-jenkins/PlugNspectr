@@ -6,6 +6,7 @@
 
 #include <complex>
 #include <functional>
+#include <memory>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -152,4 +153,94 @@ TEST_CASE ("Stereo EQ: identical L and R (a mono source) can't be split and says
     REQUIRE (r.frames > 0);
     CHECK (r.coh[0][(size_t) binOf (1000.0)] == 0.0f);
     CHECK (r.magDb[0][(size_t) binOf (1000.0)] == -120.0f);
+}
+
+namespace
+{
+// A per-channel delay line for the latency tests.
+struct Delay
+{
+    std::vector<float> buf; size_t w = 0;
+    explicit Delay (int d) : buf ((size_t) d + 1, 0.0f) {}
+    float operator() (float x) { buf[w] = x; w = (w + 1) % buf.size(); return buf[w]; }
+};
+} // namespace
+
+TEST_CASE ("Stereo EQ: latency is found on plugins whose direct paths cancel")
+{
+    // Summing L->L and R->R cancels on a plugin that flips one channel, and is
+    // empty on one that swaps L and R or encodes M/S; the estimate must still
+    // land on the plugin's delay.
+    constexpr int D = 100;
+    struct Case { const char* name; std::function<void (float, float, float&, float&)> f; };
+    Delay dl (D), dr (D);
+    const Case cases[] = {
+        { "R flipped", [&] (float l, float r, float& ol, float& orr) { ol = dl (l);  orr = -dr (r); } },
+        { "L/R swap",  [&] (float l, float r, float& ol, float& orr) { ol = dl (r);  orr =  dr (l); } },
+        { "M/S encode",[&] (float l, float r, float& ol, float& orr) { ol = dl (0.5f * (l + r)); orr = dr (0.5f * (l - r)); } },
+    };
+    for (const auto& c : cases)
+    {
+        auto proc = std::make_unique<P>();
+        proc->prepareToPlay (pnst::kSR, 4800);
+        proc->resetStereoMeasurement();
+        dl = Delay (D); dr = Delay (D);
+        run (*proc, 24, c.f);
+        P::StereoMeasResult r;
+        proc->getStereoMeasurement (r, false);
+        INFO (c.name << ": latency " << r.latencySamples);
+        CHECK (r.latencySamples == D);
+    }
+}
+
+TEST_CASE ("Stereo EQ: a mono Pre or Post bus is reported, not silently ignored")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    proc->setStereoMeasuring (true);
+
+    juce::AudioBuffer<float> preMono (1, 4800), preStereo (2, 4800), post (2, 4800);
+    juce::Random rng (3);
+    for (auto* b : { &preMono, &preStereo })
+        for (int ch = 0; ch < b->getNumChannels(); ++ch)
+            for (int i = 0; i < 4800; ++i) b->setSample (ch, i, rng.nextFloat() - 0.5f);
+
+    post.makeCopyOf (preStereo);
+    proc->injectProgramBlock (preMono, post);
+    CHECK (proc->isStereoMeasureBlocked());
+
+    post.makeCopyOf (preStereo);
+    proc->injectProgramBlock (preStereo, post);
+    CHECK_FALSE (proc->isStereoMeasureBlocked());
+
+    proc->setStereoMeasuring (false);
+    proc->injectProgramBlock (preMono, post);
+    CHECK_FALSE (proc->isStereoMeasureBlocked());
+}
+
+TEST_CASE ("Channel selector: a change restarts the averages that read it")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+
+    std::vector<float> x (4800);
+    juce::Random rng (4);
+    for (int b = 0; b < 40; ++b)
+    {
+        for (auto& v : x) v = rng.nextFloat() - 0.5f;
+        proc->injectMeasurementBlock (x.data(), x.data(), 4800);
+    }
+    P::MeasResult m;
+    proc->getMeasurement (m);
+    REQUIRE (m.frames > 0);
+
+    proc->setChannelMode (proc->getChannelMode());     // no change: kept
+    proc->getMeasurement (m);
+    CHECK (m.frames > 0);
+
+    proc->setChannelMode (P::ChanSide);                // change: restarted
+    proc->getMeasurement (m);
+    CHECK (m.frames == 0);
 }
