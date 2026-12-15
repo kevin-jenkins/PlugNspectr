@@ -55,6 +55,19 @@ foreach ($p in @('PlugNspectrPre', 'PlugNspectrPost')) {
         throw "$p reports moduleinfo $infoVer / file version $binVer, not $Version - bump the version and rebuild"
     }
 
+    # Refuse to ship a bundle whose VST3 class ID differs from the released
+    # one: hosts would treat it as a different plugin, and existing projects
+    # would lose their Pre/Post instances. The IDs come from JUCE's
+    # VST3-can-replace-VST2 scheme (Bilt + BNSP/BNSQ), as shipped since 1.0.
+    $expectedCid = @{
+        'PlugNspectrPre'  = '565354424E5350706C75676E73706563'
+        'PlugNspectrPost' = '565354424E5351706C75676E73706563'
+    }[$p]
+    $cid = ((Get-Content $info -Raw) | Select-String '"CID":\s*"([0-9A-F]+)"').Matches[0].Groups[1].Value
+    if ($cid -ne $expectedCid) {
+        throw "$p has VST3 class ID $cid, not the released $expectedCid - existing projects would not find it. Check JUCE_VST3_CAN_REPLACE_VST2 and the plugin codes"
+    }
+
     Copy-Item $bundle (Join-Path $staging "$p.vst3") -Recurse
 }
 
