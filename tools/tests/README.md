@@ -1,16 +1,17 @@
 # PlugNspectr unit tests
 
 Deterministic [doctest](https://github.com/doctest/doctest) suites that validate
-the measurement DSP against closed-form references — no DAW, no shared memory, no
-editor. Two console executables, built from the same plugin sources that ship in
+the measurement DSP against closed-form references — no DAW, no shared memory.
+Three console executables, built from the same plugin sources that ship in
 the VST3s:
 
 | Target         | Covers |
 |----------------|--------|
-| `PnsTests`     | Post engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, and the shared-memory ABI guard. |
-| `PnsTestsPre`  | Pre stimulus generators: sine tone, white noise, level ramp, level step, THD log sweep. |
+| `PnsTests`     | Post engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, and saved state (round trip, foreign data, newer versions). |
+| `PnsTestsPre`  | Pre stimulus generators: sine tone, white noise, level ramp, level step, THD log sweep; Pre's saved state. |
+| `PnsTestsUi`   | Saved state through the real Post editor: set up an editor, close it, save, load into a fresh processor, reopen, and check tab, tone, EQ settings and frozen curves come back. |
 
-Both targets are **editor-free**: they compile only `PluginProcessor.cpp`
+`PnsTests` and `PnsTestsPre` are **editor-free**: they compile only `PluginProcessor.cpp`
 (`PNS_HEADLESS_TESTS` stubs out `createEditor`), so they need neither
 `PluginEditor.cpp`, the Projucer-generated `BinaryData`, nor JUCE's GUI modules
 beyond what `juce_audio_utils` pulls in.
@@ -25,9 +26,10 @@ Or manually (the targets live in the render-harness CMake project):
 
 ```powershell
 cmake -S tools/render-harness -B tools/render-harness/build
-cmake --build tools/render-harness/build --config Release --target PnsTests PnsTestsPre
+cmake --build tools/render-harness/build --config Release --target PnsTests PnsTestsPre PnsTestsUi
 ./tools/render-harness/build/PnsTests_artefacts/Release/PnsTests.exe
 ./tools/render-harness/build/PnsTestsPre_artefacts/Release/PnsTestsPre.exe
+./tools/render-harness/build/PnsTestsUi_artefacts/Release/PnsTestsUi.exe
 ```
 
 Each exe returns a non-zero exit code on failure (doctest), so it gates CI.

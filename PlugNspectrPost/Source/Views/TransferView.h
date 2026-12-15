@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
+#include "../PnsState.h"
 
 //==============================================================================
 // Transfer view — measured dynamics transfer curve (output level vs input level)
@@ -22,6 +23,10 @@ public:
     bool isMeasureActive() const { return m_measureActive; }
     std::function<void()> onMeasureChanged;
     void freezeForTest();
+    // Saved state: the frozen reference, if any.
+    bool hasFrozen() const { return m_hasFrozen; }
+    void saveState (juce::ValueTree& v) const;
+    void loadState (const juce::ValueTree& v);
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
     bool disarm() { if (! m_measureActive) return false;
                     m_measureActive = false;

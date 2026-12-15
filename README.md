@@ -212,6 +212,10 @@ Throughout, the colour language is consistent: **grey = into your plugin**, **cy
 - **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + magnitude/phase/group-delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
 - **Freeze (A/B):** the EQ Curve, Compression, and Distortion tabs have a **Freeze** button that snapshots the current curve as a dimmed reference overlaid under the live measurement — drop-in plugin A, freeze, swap to plugin B, and compare directly.
 
+### Saved With Your Project
+
+PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and any **frozen** reference curves on EQ Curve, Compression and Distortion. Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
+
 ---
 
 ## Live Analysis Tabs

@@ -32,7 +32,7 @@ LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
     // to clear). Lets you compare two plugin settings / two plugins.
     m_freezeBtn.onClick = [this]
     {
-        if (m_hasFrozen) m_hasFrozen = false;
+        if (m_hasFrozen) { m_hasFrozen = false; ++m_frozenRev; }
         else             doFreeze();
         m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
         m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
@@ -112,6 +112,7 @@ void LinearView::selectCurves (int c)
     m_proc.resetMeasurement();
     m_proc.resetStereoMeasurement();
     m_hasFrozen = false;
+    ++m_frozenRev;
     m_freezeBtn.setToggleState (false, juce::dontSendNotification);
     m_freezeBtn.setButtonText ("Freeze");
     if (onMeasureChanged) onMeasureChanged();   // editor re-routes the stimulus
@@ -141,10 +142,83 @@ void LinearView::doFreeze()
         c.frozenGroup = c.groupMs;
     }
     m_frozenN   = m_n;
-    m_hasFrozen = (m_frames > 0 && ! m_curve[0].magDb.empty());
+    m_frozenSr  = m_sampleRate;
+    // Every curve the mode shows must be complete (one curve can still be
+    // empty right after a switch to L/R or M/S), or the saved freeze would be
+    // refused on load.
+    const auto bins = (size_t) (m_n / 2 + 1);
+    const int  n    = (m_curves == CurvesOne) ? 1 : 2;
+    m_hasFrozen = m_frames > 0 && m_n > 0;
+    for (int i = 0; i < n; ++i)
+        m_hasFrozen = m_hasFrozen && m_curve[i].frozenMag.size() == bins
+                   && m_curve[i].frozenPhase.size() == bins && m_curve[i].frozenGroup.size() == bins;
+    ++m_frozenRev;
 }
 
 void LinearView::freezeForTest() { doFreeze(); repaint(); }
+
+void LinearView::saveState (juce::ValueTree& v) const
+{
+    v.setProperty ("curves", m_curves == CurvesLR ? "LR" : m_curves == CurvesMS ? "MS" : "One", nullptr);
+    if (m_savedRev != m_frozenRev)
+    {
+        m_savedFrozen = juce::ValueTree ("Frozen");
+        if (m_hasFrozen)
+        {
+            m_savedFrozen.setProperty ("fftSize",    m_frozenN,  nullptr);
+            m_savedFrozen.setProperty ("sampleRate", m_frozenSr, nullptr);
+            const int n = (m_curves == CurvesOne) ? 1 : 2;
+            for (int i = 0; i < n; ++i)
+            {
+                juce::ValueTree c ("Curve");
+                c.setProperty ("mag",   pns::state::encodeFloats (m_curve[i].frozenMag),   nullptr);
+                c.setProperty ("phase", pns::state::encodeFloats (m_curve[i].frozenPhase), nullptr);
+                c.setProperty ("group", pns::state::encodeFloats (m_curve[i].frozenGroup), nullptr);
+                m_savedFrozen.appendChild (c, nullptr);
+            }
+        }
+        m_savedRev = m_frozenRev;
+    }
+    v.removeChild (v.getChildWithName ("Frozen"), nullptr);
+    if (m_hasFrozen) v.appendChild (m_savedFrozen.createCopy(), nullptr);
+}
+
+void LinearView::loadState (const juce::ValueTree& v)
+{
+    const auto c = v["curves"].toString();
+    selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : CurvesOne);
+    if (m_hasFrozen) { m_hasFrozen = false; ++m_frozenRev; }
+
+    const auto fz = v.getChildWithName ("Frozen");
+    const int  n  = (m_curves == CurvesOne) ? 1 : 2;
+    const int  N  = (int) fz.getProperty ("fftSize", 0);
+    const double sr = (double) fz.getProperty ("sampleRate", 0.0);
+    bool ok = fz.isValid() && fz.getNumChildren() >= n && sr > 0.0
+           && N >= PlugNspectrPostProcessor::kEqFftMin && N <= PlugNspectrPostProcessor::kEqFftMax;
+    const auto bins = (size_t) (N / 2 + 1);
+    Curve tmp[2];
+    for (int i = 0; ok && i < n; ++i)
+    {
+        const auto cv = fz.getChild (i);
+        ok = pns::state::decodeFloats (cv["mag"].toString(),   tmp[i].frozenMag,   bins)
+          && pns::state::decodeFloats (cv["phase"].toString(), tmp[i].frozenPhase, bins)
+          && pns::state::decodeFloats (cv["group"].toString(), tmp[i].frozenGroup, bins);
+    }
+    if (ok)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            m_curve[i].frozenMag   = std::move (tmp[i].frozenMag);
+            m_curve[i].frozenPhase = std::move (tmp[i].frozenPhase);
+            m_curve[i].frozenGroup = std::move (tmp[i].frozenGroup);
+        }
+        m_frozenN = N; m_frozenSr = sr; m_hasFrozen = true; ++m_frozenRev;
+    }
+    m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
+    m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
+    syncFromProcessor();
+    repaint();
+}
 
 void LinearView::resized()
 {
@@ -378,10 +452,11 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // an average across the ±180° wrap would draw a false midpoint. With `coh`,
     // columns whose mean coherence is under 0.5 (noise, not the plugin) break
     // the path, so only the trustworthy part is drawn bright.
-    auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh) -> juce::Path
+    auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh,
+                          double rate) -> juce::Path
     {
         juce::Path path;
-        if (sr <= 0.0 || N <= 0) return path;
+        if (rate <= 0.0 || N <= 0) return path;
         bool started = false;
         int col = INT_MIN, cnt = 0;
         double sx = 0.0, sv = 0.0, sc = 0.0, first = 0.0;
@@ -397,7 +472,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         };
         for (size_t k = 1; k < v.size(); ++k)
         {
-            const double f = (double) k * sr / N;
+            const double f = (double) k * rate / N;
             if (f < 20.0) continue;
             if (f > top) break;
             const float x = freqToX (f, plot);
@@ -421,7 +496,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         for (int i = 0; i < nCurves; ++i)
         {
             g.setColour ((nCurves == 1 ? PnsTheme::kTextSecondary : curveColour (i)).withAlpha (0.4f));
-            g.strokePath (buildPath (pick (m_curve[i], true), m_frozenN, nullptr), juce::PathStrokeType (1.0f));
+            g.strokePath (buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr), juce::PathStrokeType (1.0f));
         }
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
@@ -431,8 +506,8 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         {
             const auto& v = pick (m_curve[i], false);
             g.setColour (curveColour (i).withAlpha (0.3f));
-            g.strokePath (buildPath (v, m_n, nullptr), juce::PathStrokeType (1.0f));
-            PnsTheme::drawGlowLine (g, buildPath (v, m_n, &m_curve[i].coh), curveColour (i), 1.5f);
+            g.strokePath (buildPath (v, m_n, nullptr, sr), juce::PathStrokeType (1.0f));
+            PnsTheme::drawGlowLine (g, buildPath (v, m_n, &m_curve[i].coh, sr), curveColour (i), 1.5f);
         }
 
     g.setColour (PnsTheme::kBorderSubtle);
