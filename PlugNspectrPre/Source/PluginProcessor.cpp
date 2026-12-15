@@ -270,6 +270,22 @@ void PlugNspectrPreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
 }
 
 //==============================================================================
+void PlugNspectrPreProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    juce::XmlElement xml (kStateTag);
+    xml.setAttribute ("version", kStateVersion);
+    copyXmlToBinary (xml, dest);
+}
+
+void PlugNspectrPreProcessor::setStateInformation (const void* data, int size)
+{
+    if (data == nullptr || size <= 0) return;
+    const auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (kStateTag)) return;   // not ours: ignore
+    m_loadedStateVersion = xml->getIntAttribute ("version", 0);
+}
+
+//==============================================================================
 juce::AudioProcessorEditor* PlugNspectrPreProcessor::createEditor()
 {
 #ifndef PNS_HEADLESS_TESTS

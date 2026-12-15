@@ -97,8 +97,27 @@ public:
     const juce::String getProgramName    (int)                       override { return {}; }
     void               changeProgramName (int, const juce::String&)  override {}
 
-    void getStateInformation (juce::MemoryBlock&)    override {}
-    void setStateInformation (const void*, int)      override {}
+    //==========================================================================
+    // Saved state (kevin-jenkins/biltroy-bench-backlog#13). The processor saves
+    // its own settings (analysis channel, EQ FFT size) and keeps the editor's
+    // (tab, tone, view options, frozen curves) as a tree it does not look
+    // into, so a project saved or reopened with the editor closed keeps them.
+    // The editor pushes its tree with setUiState, and re-reads getUiState when
+    // stateGeneration() moves (the host loaded a state). See PnsState.h for
+    // the versioning rules. Stimuli are never saved: a reopened project must
+    // not start replacing audio by itself.
+    static constexpr int         kStateVersion = 1;
+    static constexpr const char* kStateTag     = "PlugNspectrPostState";
+    void getStateInformation (juce::MemoryBlock&)    override;
+    void setStateInformation (const void*, int)      override;
+    juce::ValueTree getUiState() const;
+    void setUiState (const juce::ValueTree& ui);
+    int  stateGeneration() const { return m_stateGen.load(); }
+    // The editor's push: refused (false) if a host load came in since the
+    // editor last applied state (generation `gen`), so a stale editor never
+    // overwrites it; also false when nothing changed. On a change the host is
+    // told the project has unsaved changes.
+    bool setUiStateFromEditor (const juce::ValueTree& ui, int gen);
 
     //==========================================================================
     // Editor API — all called from the message thread at ~30 fps.
@@ -398,6 +417,11 @@ private:
 
     // L/R/Mid/Side channel selection + derived per-block analysis signals.
     std::atomic<int>                       m_channelMode { 0 };
+
+    // Saved state: the editor's part (see setUiState) and a count of loads.
+    mutable juce::CriticalSection          m_stateLock;
+    juce::ValueTree                        m_uiState { "UI" };
+    std::atomic<int>                       m_stateGen { 0 };
     std::array<float, kAnaBlock>           m_anaPre  {};
     std::array<float, kAnaBlock>           m_anaPost {};
 

@@ -114,6 +114,7 @@ target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_harmonics.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
     "${TESTS_DIR}/test_eq_resolution.cpp"
+    "${TESTS_DIR}/test_state.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp")
 target_include_directories(PnsTests PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}")
 target_compile_definitions(PnsTests PRIVATE
@@ -133,6 +134,7 @@ juce_generate_juce_header(PnsTestsPre)
 target_sources(PnsTestsPre PRIVATE
     "${TESTS_DIR}/test_main.cpp"
     "${TESTS_DIR}/test_pre_generators.cpp"
+    "${TESTS_DIR}/test_pre_state.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp")
 target_include_directories(PnsTestsPre PRIVATE "${PRE_DIR}/Source" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsPre PRIVATE
@@ -142,5 +144,27 @@ target_compile_definitions(PnsTestsPre PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(PnsTestsPre PRIVATE
     juce::juce_audio_utils
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+# --- Post editor (saved state through the real editor) ---
+# Unlike the two above this one builds the editor and its views, and starts
+# JUCE's GUI side in its own main (test_main_ui.cpp).
+juce_add_console_app(PnsTestsUi PRODUCT_NAME "PnsTestsUi")
+juce_generate_juce_header(PnsTestsUi)
+target_sources(PnsTestsUi PRIVATE
+    "${TESTS_DIR}/test_main_ui.cpp"
+    "${TESTS_DIR}/test_state_ui.cpp"
+    "${POST_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PluginEditor.cpp"
+    ${POST_VIEW_SOURCES})
+target_include_directories(PnsTestsUi PRIVATE "${POST_DIR}/Source" "${POST_DIR}/JuceLibraryCode" "${TESTS_DIR}")
+target_compile_definitions(PnsTestsUi PRIVATE
+    JucePlugin_Name="PlugNspectrPost"
+    JUCE_STANDALONE_APPLICATION=1
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(PnsTestsUi PRIVATE
+    juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
