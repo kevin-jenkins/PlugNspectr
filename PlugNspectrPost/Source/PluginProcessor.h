@@ -260,6 +260,7 @@ public:
     // 7-term Blackman-Harris FFT and harmonic search on the caller's thread.
     // See pns::analysis::measureHarmonics for the method.
     static constexpr int kHarmAvg = 16;     // frames in the running coherent average
+    static constexpr int kHarmWarmup = 2;   // frames dropped after a (re)start
     struct HarmResult
     {
         std::vector<float>       specPreDb, specPostDb;   // fftSize/2+1 bins, dBFS (peak-scaled)
@@ -280,10 +281,15 @@ public:
     // Bumped whenever a new averaged frame is published (or on reset), so the
     // view only redoes the FFT when there is something new.
     uint32_t harmonicsGeneration() const { return m_harmGen.load(); }
+    // Moves when the processor re-snapped the tone by itself (a sample-rate
+    // change): the editor then sends Pre the new frequency.
+    uint32_t harmonicsToneRevision() const { return m_harmToneRev.load(); }
     void getHarmonics (HarmResult& out) const;
     void resetHarmonics ();
     // Test seam: feed Pre/Post straight into the averager (ignores the gate).
     void injectHarmonicsBlock (const float* pre, const float* post, int n);
+    // Test seam: n samples of Pre that never arrived (as analyseBlock on a miss).
+    void injectHarmonicsPreGap (int n) { pushHarmonicsGap (m_harmPre, n); }
 
     // Returns true if PlugNspectrPre has set a heartbeat within the last 500ms.
     bool isPreActive() const
@@ -562,10 +568,13 @@ private:
         std::vector<double> avg;          // published average (m_harmLock)
         int                 frames = 0;   // frames averaged so far
         int                 skip   = 1;   // warm-up frames still to drop
+        bool                dirty  = false;   // the frame filling has a gap in it
     };
     HarmChannel                          m_harmPre, m_harmPost;
     std::atomic<int>                     m_harmPendingN { 0 };   // frame length for the next restart
     double                               m_harmToneHz = 0.0, m_harmLevelDb = 0.0;
+    double                               m_harmRequestedHz = 0.0;   // before snapping
+    std::atomic<uint32_t>                m_harmToneRev { 0 };
     std::atomic<bool>                    m_harmMeasuring { false };
     std::atomic<bool>                    m_harmResetReq  { false };
     std::atomic<uint32_t>                m_harmGen { 0 };
@@ -573,6 +582,7 @@ private:
     mutable juce::CriticalSection        m_harmLock;
 
     void pushHarmonicsSamples (HarmChannel& ch, const float* x, int n);
+    void pushHarmonicsGap     (HarmChannel& ch, int n);
     void prepareHarmonics (double sampleRate);
     void takeHarmonicsReset();   // audio thread: honour a resetHarmonics request
 
