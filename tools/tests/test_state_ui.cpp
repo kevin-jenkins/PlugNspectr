@@ -34,7 +34,10 @@ TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save 
     juce::MemoryBlock blob;
     {
         auto e = openEditor (*a);
-        e->setSize (1100, 700);
+        // The editor's minimum size: the open-time clamp to the screen never
+        // changes it, so this holds on any display (CI runners are 1024x768),
+        // and it differs from the 1280x800 default.
+        e->setSize (960, 600);
         e->setToneFreqForTest (440.0);
         e->setLinearCurvesForTest (2);         // M / S
         e->setLinearFftSizeForTest (32768);
@@ -67,8 +70,8 @@ TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save 
 
     auto e2 = openEditor (*b);
     CHECK (e2->activeTabForTest() == E::TabThd);
-    CHECK (e2->getWidth() == 1100);
-    CHECK (e2->getHeight() == 700);
+    CHECK (e2->getWidth() == 960);
+    CHECK (e2->getHeight() == 600);
     CHECK (e2->toneFreqForTest() == doctest::Approx (440.0));
     CHECK (e2->linearCurvesForTest() == 2);
     CHECK (e2->linearFrozenForTest());
