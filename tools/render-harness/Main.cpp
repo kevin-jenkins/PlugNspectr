@@ -522,7 +522,10 @@ int main (int argc, char* argv[])
     // Render modes feed a known plugin into the matching measurement tab.
     const bool spectrumRender = (argc > 1 && juce::String (argv[1]) == "spectrum-render");
     const bool stereoRender   = (argc > 1 && juce::String (argv[1]) == "stereo-render");
-    const bool linearRender   = (argc > 1 && juce::String (argv[1]) == "linear-render");
+    // linear-ms-render: the EQ curve in M/S, an M/S EQ (Side +6 dB at 2 kHz,
+    // Mid -3 dB shelf at 8 kHz) measured with independent stereo noise.
+    const bool linearMsRender = (argc > 1 && juce::String (argv[1]) == "linear-ms-render");
+    const bool linearRender   = (argc > 1 && (juce::String (argv[1]) == "linear-render" || linearMsRender));
     const bool transferRender = (argc > 1 && juce::String (argv[1]) == "transfer-render");
     const bool envelopeRender = (argc > 1 && juce::String (argv[1]) == "envelope-render");
     const bool thdRender      = (argc > 1 && juce::String (argv[1]) == "thd-render");
@@ -546,6 +549,7 @@ int main (int argc, char* argv[])
                             : thdRender      ? Tabs::TabThd
                             : oscRender      ? Tabs::TabOscilloscope
                                              : Tabs::TabDynamics);
+    if (linearMsRender) editor->setLinearCurvesForTest (2);
     if (linearRender) editor->armMeasureForTest();   // show the measuring border/banner
     if (linearRender)   editor->setLinearCursorForTest (700);    // hairline ~3 kHz
     if (transferRender) editor->setTransferCursorForTest (520);  // ~-15 dB input
@@ -677,6 +681,22 @@ int main (int argc, char* argv[])
                 pre[(size_t) i] = s; post[(size_t) i] = (float) (s * gain);
             }
             proc.injectDynamicsBlock (pre.data(), post.data(), kBlock);
+        }
+        else if (linearMsRender)
+        {
+            static auto side = Biquad::peak (kSampleRate, 2000.0, 1.0, 6.0);
+            static auto mid  = Biquad::highShelf (kSampleRate, 8000.0, -3.0);
+            static juce::Random rngR (7);
+            std::vector<float> pl ((size_t) kBlock), pr ((size_t) kBlock), ql ((size_t) kBlock), qr ((size_t) kBlock);
+            for (int i = 0; i < kBlock; ++i)
+            {
+                pl[(size_t) i] = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
+                pr[(size_t) i] = 0.25f * (rngR.nextFloat() * 2.0f - 1.0f);
+                const float m = mid.process (0.5f * (pl[(size_t) i] + pr[(size_t) i]));
+                const float s = side.process (0.5f * (pl[(size_t) i] - pr[(size_t) i]));
+                ql[(size_t) i] = m + s; qr[(size_t) i] = m - s;
+            }
+            proc.injectStereoMeasurementBlock (pl.data(), pr.data(), ql.data(), qr.data(), kBlock);
         }
         else if (linearRender)
         {

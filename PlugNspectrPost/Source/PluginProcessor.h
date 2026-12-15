@@ -7,6 +7,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <complex>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
 
@@ -173,13 +174,46 @@ public:
     void getMeasurement (MeasResult& out) const;
     void resetMeasurement ();
 
-    // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2.
-    void setChannelMode (int m) { m_channelMode.store (juce::jlimit (0, 1, m)); }
+    // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
+    // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
+    enum ChannelMode { ChanLR = 0, ChanSide = 1, ChanL = 2, ChanR = 3 };
+    // A change restarts the averaging engines that read the derived signal,
+    // so they never blend two channels' readings.
+    void setChannelMode (int m);
     int  getChannelMode () const { return m_channelMode.load(); }
 
     // Test seam — feed a known Pre/Post pair straight into the measurement
     // accumulator (used by the offline render harness to validate the DSP).
     void injectMeasurementBlock (const float* pre, const float* post, int n);
+
+    //==========================================================================
+    // Two-curve EQ measurement — the plugin's full 2x2 response. Pre sends
+    // independent noise to L and R (pns::StimStereo); per bin we average the
+    // input and output cross-spectral matrices and solve H = Syx · Sxx⁻¹, which
+    // gives L→L, R→R and both crosstalk paths at once. The same H in the
+    // Mid/Side basis is T·H·T⁻¹ (T = ½[[1,1],[1,-1]]), so one measurement
+    // serves both views.
+    struct StereoMeasResult
+    {
+        // Curve 0 = L (or Mid), curve 1 = R (or Side): the response of each
+        // output to its own input.
+        std::array<float, kMeasBins> magDb[2] {}, phase[2] {}, coh[2] {};
+        // Crosstalk: [0] = input 0 into output 1 (L→R, Mid→Side),
+        //            [1] = input 1 into output 0 (R→L, Side→Mid). dB re input.
+        std::array<float, kMeasBins> xtalkDb[2] {};
+        int    frames         = 0;
+        int    latencySamples = 0;
+        int    alignSamples   = 0;
+        double sampleRate     = 0.0;
+    };
+    void getStereoMeasurement (StereoMeasResult& out, bool midSide) const;
+    void resetStereoMeasurement ();
+    // Gate, like setLinearMeasuring: accumulate only while the two-curve
+    // stimulus is armed.
+    void setStereoMeasuring (bool b) { m_stereoMeasuring.store (b); }
+    // Test seam: time-aligned raw Pre/Post L and R straight into the engine.
+    void injectStereoMeasurementBlock (const float* preL, const float* preR,
+                                       const float* postL, const float* postR, int n);
 
     //==========================================================================
     // Dynamics transfer curve — output level vs input level, measured by Pre
@@ -275,6 +309,12 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
+    // False when the shared-memory link could not be opened, which in practice
+    // means a Pre (or Post) of another version holds it.
+    bool isIpcOpen() const { return m_ipc.isOpen(); }
+    // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
+    // so there is no L/R pair to measure.
+    bool isStereoMeasureBlocked() const { return m_stereoMeasBlocked.load(); }
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
@@ -450,6 +490,44 @@ private:
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
     // delay. Called under m_measLock from pushMeasurementSamples.
     void computeLatency();
+    // The same for any cross-spectrum (uses m_measFft and m_measIfft).
+    // peakOut, if given, gets the correlation peak's height, to compare paths.
+    int  phatLatency (const double* re, const double* im, float* peakOut = nullptr);
+
+    //==========================================================================
+    // Two-curve (2x2) measurement engine — see StereoMeasResult.
+    std::atomic<bool>                    m_stereoMeasuring { false };
+    std::atomic<bool>                    m_stereoMeasBlocked { false };
+    std::atomic<bool>                    m_mimoResetReq { false };   // audio thread clears pos / frame
+    // Raw Pre L/R delayed by m_alignLag, like m_alignRing for the derived signal.
+    std::vector<float>                   m_alignRingL = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
+    std::vector<float>                   m_alignRingR = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
+    // On the heap like the rings: the processor is already large, and tests
+    // and the harness hold one on the stack.
+    std::vector<float>                   m_anaPreAlignedL = std::vector<float> ((size_t) kAnaBlock, 0.0f);
+    std::vector<float>                   m_anaPreAlignedR = std::vector<float> ((size_t) kAnaBlock, 0.0f);
+
+    std::vector<float>                   m_mimoAcc[4];          // pre L, pre R, post L, post R (kMeasFftSize)
+    std::vector<float>                   m_mimoFft[4];          // their FFT work buffers (2 x kMeasFftSize)
+    int                                  m_mimoPos = 0;
+    // Averaged spectral matrices, per bin (double, exponential like m_Sxx):
+    //   sxx[i][j] = E[X_i·conj(X_j)]  inputs;  syx[i][j] = E[Y_i·conj(X_j)];
+    //   syy[i][j] = E[Y_i·conj(Y_j)]  outputs (for coherence).
+    struct MimoAccum
+    {
+        std::vector<std::complex<double>> sxx[2][2], syx[2][2], syy[2][2];
+        MimoAccum();
+    };
+    MimoAccum                            m_mimo;
+    mutable MimoAccum                    m_mimoSnap;            // getStereoMeasurement scratch
+    int                                  m_mimoFrames = 0;
+    int                                  m_mimoLatency = 0;
+    std::vector<double>                  m_mimoLatRe = std::vector<double> ((size_t) kMeasBins, 0.0);   // latency scratch
+    std::vector<double>                  m_mimoLatIm = std::vector<double> ((size_t) kMeasBins, 0.0);
+    mutable juce::CriticalSection        m_mimoLock;
+
+    void pushStereoMeasurementSamples (const float* preL, const float* preR,
+                                       const float* postL, const float* postR, int n);
 
     //==========================================================================
     // Dynamics transfer-curve engine — windowed RMS of Pre/Post, binned by input.

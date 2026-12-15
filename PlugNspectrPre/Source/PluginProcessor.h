@@ -76,8 +76,14 @@ private:
     // Sine test-tone generator state
     double m_tonePhase = 0.0;
 
-    // White-noise measurement stimulus generator
+    // White-noise measurement stimulus generator; the second feeds R when the
+    // routing asks for independent channels (StimStereo).
     juce::Random m_noiseRng;
+    juce::Random m_noiseRngR { 0x5eed5eedLL };
+
+    // Spreads the stimulus just generated into channel 0 across the bus as
+    // m_cmd.stimRouting asks (see pns::StimRouting).
+    void routeStimulus (juce::AudioBuffer<float>& buffer);
 
     // Level-ramp (transfer-curve) / level-step (envelope) stimulus position
     double   m_dynRampPhase     = 0.0;
