@@ -59,7 +59,7 @@ void makeFrame (juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
 void runLinearTest (PlugNspectrPostProcessor& proc)
 {
     constexpr double sr  = kSampleRate;
-    constexpr int    N   = PlugNspectrPostProcessor::kMeasFftSize;   // 4096
+    const     int    N   = proc.getEqFftSize();                       // 16384 by default
     constexpr int    blk = kBlock;                                   // 4800
     const double pi = juce::MathConstants<double>::pi;
     auto bin = [&] (double f) { return (int) std::lround (f * N / sr); };
@@ -321,6 +321,12 @@ struct Biquad
                  A * ((A + 1) + (A - 1) * c - sA) / a0, 2 * ((A - 1) - (A + 1) * c) / a0,
                  ((A + 1) - (A - 1) * c - sA) / a0 };
     }
+    static Biquad lowPass (double sr, double f, double q = 0.7071)
+    {
+        const double w = juce::MathConstants<double>::twoPi * f / sr;
+        const double c = std::cos (w), al = std::sin (w) / (2.0 * q), a0 = 1.0 + al;
+        return { (1.0 - c) / 2.0 / a0, (1.0 - c) / a0, (1.0 - c) / 2.0 / a0, -2.0 * c / a0, (1.0 - al) / a0 };
+    }
 };
 
 void applyEffect (const juce::String& fx, juce::AudioBuffer<float>& b, double sr)
@@ -525,7 +531,12 @@ int main (int argc, char* argv[])
     // linear-ms-render: the EQ curve in M/S, an M/S EQ (Side +6 dB at 2 kHz,
     // Mid -3 dB shelf at 8 kHz) measured with independent stereo noise.
     const bool linearMsRender = (argc > 1 && juce::String (argv[1]) == "linear-ms-render");
-    const bool linearRender   = (argc > 1 && (juce::String (argv[1]) == "linear-render" || linearMsRender));
+    // linear-eq-render: a narrow 40 Hz bell (Q 4, +6 dB) and a 16 kHz air
+    // shelf (+6 dB) at the 64k FFT, with a stimulus rolled off above 14 kHz
+    // left to noise so the low-coherence fade shows at the top.
+    const bool linearEqRender = (argc > 1 && juce::String (argv[1]) == "linear-eq-render");
+    const bool linearRender   = (argc > 1 && (juce::String (argv[1]) == "linear-render" || linearMsRender
+                                              || linearEqRender));
     const bool transferRender = (argc > 1 && juce::String (argv[1]) == "transfer-render");
     const bool envelopeRender = (argc > 1 && juce::String (argv[1]) == "envelope-render");
     const bool thdRender      = (argc > 1 && juce::String (argv[1]) == "thd-render");
@@ -550,6 +561,7 @@ int main (int argc, char* argv[])
                             : oscRender      ? Tabs::TabOscilloscope
                                              : Tabs::TabDynamics);
     if (linearMsRender) editor->setLinearCurvesForTest (2);
+    if (linearEqRender) editor->setLinearFftSizeForTest (65536);
     if (linearRender) editor->armMeasureForTest();   // show the measuring border/banner
     if (linearRender)   editor->setLinearCursorForTest (700);    // hairline ~3 kHz
     if (transferRender) editor->setTransferCursorForTest (520);  // ~-15 dB input
@@ -681,6 +693,25 @@ int main (int argc, char* argv[])
                 pre[(size_t) i] = s; post[(size_t) i] = (float) (s * gain);
             }
             proc.injectDynamicsBlock (pre.data(), post.data(), kBlock);
+        }
+        else if (linearEqRender)
+        {
+            static auto bell  = Biquad::peak (kSampleRate, 40.0, 4.0, 6.0);
+            static auto shelf = Biquad::highShelf (kSampleRate, 16000.0, 6.0);
+            static auto lp1   = Biquad::lowPass (kSampleRate, 14000.0), lp2 = Biquad::lowPass (kSampleRate, 14000.0),
+                        lp3   = Biquad::lowPass (kSampleRate, 14000.0), lp4 = Biquad::lowPass (kSampleRate, 14000.0);
+            static juce::Random hiss (11);
+            std::vector<float> pre ((size_t) kBlock), post ((size_t) kBlock);
+            for (int i = 0; i < kBlock; ++i)
+            {
+                // Stimulus with little energy above 14 kHz; a little hiss in
+                // Post (a noisy plugin) then swamps the top octave there.
+                const float x = lp4.process (lp3.process (lp2.process (lp1.process (
+                                    0.25f * (rng.nextFloat() * 2.0f - 1.0f)))));
+                pre[(size_t) i]  = x;
+                post[(size_t) i] = shelf.process (bell.process (x)) + 2.0e-3f * (hiss.nextFloat() * 2.0f - 1.0f);
+            }
+            proc.injectMeasurementBlock (pre.data(), post.data(), kBlock);
         }
         else if (linearMsRender)
         {

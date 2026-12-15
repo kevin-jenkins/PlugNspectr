@@ -20,15 +20,17 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 #endif
 {
-    for (int c = 0; c < 4; ++c)
-    {
-        m_mimoAcc[c].assign ((size_t) kMeasFftSize, 0.0f);
-        m_mimoFft[c].assign ((size_t) (2 * kMeasFftSize), 0.0f);
-    }
+    setEqFftSize (kEqFftDefault);
 }
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
 {
+    if (m_eqWorker != nullptr)
+    {
+        m_eqWorker->signalThreadShouldExit();
+        m_eqWake.signal();
+        m_eqWorker->stopThread (2000);
+    }
     m_ipc.close();
 }
 
@@ -37,6 +39,11 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_measSampleRate = sampleRate;
+    if (m_eqWorker == nullptr)
+    {
+        m_eqWorker = std::make_unique<EqWorker> (*this);
+        m_eqWorker->startThread();
+    }
 
     // The ring is a fixed size independent of the host block size — that
     // independence is the point, so there is no samplesPerBlock-derived
@@ -119,57 +126,130 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
 }
 
 //==============================================================================
+// EQ Curve FFT size: reallocate both EQ engines for n points. Message thread.
+void PlugNspectrPostProcessor::setEqFftSize (int n)
+{
+    n = juce::jlimit (kEqFftMin, kEqFftMax, juce::nextPowerOfTwo (juce::jmax (1, n)));
+    if (n == m_eqN) return;
+    const int bins = n / 2 + 1;
+
+    juce::SpinLock::ScopedLockType resize (m_eqResizeLock);   // audio thread skips the EQ engines meanwhile
+    juce::ScopedLock work (m_eqWorkLock);                       // and the worker is between frames
+    juce::ScopedLock sl1 (m_measLock), sl2 (m_mimoLock);
+    m_eqN      = n;
+    for (auto& v : m_eqJobMono) v.assign ((size_t) n, 0.0f);
+    for (auto& v : m_eqJobSt)   v.assign ((size_t) n, 0.0f);
+    m_eqJobMonoReady.store (false);
+    m_eqJobStReady  .store (false);
+    ++m_measGen; ++m_mimoGen;
+    m_eqFft    = std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 ((double) n)));
+    m_eqWindow = std::make_unique<juce::dsp::WindowingFunction<float>> ((size_t) n,
+                     juce::dsp::WindowingFunction<float>::hann);
+
+    m_measPreAccum .assign ((size_t) n, 0.0f);
+    m_measPostAccum.assign ((size_t) n, 0.0f);
+    m_measPreFft   .assign ((size_t) (2 * n), 0.0f);
+    m_measPostFft  .assign ((size_t) (2 * n), 0.0f);
+    m_measIfft     .assign ((size_t) (2 * n), 0.0f);
+    for (auto* v : { &m_Sxx, &m_Syy, &m_SxyRe, &m_SxyIm }) v->assign ((size_t) bins, 0.0);
+    m_measPos = 0; m_measFrames = 0; m_latencySamples = 0;
+
+    for (int c = 0; c < 4; ++c)
+    {
+        m_mimoAcc[c].assign ((size_t) n, 0.0f);
+        m_mimoFft[c].assign ((size_t) (2 * n), 0.0f);
+    }
+    m_mimo = MimoAccum (bins);
+    m_mimoLatRe.assign ((size_t) bins, 0.0);
+    m_mimoLatIm.assign ((size_t) bins, 0.0);
+    m_mimoPos = 0; m_mimoFrames = 0; m_mimoLatency = 0;
+}
+
+//==============================================================================
 // Linear measurement: frame time-aligned Pre/Post, FFT both, and accumulate the
-// cross-spectrum (H1 estimator) with exponential averaging.
+// cross-spectrum (H1 estimator) with exponential averaging. Frames overlap by
+// half, so a 16k frame (0.34 s at 48 kHz) updates every 0.17 s.
 void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
-                                                       const float* post, int n)
+                                                       const float* post, int n, bool inlineFft)
 {
     if (pre == nullptr || post == nullptr) return;
+    const int N = m_eqN;
 
-    // Exponential forgetting — converges in ~1 s at typical frame rates while
-    // still tracking parameter changes on the plugin under analysis.
-    constexpr double kDecay = 0.9;
+    // A reset from the UI: the frame being filled is ours, restart it here.
+    const uint32_t gen = m_measGen.load();
+    if (gen != m_measSeenGen) { m_measSeenGen = gen; m_measPos = 0; }
 
     for (int i = 0; i < n; ++i)
     {
-        m_measPreAccum [m_measPos] = pre [i];
-        m_measPostAccum[m_measPos] = post[i];
-        ++m_measPos;
+        m_measPreAccum [(size_t) m_measPos] = pre [i];
+        m_measPostAccum[(size_t) m_measPos] = post[i];
+        if (++m_measPos < N) continue;
 
-        if (m_measPos < kMeasFftSize) continue;
-        m_measPos = 0;
-
-        std::copy (m_measPreAccum.begin(),  m_measPreAccum.end(),  m_measPreFft.begin());
-        std::copy (m_measPostAccum.begin(), m_measPostAccum.end(), m_measPostFft.begin());
-        std::fill (m_measPreFft.begin()  + kMeasFftSize, m_measPreFft.end(),  0.0f);
-        std::fill (m_measPostFft.begin() + kMeasFftSize, m_measPostFft.end(), 0.0f);
-
-        m_measWindow.multiplyWithWindowingTable (m_measPreFft.data(),  kMeasFftSize);
-        m_measWindow.multiplyWithWindowingTable (m_measPostFft.data(), kMeasFftSize);
-        m_measFft.performRealOnlyForwardTransform (m_measPreFft.data(),  true);
-        m_measFft.performRealOnlyForwardTransform (m_measPostFft.data(), true);
-
-        juce::ScopedLock sl (m_measLock);
-        for (int k = 0; k < kMeasBins; ++k)
+        if (inlineFft)
         {
-            const double pr = m_measPreFft [k * 2],     pi = m_measPreFft [k * 2 + 1];
-            const double qr = m_measPostFft[k * 2],     qi = m_measPostFft[k * 2 + 1];
-
-            const double sxx = pr * pr + pi * pi;
-            const double syy = qr * qr + qi * qi;
-            const double sxyRe = pr * qr + pi * qi;   // Re{conj(P)·Q}
-            const double sxyIm = pr * qi - pi * qr;   // Im{conj(P)·Q}
-
-            m_Sxx  [k] = m_Sxx  [k] * kDecay + sxx   * (1.0 - kDecay);
-            m_Syy  [k] = m_Syy  [k] * kDecay + syy   * (1.0 - kDecay);
-            m_SxyRe[k] = m_SxyRe[k] * kDecay + sxyRe * (1.0 - kDecay);
-            m_SxyIm[k] = m_SxyIm[k] * kDecay + sxyIm * (1.0 - kDecay);
+            const juce::ScopedLock work (m_eqWorkLock);
+            processMeasurementFrame (m_measPreAccum.data(), m_measPostAccum.data(), gen);
         }
-        m_measFrames = juce::jmin (m_measFrames + 1, 1 << 20);
-
-        // Re-estimate bulk latency periodically (cheap; reuses m_measFft).
-        if (m_measFrames % 8 == 0) computeLatency();
+        else if (! m_eqJobMonoReady.load (std::memory_order_acquire))
+        {
+            // Hand the frame to the worker; if it is still busy with the last
+            // one, this one is dropped (the average just takes a frame longer).
+            std::copy (m_measPreAccum .begin(), m_measPreAccum .end(), m_eqJobMono[0].begin());
+            std::copy (m_measPostAccum.begin(), m_measPostAccum.end(), m_eqJobMono[1].begin());
+            m_eqJobMonoGen = gen;
+            m_eqJobMonoReady.store (true, std::memory_order_release);
+            m_eqWake.signal();
+        }
+        // Keep the newer half as the start of the next frame (50 % overlap).
+        std::copy (m_measPreAccum.begin()  + N / 2, m_measPreAccum.end(),  m_measPreAccum.begin());
+        std::copy (m_measPostAccum.begin() + N / 2, m_measPostAccum.end(), m_measPostAccum.begin());
+        m_measPos = N / 2;
     }
+}
+
+// One N-point frame of Pre / Post into the averaged spectra. Runs on the EQ
+// worker (or the caller of a test seam) under m_eqWorkLock, never on the
+// audio thread: at 64k it takes several milliseconds.
+void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
+{
+    if (gen != m_measGen.load()) return;   // reset or resized since: stale
+    countEqFrame();
+    // Exponential forgetting — converges in a few seconds while still
+    // tracking parameter changes on the plugin under analysis.
+    constexpr double kDecay = 0.9;
+    const int N = m_eqN, bins = eqBins();
+
+    std::copy (pre,  pre  + N, m_measPreFft.begin());
+    std::copy (post, post + N, m_measPostFft.begin());
+    std::fill (m_measPreFft.begin()  + N, m_measPreFft.end(),  0.0f);
+    std::fill (m_measPostFft.begin() + N, m_measPostFft.end(), 0.0f);
+    m_eqWindow->multiplyWithWindowingTable (m_measPreFft.data(),  (size_t) N);
+    m_eqWindow->multiplyWithWindowingTable (m_measPostFft.data(), (size_t) N);
+    m_eqFft->performRealOnlyForwardTransform (m_measPreFft.data(),  true);
+    m_eqFft->performRealOnlyForwardTransform (m_measPostFft.data(), true);
+
+    juce::ScopedLock sl (m_measLock);
+    for (int k = 0; k < bins; ++k)
+    {
+        const double pr = m_measPreFft [(size_t) (k * 2)], pi = m_measPreFft [(size_t) (k * 2 + 1)];
+        const double qr = m_measPostFft[(size_t) (k * 2)], qi = m_measPostFft[(size_t) (k * 2 + 1)];
+
+        const double sxx = pr * pr + pi * pi;
+        const double syy = qr * qr + qi * qi;
+        const double sxyRe = pr * qr + pi * qi;   // Re{conj(P)·Q}
+        const double sxyIm = pr * qi - pi * qr;   // Im{conj(P)·Q}
+
+        const auto K = (size_t) k;
+        m_Sxx  [K] = m_Sxx  [K] * kDecay + sxx   * (1.0 - kDecay);
+        m_Syy  [K] = m_Syy  [K] * kDecay + syy   * (1.0 - kDecay);
+        m_SxyRe[K] = m_SxyRe[K] * kDecay + sxyRe * (1.0 - kDecay);
+        m_SxyIm[K] = m_SxyIm[K] * kDecay + sxyIm * (1.0 - kDecay);
+    }
+    m_measFrames = juce::jmin (m_measFrames + 1, 1 << 20);
+
+    // Bulk latency: every frame until the eighth (a large frame takes a
+    // while to arrive), then every eighth.
+    if (m_measFrames <= 8 || m_measFrames % 8 == 0) computeLatency();
 }
 
 void PlugNspectrPostProcessor::computeLatency()
@@ -181,29 +261,31 @@ int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im, f
 {
     // PHAT (phase-transform) weighting → unit-magnitude cross-spectrum, whose
     // inverse FFT is a sharp correlation peak at the bulk delay.
-    for (int k = 0; k <= kMeasFftSize / 2; ++k)
+    const int N = m_eqN;
+    for (int k = 0; k <= N / 2; ++k)
     {
         const double mag = std::sqrt (re[k] * re[k] + im[k] * im[k]);
+        const auto K = (size_t) k;
         if (mag > 1.0e-12)
         {
-            m_measIfft[k * 2]     = (float) (re[k] / mag);
-            m_measIfft[k * 2 + 1] = (float) (im[k] / mag);
+            m_measIfft[K * 2]     = (float) (re[k] / mag);
+            m_measIfft[K * 2 + 1] = (float) (im[k] / mag);
         }
-        else { m_measIfft[k * 2] = 0.0f; m_measIfft[k * 2 + 1] = 0.0f; }
+        else { m_measIfft[K * 2] = 0.0f; m_measIfft[K * 2 + 1] = 0.0f; }
     }
 
-    m_measFft.performRealOnlyInverseTransform (m_measIfft.data());
+    m_eqFft->performRealOnlyInverseTransform (m_measIfft.data());
 
     int   peak = 0;
     float best = -1.0f;
-    for (int n = 0; n < kMeasFftSize; ++n)
+    for (int n = 0; n < N; ++n)
     {
-        const float v = std::abs (m_measIfft[n]);
+        const float v = std::abs (m_measIfft[(size_t) n]);
         if (v > best) { best = v; peak = n; }
     }
     if (peakOut != nullptr) *peakOut = best;   // compare between calls only
     // Indices past N/2 are negative lags; Post lagging Pre (causal) is positive.
-    return (peak <= kMeasFftSize / 2) ? peak : peak - kMeasFftSize;
+    return (peak <= N / 2) ? peak : peak - N;
 }
 
 void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
@@ -217,6 +299,7 @@ void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
         out.latencySamples = m_latencySamples;
         out.alignSamples   = m_alignLag.load();
         out.sampleRate     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        out.fftSize        = m_eqN;
         m_snapSxx  .assign (m_Sxx  .begin(), m_Sxx  .end());
         m_snapSyy  .assign (m_Syy  .begin(), m_Syy  .end());
         m_snapSxyRe.assign (m_SxyRe.begin(), m_SxyRe.end());
@@ -225,7 +308,11 @@ void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
     const auto& Sxx = m_snapSxx;  const auto& Syy = m_snapSyy;
     const auto& SxyRe = m_snapSxyRe; const auto& SxyIm = m_snapSxyIm;
 
-    for (int k = 0; k < kMeasBins; ++k)
+    const int bins = (int) Sxx.size();
+    out.magDb.resize ((size_t) bins);
+    out.phase.resize ((size_t) bins);
+    out.coh  .resize ((size_t) bins);
+    for (size_t k = 0; k < (size_t) bins; ++k)
     {
         const double sxx = Sxx[k];
         if (sxx > 1.0e-20)
@@ -252,60 +339,85 @@ void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
 void PlugNspectrPostProcessor::resetMeasurement()
 {
     juce::ScopedLock sl (m_measLock);
-    m_Sxx.fill (0.0); m_Syy.fill (0.0); m_SxyRe.fill (0.0); m_SxyIm.fill (0.0);
+    for (auto* v : { &m_Sxx, &m_Syy, &m_SxyRe, &m_SxyIm }) std::fill (v->begin(), v->end(), 0.0);
     m_measFrames     = 0;
-    m_measPos        = 0;
     m_latencySamples = 0;
+    ++m_measGen;   // the audio thread restarts its frame; frames in flight are dropped
 }
 
 void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const float* post, int n)
 {
-    pushMeasurementSamples (pre, post, n);
+    juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
+    if (resize.isLocked()) pushMeasurementSamples (pre, post, n, true);
 }
 
 //==============================================================================
 // Two-curve (2x2) measurement: average the input / output spectral matrices.
-PlugNspectrPostProcessor::MimoAccum::MimoAccum()
+PlugNspectrPostProcessor::MimoAccum::MimoAccum (int bins)
 {
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j)
         {
-            sxx[i][j].assign ((size_t) kMeasBins, {});
-            syx[i][j].assign ((size_t) kMeasBins, {});
-            syy[i][j].assign ((size_t) kMeasBins, {});
+            sxx[i][j].assign ((size_t) bins, {});
+            syx[i][j].assign ((size_t) bins, {});
+            syy[i][j].assign ((size_t) bins, {});
         }
 }
 
 void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, const float* preR,
-                                                             const float* postL, const float* postR, int n)
+                                                             const float* postL, const float* postR, int n,
+                                                             bool inlineFft)
 {
     if (preL == nullptr || preR == nullptr || postL == nullptr || postR == nullptr) return;
-    constexpr double kDecay = 0.9;   // as pushMeasurementSamples
     const float* src[4] = { preL, preR, postL, postR };
+    const int N = m_eqN;
 
-    // A reset from the UI: the frame being filled is the audio thread's.
-    if (m_mimoResetReq.exchange (false))
-    {
-        m_mimoPos = 0;
-        for (auto& a : m_mimoAcc) std::fill (a.begin(), a.end(), 0.0f);
-    }
+    // A reset from the UI: the frame being filled is ours, restart it here.
+    const uint32_t gen = m_mimoGen.load();
+    if (gen != m_mimoSeenGen) { m_mimoSeenGen = gen; m_mimoPos = 0; }
 
     for (int i = 0; i < n; ++i)
     {
         for (int c = 0; c < 4; ++c) m_mimoAcc[c][(size_t) m_mimoPos] = src[c][i];
-        if (++m_mimoPos < kMeasFftSize) continue;
-        m_mimoPos = 0;
+        if (++m_mimoPos < N) continue;
 
+        if (inlineFft)
+        {
+            const juce::ScopedLock work (m_eqWorkLock);
+            const float* f[4] = { m_mimoAcc[0].data(), m_mimoAcc[1].data(), m_mimoAcc[2].data(), m_mimoAcc[3].data() };
+            processStereoFrame (f, gen);
+        }
+        else if (! m_eqJobStReady.load (std::memory_order_acquire))
+        {
+            for (int c = 0; c < 4; ++c) std::copy (m_mimoAcc[c].begin(), m_mimoAcc[c].end(), m_eqJobSt[c].begin());
+            m_eqJobStGen = gen;
+            m_eqJobStReady.store (true, std::memory_order_release);
+            m_eqWake.signal();
+        }
+        for (int c = 0; c < 4; ++c)                          // 50 % overlap, as the mono engine
+            std::copy (m_mimoAcc[c].begin() + N / 2, m_mimoAcc[c].end(), m_mimoAcc[c].begin());
+        m_mimoPos = N / 2;
+    }
+}
+
+// One frame of Pre L/R and Post L/R into the spectral matrices: EQ worker
+// (or a test seam's caller), under m_eqWorkLock.
+void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, uint32_t gen)
+{
+    if (gen != m_mimoGen.load()) return;   // reset or resized since: stale
+    countEqFrame();
+    constexpr double kDecay = 0.9;         // as processMeasurementFrame
+    const int N = m_eqN, bins = eqBins();
+    {
         for (int c = 0; c < 4; ++c)
         {
-            std::copy (m_mimoAcc[c].begin(), m_mimoAcc[c].end(), m_mimoFft[c].begin());
-            std::fill (m_mimoFft[c].begin() + kMeasFftSize, m_mimoFft[c].end(), 0.0f);
-            m_measWindow.multiplyWithWindowingTable (m_mimoFft[c].data(), kMeasFftSize);
-            m_measFft.performRealOnlyForwardTransform (m_mimoFft[c].data(), true);
+            std::copy (frame[c], frame[c] + N, m_mimoFft[c].begin());
+            std::fill (m_mimoFft[c].begin() + N, m_mimoFft[c].end(), 0.0f);
+            m_eqWindow->multiplyWithWindowingTable (m_mimoFft[c].data(), (size_t) N);
+            m_eqFft->performRealOnlyForwardTransform (m_mimoFft[c].data(), true);
         }
-
         juce::ScopedLock sl (m_mimoLock);
-        for (int k = 0; k < kMeasBins; ++k)
+        for (int k = 0; k < bins; ++k)
         {
             using C = std::complex<double>;
             const C x[2] = { { m_mimoFft[0][(size_t) (2 * k)], m_mimoFft[0][(size_t) (2 * k + 1)] },
@@ -334,7 +446,7 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
             for (int path = 0; path < 4; ++path)
             {
                 const auto& s = m_mimo.syx[path / 2][path % 2];
-                for (int k = 0; k < kMeasBins; ++k)
+                for (int k = 0; k < bins; ++k)
                 {
                     m_mimoLatRe[(size_t) k] = s[(size_t) k].real();
                     m_mimoLatIm[(size_t) k] = s[(size_t) k].imag();
@@ -358,8 +470,13 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
     }
     out.alignSamples = m_alignLag.load();
     out.sampleRate   = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    const int bins   = (int) m_mimoSnap.sxx[0][0].size();
+    out.fftSize      = (bins - 1) * 2;
+    for (int i = 0; i < 2; ++i)
+        for (auto* v : { &out.magDb[i], &out.phase[i], &out.coh[i], &out.xtalkDb[i] })
+            v->resize ((size_t) bins);
 
-    for (int k = 0; k < kMeasBins; ++k)
+    for (int k = 0; k < bins; ++k)
     {
         C sxx[2][2], syx[2][2], syy[2][2];
         for (int a = 0; a < 2; ++a)
@@ -412,15 +529,15 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
 
 void PlugNspectrPostProcessor::resetStereoMeasurement()
 {
-    MimoAccum fresh;                      // allocate outside the lock the audio thread takes
+    MimoAccum fresh (eqBins());           // allocate outside the lock the worker takes
     {
         juce::ScopedLock sl (m_mimoLock);
         std::swap (m_mimo, fresh);
         m_mimoFrames  = 0;
         m_mimoLatency = 0;
     }
-    m_mimoResetReq.store (true);          // and the old vectors are freed here, unlocked
-}
+    ++m_mimoGen;                          // the audio thread restarts its frame; frames in flight are dropped
+}                                         // (and the old vectors are freed here, unlocked)
 
 void PlugNspectrPostProcessor::setChannelMode (int m)
 {
@@ -437,7 +554,47 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
 void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
                                                              const float* postL, const float* postR, int n)
 {
-    pushStereoMeasurementSamples (preL, preR, postL, postR, n);
+    juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
+    if (resize.isLocked()) pushStereoMeasurementSamples (preL, preR, postL, postR, n, true);
+}
+
+//==============================================================================
+// EQ worker: takes the frames the audio thread hands over and does the FFTs.
+void PlugNspectrPostProcessor::EqWorker::run()
+{
+    while (! threadShouldExit())
+    {
+        m_p.m_eqWake.wait (200);
+        m_p.runEqJobs();
+    }
+}
+
+void PlugNspectrPostProcessor::runEqJobs()
+{
+    const juce::ScopedLock work (m_eqWorkLock);
+    if (m_eqJobMonoReady.load (std::memory_order_acquire))
+    {
+        processMeasurementFrame (m_eqJobMono[0].data(), m_eqJobMono[1].data(), m_eqJobMonoGen);
+        m_eqJobMonoReady.store (false, std::memory_order_release);
+    }
+    if (m_eqJobStReady.load (std::memory_order_acquire))
+    {
+        const float* f[4] = { m_eqJobSt[0].data(), m_eqJobSt[1].data(), m_eqJobSt[2].data(), m_eqJobSt[3].data() };
+        processStereoFrame (f, m_eqJobStGen);
+        m_eqJobStReady.store (false, std::memory_order_release);
+    }
+}
+
+bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
+{
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    while (m_eqJobMonoReady.load() || m_eqJobStReady.load())
+    {
+        if (juce::Time::getMillisecondCounter() > end) return false;
+        juce::Thread::sleep (1);
+    }
+    const juce::ScopedLock work (m_eqWorkLock);   // and the last one has finished
+    return true;
 }
 
 //==============================================================================
@@ -589,18 +746,18 @@ void PlugNspectrPostProcessor::pushThdSweepSamples (const float* post, int n, do
     for (int i = 0; i < n; ++i)
     {
         m_thdAccum[m_thdPos++] = post[i];
-        if (m_thdPos < kMeasFftSize) continue;
+        if (m_thdPos < kThdFftSize) continue;
         m_thdPos = 0;
 
         const double f0 = m_thdLastFundHz;
         if (f0 < (double) kThdLoHz * 0.9 || f0 > (double) kThdHiHz * 1.1) continue;
 
         std::copy (m_thdAccum.begin(), m_thdAccum.end(), m_thdWork.begin());
-        std::fill (m_thdWork.begin() + kMeasFftSize, m_thdWork.end(), 0.0f);
-        m_measWindow.multiplyWithWindowingTable (m_thdWork.data(), kMeasFftSize);
-        m_measFft.performRealOnlyForwardTransform (m_thdWork.data(), true);
+        std::fill (m_thdWork.begin() + kThdFftSize, m_thdWork.end(), 0.0f);
+        m_thdWindow.multiplyWithWindowingTable (m_thdWork.data(), kThdFftSize);
+        m_thdFft.performRealOnlyForwardTransform (m_thdWork.data(), true);
 
-        const double binW = sr / kMeasFftSize;
+        const double binW = sr / kThdFftSize;
         // Search radius must stay below half the harmonic spacing (f0 in bins),
         // or at low frequencies H2's window would grab the fundamental.
         const int rad = juce::jlimit (0, 6, (int) (f0 / binW / 2.0) - 1);   // 0: never reach into the fundamental's lobe
@@ -608,7 +765,7 @@ void PlugNspectrPostProcessor::pushThdSweepSamples (const float* post, int n, do
         {
             const int b  = (int) std::lround (freq / binW);
             const int lo = juce::jmax (1, b - rad);
-            const int hi = juce::jmin (kMeasBins - 1, b + rad);
+            const int hi = juce::jmin (kThdFftBins - 1, b + rad);
             double pk = 0.0;
             for (int k = lo; k <= hi; ++k)
             {
@@ -995,15 +1152,23 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         // last curve instead of drifting onto program material.
         const int measN = juce::jmin (preSmp, numSmp);
         if (m_linearMeasuring.load())
-            pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
+        {
+            juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
+            if (resize.isLocked())
+                pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN, false);
+        }
         // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
         if (m_stereoMeasuring.load() && measN > 0)
             m_stereoMeasBlocked.store (numCh < 2 || preCh < 2);
         else if (! m_stereoMeasuring.load())
             m_stereoMeasBlocked.store (false);
         if (m_stereoMeasuring.load() && numCh > 1 && preCh > 1)
-            pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
-                                          buffer.getReadPointer (0), buffer.getReadPointer (1), measN);
+        {
+            juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
+            if (resize.isLocked())
+                pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
+                                              buffer.getReadPointer (0), buffer.getReadPointer (1), measN, false);
+        }
 
         // ── Dynamics engines — gated by Pre's active stimulus mode so each
         //    only runs (and interprets dynEnvPos) when its stimulus is live ──
