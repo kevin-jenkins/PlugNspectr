@@ -330,6 +330,7 @@ public:
     void freezeLinearForTest()            { m_linearView.freezeForTest(); }
     void armMeasureForTest()              { m_linearView.setMeasureForTest (true); writeCmdBlock(); repaint(); }
     void setLinearCurvesForTest (int c)   { m_linearView.setCurvesForTest (c); }
+    void setLinearFftSizeForTest (int n)  { m_linearView.setFftSizeForTest (n); }
     bool isStimulusActiveForTest() const  { return isStimulusActive(); }
     void setLinearCursorForTest (int x)   { m_linearView.setCursorForTest (x);   m_linearView.repaint(); }
     void setTransferCursorForTest (int x) { m_transferView.setCursorForTest (x); m_transferView.repaint(); }

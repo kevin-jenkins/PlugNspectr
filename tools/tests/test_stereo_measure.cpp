@@ -48,7 +48,7 @@ void run (P& proc, int frames, const std::function<void (float, float, float&, f
     juce::Random rl (1), rr (2);
     const int blk = 4800;
     std::vector<float> pl (blk), pr (blk), ql (blk), qr (blk);
-    for (long done = 0; done < (long) frames * P::kMeasFftSize; done += blk)
+    for (long done = 0; done < (long) frames * P::kEqFftDefault; done += blk)
     {
         for (int i = 0; i < blk; ++i)
         {
@@ -60,7 +60,7 @@ void run (P& proc, int frames, const std::function<void (float, float, float&, f
     }
 }
 
-int binOf (double f) { return pnst::binAt (f, P::kMeasFftSize); }
+int binOf (double f) { return pnst::binAt (f, P::kEqFftDefault); }
 } // namespace
 
 TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, flat on M")
@@ -79,9 +79,9 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
     REQUIRE (ms.frames > 0);
     float midDev = 0.0f, sideErr = 0.0f, xtalk = -200.0f, cohMin = 1.0f;
     std::vector<float> xt;
-    for (int k = binOf (30.0); k <= binOf (16000.0); ++k)
+    for (int k = binOf (30.0); k <= binOf (20000.0); ++k)
     {
-        const double f = (double) k * pnst::kSR / P::kMeasFftSize;
+        const double f = (double) k * pnst::kSR / P::kEqFftDefault;
         midDev  = juce::jmax (midDev,  std::abs (ms.magDb[0][(size_t) k]));
         sideErr = juce::jmax (sideErr, (float) std::abs (ms.magDb[1][(size_t) k] - side.magDb (f, pnst::kSR)));
         xtalk   = juce::jmax (xtalk, juce::jmax (ms.xtalkDb[0][(size_t) k], ms.xtalkDb[1][(size_t) k]));
@@ -100,7 +100,7 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
     // (1 - coherence over the averaged frames), so the readout uses the median.
     CHECK (xtMedian < -60.0f);
     CHECK (xtalk < -40.0f);
-    CHECK (pns::analysis::medianCrosstalkDb (ms.xtalkDb[0].data(), P::kMeasFftSize, pnst::kSR) < -60.0f);
+    CHECK (pns::analysis::medianCrosstalkDb (ms.xtalkDb[0].data(), P::kEqFftDefault, pnst::kSR) < -60.0f);
     CHECK (cohMin > 0.99f);
 
     // The same measurement in L/R: each side carries half the boost, and the
