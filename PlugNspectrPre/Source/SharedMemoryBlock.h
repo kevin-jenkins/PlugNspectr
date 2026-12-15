@@ -48,7 +48,7 @@ inline constexpr int      kMaxChannels  = 2;
 // FL, offline renders) used to lose everything past 4096; Post analyses the
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
-inline constexpr uint32_t kMagic        = 0x504E5334u;   // 'PNS4' — bump if layout changes
+inline constexpr uint32_t kMagic        = 0x504E5335u;   // 'PNS5' — bump if layout changes
 inline constexpr char     kSegmentName[] = "PlugNspectrIPC";   // bare; wrapper adds platform prefix
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
@@ -60,6 +60,19 @@ struct PNS_CmdBlock
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
     uint32_t dynMeasureMode    = 0;       // 0 off / 1 level-ramp / 2 level-step / 3 THD-sweep
     double   testToneLevelDb   = -6.0;    // dBFS
+    // Where every stimulus goes (Stim*): both channels in phase, one channel,
+    // anti-phase (all side, no mid), or independent noise per channel (the
+    // two-curve EQ measurement; the other generators send it in phase).
+    uint32_t stimRouting       = 0;
+};
+
+enum StimRouting : uint32_t
+{
+    StimInPhase = 0,   // L = R = x        (mid only; also what a mono bus gets)
+    StimLeft    = 1,   // L = x, R = 0
+    StimRight   = 2,   // L = 0, R = x
+    StimSide    = 3,   // L = x, R = -x    (side only)
+    StimStereo  = 4    // noise: L, R independent; other stimuli in phase
 };
 
 // Audio payload — written by Pre, read by Post.

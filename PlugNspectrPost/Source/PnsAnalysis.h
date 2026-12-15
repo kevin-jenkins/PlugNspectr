@@ -190,6 +190,22 @@ namespace pns::analysis
     }
 
     //==========================================================================
+    // Crosstalk readout of a two-curve EQ measurement: the median, 100 Hz to
+    // 10 kHz (to Nyquist where lower), of a per-bin crosstalk curve in dB from
+    // an n-point FFT. Single bins scatter by the estimator's variance; the
+    // median is what the plugin does.
+    inline float medianCrosstalkDb (const float* xtalkDb, int n, double sampleRate)
+    {
+        if (n <= 0 || sampleRate <= 0.0) return -120.0f;
+        const int lo = std::max (1, (int) std::lround (100.0 * n / sampleRate));
+        const int hi = std::min (n / 2, (int) std::lround (std::min (10000.0, 0.45 * sampleRate) * n / sampleRate));
+        if (hi < lo) return -120.0f;
+        std::vector<float> v (xtalkDb + lo, xtalkDb + hi + 1);
+        std::nth_element (v.begin(), v.begin() + (long) (v.size() / 2), v.end());
+        return v[v.size() / 2];
+    }
+
+    //==========================================================================
     // Harmonics measurement (measurement-grade, deep floor).
     //
     // Method: Pre plays a tone snapped to an odd bin of an N-point frame

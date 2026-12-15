@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"   // PlugNspectrPre
 
 #include <cmath>
+#include <functional>
 
 using Pre = PlugNspectrPreProcessor;
 
@@ -191,4 +192,107 @@ TEST_CASE ("Pre: THD sweep restarts from the beginning after a stop")
     const int zcRestart = zeroCrossings (buf);
     INFO ("zcMid=" << zcMid << " zcRestart=" << zcRestart);
     CHECK (zcRestart < 20);                       // back to ~50 Hz
+}
+
+//==============================================================================
+// Stereo routing of the stimuli (kevin-jenkins/biltroy-bench-backlog#11).
+namespace
+{
+struct LR { double ll = 0, rr = 0, lr = 0; };
+LR stats (const juce::AudioBuffer<float>& b)
+{
+    LR s;
+    for (int i = 0; i < b.getNumSamples(); ++i)
+    {
+        const double l = b.getSample (0, i), r = b.getSample (1, i);
+        s.ll += l * l; s.rr += r * r; s.lr += l * r;
+    }
+    return s;
+}
+
+// Every generator, each with the given routing, into a stereo buffer.
+void forEachStimulus (uint32_t routing, const std::function<void (const char*, const juce::AudioBuffer<float>&)>& check)
+{
+    struct Mode { const char* name; uint32_t tone, measure, dyn; };
+    const Mode modes[] = { { "tone", 1, 0, 0 }, { "noise", 0, 1, 0 }, { "ramp", 0, 0, 1 },
+                           { "step", 0, 0, 2 }, { "sweep", 0, 0, 3 } };
+    for (const auto& m : modes)
+    {
+        Pre pre;
+        preparePre (pre);
+        pns::PNS_CmdBlock cmd {};
+        cmd.testToneActive = m.tone; cmd.measureActive = m.measure; cmd.dynMeasureMode = m.dyn;
+        cmd.stimRouting = routing;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (2, pnst::kBlk);
+        for (int i = 0; i < 6; ++i) pump (pre, buf);   // past the ramp's quiet start
+        check (m.name, buf);
+    }
+}
+} // namespace
+
+TEST_CASE ("Pre: routing sends every stimulus in phase, to L, to R, or anti-phase")
+{
+    forEachStimulus (pns::StimInPhase, [] (const char* name, const juce::AudioBuffer<float>& b)
+    {
+        const auto s = stats (b);
+        INFO (name);
+        REQUIRE (s.ll > 0.0);
+        CHECK (s.rr == doctest::Approx (s.ll));
+        CHECK (s.lr == doctest::Approx (s.ll));          // L == R
+    });
+    forEachStimulus (pns::StimLeft, [] (const char* name, const juce::AudioBuffer<float>& b)
+    {
+        const auto s = stats (b);
+        INFO (name);
+        CHECK (s.ll > 0.0);
+        CHECK (s.rr == 0.0);
+    });
+    forEachStimulus (pns::StimRight, [] (const char* name, const juce::AudioBuffer<float>& b)
+    {
+        const auto s = stats (b);
+        INFO (name);
+        CHECK (s.ll == 0.0);
+        CHECK (s.rr > 0.0);
+    });
+    forEachStimulus (pns::StimSide, [] (const char* name, const juce::AudioBuffer<float>& b)
+    {
+        const auto s = stats (b);
+        INFO (name);
+        REQUIRE (s.ll > 0.0);
+        CHECK (s.rr == doctest::Approx (s.ll));
+        CHECK (s.lr == doctest::Approx (-s.ll));         // R == -L: all side, no mid
+    });
+}
+
+TEST_CASE ("Pre: stereo routing sends independent noise to L and R")
+{
+    forEachStimulus (pns::StimStereo, [] (const char* name, const juce::AudioBuffer<float>& b)
+    {
+        const auto s = stats (b);
+        INFO (name << "  corr " << s.lr / std::sqrt (s.ll * s.rr));
+        REQUIRE (s.ll > 0.0);
+        if (juce::String (name) == "noise")
+        {
+            CHECK (std::abs (s.lr / std::sqrt (s.ll * s.rr)) < 0.05);   // uncorrelated
+            CHECK (s.rr == doctest::Approx (s.ll).epsilon (0.05));      // same level
+        }
+        else
+            CHECK (s.lr == doctest::Approx (s.ll));                     // the rest in phase
+    });
+}
+
+TEST_CASE ("Pre: a mono bus gets the stimulus whatever the routing")
+{
+    for (uint32_t routing : { 0u, 1u, 2u, 3u, 4u })
+    {
+        Pre pre;
+        preparePre (pre);
+        pns::PNS_CmdBlock cmd {};
+        cmd.testToneActive = 1; cmd.stimRouting = routing;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (1, pnst::kBlk);
+        pump (pre, buf);
+        CHECK (peakAbs (buf) > 0.4f);
+    }
 }

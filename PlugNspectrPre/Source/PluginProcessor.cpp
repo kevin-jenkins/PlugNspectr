@@ -101,7 +101,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const double levelDb = std::isfinite (m_cmd.testToneLevelDb)
                              ? juce::jlimit (-90.0, 0.0, m_cmd.testToneLevelDb) : -6.0;
         const float  amp  = (float) std::pow (10.0, levelDb / 20.0);
-        const int    numCh = buffer.getNumChannels(), numSmp = buffer.getNumSamples();
+        const int    numSmp = buffer.getNumSamples();
 
         const int    step0 = (int) (m_dynRampPhase / holdLen) % kSteps;
         const double fHz   = loHz * std::pow (hiHz / loHz, (double) step0 / (kSteps - 1));
@@ -118,9 +118,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             m_dynRampPhase += 1.0;
             if (m_dynRampPhase >= sweepLen) m_dynRampPhase = 0.0;
         }
-        for (int ch = 1; ch < numCh; ++ch)
-            std::memcpy (buffer.getWritePointer (ch), ch0,
-                         static_cast<size_t> (numSmp) * sizeof (float));
+        routeStimulus (buffer);
     }
     else if (dynStep && ! toneActive)
     {
@@ -132,7 +130,6 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const double phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
         const double period   = 1.0 * sr;
         const double half     = period * 0.5;
-        const int    numCh    = buffer.getNumChannels();
         const int    numSmp   = buffer.getNumSamples();
 
         m_dynEnvBlockStart = (uint32_t) m_dynRampPhase;   // reuse ramp counter as cycle pos
@@ -150,9 +147,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             m_dynRampPhase += 1.0;
             if (m_dynRampPhase >= period) m_dynRampPhase = 0.0;
         }
-        for (int ch = 1; ch < numCh; ++ch)
-            std::memcpy (buffer.getWritePointer (ch), ch0,
-                         static_cast<size_t> (numSmp) * sizeof (float));
+        routeStimulus (buffer);
     }
     else if (dynRamp && ! toneActive)
     {
@@ -162,7 +157,6 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const double sr        = getSampleRate();
         const double phaseInc  = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
         const double rampLen   = 6.0 * sr;     // samples for a full sweep
-        const int    numCh     = buffer.getNumChannels();
         const int    numSmp    = buffer.getNumSamples();
 
         float* ch0 = buffer.getWritePointer (0);
@@ -179,9 +173,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             m_dynRampPhase += 1.0;
             if (m_dynRampPhase >= rampLen) m_dynRampPhase = 0.0;
         }
-        for (int ch = 1; ch < numCh; ++ch)
-            std::memcpy (buffer.getWritePointer (ch), ch0,
-                         static_cast<size_t> (numSmp) * sizeof (float));
+        routeStimulus (buffer);
     }
     else if (measureActive && ! toneActive)
     {
@@ -195,9 +187,16 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         float* ch0 = buffer.getWritePointer (0);
         for (int i = 0; i < numSmp; ++i)
             ch0[i] = kNoiseAmp * (m_noiseRng.nextFloat() * 2.0f - 1.0f);
-        for (int ch = 1; ch < numCh; ++ch)
-            std::memcpy (buffer.getWritePointer (ch), ch0,
-                         static_cast<size_t> (numSmp) * sizeof (float));
+        if (m_cmd.stimRouting == pns::StimStereo && numCh > 1)
+        {
+            // Independent noise per channel: Post solves the full 2x2 response
+            // (L, R, and the crosstalk between them) from one measurement.
+            float* ch1 = buffer.getWritePointer (1);
+            for (int i = 0; i < numSmp; ++i)
+                ch1[i] = kNoiseAmp * (m_noiseRngR.nextFloat() * 2.0f - 1.0f);
+        }
+        else
+            routeStimulus (buffer);
     }
     else if (toneActive)
     {
@@ -212,7 +211,6 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                              ? juce::jlimit (-90.0, 0.0, m_cmd.testToneLevelDb) : -6.0;
         const float kAmp = (float) std::pow (10.0, levelDb / 20.0);
 
-        const int numCh  = buffer.getNumChannels();
         const int numSmp = buffer.getNumSamples();
 
         // Generate sine into channel 0, then copy to remaining channels.
@@ -223,9 +221,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
             ch0[i] = kAmp * (float) std::sin (m_tonePhase);
         }
-        for (int ch = 1; ch < numCh; ++ch)
-            std::memcpy (buffer.getWritePointer (ch), ch0,
-                         static_cast<size_t> (numSmp) * sizeof (float));
+        routeStimulus (buffer);
     }
     else
     {
@@ -243,6 +239,34 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
     // When test tone is active the buffer now contains the sine wave,
     // which passes through to the plugin-under-analysis as intended.
+}
+
+//==============================================================================
+void PlugNspectrPreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
+{
+    const int numCh = buffer.getNumChannels(), numSmp = buffer.getNumSamples();
+    if (numCh < 2) return;                       // mono bus: the one channel is the stimulus
+    const float* l = buffer.getReadPointer (0);
+    float*       r = buffer.getWritePointer (1);
+    switch (m_cmd.stimRouting)
+    {
+        case pns::StimLeft:
+            std::fill (r, r + numSmp, 0.0f);
+            break;
+        case pns::StimRight:
+            std::memcpy (r, l, (size_t) numSmp * sizeof (float));
+            buffer.clear (0, 0, numSmp);
+            break;
+        case pns::StimSide:
+            for (int i = 0; i < numSmp; ++i) r[i] = -l[i];
+            break;
+        default:                                 // in phase (and StimStereo for non-noise)
+            std::memcpy (r, l, (size_t) numSmp * sizeof (float));
+            break;
+    }
+    for (int ch = 2; ch < numCh; ++ch)           // wider buses: copy L into the rest
+        std::memcpy (buffer.getWritePointer (ch), buffer.getReadPointer (0),
+                     (size_t) numSmp * sizeof (float));
 }
 
 //==============================================================================
