@@ -49,6 +49,23 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPost {};
     static constexpr float kAvgDecay = 299.0f / 300.0f;
 
+    // Pre's L+R, raw and long-term averaged, while the channel is Side, L or R:
+    // lets the headline say "content added" where Pre had nothing to compare.
+    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPreRef {};
+    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPreRef {};
+    bool m_hasPreRef = false;
+    int  m_lastChannelMode = -1;   // averages restart when the channel changes
+    // Frames in a row where the chosen channel (Side, L or R) is silent while
+    // Post has audio: the channel is empty here, not the song (#29 follow-up).
+    // Judged against Post's own level, smoothed, so a faint trace or a blip
+    // from a plugin in the chain doesn't keep the channel from reading empty.
+    int   m_emptyChannelN = 0;
+    float m_chanPowAvg = 0.0f, m_inPowAvg = 0.0f;   // linear power, smoothed
+    static constexpr int   kEmptyChannelFrames = 30;      // 1 s at 30 Hz
+    static constexpr float kAudioPresentDb     = -70.0f;  // Post has audio
+    static constexpr float kEmptyBelowInputDb  = 50.0f;   // channel this far under it is empty
+    static constexpr float kLevelSmoothing     = 0.9f;    // per update: about 0.3 s
+
     bool m_showAvg = true;
 
     ViewOptions      m_options;   // smoothing, long-term average, start over
