@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string>
@@ -96,49 +97,102 @@ TEST_CASE ("Tone bands: only the bands where Pre is empty are marked added")
     CHECK (band (b, "Highs").contentAdded);
 }
 
-TEST_CASE ("Tone bands: Pre empty and Post lower is neither a change nor added")
+TEST_CASE ("Tone bands: a Side cut on near-mono material reads as too quiet, not as no change")
 {
-    const Spec preRef = flat (1.0e-2f), preSide = flat (1.0e-5f), postSide = flat (1.0e-6f);
+    // Pre Side 35 dB under L+R; a mono-maker takes it down 12 dB more.
+    const Spec preRef = flat (1.0e-2f);
+    const Spec preSide = flat (1.0e-2f * std::pow (10.0f, -35.0f / 20.0f));
+    Spec postSide = preSide;
+    for (auto& v : postSide) v *= std::pow (10.0f, -12.0f / 20.0f);
+
     const auto b = an::toneBands (preSide.data(), postSide.data(), preRef.data(), kBins, kBinW);
     for (const auto& x : b)
     {
+        CHECK (x.tooQuiet);
         CHECK_FALSE (x.valid);
         CHECK_FALSE (x.contentAdded);
     }
 }
 
-TEST_CASE ("Processor: Pre's L+R reference exists only off L+R, and sees a mono Pre's content")
+TEST_CASE ("Tone bands: with no Pre at all nothing is called added")
+{
+    const Spec zero {}, post = flat (1.0e-3f);
+    // L+R: no reference.
+    for (const auto& x : an::toneBands (zero.data(), post.data(), nullptr, kBins, kBinW))
+        CHECK_FALSE ((x.valid || x.contentAdded || x.tooQuiet));
+    // Side, L or R with Pre missing: the reference is empty too.
+    for (const auto& x : an::toneBands (zero.data(), post.data(), zero.data(), kBins, kBinW))
+        CHECK_FALSE ((x.valid || x.contentAdded || x.tooQuiet));
+}
+
+namespace
+{
+// Pre: mono noise plus a little Side (sideGain of it), so Pre's Side is never
+// exactly zero and only the L+R reference can call it negligible. Post: the
+// mono part panned hard left.
+void feedPanned (P& proc, int blocks, float sideGain, unsigned seed)
+{
+    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+    juce::Random rng ((juce::int64) seed);
+    for (int blk = 0; blk < blocks; ++blk)
+    {
+        for (int i = 0; i < 4800; ++i)
+        {
+            const float x = rng.nextFloat() - 0.5f;
+            const float s = sideGain * (rng.nextFloat() - 0.5f);
+            pre.setSample (0, i, x + s);  pre.setSample (1, i, x - s);
+            post.setSample (0, i, x);     post.setSample (1, i, 0.0f);
+        }
+        proc.injectProgramBlock (pre, post);
+    }
+}
+} // namespace
+
+TEST_CASE ("Processor: the L+R reference is what calls a panned near-mono source 'added'")
 {
     auto proc = std::make_unique<P>();
     proc->prepareToPlay (pnst::kSR, 4800);
     proc->setTestPreActive (true);
 
-    // Pre: mono noise (L = R, so Side is silent). Post: the same, panned hard
-    // left, so Post has Side content that Pre never had.
-    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
-    juce::Random rng (29);
-
-    Spec ref {};
-    CHECK_FALSE (proc->getPreReferenceSpectrum (ref));   // L+R: no reference needed
+    Spec pre {}, post {}, ref {};
+    CHECK (proc->getToneSpectra (pre, post, ref) == P::ChanLR);
 
     proc->setChannelMode (P::ChanSide);
-    for (int blk = 0; blk < 10; ++blk)
-    {
-        for (int i = 0; i < 4800; ++i)
-        {
-            const float x = rng.nextFloat() - 0.5f;
-            pre.setSample (0, i, x);  pre.setSample (1, i, x);
-            post.setSample (0, i, x); post.setSample (1, i, 0.0f);
-        }
-        proc->injectProgramBlock (pre, post);
-    }
+    feedPanned (*proc, 10, 0.01f, 29);   // Pre Side 40 dB under its L+R
+    REQUIRE (proc->getToneSpectra (pre, post, ref) == P::ChanSide);
 
-    Spec preSide {}, postSide {};
-    proc->getSpectra (preSide, postSide);
-    REQUIRE (proc->getPreReferenceSpectrum (ref));
+    // The reference really is Pre's L+R: about 40 dB above Pre's Side.
+    double ePre = 0.0, eRef = 0.0;
+    for (int k = 1; k < kBins; ++k) { ePre += (double) pre[(size_t) k] * pre[(size_t) k];
+                                      eRef += (double) ref[(size_t) k] * ref[(size_t) k]; }
+    REQUIRE (ePre > 1.0e-12);
+    CHECK (10.0 * std::log10 (eRef / ePre) == doctest::Approx (40.0).epsilon (0.05));
 
-    const auto b = an::toneBands (preSide.data(), postSide.data(), ref.data(), kBins,
-                                  pnst::kSR / P::kFftSize);
-    for (const auto& x : b)
+    const double binW = pnst::kSR / P::kFftSize;
+    for (const auto& x : an::toneBands (pre.data(), post.data(), ref.data(), kBins, binW))
         CHECK (x.contentAdded);
+    // Without the reference the same spectra read as a huge tone change.
+    for (const auto& x : an::toneBands (pre.data(), post.data(), nullptr, kBins, binW))
+        CHECK ((x.valid && x.changeDb > 30.0f));
+}
+
+TEST_CASE ("Processor: a channel change drops the old channel's spectra")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    proc->setChannelMode (P::ChanSide);
+    feedPanned (*proc, 5, 0.01f, 3);
+
+    proc->setChannelMode (P::ChanLR);
+    juce::AudioBuffer<float> pre (2, 1024), post (2, 1024);   // less than one 2048-sample frame
+    pre.clear(); post.clear();
+    proc->injectProgramBlock (pre, post);
+
+    Spec p {}, q {}, ref {};
+    p.fill (1.0f); q.fill (1.0f);
+    CHECK (proc->getToneSpectra (p, q, ref) == P::ChanLR);
+    float most = 0.0f;
+    for (int k = 0; k < kBins; ++k) most = std::max ({ most, p[(size_t) k], q[(size_t) k] });
+    CHECK (most == 0.0f);   // nothing from the Side readings survives the switch
 }

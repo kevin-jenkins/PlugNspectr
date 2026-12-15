@@ -108,15 +108,24 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 
 void SpectrumView::update()
 {
-    m_proc.getSpectra (m_rawPre, m_rawPost);
-    m_hasPreRef = m_proc.getPreReferenceSpectrum (m_rawPreRef);
+    const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
+    m_hasPreRef = mode != PlugNspectrPostProcessor::ChanLR;
 
     // A different analysis channel is a different signal: start the averages
-    // over instead of blending two channels' readings into one headline.
-    const int mode = m_proc.getChannelMode();
+    // over instead of blending two channels' readings into one headline. The
+    // processor has already dropped the old channel's spectra, and the long
+    // averages restart from zero rather than from a frame of the old channel:
+    // Pre and Post then build up together, so their ratio - all the headline
+    // reads - is right from the first fresh frame (#29).
     if (mode != m_lastChannelMode)
     {
-        if (m_lastChannelMode >= 0) reset();
+        if (m_lastChannelMode >= 0)
+        {
+            reset();
+            m_avgPre.fill (0.0f);
+            m_avgPost.fill (0.0f);
+            m_avgPreRef.fill (0.0f);
+        }
         m_lastChannelMode = mode;
     }
 
@@ -927,12 +936,13 @@ PnsTheme::Summary SpectrumView::summary() const
     const auto bands = pns::analysis::toneBands (m_avgPre.data(), m_avgPost.data(),
                                                  m_hasPreRef ? m_avgPreRef.data() : nullptr,
                                                  PlugNspectrPostProcessor::kNumSpecBins, binW);
-    juce::StringArray parts, added;
+    juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
     bool  anyValid = false;
     for (const auto& b : bands)
     {
         if (b.contentAdded) { added.add (b.name); continue; }
+        if (b.tooQuiet)     { quiet.add (b.name); continue; }
         if (! b.valid) continue;
         anyValid = true;
         if (std::abs (b.changeDb) >= 1.0f)
@@ -942,15 +952,16 @@ PnsTheme::Summary SpectrumView::summary() const
 
     // Bands where Pre had (next to) nothing in this channel: the plugin
     // created the content, so there is no tone to compare (#29).
+    // Only ever set off L+R (toneBands needs Pre's L+R to call a band added
+    // or too quiet), so the mode here is Side, L or R.
+    const int mode = m_lastChannelMode;
+    const juce::String chan = mode == PlugNspectrPostProcessor::ChanSide ? "Side"
+                            : mode == PlugNspectrPostProcessor::ChanL    ? "L" : "R";
     juce::String addedText;
     if (! added.isEmpty())
-    {
-        const int mode = m_proc.getChannelMode();
         addedText = mode == PlugNspectrPostProcessor::ChanSide
                   ? "Creates Side content in " + added.joinIntoString (", ") + "  -  panning or widening"
-                  : "Creates content in " + added.joinIntoString (", ")
-                        + (mode == PlugNspectrPostProcessor::ChanL ? " on L" : " on R");
-    }
+                  : "Creates content on " + chan + " in " + added.joinIntoString (", ");
 
     // Hero: the biggest real change; blank when only added content is left.
     const juce::String hero = anyValid ? (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1)
@@ -961,6 +972,9 @@ PnsTheme::Summary SpectrumView::summary() const
     {
         if (addedText.isNotEmpty())
             return { addedText, false, "Biggest change", hero, unit };
+        if (! anyValid && ! quiet.isEmpty())
+            return { "Too little " + chan + " going in to compare  -  " + quiet.joinIntoString (", "),
+                     false, "Biggest change", hero, unit };
         return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, unit };
     }
     juce::String text = "Tone change:  " + parts.joinIntoString (",  ");

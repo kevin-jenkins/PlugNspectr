@@ -1049,10 +1049,25 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     const float* preRaw0 = preReady ? m_preIn.preData[0] + preOffset : nullptr;
     const float* preRaw1 = (preReady && preCh > 1) ? m_preIn.preData[1] + preOffset : preRaw0;
 
+    // The analysis channel, read once per block: every use below must agree.
+    const int mode = m_channelMode.load();
+
+    // A new channel is a new signal: drop the spectra and part-filled frames
+    // of the old one, so the Tone view's averages restart from this channel
+    // only (#29). Audio thread owns the accumulators; spectra under the lock.
+    if (mode != m_specMode)
+    {
+        m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+        juce::ScopedLock sl (m_specLock);
+        m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
+        m_preSpectrum.fill (0.0f);
+        m_postSpectrum.fill (0.0f);
+        m_preRefSpectrum.fill (0.0f);
+    }
+
     // ── Derive the analysis channel (L / R / Mid / Side) once, then feed it
     //    to every downstream measurement and the capture display ───────────
     {
-        const int mode = m_channelMode.load();
         auto derive = [mode] (float l, float r) -> float
         {
             return (mode == ChanSide) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
@@ -1149,7 +1164,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     {
         pushSamplesToAccum (m_anaPre.data(), preSmp,
                             m_preAccum, m_preAccumPos, m_preSpectrum);
-        if (m_channelMode.load() != ChanLR)
+        if (mode != ChanLR)
             pushSamplesToAccum (m_anaPreRef.data(), preSmp,
                                 m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
 
@@ -1357,12 +1372,15 @@ void PlugNspectrPostProcessor::getSpectra (
     outPost = m_postSpectrum;
 }
 
-bool PlugNspectrPostProcessor::getPreReferenceSpectrum (std::array<float, kNumSpecBins>& out) const
+int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& outPre,
+                                              std::array<float, kNumSpecBins>& outPost,
+                                              std::array<float, kNumSpecBins>& outPreRef) const
 {
-    if (m_channelMode.load() == ChanLR) return false;
     juce::ScopedLock sl (m_specLock);
-    out = m_preRefSpectrum;
-    return true;
+    outPre  = m_preSpectrum;
+    outPost = m_postSpectrum;
+    if (m_specMode != ChanLR) outPreRef = m_preRefSpectrum;
+    return m_specMode;
 }
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const

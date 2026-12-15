@@ -420,9 +420,10 @@ namespace pns::analysis
     // read as an enormous "change": a pan or widener turning a near-mono
     // source into Side content, for example. When `preRef` is given (Pre's
     // L+R, while the analysis channel is Side, L or R), a band where Pre's
-    // channel sits more than kContentAddedMarginDb below Pre's L+R, and Post
-    // rose there, is reported as content added instead of as a dB change
-    // (kevin-jenkins/biltroy-bench-backlog#29).
+    // channel sits more than kContentAddedMarginDb below Pre's L+R is not
+    // given a dB figure: it is content added if Post rose there, and too
+    // quiet to compare otherwise (kevin-jenkins/biltroy-bench-backlog#29).
+    // The margin is a hard edge: a band near it reads either way.
     //==========================================================================
     static constexpr float kContentAddedMarginDb = 30.0f;
 
@@ -432,6 +433,7 @@ namespace pns::analysis
         double lo = 0.0, hi = 0.0;
         bool   valid        = false;   // both sides have energy: changeDb means something
         bool   contentAdded = false;   // Pre had next to nothing here and Post rose
+        bool   tooQuiet     = false;   // Pre had next to nothing here and Post did not rise
         float  changeDb     = 0.0f;    // Post over Pre, energy in the band
     };
 
@@ -454,13 +456,18 @@ namespace pns::analysis
                 if (preRef != nullptr) eRef += (double) preRef[k] * preRef[k];
             }
             if (ePost < 1.0e-12) continue;
-            const bool preNegligible = ePre < 1.0e-12
-                                    || (preRef != nullptr && eRef > 1.0e-12 && ePre < eRef * margin);
-            if (preNegligible)
+            // "Pre had nothing in this channel" needs Pre's L+R to show Pre is
+            // there at all; with no reference (L+R) or no Pre (no energy in it
+            // either), an empty Pre means there is nothing to compare.
+            const bool preThere = preRef != nullptr && eRef > 1.0e-12;
+            if (! preThere && ePre < 1.0e-12) continue;
+            if (preThere && ePre < eRef * margin)
             {
-                // Rising from (next to) nothing is "added"; anything else there
-                // is too small to describe as a change.
-                b.contentAdded = ePre < 1.0e-12 || 10.0 * std::log10 (ePost / ePre) >= 1.0;
+                // Rising from next to nothing is content the plugin added;
+                // anything else is too little to put a number on.
+                const bool rose = ePre < 1.0e-12 || 10.0 * std::log10 (ePost / ePre) >= 1.0;
+                b.contentAdded = rose;
+                b.tooQuiet     = ! rose;
                 continue;
             }
             b.valid    = true;

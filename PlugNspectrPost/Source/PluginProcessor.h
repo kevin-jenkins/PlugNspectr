@@ -141,10 +141,13 @@ public:
     // Fills outPre / outPost with the latest FFT magnitude spectra (linear scale).
     void getSpectra (std::array<float, kNumSpecBins>& outPre,
                      std::array<float, kNumSpecBins>& outPost) const;
-    // Pre's L+R spectrum, kept only while the analysis channel is Side, L or R:
-    // the reference the Tone headline needs to tell "Pre had nothing in this
-    // channel" from a real change. False (and out untouched) on L+R.
-    bool getPreReferenceSpectrum (std::array<float, kNumSpecBins>& out) const;
+    // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
+    // L+R spectrum, the reference that tells "Pre had nothing in this channel"
+    // from a real change (#29). All from one moment; returns the channel they
+    // were made in (outPreRef is left untouched on L+R).
+    int getToneSpectra (std::array<float, kNumSpecBins>& outPre,
+                        std::array<float, kNumSpecBins>& outPost,
+                        std::array<float, kNumSpecBins>& outPreRef) const;
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
@@ -456,6 +459,7 @@ private:
     std::array<float, kNumSpecBins>      m_postSpectrum {};
     std::array<float, kNumSpecBins>      m_preSpectrum  {};
     std::array<float, kNumSpecBins>      m_preRefSpectrum {};
+    int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
     mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================
