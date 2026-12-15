@@ -32,6 +32,7 @@ function(pns_add_plugin target product code dir)
     juce_add_plugin(${target}
         PRODUCT_NAME           "${product}"
         COMPANY_NAME           "Biltroy Audio"
+        COMPANY_WEBSITE        "www.BiltroyAudio.com"
         BUNDLE_ID              "com.biltroyaudio.${target}"
         PLUGIN_MANUFACTURER_CODE Bilt
         PLUGIN_CODE            ${code}
@@ -58,7 +59,8 @@ function(pns_add_plugin target product code dir)
     target_compile_definitions(${target} PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_VST3_CAN_REPLACE_VST2=1                    # keep the class IDs of the shipped Projucer builds (1.0-1.2); 0 changes them and hosts lose existing instances
+        JUCE_IGNORE_VST3_MISMATCHED_PARAMETER_ID_WARNING=1  # only VST3 was ever released, so keep its parameter IDs as they are (see JUCE VST3 client)
         JUCE_DISPLAY_SPLASH_SCREEN=0)
 
     target_link_libraries(${target} PRIVATE
