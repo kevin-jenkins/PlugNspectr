@@ -141,9 +141,19 @@ public:
     // Fills outPre / outPost with the latest FFT magnitude spectra (linear scale).
     void getSpectra (std::array<float, kNumSpecBins>& outPre,
                      std::array<float, kNumSpecBins>& outPost) const;
+    // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
+    // L+R spectrum, the reference that tells "Pre had nothing in this channel"
+    // from a real change (#29). All from one moment; returns the channel they
+    // were made in (outPreRef is left untouched on L+R).
+    int getToneSpectra (std::array<float, kNumSpecBins>& outPre,
+                        std::array<float, kNumSpecBins>& outPost,
+                        std::array<float, kNumSpecBins>& outPreRef) const;
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
+    // RMS (dB) of Post's loudest raw channel in the last block, whatever the
+    // analysis channel: audio is arriving even when Side, L or R is empty.
+    float getPostInputDb() const { return m_postInputDb.load(); }
 
     //==========================================================================
     // Stereo image analysis — what the plugin does to the stereo field.
@@ -423,6 +433,7 @@ private:
     juce::ValueTree                        m_uiState { "UI" };
     std::atomic<int>                       m_stateGen { 0 };
     std::array<float, kAnaBlock>           m_anaPre  {};
+    std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};
 
     // Pre delayed by m_alignLag, for the measurement engines. The ring runs
@@ -444,10 +455,15 @@ private:
     std::array<float, kFftSize>          m_preAccum  {};
     int                                  m_postAccumPos = 0;
     int                                  m_preAccumPos  = 0;
+    std::array<float, kFftSize>          m_preRefAccum {};
+    int                                  m_preRefAccumPos = 0;
     std::array<float, 2 * kFftSize>      m_fftWorkBuf {};
 
     std::array<float, kNumSpecBins>      m_postSpectrum {};
     std::array<float, kNumSpecBins>      m_preSpectrum  {};
+    std::array<float, kNumSpecBins>      m_preRefSpectrum {};
+    std::atomic<float>                   m_postInputDb { -120.0f };
+    int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
     mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================
