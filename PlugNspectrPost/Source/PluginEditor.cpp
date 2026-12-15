@@ -148,6 +148,9 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 {
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     audioProcessor.postCommand (pns::PNS_CmdBlock{});
+    // And the Harmonics averager, which would otherwise keep averaging the
+    // silence (or programme) into the held result.
+    audioProcessor.setHarmonicsTone (m_toneFreq, m_toneLevel, false);
     // Drop the stereo gate too — otherwise closing the window while the Stereo
     // tab is showing leaves four FFTs per frame running with nothing reading them.
     audioProcessor.setStereoActive (false);
@@ -216,6 +219,14 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
 //==============================================================================
 void PlugNspectrPostEditor::timerCallback()
 {
+    // ── The processor re-snapped the test tone (sample-rate change): send
+    //    Pre the new frequency, or it keeps playing one off the frame grid.
+    if (audioProcessor.harmonicsToneRevision() != m_harmToneRev)
+    {
+        m_harmToneRev = audioProcessor.harmonicsToneRevision();
+        writeCmdBlock();
+    }
+
     // ── Transport-stop auto-defeat ──────────────────────────────────────────
     // A measurement stimulus replaces your audio; when the host transport goes
     // from playing to stopped, auto-disarm it so a tone can't keep running.
