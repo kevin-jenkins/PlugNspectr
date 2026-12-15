@@ -13,7 +13,10 @@ $src = Join-Path $PSScriptRoot "..\render-harness"
 $bld = Join-Path $src "build"
 
 $cfgArgs = @("-S", $src, "-B", $bld)
-if ($JuceDir) { $cfgArgs += "-DJUCE_DIR=$((Resolve-Path $JuceDir).Path -replace '\\','/')" }
+if ($JuceDir) {
+    if (-not (Test-Path (Join-Path $JuceDir "CMakeLists.txt"))) { Write-Host "No JUCE checkout at $JuceDir" -ForegroundColor Red; exit 1 }
+    $cfgArgs +="-DJUCE_DIR=$((Resolve-Path $JuceDir).Path -replace '\\','/')"
+}
 
 # Output is kept quiet on success and printed in full on failure, so a broken
 # build is readable in the CI log as well as at the pre-push prompt.
