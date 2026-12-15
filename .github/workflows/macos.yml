@@ -13,6 +13,7 @@ on:
 jobs:
   build:
     runs-on: macos-15        # Apple Silicon runner (macos-14 images are retired)
+    timeout-minutes: 120     # a hung build would otherwise bill macOS minutes for 6 h
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
