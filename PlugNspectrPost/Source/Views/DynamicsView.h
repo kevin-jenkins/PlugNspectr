@@ -19,6 +19,8 @@ public:
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  (const CaptureChunk& cap);
+    void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
+    void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform

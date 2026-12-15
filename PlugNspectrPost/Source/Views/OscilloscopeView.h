@@ -17,6 +17,10 @@ public:
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  ();
+    void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
+    // "Hold" is not restored: a reopened project has nothing held to show.
+    void loadState (const juce::ValueTree& v) { m_options.loadState (v);
+                                                if (m_refresh == Refresh::Hold) m_options.select (2, 0); }
     // Post-vs-Pre latency (measured by the Dynamics view): Pre is drawn this
     // many samples earlier so both traces show the same moment of audio.
     void setLagSamples (int lag) { m_lag = juce::jlimit (0, kRingLen - kMaxCapture - 1, lag); }

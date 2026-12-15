@@ -1360,6 +1360,49 @@ void PlugNspectrPostProcessor::resetStereo()
 }
 
 //==============================================================================
+// Saved state. <PlugNspectrPostState version="1" channelMode=".." eqFftSize="..">
+// with the editor's tree as a <UI> child. Unknown properties and children are
+// ignored on load, and missing ones keep their defaults (PnsState.h).
+void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    juce::ValueTree root (kStateTag);
+    root.setProperty ("version",     kStateVersion,     nullptr);
+    root.setProperty ("channelMode", getChannelMode(),  nullptr);
+    root.setProperty ("eqFftSize",   getEqFftSize(),    nullptr);
+    root.appendChild (getUiState(), nullptr);
+    if (auto xml = root.createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
+{
+    if (data == nullptr || size <= 0) return;
+    const auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (kStateTag)) return;   // not ours: keep the defaults
+    const auto root = juce::ValueTree::fromXml (*xml);
+    if (! root.isValid() || (int) root.getProperty ("version", 0) < 1) return;
+
+    if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
+    if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
+    const auto ui = root.getChildWithName ("UI");
+    setUiState (ui.isValid() ? ui : juce::ValueTree ("UI"));
+    ++m_stateGen;
+}
+
+juce::ValueTree PlugNspectrPostProcessor::getUiState() const
+{
+    juce::ScopedLock sl (m_stateLock);
+    return m_uiState.createCopy();
+}
+
+void PlugNspectrPostProcessor::setUiState (const juce::ValueTree& ui)
+{
+    auto copy = ui.createCopy();
+    juce::ScopedLock sl (m_stateLock);
+    m_uiState = std::move (copy);
+}
+
+//==============================================================================
 juce::AudioProcessorEditor* PlugNspectrPostProcessor::createEditor()
 {
 #ifndef PNS_HEADLESS_TESTS

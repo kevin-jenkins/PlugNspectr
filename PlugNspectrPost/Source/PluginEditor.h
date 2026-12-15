@@ -339,6 +339,15 @@ public:
     void freezeTransferForTest()          { m_transferView.freezeForTest(); }
     void freezeThdForTest()               { m_thdView.freezeForTest(); }
     void showAboutForTest()               { m_about.setVisible (true); m_about.toFront (true); }
+    int  activeTabForTest() const         { return m_activeTab; }
+    void updateLinearForTest()            { m_linearView.update(); }
+    int  linearCurvesForTest() const      { return m_linearView.curvesMode(); }
+    bool linearFrozenForTest() const      { return m_linearView.hasFrozen(); }
+    bool transferFrozenForTest() const    { return m_transferView.hasFrozen(); }
+    bool thdFrozenForTest() const         { return m_thdView.hasFrozen(); }
+    void setToneFreqForTest (double hz)   { m_toneFreqSlider.setValue (hz, juce::sendNotificationSync); }
+    void pushStateForTest()               { pushState(); }
+    double toneFreqForTest() const        { return m_toneFreq; }
     void openDynamicsOptionsForTest()     { m_dynView.openOptionsForTest(); }
     // The views that react to the test tone (Harmonics draws only while it's on),
     // without sending a command to a Pre that isn't there.
@@ -349,6 +358,12 @@ private:
     void timerCallback      () override;
     void paintOverChildren  (juce::Graphics& g) override;
     void switchTab          (int index);
+
+    // Saved state: hand the editor's settings to the processor (which saves
+    // them with the project), and apply what it holds.
+    void pushState();
+    void applyState();
+    int  m_stateGen = -1;   // processor stateGeneration() last applied
 
     PlugNspectrPostProcessor& audioProcessor;
 

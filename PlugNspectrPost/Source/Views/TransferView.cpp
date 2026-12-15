@@ -212,3 +212,29 @@ PnsTheme::Summary TransferView::summary() const
              false, "Ratio", dOut <= 0.1f ? juce::String ("Limit") : juce::String (dIn / dOut, 1),
              dOut <= 0.1f ? "" : ":1" };
 }
+
+//==============================================================================
+void TransferView::saveState (juce::ValueTree& v) const
+{
+    v.setProperty ("frozen", m_hasFrozen, nullptr);
+    if (! m_hasFrozen) { v.removeProperty ("frozenCurve", nullptr); v.removeProperty ("frozenValid", nullptr); return; }
+    v.setProperty ("frozenCurve", pns::state::encodeFloats (m_frozenOut.data(), m_frozenOut.size()), nullptr);
+    v.setProperty ("frozenValid", pns::state::encodeBools (m_frozenValid), nullptr);
+}
+
+void TransferView::loadState (const juce::ValueTree& v)
+{
+    std::vector<float> curve;
+    auto valid = m_frozenValid;
+    m_hasFrozen = (bool) v.getProperty ("frozen", false)
+               && pns::state::decodeFloats (v["frozenCurve"].toString(), curve, (size_t) kBins)
+               && pns::state::decodeBools (v["frozenValid"].toString(), valid);
+    if (m_hasFrozen)
+    {
+        std::copy (curve.begin(), curve.end(), m_frozenOut.begin());
+        m_frozenValid = valid;
+    }
+    m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
+    m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
+    repaint();
+}

@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
+#include "../PnsState.h"
 
 //==============================================================================
 // Linear view — transfer-function magnitude / phase / group-delay measurement
@@ -31,6 +32,12 @@ public:
     // Measurement FFT size (resolution): 16k, 32k or 64k points.
     void setFftSizeForTest (int n) { selectFftSize (n); }
     void syncFromProcessor();   // reflect the processor's FFT size in the buttons
+
+    // Saved state: curves mode and the frozen reference (its own FFT size and
+    // sample rate). The FFT size itself is the processor's to save.
+    bool hasFrozen() const { return m_hasFrozen; }
+    void saveState (juce::ValueTree& v) const;
+    void loadState (const juce::ValueTree& v);
 
     // Snapshot the current curves as a dimmed reference overlay (A/B compare).
     void freezeForTest();
@@ -79,6 +86,10 @@ private:
     double m_sampleRate = 0.0;
     int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
     int    m_frozenN = 0;                      // …and of the frozen reference
+    double m_frozenSr = 0.0;                   // sample rate the reference was measured at
+    int    m_frozenRev = 0;                    // bumped on every freeze / clear
+    mutable int             m_savedRev = -1;   // m_frozenRev that m_savedFrozen encodes
+    mutable juce::ValueTree m_savedFrozen;     // encoded reference (cached: up to ~1 MB of text)
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0

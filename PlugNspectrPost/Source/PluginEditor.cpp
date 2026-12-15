@@ -147,11 +147,13 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     setSize (1280, 800);
     setResizable (true, true);
     setResizeLimits (960, 600, 2560, 1600);   // 960 still fits the nine dock tabs + tone controls
+    applyState();   // the project's saved tab, tone, view options and frozen curves
     startTimerHz (60);
 }
 
 PlugNspectrPostEditor::~PlugNspectrPostEditor()
 {
+    pushState();   // the processor keeps it for the project and the next editor
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     audioProcessor.postCommand (pns::PNS_CmdBlock{});
     // Drop the stereo gate too — otherwise closing the window while the Stereo
@@ -163,6 +165,72 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
     audioProcessor.setStereoMeasuring (false);
     setLookAndFeel (nullptr);
     stopTimer();
+}
+
+//──────────────────────────────────────────────────────────────────────────────
+// Saved state (kevin-jenkins/biltroy-bench-backlog#13). Tabs are saved by name,
+// not index, so a later release can add or reorder tabs.
+static const char* const kTabKeys[PlugNspectrPostEditor::TabCount] = {
+    "spectrum", "dynamics", "waveform", "stereo", "harmonics",
+    "eqCurve", "compression", "attackRelease", "distortion" };
+
+void PlugNspectrPostEditor::pushState()
+{
+    juce::ValueTree ui ("UI");
+    ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
+    ui.setProperty ("toneHz", m_toneFreq,  nullptr);
+    ui.setProperty ("toneDb", m_toneLevel, nullptr);
+    ui.setProperty ("width",  getWidth(),  nullptr);
+    ui.setProperty ("height", getHeight(), nullptr);
+    auto child = [&ui] (const char* name) { juce::ValueTree t (name); ui.appendChild (t, nullptr); return t; };
+    { auto t = child ("Spectrum");    m_specView    .saveState (t); }
+    { auto t = child ("Dynamics");    m_dynView     .saveState (t); }
+    { auto t = child ("Waveform");    m_oscView     .saveState (t); }
+    { auto t = child ("EqCurve");     m_linearView  .saveState (t); }
+    { auto t = child ("Compression"); m_transferView.saveState (t); }
+    { auto t = child ("Distortion");  m_thdView     .saveState (t); }
+    audioProcessor.setUiState (ui);
+}
+
+void PlugNspectrPostEditor::applyState()
+{
+    m_stateGen = audioProcessor.stateGeneration();
+    const auto ui = audioProcessor.getUiState();
+
+    // Processor-owned: the analysis channel (and the EQ FFT size, which the
+    // EQ view reads back in its loadState).
+    {
+        using P = PlugNspectrPostProcessor;
+        const int mode = audioProcessor.getChannelMode();
+        m_chLR  .setToggleState (mode == P::ChanLR,   juce::dontSendNotification);
+        m_chL   .setToggleState (mode == P::ChanL,    juce::dontSendNotification);
+        m_chR   .setToggleState (mode == P::ChanR,    juce::dontSendNotification);
+        m_chSide.setToggleState (mode == P::ChanSide, juce::dontSendNotification);
+    }
+
+    if (ui.hasProperty ("toneHz"))
+        m_toneFreqSlider.setValue (juce::jlimit (20.0, 20000.0, (double) ui["toneHz"]), juce::sendNotificationSync);
+    if (ui.hasProperty ("toneDb"))
+        m_toneLevelSlider.setValue (juce::jlimit (-48.0, 0.0, (double) ui["toneDb"]), juce::sendNotificationSync);
+
+    m_specView    .loadState (ui.getChildWithName ("Spectrum"));
+    m_dynView     .loadState (ui.getChildWithName ("Dynamics"));
+    m_oscView     .loadState (ui.getChildWithName ("Waveform"));
+    m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
+    m_transferView.loadState (ui.getChildWithName ("Compression"));
+    m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+
+    int tab = m_activeTab;
+    for (int i = 0; i < TabCount; ++i)
+        if (ui["tab"].toString() == kTabKeys[i]) tab = i;
+    switchTab (tab);
+
+    if (ui.hasProperty ("width") && ui.hasProperty ("height"))
+        setSize (juce::jlimit (960, 2560, (int) ui["width"]), juce::jlimit (600, 1600, (int) ui["height"]));
+
+    updateChannelSelector();
+    writeCmdBlock();
+    repaint();
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -248,6 +316,10 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
 //==============================================================================
 void PlugNspectrPostEditor::timerCallback()
 {
+    // ── Saved state: re-read after a host load, hand ours over twice a second
+    if (audioProcessor.stateGeneration() != m_stateGen) applyState();
+    if (m_tickCounter % 30 == 0) pushState();
+
     // ── Transport-stop auto-defeat ──────────────────────────────────────────
     // A measurement stimulus replaces your audio; when the host transport goes
     // from playing to stopped, auto-disarm it so a tone can't keep running.

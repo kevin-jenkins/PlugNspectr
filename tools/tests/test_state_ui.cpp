@@ -1,0 +1,105 @@
+// Saved state (kevin-jenkins/biltroy-bench-backlog#13), editor level: set
+// things up in one editor, close it, save the project, load it into a fresh
+// processor, open a new editor, and everything is back, including frozen
+// curves. Stimuli are never restored.
+#include "doctest.h"
+#include "helpers.h"
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+#include <memory>
+#include <vector>
+
+using P = PlugNspectrPostProcessor;
+using E = PlugNspectrPostEditor;
+
+namespace
+{
+std::unique_ptr<E> openEditor (P& p)
+{
+    std::unique_ptr<E> e (dynamic_cast<E*> (p.createEditor()));
+    REQUIRE (e != nullptr);
+    return e;
+}
+juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
+} // namespace
+
+TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save and reopen")
+{
+    auto a = std::make_unique<P>();
+    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->setTestPreActive (true);
+    a->setChannelMode (P::ChanR);
+
+    juce::MemoryBlock blob;
+    {
+        auto e = openEditor (*a);
+        e->setSize (1100, 700);
+        e->setToneFreqForTest (440.0);
+        e->setLinearCurvesForTest (2);         // M / S
+        e->setLinearFftSizeForTest (32768);
+
+        // A two-curve measurement to freeze: independent noise, a plain gain.
+        juce::Random rl (1), rr (2);
+        std::vector<float> pl ((size_t) pnst::kBlk), pr (pl), ql (pl), qr (pl);
+        for (int b = 0; b < 60; ++b)
+        {
+            for (int i = 0; i < pnst::kBlk; ++i)
+            {
+                pl[(size_t) i] = rl.nextFloat() - 0.5f; pr[(size_t) i] = rr.nextFloat() - 0.5f;
+                ql[(size_t) i] = 0.5f * pl[(size_t) i];  qr[(size_t) i] = pr[(size_t) i];
+            }
+            a->injectStereoMeasurementBlock (pl.data(), pr.data(), ql.data(), qr.data(), pnst::kBlk);
+        }
+        e->updateLinearForTest();
+        e->freezeLinearForTest();
+        e->freezeTransferForTest();
+        REQUIRE (e->linearFrozenForTest());
+        e->selectTabForTest (E::TabThd);
+    }   // closing the editor hands its state to the processor
+    blob = stateOf (*a);
+
+    auto b = std::make_unique<P>();
+    b->prepareToPlay (pnst::kSR, pnst::kBlk);
+    b->setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (b->getChannelMode() == P::ChanR);
+    CHECK (b->getEqFftSize() == 32768);
+
+    auto e2 = openEditor (*b);
+    CHECK (e2->activeTabForTest() == E::TabThd);
+    CHECK (e2->getWidth() == 1100);
+    CHECK (e2->getHeight() == 700);
+    CHECK (e2->toneFreqForTest() == doctest::Approx (440.0));
+    CHECK (e2->linearCurvesForTest() == 2);
+    CHECK (e2->linearFrozenForTest());
+    CHECK (e2->transferFrozenForTest());
+    CHECK_FALSE (e2->thdFrozenForTest());
+    CHECK_FALSE (e2->isStimulusActiveForTest());
+
+    // The reopened editor saves exactly what it was given.
+    e2->pushStateForTest();
+    CHECK (stateOf (*b) == blob);
+}
+
+TEST_CASE ("State UI: a host load while the editor is open is applied")
+{
+    auto pa = std::make_unique<P>(); auto& a = *pa;
+    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    juce::MemoryBlock blob;
+    {
+        auto e = openEditor (a);
+        e->selectTabForTest (E::TabTransfer);
+        e->freezeTransferForTest();
+    }
+    blob = stateOf (a);
+
+    auto pb = std::make_unique<P>(); auto& b = *pb;
+    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (b);
+    CHECK (e->activeTabForTest() == E::TabSpectrum);
+    b.setStateInformation (blob.getData(), (int) blob.getSize());
+    // The editor's timer notices the new generation; drive one tick by hand.
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    CHECK (e->activeTabForTest() == E::TabTransfer);
+    CHECK (e->transferFrozenForTest());
+}
