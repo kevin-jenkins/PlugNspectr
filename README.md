@@ -366,6 +366,8 @@ A **Latency** readout reports the measured Pre→Post delay in samples / ms. Tha
 
 **One · L / R · M / S** picks one curve (on the analysis channel) or two. For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
+**16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a frozen curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
+
 ---
 
 ### Compression Tab
@@ -508,7 +510,8 @@ A tracked **pre-push hook** runs the suites before every push; enable it once pe
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
 | Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
-| Measurement FFT | 4096-point (magnitude / phase / group-delay, THD sweep) |
+| EQ Curve FFT | 16,384-point by default, 32,768 or 65,536 selectable; 50 % overlap; 20 Hz to 20 kHz |
+| THD sweep FFT | 4096-point |
 | Harmonics FFT | 32,768-point at 48 kHz (bins of 1.5 Hz or finer at any rate), 7-term Blackman-Harris, 16-frame coherent average, double precision |
 | Latency measurement | PHAT cross-correlation of the Pre→Post impulse |
 | Spectrum smoothing | Exponential moving average (0.6 / 0.85 / 0.95) |

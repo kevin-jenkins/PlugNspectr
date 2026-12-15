@@ -12,7 +12,7 @@ using P = PlugNspectrPostProcessor;
 
 namespace
 {
-constexpr int N   = P::kMeasFftSize;   // 4096
+constexpr int N   = P::kEqFftDefault;  // 16384
 constexpr int blk = pnst::kBlk;        // 4800
 const double  PI  = 3.14159265358979323846;
 
@@ -124,7 +124,7 @@ TEST_CASE ("Linear: one-pole LP at fc=1k -> -3 dB / -45 deg at fc, ~-12 dB at 4k
 // A chain delay beyond half the FFT frame used to collapse the EQ curve: Pre
 // and Post frames barely overlapped. With the delay supplied (setAlignLag, as
 // the editor does from LagTracker), Pre is delayed to match.
-TEST_CASE ("Linear: 3000-sample chain delay measures cleanly once aligned")
+TEST_CASE ("Linear: 10000-sample chain delay measures cleanly once aligned")
 {
     auto measure = [] (int alignLag)
     {
@@ -134,7 +134,7 @@ TEST_CASE ("Linear: 3000-sample chain delay measures cleanly once aligned")
         proc->setLinearMeasuring (true);
         proc->setAlignLag (alignLag);
 
-        constexpr int kDelay = 3000;
+        constexpr int kDelay = 10000;   // beyond half the 16k frame
         juce::Random rng (3);
         std::vector<float> hist ((size_t) kDelay, 0.0f);   // the "plugin": a pure delay
         juce::AudioBuffer<float> pre (1, blk), post (1, blk);
@@ -160,10 +160,10 @@ TEST_CASE ("Linear: 3000-sample chain delay measures cleanly once aligned")
     INFO ("unaligned coh@1k=" << unaligned.coh[k]);
     CHECK (unaligned.coh[k] < 0.5f);
 
-    const auto aligned = measure (3000);
+    const auto aligned = measure (10000);
     INFO ("aligned mag@1k=" << aligned.magDb[k] << " coh@1k=" << aligned.coh[k]
           << " latency=" << aligned.latencySamples << "+" << aligned.alignSamples);
     CHECK (aligned.coh[k] > 0.98f);
     CHECK (std::abs (aligned.magDb[k]) < 0.3f);
-    CHECK (aligned.latencySamples + aligned.alignSamples == 3000);
+    CHECK (aligned.latencySamples + aligned.alignSamples == 10000);
 }

@@ -28,6 +28,10 @@ public:
     int  curvesMode() const { return m_curves; }
     void setCurvesForTest (int c) { selectCurves (c); }
 
+    // Measurement FFT size (resolution): 16k, 32k or 64k points.
+    void setFftSizeForTest (int n) { selectFftSize (n); }
+    void syncFromProcessor();   // reflect the processor's FFT size in the buttons
+
     // Snapshot the current curves as a dimmed reference overlay (A/B compare).
     void freezeForTest();
     void setMeasureForTest (bool on) { m_measureActive = on;
@@ -43,24 +47,26 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    static constexpr int kBins = PlugNspectrPostProcessor::kMeasBins;
     HoverCursor m_cursor;
 
-    // One measured curve with what the panels draw from it.
+    // One measured curve with what the panels draw from it. Bins are those of
+    // an m_n-point FFT (frozen: an m_frozenN-point one).
     struct Curve
     {
-        std::array<float, kBins> magDb {}, phaseDeg {}, groupMs {}, coh {};
-        std::array<float, kBins> frozenMag {}, frozenPhase {}, frozenGroup {};
+        std::vector<float> magDb, phaseDeg, groupMs, coh;
+        std::vector<float> frozenMag, frozenPhase, frozenGroup;
     };
     enum Quantity { QMag, QPhase, QGroup };
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
     float freqToX (double f, juce::Rectangle<float> r) const;
+    double topHz() const;   // highest frequency the curve is drawn and judged to
     void doFreeze();
     void selectCurves (int c);
+    void selectFftSize (int n);
     // Phase de-rotated by the bulk delay, and group delay from it.
-    void derivePhase (Curve& c, const std::array<float, kBins>& phaseRad, int latency,
+    void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency,
                       float& gdLo, float& gdHi) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     static juce::Colour curveColour (int i);
@@ -71,6 +77,8 @@ private:
     PlugNspectrPostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
     int    m_frames = 0;                       // frames behind what is shown
     double m_sampleRate = 0.0;
+    int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
+    int    m_frozenN = 0;                      // …and of the frozen reference
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
@@ -85,6 +93,8 @@ private:
     juce::TextButton m_freezeBtn  { "Freeze"  };
     juce::TextButton m_curveBtn[3] { juce::TextButton { "One" }, juce::TextButton { "L / R" },
                                      juce::TextButton { "M / S" } };
+    juce::TextButton m_sizeBtn[3]  { juce::TextButton { "16k" }, juce::TextButton { "32k" },
+                                     juce::TextButton { "64k" } };
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LinearView)

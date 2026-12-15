@@ -2,8 +2,14 @@
 #include "ViewCommon.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <set>
+
+// Coherence a bin needs before the verdict or the group-delay scale may use it.
+// Stricter than the 0.5 that draws a stretch bright: a single noisy bin at 0.6
+// can still read 10 dB off, and one is enough to hijack a "biggest boost".
+static constexpr float kJudgeCoh = 0.9f;
 
 //==============================================================================
 // LinearView — magnitude / phase / group-delay of the measured transfer function,
@@ -52,6 +58,47 @@ LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
         addAndMakeVisible (b);
     }
     m_curveBtn[CurvesOne].setToggleState (true, juce::dontSendNotification);
+
+    // Resolution: the measurement FFT size. Bigger resolves narrow low bells
+    // but settles more slowly (each frame is longer).
+    const char* sizeTips[3] = { "16k-point FFT: 2.9 Hz steps at 48 kHz, settles fastest",
+                                "32k-point FFT: 1.5 Hz steps at 48 kHz",
+                                "64k-point FFT: 0.7 Hz steps at 48 kHz, for narrow low bells; slowest to settle" };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& b = m_sizeBtn[i];
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (7102);
+        b.setTooltip (sizeTips[i]);
+        b.setColour (juce::TextButton::buttonOnColourId, PnsTheme::kAccentPrimary.withAlpha (0.22f));
+        b.setColour (juce::TextButton::textColourOnId,   PnsTheme::kAccentPrimary);
+        b.setColour (juce::TextButton::textColourOffId,  PnsTheme::kTextSecondary);
+        b.onClick = [this, i] { if (m_sizeBtn[i].getToggleState())
+                                    selectFftSize (PlugNspectrPostProcessor::kEqFftSizes[i]); };
+        addAndMakeVisible (b);
+    }
+    syncFromProcessor();
+}
+
+void LinearView::syncFromProcessor()
+{
+    const int n = m_proc.getEqFftSize();
+    for (int i = 0; i < 3; ++i)
+        m_sizeBtn[i].setToggleState (PlugNspectrPostProcessor::kEqFftSizes[i] == n,
+                                     juce::dontSendNotification);
+}
+
+void LinearView::selectFftSize (int n)
+{
+    if (n != m_proc.getEqFftSize())
+    {
+        // A new size restarts the average (the processor clears it). The
+        // frozen reference keeps its own size, so A/B across sizes still works.
+        m_proc.setEqFftSize (n);
+        update();
+        repaint();
+    }
+    syncFromProcessor();
 }
 
 void LinearView::selectCurves (int c)
@@ -93,7 +140,8 @@ void LinearView::doFreeze()
         c.frozenPhase = c.phaseDeg;
         c.frozenGroup = c.groupMs;
     }
-    m_hasFrozen = (m_frames > 0);
+    m_frozenN   = m_n;
+    m_hasFrozen = (m_frames > 0 && ! m_curve[0].magDb.empty());
 }
 
 void LinearView::freezeForTest() { doFreeze(); repaint(); }
@@ -104,10 +152,20 @@ void LinearView::resized()
                             78, PnsTheme::kButtonHeight);
     m_freezeBtn .setBounds (getWidth() - 90 - 84, PnsTheme::kPaddingSmall,
                             78, PnsTheme::kButtonHeight);
-    constexpr int segW = 52;
+    constexpr int segW = 52, sizeW = 40;
     for (int i = 0; i < 3; ++i)
         m_curveBtn[i].setBounds (getWidth() - 90 - 84 - 16 - segW * (3 - i), PnsTheme::kPaddingSmall,
                                  segW, PnsTheme::kButtonHeight);
+    const int sizeRight = m_curveBtn[0].getX() - 12;
+    for (int i = 0; i < 3; ++i)
+        m_sizeBtn[i].setBounds (sizeRight - sizeW * (3 - i), PnsTheme::kPaddingSmall,
+                                sizeW, PnsTheme::kButtonHeight);
+}
+
+double LinearView::topHz() const
+{
+    // 20 kHz, or just under Nyquist at 44.1 kHz and below.
+    return m_sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_sampleRate) : 20000.0;
 }
 
 float LinearView::freqToX (double f, juce::Rectangle<float> r) const
@@ -117,10 +175,12 @@ float LinearView::freqToX (double f, juce::Rectangle<float> r) const
     return r.getX() + (float) t * r.getWidth();
 }
 
-void LinearView::derivePhase (Curve& c, const std::array<float, kBins>& phaseRad, int L,
+void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int L,
                               float& gdLo, float& gdHi) const
 {
-    const int    N  = PlugNspectrPostProcessor::kMeasFftSize;
+    const int    N  = m_n;
+    const int    kBins = (int) phaseRad.size();
+    if (kBins < 3) return;
     const double pi = juce::MathConstants<double>::pi;
     auto wrap = [&] (double a) { while (a >  pi) a -= 2.0 * pi;
                                  while (a < -pi) a += 2.0 * pi; return a; };
@@ -128,18 +188,20 @@ void LinearView::derivePhase (Curve& c, const std::array<float, kBins>& phaseRad
     // Latency compensation: a pure Pre→Post delay of L samples is a linear phase
     // ramp (−2π·k·L/N). De-rotate it so the graphs show the plugin's *intrinsic*
     // phase / group delay, with the bulk delay reported separately.
-    std::array<double, kBins> cph {};   // intrinsic phase, wrapped
-    for (int k = 0; k < kBins; ++k)
+    std::vector<double> cph ((size_t) kBins);   // intrinsic phase, wrapped
+    for (size_t k = 0; k < (size_t) kBins; ++k)
         cph[k] = wrap (phaseRad[k] + 2.0 * pi * (double) k * L / N);
 
-    for (int k = 0; k < kBins; ++k)
+    c.phaseDeg.resize ((size_t) kBins);
+    c.groupMs .resize ((size_t) kBins);
+    for (size_t k = 0; k < (size_t) kBins; ++k)
         c.phaseDeg[k] = (float) (cph[k] * 180.0 / pi);
 
     // Unwrap the compensated phase, then central-difference → group delay (ms).
-    std::array<double, kBins> uw {};
+    std::vector<double> uw ((size_t) kBins);
     double off = 0.0, prev = cph[0];
     uw[0] = cph[0];
-    for (int k = 1; k < kBins; ++k)
+    for (size_t k = 1; k < (size_t) kBins; ++k)
     {
         const double d = cph[k] - prev;
         if      (d >  pi) off -= 2.0 * pi;
@@ -148,28 +210,30 @@ void LinearView::derivePhase (Curve& c, const std::array<float, kBins>& phaseRad
         uw[k] = cph[k] + off;
     }
 
-    const double df = m_sampleRate / N;
+    const double df = m_sampleRate / N, top = topHz();
     for (int k = 0; k < kBins; ++k)
     {
         const int k0 = juce::jmax (k - 1, 0), k1 = juce::jmin (k + 1, kBins - 1);
-        const double slope = (uw[k1] - uw[k0]) / (2.0 * pi * df * (k1 - k0));
-        c.groupMs[k] = (float) (-slope * 1000.0);
+        const double slope = (uw[(size_t) k1] - uw[(size_t) k0]) / (2.0 * pi * df * (k1 - k0));
+        const auto K = (size_t) k;
+        c.groupMs[K] = (float) (-slope * 1000.0);
 
         const double f = (double) k * df;
-        if (f >= 40.0 && f <= 16000.0 && c.coh[k] > 0.5f)
-        { gdLo = juce::jmin (gdLo, c.groupMs[k]); gdHi = juce::jmax (gdHi, c.groupMs[k]); }
+        if (f >= 40.0 && f <= top && K < c.coh.size() && c.coh[K] > kJudgeCoh)
+        { gdLo = juce::jmin (gdLo, c.groupMs[K]); gdHi = juce::jmax (gdHi, c.groupMs[K]); }
     }
 }
 
 void LinearView::update()
 {
     int latency = 0;
-    std::array<float, kBins> phase[2];
+    std::vector<float> phase[2];
     if (m_curves == CurvesOne)
     {
         m_proc.getMeasurement (m_meas);
         m_frames     = m_meas.frames;
         m_sampleRate = m_meas.sampleRate;
+        m_n          = m_meas.fftSize;
         latency      = m_meas.latencySamples;
         m_latSamples = m_meas.latencySamples + m_meas.alignSamples;
         m_curve[0].magDb = m_meas.magDb;
@@ -181,6 +245,7 @@ void LinearView::update()
         m_proc.getStereoMeasurement (m_stMeas, m_curves == CurvesMS);
         m_frames     = m_stMeas.frames;
         m_sampleRate = m_stMeas.sampleRate;
+        m_n          = m_stMeas.fftSize;
         latency      = m_stMeas.latencySamples;
         m_latSamples = m_stMeas.latencySamples + m_stMeas.alignSamples;
         for (int i = 0; i < 2; ++i)
@@ -189,11 +254,10 @@ void LinearView::update()
             m_curve[i].coh   = m_stMeas.coh[i];
             phase[i]         = m_stMeas.phase[i];
             m_xtalkDb[i]     = pns::analysis::medianCrosstalkDb (m_stMeas.xtalkDb[i].data(),
-                                                                 PlugNspectrPostProcessor::kMeasFftSize,
-                                                                 m_sampleRate);
+                                                                 m_n, m_sampleRate);
         }
     }
-    if (m_sampleRate <= 0.0) return;
+    if (m_sampleRate <= 0.0 || m_n <= 0) return;
 
     // The processor already removed alignSamples by delaying Pre, so `latency`
     // is only what is left; the plugin's delay is the sum.
@@ -259,7 +323,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         g.setColour (std::abs (v) < 1.0e-3f ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
         g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
         g.setColour (PnsTheme::kGridLabel);
-        g.drawText (juce::String (v, dec), (int) r.getX(), (int) gy - 6,
+        g.drawText (dec > 0 ? juce::String (v, dec) : juce::String (juce::roundToInt (v)), (int) r.getX(), (int) gy - 6,
                     (int) kML - 4, 12, juce::Justification::centredRight);
     }
 
@@ -276,25 +340,44 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
                     28, 11, juce::Justification::centred);
     }
 
-    const double sr = (m_sampleRate > 0.0) ? m_sampleRate
-                                           : (double) PlugNspectrPostProcessor::kMeasFftSize;
-    const int    N  = PlugNspectrPostProcessor::kMeasFftSize;
-    auto buildPath = [&] (const std::array<float, kBins>& v) -> juce::Path
+    const double sr = m_sampleRate, top = topHz();
+    // Up to 32k bins onto a few hundred pixels: one point per pixel column.
+    // Level and group delay average the bins in the column (a light smoothing
+    // where bins crowd, at the top); phase takes the column's first bin, since
+    // an average across the ±180° wrap would draw a false midpoint. With `coh`,
+    // columns whose mean coherence is under 0.5 (noise, not the plugin) break
+    // the path, so only the trustworthy part is drawn bright.
+    auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh) -> juce::Path
     {
         juce::Path path;
+        if (sr <= 0.0 || N <= 0) return path;
         bool started = false;
-        for (int k = 1; k < kBins; ++k)
+        int col = INT_MIN, cnt = 0;
+        double sx = 0.0, sv = 0.0, sc = 0.0, first = 0.0;
+        auto emit = [&]
+        {
+            if (cnt == 0) return;
+            const float x = (float) (sx / cnt);
+            const float val = (float) (q == QPhase ? first : sv / cnt);
+            const float y = juce::jlimit (py, py + ph, valToY (juce::jlimit (vMin, vMax, val)));
+            if (coh != nullptr && sc / cnt < 0.5) started = false;
+            else if (! started) { path.startNewSubPath (x, y); started = true; }
+            else                  path.lineTo (x, y);
+        };
+        for (size_t k = 1; k < v.size(); ++k)
         {
             const double f = (double) k * sr / N;
-            if (f < 20.0 || f > 20000.0) continue;
+            if (f < 20.0) continue;
+            if (f > top) break;
             const float x = freqToX (f, plot);
-            const float y = juce::jlimit (py, py + ph, valToY (juce::jlimit (vMin, vMax, v[k])));
-            if (! started) { path.startNewSubPath (x, y); started = true; }
-            else             path.lineTo (x, y);
+            const int   c = (int) std::floor (x);
+            if (c != col) { emit(); col = c; cnt = 0; sx = sv = sc = 0.0; first = v[k]; }
+            sx += x; sv += v[k]; sc += (coh != nullptr && k < coh->size()) ? (*coh)[k] : 1.0; ++cnt;
         }
+        emit();
         return path;
     };
-    auto pick = [q] (const Curve& c, bool frozen) -> const std::array<float, kBins>&
+    auto pick = [q] (const Curve& c, bool frozen) -> const std::vector<float>&
     {
         if (q == QMag)   return frozen ? c.frozenMag   : c.magDb;
         if (q == QPhase) return frozen ? c.frozenPhase : c.phaseDeg;
@@ -307,12 +390,19 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         for (int i = 0; i < nCurves; ++i)
         {
             g.setColour ((nCurves == 1 ? PnsTheme::kTextSecondary : curveColour (i)).withAlpha (0.4f));
-            g.strokePath (buildPath (pick (m_curve[i], true)), juce::PathStrokeType (1.0f));
+            g.strokePath (buildPath (pick (m_curve[i], true), m_frozenN, nullptr), juce::PathStrokeType (1.0f));
         }
 
+    // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
+    // bright over it, so a stretch the noise drowns is visibly untrustworthy.
     if (m_frames > 0)
         for (int i = nCurves - 1; i >= 0; --i)
-            PnsTheme::drawGlowLine (g, buildPath (pick (m_curve[i], false)), curveColour (i), 1.5f);
+        {
+            const auto& v = pick (m_curve[i], false);
+            g.setColour (curveColour (i).withAlpha (0.3f));
+            g.strokePath (buildPath (v, m_n, nullptr), juce::PathStrokeType (1.0f));
+            PnsTheme::drawGlowLine (g, buildPath (v, m_n, &m_curve[i].coh), curveColour (i), 1.5f);
+        }
 
     g.setColour (PnsTheme::kBorderSubtle);
     g.drawRect (px, py, pw, ph, 1.0f);
@@ -337,24 +427,26 @@ void LinearView::paint (juce::Graphics& g)
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
 
     // ── Cursor readout — hairline across all panels + dot + value chip ─────
-    if (m_frames > 0 && m_cursor.x >= 0.0f)
+    if (m_frames > 0 && m_cursor.x >= 0.0f && m_sampleRate > 0.0 && m_curve[0].magDb.size() > 1)
     {
         constexpr float kML = 46.0f, kMR = 12.0f, kMT = 15.0f, kMB = 14.0f;
         const float px = magR.getX() + kML, pw = magR.getWidth() - kML - kMR;
         const float cx = juce::jlimit (px, px + pw, m_cursor.x);
         const double t  = (double) (cx - px) / pw;
         const double f  = 20.0 * std::pow (1000.0, t);                 // inverse of freqToX
-        const double sr = (m_sampleRate > 0.0) ? m_sampleRate
-                                               : (double) PlugNspectrPostProcessor::kMeasFftSize;
-        const int N = PlugNspectrPostProcessor::kMeasFftSize;
-        const int k = juce::jlimit (1, kBins - 1, (int) std::lround (f * N / sr));
+        const double sr = m_sampleRate;
+        const int    N  = m_n;
+        const auto   k  = (size_t) juce::jlimit (1, (int) m_curve[0].magDb.size() - 1,
+                                                 (int) std::lround (f * N / sr));
 
         struct P { juce::Rectangle<float> r; float vMin, vMax; Quantity q; };
         const P panels[3] = { { magR, -48.0f, 12.0f, QMag }, { phR, -180.0f, 180.0f, QPhase },
                               { gdR, m_gdLo, m_gdHi, QGroup } };
-        auto value = [&] (int c, Quantity q) { return q == QMag   ? m_curve[c].magDb[k]
-                                                    : q == QPhase ? m_curve[c].phaseDeg[k]
-                                                                  : m_curve[c].groupMs[k]; };
+        auto value = [&] (int c, Quantity q)
+        {
+            const auto& v = q == QMag ? m_curve[c].magDb : q == QPhase ? m_curve[c].phaseDeg : m_curve[c].groupMs;
+            return k < v.size() ? v[k] : 0.0f;
+        };
         for (const auto& p : panels)
         {
             const float pyTop = p.r.getY() + kMT, ph2 = p.r.getHeight() - kMT - kMB;
@@ -416,7 +508,7 @@ void LinearView::paint (juce::Graphics& g)
         g.setColour (PnsTheme::kTextSecondary);
         juce::String txt = "Latency: " + juce::String (m_latSamples) + " smp  ("
                          + juce::String (m_latMs, 2) + " ms)";
-        const int barW = m_curveBtn[0].getX() - 16;
+        const int barW = m_sizeBtn[0].getX() - 16;
         int x = 8;
         g.drawText (txt, x, PnsTheme::kPaddingSmall, barW - x, PnsTheme::kButtonHeight,
                     juce::Justification::centredLeft);
@@ -458,18 +550,18 @@ PnsTheme::Summary LinearView::summary() const
     if (m_frames == 0)
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
 
-    const double sr = m_sampleRate;
-    const int    N  = PlugNspectrPostProcessor::kMeasFftSize;
+    const double sr = m_sampleRate, top = topHz();
+    const int    N  = m_n;
 
     // Biggest boost and cut of one curve over the band it can be trusted in.
     struct Ext { float hiV = -1.0e9f, loV = 1.0e9f; double hiF = 0.0, loF = 0.0; };
     auto extremes = [&] (const Curve& c)
     {
         Ext e;
-        for (int k = 1; k < kBins; ++k)
+        for (size_t k = 1; k < c.magDb.size() && k < c.coh.size(); ++k)
         {
             const double f = (double) k * sr / N;
-            if (f < 30.0 || f > 16000.0 || c.coh[(size_t) k] < 0.5f) continue;
+            if (f < 30.0 || f > top || c.coh[k] < kJudgeCoh) continue;
             const float v = c.magDb[(size_t) k];
             if (v > e.hiV) { e.hiV = v; e.hiF = f; }
             if (v < e.loV) { e.loV = v; e.loF = f; }

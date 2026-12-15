@@ -20,11 +20,17 @@ public:
     static constexpr int kFftSize     = 1 << kFftOrder;   // 2048
     static constexpr int kNumSpecBins = kFftSize / 2 + 1; // 1025
 
-    // Linear-measurement FFT (transfer function H = Post/Pre). Larger than the
-    // spectrum FFT for finer low-frequency resolution of phase / group delay.
-    static constexpr int kMeasFftOrder = 12;
-    static constexpr int kMeasFftSize  = 1 << kMeasFftOrder;  // 4096
-    static constexpr int kMeasBins     = kMeasFftSize / 2 + 1; // 2049
+    // THD-sweep FFT (the Distortion tab), short so each held sweep step fits.
+    static constexpr int kThdFftOrder = 12;
+    static constexpr int kThdFftSize  = 1 << kThdFftOrder;  // 4096
+    static constexpr int kThdFftBins  = kThdFftSize / 2 + 1; // 2049
+
+    // EQ Curve FFT (transfer function H = Post/Pre): selectable, 16k by default
+    // (2.9 Hz bins at 48 kHz). Frames overlap by half. Sizes from 4096 are
+    // accepted (the tests use them); the editor offers kEqFftSizes.
+    static constexpr int kEqFftDefault = 1 << 14;              // 16384
+    static constexpr int kEqFftMin = 1 << 12, kEqFftMax = 1 << 16;
+    static constexpr int kEqFftSizes[3] = { 1 << 14, 1 << 15, 1 << 16 };
 
     // Dynamics transfer-curve measurement (output level vs input level), binned
     // over a -60..0 dBFS input range at 0.5 dB resolution.
@@ -163,9 +169,10 @@ public:
     // magnitude / phase / group-delay display on the Linear tab.
     struct MeasResult
     {
-        std::array<float, kMeasBins> magDb {};   // 20·log10|H|
-        std::array<float, kMeasBins> phase {};   // arg(H), wrapped radians
-        std::array<float, kMeasBins> coh   {};   // coherence 0..1 (estimate trust)
+        std::vector<float> magDb;                // 20·log10|H|, fftSize/2+1 bins
+        std::vector<float> phase;                // arg(H), wrapped radians
+        std::vector<float> coh;                  // coherence 0..1 (estimate trust)
+        int    fftSize        = 0;
         int    frames         = 0;               // averaged frames (0 = no data yet)
         int    latencySamples = 0;               // measured bulk Pre→Post delay, after alignment
         int    alignSamples   = 0;               // delay already removed by alignment (setAlignLag)
@@ -173,6 +180,10 @@ public:
     };
     void getMeasurement (MeasResult& out) const;
     void resetMeasurement ();
+    // EQ Curve FFT size (power of two, kEqFftMin..kEqFftMax). Message thread;
+    // restarts both EQ measurements. The audio thread skips them while it runs.
+    void setEqFftSize (int n);
+    int  getEqFftSize () const { return m_eqN; }
 
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
@@ -195,10 +206,11 @@ public:
     {
         // Curve 0 = L (or Mid), curve 1 = R (or Side): the response of each
         // output to its own input.
-        std::array<float, kMeasBins> magDb[2] {}, phase[2] {}, coh[2] {};
+        std::vector<float> magDb[2], phase[2], coh[2];   // fftSize/2+1 bins each
         // Crosstalk: [0] = input 0 into output 1 (L→R, Mid→Side),
         //            [1] = input 1 into output 0 (R→L, Side→Mid). dB re input.
-        std::array<float, kMeasBins> xtalkDb[2] {};
+        std::vector<float> xtalkDb[2];
+        int    fftSize        = 0;
         int    frames         = 0;
         int    latencySamples = 0;
         int    alignSamples   = 0;
@@ -439,22 +451,30 @@ private:
                             StereoBroadband& bbLive, StereoBroadband& bbPub);
 
     //==========================================================================
-    // Linear measurement engine — time-aligned Pre/Post frames → cross-spectrum.
-    juce::dsp::FFT                       m_measFft    { kMeasFftOrder };
-    juce::dsp::WindowingFunction<float>  m_measWindow { (size_t) kMeasFftSize,
+    // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
+    // THD sweep FFT (fixed 4096).
+    juce::dsp::FFT                       m_thdFft    { kThdFftOrder };
+    juce::dsp::WindowingFunction<float>  m_thdWindow { (size_t) kThdFftSize,
                                          juce::dsp::WindowingFunction<float>::hann };
 
-    std::array<float, kMeasFftSize>      m_measPreAccum  {};
-    std::array<float, kMeasFftSize>      m_measPostAccum {};
+    // EQ Curve FFT, sized by setEqFftSize; everything below sized to match.
+    // Resizing holds m_eqResizeLock; the audio thread only try-locks it and
+    // skips the EQ engines for that block (the measurement restarts anyway).
+    int                                  m_eqN = 0;
+    std::unique_ptr<juce::dsp::FFT>      m_eqFft;
+    std::unique_ptr<juce::dsp::WindowingFunction<float>> m_eqWindow;
+    juce::SpinLock                       m_eqResizeLock;
+    int eqBins() const { return m_eqN / 2 + 1; }
+
+    std::vector<float>                   m_measPreAccum, m_measPostAccum;   // m_eqN
     int                                  m_measPos = 0;
-    std::array<float, 2 * kMeasFftSize>  m_measPreFft  {};
-    std::array<float, 2 * kMeasFftSize>  m_measPostFft {};
+    std::vector<float>                   m_measPreFft, m_measPostFft;       // 2·m_eqN
 
     // Exponentially-averaged cross/auto spectra (double for numeric headroom).
-    std::array<double, kMeasBins>        m_Sxx   {};   // |Pre|²
-    std::array<double, kMeasBins>        m_Syy   {};   // |Post|²
-    std::array<double, kMeasBins>        m_SxyRe {};   // Re{conj(Pre)·Post}
-    std::array<double, kMeasBins>        m_SxyIm {};   // Im{conj(Pre)·Post}
+    std::vector<double>                  m_Sxx;     // |Pre|²             (eqBins)
+    std::vector<double>                  m_Syy;     // |Post|²
+    std::vector<double>                  m_SxyRe;   // Re{conj(Pre)·Post}
+    std::vector<double>                  m_SxyIm;   // Im{conj(Pre)·Post}
     // getMeasurement's snapshot (message thread only), so the maths runs
     // outside m_measLock instead of making the audio thread wait for it. On
     // the heap: the processor is already large, and tests / the harness hold
@@ -466,7 +486,7 @@ private:
 
     // Bulk Pre→Post latency (samples), estimated from the cross-spectrum so the
     // Linear view can de-rotate the pure-delay phase ramp.
-    std::array<float, 2 * kMeasFftSize>  m_measIfft {};
+    std::vector<float>                   m_measIfft;   // 2·m_eqN
     int                                  m_latencySamples = 0;
 
     // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
@@ -476,7 +496,7 @@ private:
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
     // delay. Called under m_measLock from pushMeasurementSamples.
     void computeLatency();
-    // The same for any cross-spectrum (uses m_measFft and m_measIfft).
+    // The same for any cross-spectrum (uses m_eqFft and m_measIfft).
     int  phatLatency (const double* re, const double* im);
 
     //==========================================================================
@@ -490,8 +510,8 @@ private:
     std::vector<float>                   m_anaPreAlignedL = std::vector<float> ((size_t) kAnaBlock, 0.0f);
     std::vector<float>                   m_anaPreAlignedR = std::vector<float> ((size_t) kAnaBlock, 0.0f);
 
-    std::vector<float>                   m_mimoAcc[4];          // pre L, pre R, post L, post R (kMeasFftSize)
-    std::vector<float>                   m_mimoFft[4];          // their FFT work buffers (2 x kMeasFftSize)
+    std::vector<float>                   m_mimoAcc[4];          // pre L, pre R, post L, post R (m_eqN)
+    std::vector<float>                   m_mimoFft[4];          // their FFT work buffers (2·m_eqN)
     int                                  m_mimoPos = 0;
     // Averaged spectral matrices, per bin (double, exponential like m_Sxx):
     //   sxx[i][j] = E[X_i·conj(X_j)]  inputs;  syx[i][j] = E[Y_i·conj(X_j)];
@@ -499,14 +519,13 @@ private:
     struct MimoAccum
     {
         std::vector<std::complex<double>> sxx[2][2], syx[2][2], syy[2][2];
-        MimoAccum();
+        MimoAccum (int bins = 0);
     };
     MimoAccum                            m_mimo;
     mutable MimoAccum                    m_mimoSnap;            // getStereoMeasurement scratch
     int                                  m_mimoFrames = 0;
     int                                  m_mimoLatency = 0;
-    std::vector<double>                  m_mimoLatRe = std::vector<double> ((size_t) kMeasBins, 0.0);   // latency scratch
-    std::vector<double>                  m_mimoLatIm = std::vector<double> ((size_t) kMeasBins, 0.0);
+    std::vector<double>                  m_mimoLatRe, m_mimoLatIm;   // latency scratch (eqBins)
     mutable juce::CriticalSection        m_mimoLock;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
@@ -539,9 +558,9 @@ private:
 
     //==========================================================================
     // THD-vs-frequency engine — frame the Post signal, FFT, pick harmonic peaks.
-    std::array<float, kMeasFftSize>      m_thdAccum {};
+    std::array<float, kThdFftSize>      m_thdAccum {};
     int                                  m_thdPos = 0;
-    std::array<float, 2 * kMeasFftSize>  m_thdWork {};
+    std::array<float, 2 * kThdFftSize>  m_thdWork {};
     double                               m_thdLastFundHz = 0.0;
     std::array<float,   kThdBins>        m_thdPct {};
     std::array<uint8_t, kThdBins>        m_thdValid {};   // has any value (ever measured)

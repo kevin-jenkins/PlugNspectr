@@ -7,7 +7,7 @@ the VST3s:
 
 | Target         | Covers |
 |----------------|--------|
-| `PnsTests`     | Post engines: Linear (mag/phase/group-delay/latency/coherence), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, and the shared-memory ABI guard. |
+| `PnsTests`     | Post engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, and the shared-memory ABI guard. |
 | `PnsTestsPre`  | Pre stimulus generators: sine tone, white noise, level ramp, level step, THD log sweep. |
 
 Both targets are **editor-free**: they compile only `PluginProcessor.cpp`
