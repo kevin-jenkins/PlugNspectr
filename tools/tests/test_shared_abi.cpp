@@ -23,7 +23,7 @@ static_assert (pns::kMaxSamples  == 32768, "block size changed");
 // a new build would map an older build's leftover segment as its own. Bump
 // the version and these pins together.
 #define PNS_PIN(expr, value) static_assert ((expr) == (value), "shared layout changed: bump pns::kLayoutVersion")
-PNS_PIN (sizeof (pns::SharedHeader), 262336);
+PNS_PIN (sizeof (pns::SharedHeader), 262400);
 PNS_PIN (offsetof (pns::SharedHeader, magic),         0);
 PNS_PIN (offsetof (pns::SharedHeader, preHeartbeat),  4);
 PNS_PIN (offsetof (pns::SharedHeader, postHeartbeat), 8);
@@ -46,7 +46,7 @@ PNS_PIN (offsetof (pns::AudioPayload, cycleLength),   44);
 PNS_PIN (offsetof (pns::AudioPayload, riseLength),    48);
 PNS_PIN (offsetof (pns::AudioPayload, reserved1),     52);
 PNS_PIN (offsetof (pns::AudioPayload, preData),       56);
-PNS_PIN (sizeof (pns::PNS_CmdBlock), 88);
+PNS_PIN (sizeof (pns::PNS_CmdBlock), 144);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneActive),    0);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneFrequency), 8);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, measureActive),     16);
@@ -61,17 +61,20 @@ PNS_PIN (offsetof (pns::PNS_CmdBlock, rampToneHz),        64);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, rampSeconds),       72);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, rampBack),          80);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, stimulusId),        84);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, stepLevelDb),       88);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, stepSeconds),       112);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, stepToneHz),        136);
 // Renaming a reserved field below to use it is a layout change too (an older
 // peer writes 0 there): bump pns::kLayoutVersion with it.
 // No padding anywhere: each struct ends where its last member does, and the
 // reserved fields fill what would be holes. So a new field can't hide in a
 // hole; it moves an offset or a size above.
 PNS_PIN (offsetof (pns::PNS_CmdBlock, reserved0),     4);
-PNS_PIN (offsetof (pns::PNS_CmdBlock, stimulusId) + sizeof (pns::PNS_CmdBlock::stimulusId), sizeof (pns::PNS_CmdBlock));
+PNS_PIN (offsetof (pns::PNS_CmdBlock, stepToneHz) + sizeof (pns::PNS_CmdBlock::stepToneHz), sizeof (pns::PNS_CmdBlock));
 PNS_PIN (offsetof (pns::AudioPayload, reserved0),     28);
 PNS_PIN (offsetof (pns::AudioPayload, preData) + sizeof (pns::AudioPayload::preData), sizeof (pns::AudioPayload));
 PNS_PIN (offsetof (pns::SharedHeader, reserved0),     28);
-PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262320);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262376);
 PNS_PIN (offsetof (pns::SharedHeader, reservedTail) + sizeof (pns::SharedHeader::reservedTail), sizeof (pns::SharedHeader));
 #undef PNS_PIN
 
@@ -90,6 +93,17 @@ TEST_CASE ("Shared ABI: Pre and Post copies of SharedMemoryBlock.h are identical
     const juce::File root (PNS_REPO_ROOT);
     const juce::File post = root.getChildFile ("PlugNspectrPost/Source/SharedMemoryBlock.h");
     const juce::File pre  = root.getChildFile ("PlugNspectrPre/Source/SharedMemoryBlock.h");
+
+    REQUIRE (post.existsAsFile());
+    REQUIRE (pre.existsAsFile());
+    CHECK (post.loadFileAsString() == pre.loadFileAsString());
+}
+
+TEST_CASE ("Shared ABI: Pre and Post copies of PnsStepShape.h are identical")
+{
+    const juce::File root (PNS_REPO_ROOT);
+    const juce::File post = root.getChildFile ("PlugNspectrPost/Source/PnsStepShape.h");
+    const juce::File pre  = root.getChildFile ("PlugNspectrPre/Source/PnsStepShape.h");
 
     REQUIRE (post.existsAsFile());
     REQUIRE (pre.existsAsFile());

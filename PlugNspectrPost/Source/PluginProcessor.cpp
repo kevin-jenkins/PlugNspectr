@@ -703,71 +703,55 @@ void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const floa
 }
 
 //==============================================================================
-// Attack/release envelope: short-window gain reduction (in dB) binned by the
-// Pre stimulus's cycle phase, so repeated step cycles synchronously average.
-void PlugNspectrPostProcessor::pushEnvelopeSamples (const float* pre, const float* post,
-                                                    int n, uint32_t envPosAtStart)
-{
-    if (pre == nullptr || post == nullptr) return;
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    if (sr <= 0.0) return;
-
-    const uint32_t period = juce::jmax (1u, (uint32_t) sr);   // 1 s cycle
-    constexpr double kDecay = 0.85;
-    m_envPos = envPosAtStart % period;
-
-    for (int i = 0; i < n; ++i)
-    {
-        m_envSumSqPre  += (double) pre [i] * pre [i];
-        m_envSumSqPost += (double) post[i] * post[i];
-        if (++m_envPos >= period) m_envPos = 0;
-
-        if (++m_envWinCount < kEnvWin) continue;
-
-        const double preRms  = std::sqrt (m_envSumSqPre  / kEnvWin);
-        const double postRms = std::sqrt (m_envSumSqPost / kEnvWin);
-        m_envSumSqPre = m_envSumSqPost = 0.0;
-        m_envWinCount = 0;
-
-        const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
-        const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-        if (inDb < -70.0) continue;                 // no stimulus present
-        const double gr = inDb - outDb;             // gain reduction (dB, +)
-
-        const int b = juce::jlimit (0, kEnvBins - 1,
-                                    (int) ((uint64_t) m_envPos * kEnvBins / period));
-
-        juce::ScopedLock sl (m_envLock);
-        if (m_envValid[b]) m_envGrDb[b] = (float) (m_envGrDb[b] * kDecay + gr * (1.0 - kDecay));
-        else             { m_envGrDb[b] = (float) gr; m_envValid[b] = 1; }
-    }
-}
-
+// Attack/release envelope (PnsEnvelope.h).
 void PlugNspectrPostProcessor::getEnvelope (EnvResult& out) const
 {
-    juce::ScopedLock sl (m_envLock);
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    for (int b = 0; b < kEnvBins; ++b)
-    {
-        out.grDb[b]  = m_envGrDb[b];
-        out.valid[b] = (m_envValid[b] != 0);
-    }
+    m_envelope.read (out.grDb, out.valid);
+}
+
+void PlugNspectrPostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
+{
+    m_envelope.read (out);
+}
+
+pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
+{
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
+    m_envelope.read (*curve);
+    const auto shape = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds,
+                                           m_stepAsked.stepToneHz, sr);
+    return pns::fitEnvelope (*curve, shape, sr);
 }
 
 void PlugNspectrPostProcessor::resetEnvelope()
 {
-    juce::ScopedLock sl (m_envLock);
-    m_envGrDb.fill (0.0f);
-    m_envValid.fill (0);
-    m_envSumSqPre = m_envSumSqPost = 0.0;
-    m_envWinCount = 0;
-    m_envPos = 0;
+    m_envelope.reset();
+}
+
+// The step Post asks Pre for. New settings get a new stimulus id (which Pre
+// echoes) and empty the bins: Post averages again once Pre plays them.
+void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
+{
+    // As Pre will play them, so settings that play the same (a NaN, or two
+    // values past a limit) are no change.
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : (getSampleRate() > 0.0 ? getSampleRate() : 48000.0);
+    const auto asked = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, sr);
+    const auto now   = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
+    if (asked == now) return;
+    m_stepAsked = c;
+    m_stepToneHz = asked.toneHz;
+    ++m_stimulusId;
+    resetEnvelope();
 }
 
 void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
-                                                    int n, uint32_t envPosAtStart)
+                                                    int n, uint32_t envPosAtStart, uint32_t period)
 {
-    pushEnvelopeSamples (pre, post, n, envPosAtStart);
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
+                     pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
 }
 
 //==============================================================================
@@ -1099,15 +1083,29 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos,
                          m_preIn.riseLength, (uint32_t) cycle, asked && real);
     }
-    else if (dynMode == pns::StimLevelStep)
+
+    // The step, as the ramp: only blocks Pre played with the step asked
+    // for, a window after the aligned Pre has caught up with them (on new
+    // settings, and whenever the step starts), and no stale Pre.
+    const bool stepPlays = dynMode == pns::StimLevelStep && m_preIn.cycleLength > 0;
+    if (! stepPlays) m_stepPlaying = false;
+    if (stepPlays)
     {
-        // The aligned Pre is alignLag samples older, so it sits that much
-        // earlier in the 1 s step cycle.
-        const double   sr     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-        const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as pushEnvelopeSamples
-        const uint32_t pos = (m_preIn.dynEnvPos + (uint32_t) in.preOffset) % period;
-        pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
-                             (pos + period - (uint32_t) in.alignLag % period) % period);
+        const double   sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        const uint32_t id = m_stimulusId.load();
+        if (! m_stepPlaying) m_envelope.restartCycle();   // the plugin comes to it from whatever it did
+        const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
+                                               in.alignLag + pns::EnvelopeEngine::kMaxWin, measN,
+                                               id != m_stepSeen || ! m_stepPlaying);
+        m_stepSeen    = id;
+        m_stepPlaying = true;
+        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        // The aligned Pre is alignLag samples older: that much earlier in the cycle.
+        const int64_t cycle = m_preIn.cycleLength;
+        const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
+        m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
+                         asked && real, pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
     }
 }
 
