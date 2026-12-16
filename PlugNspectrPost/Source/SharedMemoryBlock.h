@@ -93,6 +93,8 @@ struct PNS_CmdBlock
     uint32_t testToneActive    = 0;       // non-zero -> Pre generates a sine test tone
     // The layout has no padding: what would be holes are named, so a new
     // field always moves an offset or the size, which the ABI test pins.
+    // Turning a reserved field into a real one moves nothing, but it is still
+    // a layout change: an older peer leaves it 0. Bump kLayoutVersion.
     uint32_t reserved0         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus

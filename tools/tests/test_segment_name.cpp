@@ -26,6 +26,14 @@ juce::String otherVersionName()
     return pns::segmentNameFor (pns::kLayoutVersion + pns::kNewerVersionsProbed);
 }
 
+// An older version's name, for staging: version 1. Releases went from the
+// unversioned 1.x name straight to versioned layout 6, so 1 never shipped.
+static_assert (pns::kLayoutVersion > 1, "version 1 must be older than this build");
+juce::String olderVersionName()
+{
+    return pns::segmentNameFor (1);
+}
+
 // A magic no build uses: every real one ends in '0' + version, which is at
 // least '1'. A plugin that opens the staged name by chance rejects it.
 constexpr uint32_t kStagedMagic = 0x504E5321u;   // 'PNS!'
@@ -33,7 +41,7 @@ static_assert ((kStagedMagic & 0xffu) < '0' + 1u, "the staged magic must not be 
 
 // On POSIX a name outlives its process, so a test run killed mid-case leaves
 // its staged segment behind. Clear it if nothing beats in it. Only for the
-// test's own staging name (otherVersionName), which no build has shipped.
+// test's own staging names, which no build has shipped.
 void clearDeadLeftover (const juce::String& name)
 {
    #if ! JUCE_WINDOWS
@@ -54,7 +62,8 @@ struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
-        if (name == otherVersionName()) clearDeadLeftover (name);   // only the staging name
+        if (name == otherVersionName() || name == olderVersionName())
+            clearDeadLeftover (name);   // only the staging names
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
@@ -121,10 +130,9 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
     }
     SUBCASE ("an older version counts as well as a newer one")
     {
-        // Older names are real releases' names: only look, never stage there.
-        const auto older = pns::segmentNameFor (pns::kLayoutVersion - 1);
-        CHECK (older != juce::String (pns::kSegmentName));
-        CHECK (older.length() >= juce::String (pns::kSegmentBase).length() + 1);
+        OtherVersionSegment older (olderVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
+        REQUIRE (older.planted);
+        CHECK (pns::isOtherVersionAlive());
     }
     SUBCASE ("the unversioned 1.x name counts too")
     {

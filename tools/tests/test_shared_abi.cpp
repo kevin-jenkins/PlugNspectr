@@ -49,6 +49,8 @@ PNS_PIN (offsetof (pns::PNS_CmdBlock, dynMeasureMode),    20);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneLevelDb),   24);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, stimRouting),       32);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, sweepLength),       36);
+// Renaming a reserved field below to use it is a layout change too (an older
+// peer writes 0 there): bump pns::kLayoutVersion with it.
 // No padding anywhere: each struct ends where its last member does, and the
 // reserved fields fill what would be holes. So a new field can't hide in a
 // hole; it moves an offset or a size above.
