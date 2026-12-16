@@ -107,6 +107,7 @@ juce_generate_juce_header(PnsTests)
 set(PNS_POST_TESTS
     "${TESTS_DIR}/test_linear.cpp"
     "${TESTS_DIR}/test_dynamics.cpp"
+    "${TESTS_DIR}/test_transfer_fit.cpp"
     "${TESTS_DIR}/test_envelope.cpp"
     "${TESTS_DIR}/test_channel_rms.cpp"
     "${TESTS_DIR}/test_shared_abi.cpp"

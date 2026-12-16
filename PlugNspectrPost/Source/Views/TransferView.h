@@ -4,6 +4,7 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsTransferFit.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "../PnsState.h"
@@ -50,7 +51,7 @@ private:
     HoverCursor m_cursor;
 
     PlugNspectrPostProcessor& m_proc;
-    PlugNspectrPostProcessor::DynResult m_dyn;
+    PlugNspectrPostProcessor::TransferResult m_tr;   // every window's curve: 1.x draws -60..0 dB of it
 
     bool m_hasFrozen = false;
     std::array<float, kBins> m_frozenOut {};

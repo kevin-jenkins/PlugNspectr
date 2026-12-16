@@ -5,6 +5,14 @@
 #include <cmath>
 #include <set>
 
+namespace
+{
+// 1.x's plot spans -60..0 dB: the engine's bins from here up.
+using Engine = pns::TransferEngine;
+constexpr int kClassicFrom = (int) ((-60.0f - Engine::kMinDb) / Engine::kBinW);
+static_assert (Engine::kBins - kClassicFrom == PlugNspectrPostProcessor::kDynBins, "1.x's plot ends at 0 dBFS, as the engine does");
+} // namespace
+
 // 1.x's square plot, centred under the button row: its margins and label
 // places are 1.x's, so it draws the same pixels through the shared plot.
 pns::plot::Plot TransferView::classicPlot() const
@@ -52,8 +60,8 @@ TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
 
 void TransferView::doFreeze()
 {
-    m_frozenOut   = m_dyn.outDb;
-    m_frozenValid = m_dyn.valid;
+    std::copy_n (m_tr.outDb[Engine::AllWindows].begin() + kClassicFrom, kBins, m_frozenOut.begin());
+    std::copy_n (m_tr.valid[Engine::AllWindows].begin() + kClassicFrom, kBins, m_frozenValid.begin());
     m_hasFrozen   = true;
 }
 
@@ -84,7 +92,7 @@ void TransferView::resized()
 
 void TransferView::update()
 {
-    m_proc.getDynamics (m_dyn);
+    m_proc.getTransfer (m_tr);
 }
 
 void TransferView::paint (juce::Graphics& g)
@@ -135,8 +143,12 @@ void TransferView::paint (juce::Graphics& g)
         if (fc > 1) p.strokeLine (g, fp, m_style.reference.withAlpha (0.5f), 1.0f, false);
     }
 
+    std::array<float, kBins> liveOut {};
+    std::array<bool,  kBins> liveValid {};
+    std::copy_n (m_tr.outDb[Engine::AllWindows].begin() + kClassicFrom, kBins, liveOut.begin());
+    std::copy_n (m_tr.valid[Engine::AllWindows].begin() + kClassicFrom, kBins, liveValid.begin());
     int nValid = 0;
-    const juce::Path path = buildPath (m_dyn.outDb, m_dyn.valid, nValid);
+    const juce::Path path = buildPath (liveOut, liveValid, nValid);
     if (nValid > 1)
         p.strokeLine (g, path, m_style.post, 1.5f, m_style.glow);
 
@@ -148,9 +160,9 @@ void TransferView::paint (juce::Graphics& g)
         const int b = juce::jlimit (0, kBins - 1,
                                     (int) std::lround ((inDb - PlugNspectrPostProcessor::kDynMinDb)
                                                        / PlugNspectrPostProcessor::kDynBinW));
-        if (m_dyn.valid[(size_t) b])
+        if (liveValid[(size_t) b])
         {
-            const float outDb = juce::jlimit (kLoDb, kHiDb, m_dyn.outDb[(size_t) b]);
+            const float outDb = juce::jlimit (kLoDb, kHiDb, liveOut[(size_t) b]);
             juce::StringArray rows;
             rows.add (juce::String (inDb, 1) + " dB in");
             rows.add (juce::String (outDb, 1) + " dB out");
@@ -173,32 +185,19 @@ void TransferView::paint (juce::Graphics& g)
 
 PnsTheme::Summary TransferView::summary() const
 {
-    using P = PlugNspectrPostProcessor;
-    int first = -1, last = -1;
-    for (int b = 0; b < kBins; ++b)
-        if (m_dyn.valid[(size_t) b]) { if (first < 0) first = b; last = b; }
-    if (first < 0 || last - first < 2)
+    const auto f = pns::fitTransfer (m_tr);
+    if (! f.measured)
         return { "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses." };
+    auto dbText = [] (float db) { return juce::String (juce::roundToInt (db)); };
+    if (! f.compresses)
+        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB",
+                 false, "Ratio", "1.0", ":1" };
 
-    auto inDb = [] (int b) { return P::kDynMinDb + (float) b * P::kDynBinW; };
-    // Gain reduction relative to the quietest point, so make-up gain doesn't read as compression.
-    const float offset = inDb (first) - m_dyn.outDb[(size_t) first];
-    auto grAt = [&] (int b) { return (inDb (b) - m_dyn.outDb[(size_t) b]) - offset; };
-
-    int knee = -1;
-    for (int b = first; b <= last; ++b)
-        if (m_dyn.valid[(size_t) b] && grAt (b) > 1.0f) { knee = juce::jmax (first, b - 1); break; }
-    if (knee < 0)
-        return { "No compression across the measured range  -  " + juce::String (juce::roundToInt (inDb (first)))
-                 + " to " + juce::String (juce::roundToInt (inDb (last))) + " dB", false, "Ratio", "1.0", ":1" };
-
-    const float dIn  = inDb (last) - inDb (knee);
-    const float dOut = m_dyn.outDb[(size_t) last] - m_dyn.outDb[(size_t) knee];
-    const juce::String ratio = dOut <= 0.1f ? juce::String ("limiting (output stops rising)")
-                                            : "ratio about " + juce::String (dIn / dOut, 1) + ":1";
-    return { "Starts compressing near " + juce::String (juce::roundToInt (inDb (knee))) + " dB  -  " + ratio,
-             false, "Ratio", dOut <= 0.1f ? juce::String ("Limit") : juce::String (dIn / dOut, 1),
-             dOut <= 0.1f ? "" : ":1" };
+    const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
+                                          : "ratio about " + juce::String (f.ratio, 1) + ":1";
+    return { "Starts compressing near " + dbText (f.kneeDb) + " dB  -  " + ratio,
+             false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
+             f.limiting ? "" : ":1" };
 }
 
 //==============================================================================
