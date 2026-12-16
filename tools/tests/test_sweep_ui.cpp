@@ -232,8 +232,9 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
     CHECK (e->thdViewForTest().statusForTest().isEmpty());
     e.reset();
     auto reopened = openEditor (*p);                  // a later editor still finds the curve
-    runTimer (100);
-    CHECK (reopened->thdViewForTest().resultForTest().valid);
+    // Its timer picks the curve up within a few ticks; a busy runner (macOS
+    // CI) can take longer than one 100 ms slice to deliver them.
+    CHECK (waitForResult (*reopened));
 }
 
 TEST_CASE ("Distortion UI: the frozen curve and the sweep length survive save and reopen")
