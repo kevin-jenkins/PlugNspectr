@@ -468,7 +468,7 @@ cmake --build build --config Release
 # -> build/PlugNspectr{Pre,Post}_artefacts/Release/{VST3,AU}/...
 ```
 
-A manually-triggered GitHub Actions workflow (`.github/workflows/macos.yml`) builds the universal Mac VST3/AU and validates them with [pluginval](https://github.com/Tracktion/pluginval); run it from the Actions tab or `gh workflow run "macOS build"`.
+The **macOS release** workflow (`.github/workflows/macos.yml`) runs on a version tag (`v1.4.0`) or by hand (`gh workflow run "macOS release" -f version=1.4.0`). It builds universal (arm64 + x86_64) VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS twin of `make-release.ps1`. The script checks each bundle's version, that it is universal, its VST3 class ID and its AU codes, and makes `PlugNspectr-<version>-macOS.zip` and `.pkg`. The workflow then installs the `.pkg` on the runner, checks that every plugin landed in `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates each installed AU with `auval -v` and each VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip and `.pkg` are the run's artifact. They are unsigned for now.
 
 ### Windows (Projucer / Visual Studio) — alternative
 

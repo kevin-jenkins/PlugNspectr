@@ -1,86 +1,116 @@
-name: macOS build
+name: macOS release
 
-# Manual only — never runs automatically on push/PR/merge. Trigger from the
-# Actions tab ("Run workflow") or:  gh workflow run "macOS build"
+# Builds the Mac release: Biltroy Scope and PlugNspectr Pre and Post as
+# universal (arm64 + x86_64) VST3 and AU, then packages, installs and
+# validates them:
+#   1. packaging/make-release-macos.sh checks every bundle's version, that it
+#      is universal, its VST3 class ID and its AU codes, then makes the zip
+#      and the .pkg.
+#   2. The .pkg is installed on the runner, and each plugin must land in
+#      /Library/Audio/Plug-Ins/{VST3,Components}.
+#   3. auval -v on each installed AU, and pluginval (strictness 7) on each
+#      installed VST3 and AU.
+# The zip and .pkg are uploaded as the run's artifact. Unsigned for now.
+#
+# Runs on a version tag (v1.4.0), or by hand:
+#   gh workflow run "macOS release" --ref <branch> [-f version=1.4.0]
+# Never on push or PR: macOS minutes cost about ten times Windows ones.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      juce_ref:
-        description: "JUCE git tag/branch to build against"
-        default: "8.0.12"
+      version:
+        description: "Version to package (default: the CMake project version)"
         required: false
 
 jobs:
-  build:
-    runs-on: macos-15        # Apple Silicon runner (macos-14 images are retired)
-    timeout-minutes: 120     # a hung build would otherwise bill macOS minutes for 6 h
+  release:
+    runs-on: macos-15        # Apple Silicon
+    timeout-minutes: 90      # a hung build would otherwise bill macOS minutes for 6 h
+    env:
+      JUCE_REF: "8.0.12"            # same JUCE as the test suites and the Windows release
+      PLUGINVAL_REF: "v1.0.4"       # pinned, not "latest"
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-macos-${{ env.JUCE_REF }}
+
       - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: juce-framework/JUCE
-          ref: ${{ github.event.inputs.juce_ref || '8.0.12' }}
+          ref: ${{ env.JUCE_REF }}
           path: JUCE
 
-      - name: Configure (universal arm64 + x86_64)
+      - name: Release version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then v="$INPUT_VERSION"
+          else v="$(sed -n 's/^project(PlugNspectr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          fi
+          [ -n "$v" ] || { echo "::error::no release version"; exit 1; }
+          echo "Packaging version $v"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Configure (universal arm64 + x86_64, Release)
         run: cmake -B build -DJUCE_DIR="$PWD/JUCE" -DCMAKE_BUILD_TYPE=Release
 
       - name: Build VST3 + AU
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel "$(sysctl -n hw.ncpu)"
 
-      - name: Confirm universal binaries
+      - name: Check and package (zip + pkg)
+        run: packaging/make-release-macos.sh "$VERSION" dist build
+
+      - name: Install the .pkg
         run: |
-          for p in Pre Post; do
-            BIN="build/PlugNspectr${p}_artefacts/Release/VST3/PlugNspectr${p}.vst3/Contents/MacOS/PlugNspectr${p}"
-            echo "== PlugNspectr${p} =="; lipo -info "$BIN"
+          sudo installer -pkg "dist/PlugNspectr-$VERSION-macOS.pkg" -target /
+          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+            for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
+              [ -d "$b" ] || { echo "::error::the .pkg did not install $b"; exit 1; }
+              echo "installed: $b"
+            done
           done
-          lipo -info "build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3/Contents/MacOS/Biltroy Scope"
 
-      - name: Check VST3 class IDs match the released ones
-        # Same guard as packaging/make-release.ps1: a different class ID makes
-        # hosts treat the plugin as new, and saved projects lose their instances.
+      - name: Validate AUs with auval
         run: |
-          check() {
-            INFO="build/PlugNspectr$1_artefacts/Release/VST3/PlugNspectr$1.vst3/Contents/Resources/moduleinfo.json"
-            CID=$(grep -o '"CID": *"[0-9A-F]*"' "$INFO" | head -1 | grep -o '[0-9A-F]\{32\}')
-            echo "PlugNspectr$1 CID $CID (expected $2)"
-            [ "$CID" = "$2" ] || { echo "::error::PlugNspectr$1 class ID $CID is not the released $2"; return 1; }
-          }
-          check Pre  565354424E5350706C75676E73706563
-          check Post 565354424E5351706C75676E73706563
-          # Biltroy Scope (backlog #77): a new ID (Bilt + BScp), pinned from its first build.
-          INFO="build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3/Contents/Resources/moduleinfo.json"
-          CID=$(grep -o '"CID": *"[0-9A-F]*"' "$INFO" | head -1 | grep -o '[0-9A-F]\{32\}')
-          echo "Biltroy Scope CID $CID (expected ABCDEF019182FAEB42696C7442536370)"
-          [ "$CID" = "ABCDEF019182FAEB42696C7442536370" ] || { echo "::error::Biltroy Scope class ID $CID changed"; exit 1; }
+          # Make the AU registry rescan, so it sees the just-installed components.
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          for sub in BNSP BNSQ BScp; do
+            echo "== auval aufx $sub Bilt =="
+            auval -v aufx "$sub" Bilt
+          done
 
       - name: Install pluginval
         run: |
-          curl -sL https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          curl -fsSL "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_REF/pluginval_macOS.zip" -o pluginval.zip
           unzip -q pluginval.zip
 
-      - name: Validate VST3 with pluginval
-        # Instantiating each plugin exercises prepareToPlay -> the POSIX shm_open/mmap
-        # path, so this is the first real test of the macOS IPC code.
+      - name: Validate VST3 and AU with pluginval
+        # Instantiating Pre and Post exercises the POSIX shared-memory path.
         run: |
           PV="pluginval.app/Contents/MacOS/pluginval"
-          for p in Pre Post; do
-            VST3="build/PlugNspectr${p}_artefacts/Release/VST3/PlugNspectr${p}.vst3"
-            echo "== pluginval PlugNspectr${p} =="
-            "$PV" --strictness-level 7 --validate "$VST3"
+          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+            for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
+              echo "== pluginval $b =="
+              "$PV" --strictness-level 7 --validate "$b"
+            done
           done
-          echo "== pluginval Biltroy Scope =="
-          "$PV" --strictness-level 7 --validate "build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3"
 
-      - name: Upload built plugins
-        if: always()
+      - name: Upload the zip and .pkg
         uses: actions/upload-artifact@v4
         with:
-          name: plugnspectr-macos
+          name: PlugNspectr-${{ env.VERSION }}-macOS
           path: |
-            build/*_artefacts/Release/VST3/*.vst3
-            build/*_artefacts/Release/AU/*.component
-          if-no-files-found: warn
+            dist/*.zip
+            dist/*.pkg
+          if-no-files-found: error
