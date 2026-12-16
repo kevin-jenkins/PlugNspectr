@@ -29,6 +29,7 @@
 #include <JuceHeader.h>
 #include "PnsAnalysis.h"
 #include "PnsSweepPlan.h"
+#include "PnsSweepFloor.h"
 
 #include <array>
 #include <atomic>
@@ -67,6 +68,11 @@ struct SweepResult
     std::vector<std::complex<double>> linear;
     std::array<std::vector<std::complex<double>>, sweep::kNumHarmonics> harmonic;   // H2 .. H7
     std::array<std::vector<uint8_t>, sweep::kNumHarmonics> harmonicValid;
+    // The noise each response holds (PnsSweepFloor.h): the rms a response
+    // of noise alone would read at that point, in the same units; 0 where
+    // it couldn't be measured.
+    std::vector<double> linearFloor;
+    std::array<std::vector<double>, sweep::kNumHarmonics> harmonicFloor;
 
     static double db (std::complex<double> h)
     {
@@ -190,9 +196,10 @@ public:
         if (h.empty()) return;
         out.delaySamples = peakDelay (plan, h);
         makeGrid (plan, out);
-        linearResponse (plan, h, out.delaySamples, out);
+        const auto noise = sweepfloor::estimate (plan, h, out.delaySamples, harmonicSpan (plan, 2, 0).len);
+        linearResponse (plan, h, out.delaySamples, noise, out);
         for (int n = 2; n <= sweep::kMaxHarmonic; ++n)
-            harmonicResponse (plan, h, n, out.delaySamples, out);
+            harmonicResponse (plan, h, n, out.delaySamples, noise, out);
         out.valid = true;
     }
 
@@ -297,14 +304,6 @@ private:
             out.freqHz[(size_t) i] = lo * std::pow (hi / lo, (double) i / (sweep::kGridPoints - 1));
     }
 
-    // A half-cosine taper: 0 at the far end of `len` samples, 1 from there in.
-    static double taper (double fromEdge, double len)
-    {
-        if (fromEdge >= len) return 1.0;
-        if (fromEdge <= 0.0) return 0.0;
-        return 0.5 * (1.0 - std::cos (3.14159265358979323846 * fromEdge / len));
-    }
-
     // Samples of `h` from start (may be < 0: circular) for `len`, tapered over
     // `fadeIn` at the start and `fadeOut` at the end, into an m-point frame
     // with sample `zero` of h at index 0.
@@ -316,9 +315,17 @@ private:
         for (int j = 0; j < len; ++j)
         {
             const int t = start + j;
-            const double w = taper (j + 0.5, fadeIn) * taper (len - j - 0.5, fadeOut);
+            const double w = sweepfloor::Window::at (len, fadeIn, fadeOut, j);
             re[(size_t) (((t - zero) % m + m) % m)] = w * h[(size_t) ((t % M + M) % M)];
         }
+    }
+
+    // The noise a response cut with window `w` reads at f (divided by the
+    // low cut, as the response is); 0 if not measured.
+    static double floorAt (const sweep::Plan& p, const sweepfloor::NoiseFloor& noise, double f, const sweepfloor::Window& w)
+    {
+        const double power = noise.powerAt (f, w);
+        return power < 0.0 ? 0.0 : std::sqrt (power) / std::abs (lowCut (p, f));
     }
 
     // A response's value at f: its m-point spectrum, linearly interpolated.
@@ -338,7 +345,8 @@ private:
     // L ln 2 earlier) to the end of the gap, in the full-length frame for
     // fine low-frequency resolution; all of it `delay` later. Phase from
     // Pre as aligned.
-    static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, int delay, SweepResult& out)
+    static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, int delay,
+                                const sweepfloor::NoiseFloor& noise, SweepResult& out)
     {
         const int before = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
         const int after  = p.gapSamples;
@@ -346,11 +354,14 @@ private:
         cutWindow (h, delay - before, before + after, delay, 0.5 * before, 0.1 * after, p.fftSize, re);
         im.assign (re.size(), 0.0);
         fft (re, im);
+        const auto window = sweepfloor::Window::make (before + after, 0.5 * before, 0.1 * after, p.sampleRate);
         out.linear.resize (out.freqHz.size());
+        out.linearFloor.resize (out.freqHz.size());
         for (size_t i = 0; i < out.freqHz.size(); ++i)
         {
             const double ph = -2.0 * 3.14159265358979323846 * out.freqHz[i] * delay / p.sampleRate;
             out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) * std::polar (1.0, ph) / lowCut (p, out.freqHz[i]);
+            out.linearFloor[i] = floorAt (p, noise, out.freqHz[i], window);
         }
     }
 
@@ -359,14 +370,25 @@ private:
     // 0 (a smooth spectrum to interpolate), and the offset to its theoretical
     // place put back in the phase: phase from Pre as aligned, like the
     // linear response's.
-    static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, int delay,
-                                  SweepResult& out)
+    struct Span { int start = 0, len = 0, zero = 0; double c = 0.0; };
+    static Span harmonicSpan (const sweep::Plan& p, int n, int delay)
     {
-        const double c = sweep::harmonicDelaySamples (p, n);
-        const double left  = 0.5 * (c - sweep::harmonicDelaySamples (p, n + 1));
-        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) - c);
-        const int zero = (int) std::lround (c + delay), start = (int) std::ceil (c + delay - left);
-        const int len  = (int) std::floor (c + delay + right) - start + 1;
+        Span s;
+        s.c = sweep::harmonicDelaySamples (p, n);
+        const double left  = 0.5 * (s.c - sweep::harmonicDelaySamples (p, n + 1));
+        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) - s.c);
+        s.zero  = (int) std::lround (s.c + delay);
+        s.start = (int) std::ceil (s.c + delay - left);
+        s.len   = (int) std::floor (s.c + delay + right) - s.start + 1;
+        return s;
+    }
+
+    static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, int delay,
+                                  const sweepfloor::NoiseFloor& noise, SweepResult& out)
+    {
+        const auto span = harmonicSpan (p, n, delay);
+        const double c = span.c;
+        const int zero = span.zero, start = span.start, len = span.len;
         const int m    = sweep::nextPow2 (4 * len);
         std::vector<double> re, im;
         cutWindow (h, start, len, zero, 0.25 * len, 0.25 * len, m, re);
@@ -375,8 +397,11 @@ private:
         const double frac = c - zero;
         auto& dst = out.harmonic[(size_t) (n - 2)];
         auto& ok  = out.harmonicValid[(size_t) (n - 2)];
+        auto& fl  = out.harmonicFloor[(size_t) (n - 2)];
         dst.assign (out.freqHz.size(), {});
         ok.assign (out.freqHz.size(), 0);
+        fl.assign (out.freqHz.size(), 0.0);
+        const auto window = sweepfloor::Window::make (len, 0.25 * len, 0.25 * len, p.sampleRate);
         const double top = sweep::harmonicTopHz (p);
         const double bottom = n * p.f1 + sweep::kMinWindowCycles * p.sampleRate / len;
         for (size_t i = 0; i < out.freqHz.size(); ++i)
@@ -385,6 +410,7 @@ private:
             if (fn > top || fn < bottom) continue;
             const double ph = 2.0 * 3.14159265358979323846 * fn * frac / p.sampleRate;
             dst[i] = at (re, im, fn, p.sampleRate) * std::polar (1.0, ph) / lowCut (p, fn);
+            fl[i]  = floorAt (p, noise, fn, window);
             ok[i] = 1;
         }
     }

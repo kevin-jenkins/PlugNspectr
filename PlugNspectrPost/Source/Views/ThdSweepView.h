@@ -50,6 +50,7 @@ public:
     juce::String statusForTest() const { return statusText(); }
     juce::String frozenLabelForTest() const { return frozenLabel(); }
     juce::String thdNameForTest (int i) const { return thdName (i); }
+    juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
     double axisTopHzForTest() const { return axes().hiHz; }
     juce::Path frozenPathForTest() const
     {
@@ -77,6 +78,11 @@ private:
     juce::String statusText() const;
     juce::String frozenLabel() const;
     juce::String thdName (int i) const;
+    juce::StringArray readoutRows (int i) const;
+    std::vector<uint8_t> thdShown() const;
+    std::vector<uint8_t> floorShown() const;
+    // The last capture held mostly noise: Post isn't hearing Pre's sweep.
+    bool notHearingPre() const { return m_proc.sweepStatus() == pns::SweepStatus::NotHearingPre; }
     juce::Path curve (const Axes&, const std::vector<double>& hz, const std::vector<float>& pct,
                       const std::vector<uint8_t>& ok) const;
     void doFreeze();

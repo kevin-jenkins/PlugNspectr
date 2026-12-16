@@ -203,7 +203,10 @@ public:
     // sweep (withSweepCommand puts it in the command) and the engine records
     // aligned Pre and Post cycle by cycle; analyseSweep reads the latest
     // whole one: the linear response and H2..H7 (pns::SweepResult).
-    void  setSweepMeasuring (bool b) { m_sweepMeasuring.store (b); }
+    void  setSweepMeasuring (bool b)   // a new measurement forgets why the last capture gave nothing
+    {
+        if (! m_sweepMeasuring.exchange (b) && b) m_sweepAnalyser.clearStatus();
+    }
     bool  isSweepMeasuring () const  { return m_sweepMeasuring.load(); }
     void  setSweepLength (int index) { m_sweep.setLength (index); }   // into pns::sweep::kLengths
     int   getSweepLength () const    { return m_sweep.length(); }
@@ -232,6 +235,7 @@ public:
     bool     sweepInBackground () const                           { return m_sweepAnalyser.running(); }
     uint32_t sweepDistortionGeneration () const                   { return m_sweepAnalyser.generation(); }
     void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
+    pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output

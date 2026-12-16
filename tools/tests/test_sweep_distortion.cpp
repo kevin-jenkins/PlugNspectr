@@ -10,9 +10,12 @@
 #include "PnsSweepAnalyser.h"
 #include "PluginProcessor.h"
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -175,7 +178,7 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
     {
         bool anyUnknown = false;
         for (int n = 2; n <= 5; ++n)
-            anyUnknown |= ! d1.ok (n, i) && n * d1.freqHz[(size_t) i] <= sw::harmonicTopHz (p1);
+            anyUnknown |= ! d1.ok (n, i) && ! d1.fl (n, i) && n * d1.freqHz[(size_t) i] <= sw::harmonicTopHz (p1);   // not "<fl" (H4, H5 are 0 here)
         const bool h2Read = 2.0 * d1.freqHz[(size_t) i] <= sw::harmonicTopHz (p1);
         if (anyUnknown)  { ++unknown; CHECK (d1.thdOk[(size_t) i] == 0); }
         else if (h2Read) CHECK (d1.thdOk[(size_t) i] != 0);
@@ -430,4 +433,420 @@ TEST_CASE ("Sweep distortion: the closed form at the ends of the new range, 30 H
             CHECK (fTop > std::min (0.22 * sr, 0.98 * sw::kGridHiHz));
             CHECK (std::abs (db (d.thdPct[(size_t) hi]) - db (closed (fTop))) < 0.05);
         }
+}
+
+//==============================================================================
+// The noise floor (backlog #86).
+namespace
+{
+// Pre plays the sweep at amplitude 0.5; Post is `post (i, x)` for sample i
+// of the cycle, x being Pre's sample there.
+pns::SweepResult analysedWith (const sw::Plan& p, const std::function<double (int, double)>& post)
+{
+    std::vector<float> pre ((size_t) p.cycleSamples), out ((size_t) p.cycleSamples);
+    for (int i = 0; i < p.cycleSamples; ++i)
+    {
+        pre[(size_t) i] = (float) (0.5 * sw::sample (p, i));
+        out[(size_t) i] = (float) post (i, pre[(size_t) i]);
+    }
+    pns::SweepResult r;
+    pns::SweepEngine::analyseCycle (p, pre, out, r);
+    return r;
+}
+
+// White noise of rms `rms`, from its own seed.
+std::function<double (int, double)> noiseOnly (double rms, juce::int64 seed)
+{
+    auto rng = std::make_shared<juce::Random> (seed);
+    return [rng, rms] (int, double) { return rms * std::sqrt (3.0) * (2.0 * rng->nextDouble() - 1.0); };
+}
+
+// Programme material that has nothing to do with Pre: a few tones that come
+// and go, over low-passed noise.
+std::function<double (int, double)> unrelatedProgramme (double sr, juce::int64 seed)
+{
+    auto rng = std::make_shared<juce::Random> (seed);
+    auto lp  = std::make_shared<pnst::Biquad> (pnst::Biquad::lowPass (sr, 3000.0, 0.7071));
+    return [rng, lp, sr] (int i, double)
+    {
+        const double t = i / sr;
+        double y = 0.0;
+        const double tones[][2] = { { 110.0, 0.2 }, { 440.0, 0.1 }, { 1318.5, 0.05 }, { 2637.0, 0.03 } };
+        for (const auto& tn : tones)
+            y += tn[1] * (0.6 + 0.4 * std::sin (2.0 * kPi * 0.7 * t + tn[0])) * std::sin (2.0 * kPi * tn[0] * t);
+        return y + lp->process (0.2 * (2.0 * rng->nextDouble() - 1.0));
+    };
+}
+} // namespace
+
+TEST_CASE ("Sweep floor: a response of noise alone reads its floor (calibration)")
+{
+    // Post holds only white noise: each response, over its floor, has an rms
+    // of 1, octave by octave, at every length and rate (the 1 s sweep's
+    // stretches are short: every band must still be measured). Three noises
+    // pooled: one octave of one noise scatters by about 3 dB. A floor read
+    // low would pass noise as distortion: never more than 3 dB; one read
+    // high only says "<fl" sooner (the 1 s sweep's lowest octave, from few
+    // pieces): never more than 4 dB.
+    // Over all octaves the mean is within 1.5 dB.
+    auto checkCalibrated = [] (double overFloorDb) { CHECK (overFloorDb < 3.0); CHECK (overFloorDb > -4.0); };
+    for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (int len = 0; len < sw::kNumLengths; ++len)
+        {
+            CAPTURE (sr);
+            CAPTURE (len);
+            const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
+            constexpr int kOctaves = 14;
+            std::array<double, kOctaves> s1 {}, s2 {};
+            std::array<int, kOctaves> n1 {}, n2 {};
+            for (int seed = 0; seed < 3; ++seed)
+            {
+                const auto r = analysedWith (p, noiseOnly (0.05, 11 + 3 * len + seed));
+                REQUIRE (r.valid);
+                for (int i = 0; i < (int) r.freqHz.size(); ++i)
+                {
+                    const auto o = (size_t) std::floor (std::log2 (r.freqHz[(size_t) i] / 20.0));
+                    if (o >= (size_t) kOctaves) continue;
+                    REQUIRE (r.linearFloor[(size_t) i] > 0.0);
+                    s1[o] += std::norm (r.linear[(size_t) i]) / (r.linearFloor[(size_t) i] * r.linearFloor[(size_t) i]); ++n1[o];
+                    if (! r.harmonicOk (2, i)) continue;
+                    s2[o] += std::norm (r.harmonic[0][(size_t) i]) / (r.harmonicFloor[0][(size_t) i] * r.harmonicFloor[0][(size_t) i]); ++n2[o];
+                }
+            }
+            double meanDb = 0.0;
+            int octaves = 0;
+            for (size_t o = 0; o < (size_t) kOctaves; ++o)
+            {
+                CAPTURE (20.0 * std::pow (2.0, (double) o));
+                for (const auto [s, n] : { std::pair { s1[o], n1[o] }, std::pair { s2[o], n2[o] } })
+                {
+                    if (n < 30) continue;
+                    checkCalibrated (10.0 * std::log10 (s / n));
+                    meanDb += 10.0 * std::log10 (s / n);
+                    ++octaves;
+                }
+            }
+            REQUIRE (octaves > 10);
+            CHECK (std::abs (meanDb / octaves) < 1.5);
+        }
+}
+
+TEST_CASE ("Sweep floor: Post holding only noise is not a reading: Post isn't hearing Pre")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int len = 0; len < sw::kNumLengths; ++len)
+            for (double rms : { 1.0e-4, 0.05, 0.5 })
+            {
+                CAPTURE (sr);
+                CAPTURE (len);
+                CAPTURE (rms);
+                const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
+                const auto d = pns::distortionFrom (analysedWith (p, noiseOnly (rms, 3 + len)));
+                CHECK_FALSE (d.valid);
+                CHECK (d.status == pns::SweepStatus::NotHearingPre);
+            }
+}
+
+TEST_CASE ("Sweep floor: Post fed unrelated programme material is not a reading either")
+{
+    for (double sr : { 48000.0, 96000.0 })
+        for (int len = 0; len < sw::kNumLengths; ++len)
+        {
+            CAPTURE (sr);
+            CAPTURE (len);
+            const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
+            const auto d = pns::distortionFrom (analysedWith (p, unrelatedProgramme (sr, 5 + len)));
+            CHECK_FALSE (d.valid);
+            CHECK (d.status == pns::SweepStatus::NotHearingPre);
+        }
+}
+
+TEST_CASE ("Sweep floor: a clean device at a low level reads under the floor, and what is clear of it is right")
+{
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    // A clean device 40 dB down, over a -100 dB noise floor: H1 is read,
+    // every harmonic is under the floor, and so is THD.
+    {
+        auto noise = noiseOnly (1.0e-5, 21);
+        const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x) { return 0.01 * x + noise (i, x); }));
+        REQUIRE (d.valid);
+        CHECK (d.status == pns::SweepStatus::Read);
+        int read = 0, under = 0;
+        for (int i = 0; i < d.size(); ++i)
+        {
+            if (! d.thdOk[(size_t) i]) continue;
+            ++read;
+            under += d.thdFl[(size_t) i];
+            CHECK (d.thdFloorPct[(size_t) i] > 0.0f);
+            for (int n = 2; n <= 5; ++n) CHECK_FALSE (d.ok (n, i));
+        }
+        CHECK (read > 300);
+        CHECK (under > 0.95 * read);           // the odd noise peak may clear 10 dB
+    }
+    // A device 20 dB down with H2 at 1% (x + 0.04 x², A = 0.5), over a
+    // -120 dB floor: H2 is about 50 dB clear of it (so noise moves it well
+    // under 0.1 dB) and reads the closed form from 25 Hz (20-25 Hz is the
+    // 2 s sweep's resolution edge); H3 is under the floor and THD is H2.
+    {
+        auto noise = noiseOnly (1.0e-6, 22);
+        const double a2 = 0.04, A = 0.5, h2 = 100.0 * a2 * A / 2.0;
+        const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x)
+                         { return 0.1 * pnst::bandLimitedShaper (p, i, A, a2, 0.0) + noise (i, x); }));
+        REQUIRE (d.valid);
+        int read = 0;
+        for (int i = 0; i < d.size(); ++i)
+        {
+            if (! d.thdOk[(size_t) i]) continue;
+            CAPTURE (d.freqHz[(size_t) i]);
+            REQUIRE (d.ok (2, i));
+            ++read;
+            if (d.freqHz[(size_t) i] >= 25.0) CHECK (std::abs (db (d.pct (2, i)) - db (h2)) < 0.1);
+            if (3.0 * d.freqHz[(size_t) i] <= sw::harmonicTopHz (p)) CHECK (d.fl (3, i));
+            CHECK (d.thdPct[(size_t) i] == doctest::Approx (d.pct (2, i)).epsilon (0.01));
+        }
+        CHECK (read > 300);
+    }
+}
+
+TEST_CASE ("Sweep floor: a device's higher harmonics are not taken for noise")
+{
+    // H2 at 1% and every odd harmonic up to H9 at 3% each (all where the
+    // sweep reads them), no noise: the floor is measured past where those
+    // land (it stops before H20's place), so H2 stays clear of it and reads
+    // 1% wherever H2..H5 are all read.
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double x)
+    {
+        const double w = sw::envelope (p, i), ph = sw::phase (p, i);
+        const double f = p.f1 * std::exp (i / p.sampleRate / p.L);
+        double y = x + 0.5 * 0.01 * w * std::cos (2.0 * ph);
+        for (int n = 3; n <= 9; n += 2)
+            if (n * f < 0.95 * p.f2) y += 0.5 * 0.03 * w * std::sin (n * ph);
+        return y;
+    }));
+    REQUIRE (d.valid);
+    int read = 0;
+    for (int i = 0; i < d.size(); ++i)
+    {
+        if (d.thdTop[(size_t) i] != 5 || d.freqHz[(size_t) i] < 30.0) continue;
+        CAPTURE (d.freqHz[(size_t) i]);
+        ++read;
+        CHECK (d.ok (2, i));
+        CHECK (std::abs (db (d.pct (2, i)) - db (1.0)) < 0.2);
+    }
+    CHECK (read > 200);
+}
+
+namespace
+{
+// A linear device: `stages` cascaded 2nd-order Butterworth sections, low-
+// or high-pass at fc.
+std::function<double (int, double)> filtered (const sw::Plan& p, bool lowPass, double fc, int stages)
+{
+    auto bq = std::make_shared<std::vector<pnst::Biquad>>();
+    for (int k = 0; k < stages; ++k)
+        bq->push_back (lowPass ? pnst::Biquad::lowPass (p.sampleRate, fc, 0.7071)
+                               : pnst::Biquad::highPass (p.sampleRate, fc, 0.7071));
+    return [bq] (int, double x)
+    {
+        double y = x;
+        for (auto& b : *bq) y = b.process (y);
+        return y;
+    };
+}
+} // namespace
+
+TEST_CASE ("Sweep floor: a steep filter is read where it passes, not taken for a routing mistake")
+{
+    // An 8th-order low-pass at 300 Hz or high-pass at 2 kHz cuts most of the
+    // range under any floor; what it passes is still a reading.
+    for (double sr : { 44100.0, 96000.0 })
+        for (bool lowPass : { true, false })
+        {
+            CAPTURE (sr);
+            CAPTURE (lowPass);
+            const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
+            auto noise = noiseOnly (1.0e-6, 21);
+            auto filter = filtered (p, lowPass, lowPass ? 300.0 : 2000.0, 4);
+            const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x) { return filter (i, x) + noise (i, x); }));
+            CHECK (d.valid);
+            CHECK (d.status == pns::SweepStatus::Read);
+        }
+}
+
+TEST_CASE ("Sweep floor: a tail longer than the gap leaves a device's distortion readable")
+{
+    // A feedback comb (a crude reverb) after a waveshaper with H2 at 1%:
+    // RT60 1.2 times the gap on the 1 s sweep, twice it on the 2 s one,
+    // three times it on the 4 s one.
+    // H2 stays clear of the floor at most points, and the capture is read.
+    for (auto [len, rt60] : { std::pair<int, double> { 0, 0.6 }, std::pair<int, double> { 1, 1.0 }, std::pair<int, double> { 2, 1.5 } })
+    {
+        CAPTURE (len);
+        const auto p = sw::planFor (48000.0, sw::kLengths[len].seconds);
+        const int D = (int) (0.037 * p.sampleRate);
+        const double g = std::pow (10.0, -3.0 * 0.037 / rt60);
+        auto line = std::make_shared<std::vector<double>> ((size_t) D, 0.0);
+        const auto d = pns::distortionFrom (analysedWith (p, [&p, line, D, g] (int i, double)
+        {
+            const double x = pnst::bandLimitedShaper (p, i, 0.5, 0.04, 0.0);
+            double& z = (*line)[(size_t) (i % D)];
+            const double y = x + g * z;
+            z = y;
+            return y;
+        }));
+        REQUIRE (d.valid);
+        int clear = 0, read = 0;
+        for (int i = 0; i < d.size(); ++i)
+        {
+            if (d.freqHz[(size_t) i] < 30.0 || ! d.thdOk[(size_t) i]) continue;
+            ++read;
+            clear += d.ok (2, i) ? 1 : 0;
+        }
+        CHECK (clear > 0.9 * read);
+    }
+}
+
+TEST_CASE ("Sweep floor: a hard clipper's high harmonics don't hide its low ones")
+{
+    // Odd harmonics at 1/n up to H99 (a square wave's, band-limited): H3
+    // and H5 read within 1 dB of 33% and 20% wherever both are read, over a
+    // floor (THD's) under 6%.
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double)
+    {
+        const double w = sw::envelope (p, i), ph = sw::phase (p, i);
+        const double f = p.f1 * std::exp (i / p.sampleRate / p.L);
+        double y = 0.5 * w * std::sin (ph);
+        for (int n = 3; n <= 99 && n * f < 0.95 * p.f2; n += 2) y += 0.5 * w * std::sin (n * ph) / n;
+        return y;
+    }));
+    REQUIRE (d.valid);
+    int read = 0;
+    for (int i = 0; i < d.size(); ++i)
+    {
+        if (d.thdTop[(size_t) i] < 5 || d.freqHz[(size_t) i] < 30.0) continue;
+        CAPTURE (d.freqHz[(size_t) i]);
+        ++read;
+        for (int n : { 3, 5 })
+        {
+            CAPTURE (n);
+            CHECK (d.ok (n, i));
+            CHECK (std::abs (db (d.pct (n, i)) - db (100.0 / n)) < 1.0);
+        }
+        CHECK (d.thdFloorPct[(size_t) i] < 6.0);   // H51 up, in the stretch before, raise it a little
+    }
+    CHECK (read > 200);
+}
+
+TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide the device's")
+{
+    // A device with H2 at 0.1%; Post also hears 50 Hz hum with its 2nd and
+    // 3rd harmonics, and a steady 1 kHz tone, well over a quiet noise floor.
+    // Hum lands in the harmonic windows (H2 of 25 Hz, H3 of 33 Hz...) and
+    // the tone in H3..H5 of 200..333 Hz: none of it may read as the device's
+    // H3..H5 (there are none), and H2 stays readable at most points.
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    auto noise = noiseOnly (1.0e-6, 31);
+    const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x)
+    {
+        const double t = i / p.sampleRate;
+        double hum = 0.0;
+        for (int k = 1; k <= 3; ++k) hum += 1.0e-3 / k * std::sin (2.0 * kPi * 50.0 * k * t + k);
+        const double h2 = 0.5 * 0.001 * sw::envelope (p, i) * std::cos (2.0 * sw::phase (p, i));
+        return x + h2 + hum + 1.0e-3 * std::sin (2.0 * kPi * 1000.0 * t) + noise (i, x);
+    }));
+    REQUIRE (d.valid);
+    int read = 0, h2 = 0;
+    for (int i = 0; i < d.size(); ++i)
+    {
+        if (d.thdTop[(size_t) i] < 2 || d.freqHz[(size_t) i] < 30.0) continue;
+        CAPTURE (d.freqHz[(size_t) i]);
+        ++read;
+        h2 += d.ok (2, i) ? 1 : 0;
+        for (int n = 3; n <= pns::sweepdist::kMaxHarmonic; ++n)
+        {
+            CAPTURE (n);
+            if (d.ok (n, i)) CHECK (d.pct (n, i) < 0.01);
+        }
+    }
+    CHECK (h2 > 0.85 * read);
+}
+
+TEST_CASE ("Sweep floor: hum doesn't raise the floor beside it")
+{
+    // Post holds noise and 50 or 60 Hz hum, up to 0 dBFS: away from the
+    // hum, H2 over its floor still has an rms of 1, within 3 dB (its skirt
+    // lifts the floor about 1-2 dB next to the strongest).
+    for (double sr : { 44100.0, 48000.0 })
+        for (double mains : { 50.0, 60.0 })
+            for (double level : { 1.0e-3, 3.0e-2, 0.3, 1.0 })
+            {
+                CAPTURE (sr);
+                CAPTURE (mains);
+                CAPTURE (level);
+                const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
+                double s = 0.0;
+                int n = 0;
+                for (int seed = 0; seed < 3; ++seed)
+                {
+                    auto noise = noiseOnly (0.05, 41 + seed);
+                    const auto r = analysedWith (p, [&] (int i, double x)
+                    {
+                        return noise (i, x) + level * std::sin (2.0 * kPi * mains * i / sr + seed);
+                    });
+                    for (int i = 0; i < (int) r.freqHz.size(); ++i)
+                    {
+                        const double f2 = 2.0 * r.freqHz[(size_t) i];
+                        if (f2 < 30.0 || f2 > 160.0 || std::abs (f2 - mains) < 8.0 || ! r.harmonicOk (2, i)) continue;
+                        s += std::norm (r.harmonic[0][(size_t) i]) / std::pow (r.harmonicFloor[0][(size_t) i], 2);
+                        ++n;
+                    }
+                }
+                REQUIRE (n > 30);
+                CHECK (std::abs (10.0 * std::log10 (s / n)) < 3.0);
+            }
+}
+
+TEST_CASE ("Sweep floor: a device that blows up is not taken for a routing mistake")
+{
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = pns::distortionFrom (analysedWith (p, [] (int i, double x)
+    {
+        return i % 4000 == 7 ? std::numeric_limits<double>::infinity() : x;
+    }));
+    CHECK_FALSE (d.valid);
+    CHECK (d.status != pns::SweepStatus::NotHearingPre);
+}
+
+TEST_CASE ("Sweep floor: why a capture gives nothing is said: Pre silent, no fundamental, not hearing Pre")
+{
+    const auto p = sw::planFor (48000.0, 1.0);
+    pns::SweepResult none;
+    CHECK (pns::distortionFrom (none).status == pns::SweepStatus::PreSilent);
+    CHECK (pns::distortionFrom (analysedWith (p, [] (int, double) { return 0.0; })).status == pns::SweepStatus::NoFundamental);
+    CHECK (pns::distortionFrom (analysedWith (p, noiseOnly (0.05, 9))).status == pns::SweepStatus::NotHearingPre);
+    CHECK (pns::distortionFrom (analysedWith (p, [] (int, double x) { return x; })).status == pns::SweepStatus::Read);
+
+    // The analyser keeps the last good result and says what the last capture gave.
+    pns::SweepEngine e;
+    e.prepare (48000.0);
+    e.setLength (0);
+    pns::SweepAnalyser a (e);
+    CHECK (a.status() == pns::SweepStatus::None);
+    pushCycle (e, Shaper {});
+    a.analysePending();
+    CHECK (a.status() == pns::SweepStatus::Read);
+    const auto ep = e.plan();
+    std::vector<float> pre ((size_t) ep.cycleSamples), post ((size_t) ep.cycleSamples);
+    auto noise = noiseOnly (0.05, 4);
+    for (int i = 0; i < ep.cycleSamples; ++i) { pre[(size_t) i] = (float) (0.5 * sw::sample (ep, i)); post[(size_t) i] = (float) noise (i, 0.0); }
+    for (int pos = 0; pos < ep.cycleSamples; pos += 4096)
+        e.push (pre.data() + pos, post.data() + pos, std::min (4096, ep.cycleSamples - pos), pos, true);
+    a.analysePending();
+    CHECK (a.status() == pns::SweepStatus::NotHearingPre);
+    pns::SweepDistortion d;
+    a.read (d);
+    CHECK (d.valid);                                  // the last good curve
+    CHECK (d.capture == 1u);
 }
