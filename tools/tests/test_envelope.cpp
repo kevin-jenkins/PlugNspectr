@@ -478,8 +478,8 @@ TEST_CASE ("Envelope: a reduction held all through is held, not none")
     CHECK (fit.held);
     CHECK (fit.heldDb > 4.0);
     REQUIRE (fit.steps == 2);
-    CHECK (fit.step[0].reading == pns::EnvelopeStep::TooShort);
-    CHECK (fit.step[1].reading == pns::EnvelopeStep::TooShort);
+    CHECK (fit.step[0].reading == pns::EnvelopeStep::Held);
+    CHECK (fit.step[1].reading == pns::EnvelopeStep::Held);
 }
 
 // Noise on the gain reduction doesn't flip a reading well inside its part
@@ -501,4 +501,58 @@ TEST_CASE ("Envelope: a noisy reduction still times its release")
             REQUIRE (fit.step[1].reading == pns::EnvelopeStep::Timed);
             CHECK (fit.step[1].ms == doctest::Approx (release * 1000.0).epsilon (0.1));
         }
+}
+
+// A stale block drops its own windows but doesn't start the first cycle
+// over: blocks stale now and then still let a cycle be averaged.
+TEST_CASE ("Envelope: stale blocks now and then don't hold the first cycle off")
+{
+    pns::EnvelopeEngine e;
+    const uint32_t period = (uint32_t) pnst::kSR;
+    const int win = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR);
+    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    for (int k = 0; k < pnst::kBlk; ++k) { pre[(size_t) k] = 0.3f * (float) std::sin (0.13 * k); post[(size_t) k] = 0.5f * pre[(size_t) k]; }
+    for (int b = 0; b < 40; ++b)   // 4 cycles, every fifth block stale
+        e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) ((b * pnst::kBlk) % period), period, pnst::kSR,
+                b % 5 != 4, win);
+    auto curve = std::make_unique<pns::EnvelopeEngine::Curve>();
+    e.read (*curve);
+    int nv = 0;
+    for (int b = 0; b < curve->bins; ++b) nv += curve->valid[(size_t) b] ? 1 : 0;
+    CHECK (nv > curve->bins / 2);
+}
+
+// The step stopping and starting again (a tab away and back) comes from
+// a plugin in whatever state: that first cycle isn't averaged either.
+TEST_CASE ("Envelope: the step starting again skips its first cycle")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.setTestPreActive (true);
+    proc.setAlignLag (0);
+    auto play = [&] (uint32_t mode, int blocks, float gain, int startBlock)
+    {
+        juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+        P::PreStimulus stim;
+        stim.mode = mode;
+        stim.cycleLength = mode == pns::StimLevelStep ? (uint32_t) pnst::kSR : 0u;
+        stim.stimulusId = 0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            stim.position = (uint32_t) ((b * pnst::kBlk) % (int) pnst::kSR);
+            for (int k = 0; k < pnst::kBlk; ++k)
+            {
+                const float s = 0.3f * (float) std::sin (0.13 * ((startBlock + b) * pnst::kBlk + k));
+                pre.setSample (0, k, s); post.setSample (0, k, s * gain);
+            }
+            proc.injectProgramBlock (pre, post, stim);
+        }
+    };
+    play (pns::StimLevelStep, 30, 0.5f, 0);       // 6 dB, settled
+    play (pns::StimOff, 10, 0.5f, 30);            // the step stops
+    play (pns::StimLevelStep, 8, 1.0f, 40);       // and starts again, 0 dB, under a cycle
+    P::EnvResult r;
+    proc.getEnvelope (r);
+    REQUIRE (r.valid[100]);
+    CHECK (r.grDb[100] == doctest::Approx (6.02).epsilon (0.02));   // 0.4 s: still the kept curve
 }

@@ -13,7 +13,8 @@
     plugin that only shifts the tone's phase reads no gain reduction. After
     a restart the first cycle is not averaged (the plugin under test comes
     to it from whatever it did before): nothing is, until a whole cycle of
-    usable samples has gone by.
+    usable samples has gone by (and again when the stimulus starts again:
+    restartCycle).
 
     Audio thread: push(). No allocation, and the bins are written under a
     try-lock that never waits (a window the reader holds the lock for is
@@ -66,9 +67,15 @@ public:
         return juce::jlimit (1, kMaxBins, (int) std::lround (period * (double) kBinsPerSecond / sampleRate));
     }
 
+    // Audio thread: the stimulus (re)starts, from a plugin in whatever
+    // state: its first cycle is not averaged.
+    void restartCycle() { m_warming = true; m_warmed = 0; }
+
     // Audio thread: `n` samples, the first at `posAtStart` in a cycle of
     // `period` samples, windows of `win` samples (windowFor). `usable`: all
-    // of them may be averaged. A new period or window empties the bins.
+    // of them may be averaged (only usable samples count towards the first
+    // cycle; an unusable block just drops its windows). A new period or
+    // window empties the bins.
     void push (const float* pre, const float* post, int n, uint32_t posAtStart, uint32_t period, double sampleRate,
                bool usable, int win = kWin)
     {
@@ -96,11 +103,7 @@ public:
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
             if (++m_pos >= period) m_pos = 0;
-            if (m_warming)
-            {
-                if (! usable)                      m_warmed = 0;   // a whole cycle of usable samples
-                else if (++m_warmed >= m_period)   m_warming = false;
-            }
+            if (m_warming && usable && ++m_warmed >= m_period) m_warming = false;   // a cycle of usable samples
 
             if (++m_winCount < m_win) continue;
 

@@ -39,7 +39,10 @@ namespace pns
 
 struct EnvelopeStep
 {
-    enum Reading { Timed, TooShort, NoChange };
+    // Held: the curve never moved, but sat at EnvelopeFit::heldDb all
+    // through (a release or hold longer than the cycle, or a plain gain: a
+    // negative heldDb is the output louder).
+    enum Reading { Timed, TooShort, NoChange, Held };
     bool    up = false;        // the level steps up (attack) or down (release)
     Reading reading = NoChange;
     double  ms = -1.0;         // from the step to the reading (Timed only)
@@ -111,12 +114,12 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
     {
         fit.heldDb = nClean > 0 ? sum / nClean : 0.0;
         fit.held   = std::abs (fit.heldDb) >= kMinReactionDb;
-        if (fit.held)   // each change: longer than its part
+        if (fit.held)
             for (int i = 0; i < n; ++i)
             {
                 EnvelopeStep st;
                 st.up = levelOf[i] > levelOf[(i + n - 1) % n];
-                st.reading = EnvelopeStep::TooShort;
+                st.reading = EnvelopeStep::Held;
                 fit.part[(size_t) fit.steps] = partOf[i];
                 fit.step[(size_t) fit.steps++] = st;
             }

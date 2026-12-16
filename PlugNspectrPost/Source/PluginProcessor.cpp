@@ -1093,6 +1093,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     {
         const double   sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
         const uint32_t id = m_stimulusId.load();
+        if (! m_stepPlaying) m_envelope.restartCycle();   // the plugin comes to it from whatever it did
         const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
                                                in.alignLag + pns::EnvelopeEngine::kMaxWin, measN,
                                                id != m_stepSeen || ! m_stepPlaying);
