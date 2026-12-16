@@ -24,6 +24,7 @@
 #define PNS_SHARED_MEMORY_BLOCK_H
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -52,8 +53,8 @@ inline constexpr int      kMaxChannels  = 2;
 // FL, offline renders) used to lose everything past 4096; Post analyses the
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
-inline constexpr uint32_t kMagic        = 0x504E5336u;   // 'PNS6' — bump if layout changes
-// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC6":
+inline constexpr uint32_t kMagic        = 0x504E5337u;   // 'PNS7' — bump if layout changes
+// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC7":
 // Scope keeps the name on macOS, so a new layout needs a new name)
 // Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
 // own name, so a Scope pair and a legacy PlugNspectr pair never share one.
@@ -62,6 +63,20 @@ inline constexpr char     kSegmentName[] = PNS_SEGMENT_NAME;
 #else
 inline constexpr char     kSegmentName[] = "PlugNspectrIPC";
 #endif
+
+// The EQ Curve's noise level, peak dBFS. The default is today's fixed level
+// (peak 0.25); Pre keeps any other to the range, and plays the default for
+// one that isn't a number.
+inline constexpr double kNoiseLevelMinDb     = -48.0;
+inline constexpr double kNoiseLevelMaxDb     =   0.0;
+inline constexpr double kNoiseLevelDefaultDb = -12.041199826559248;   // 20·log10 (0.25)
+// AudioPayload::noiseLevelDb while Pre plays no noise (outside the range).
+inline constexpr double kNoNoiseDb           = 1.0;
+
+inline double clampNoiseLevelDb (double db)
+{
+    return std::isfinite (db) ? juce::jlimit (kNoiseLevelMinDb, kNoiseLevelMaxDb, db) : kNoiseLevelDefaultDb;
+}
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
@@ -79,6 +94,9 @@ struct PNS_CmdBlock
     // The exponential sine sweep's length (StimSweep): an index into
     // pns::sweep::kLengths (PnsSweepPlan.h). Its level is testToneLevelDb.
     uint32_t sweepLength       = 0;
+    // The noise stimulus's level (measureActive), peak dBFS: see
+    // clampNoiseLevelDb.
+    double   noiseLevelDb      = kNoiseLevelDefaultDb;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing
@@ -110,6 +128,7 @@ struct AudioPayload
     uint32_t dynEnvPos     = 0;           // cycle position (level step, sweep) / THD fundamental Hz
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
+    double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
@@ -277,7 +296,8 @@ public:
 
     // ---- audio payload: Pre writes, Post reads ----
     void writeBlock (const float* const* chans, int numCh, int numSmp,
-                     double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0)
+                     double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
+                     double noiseLevelDb = kNoNoiseDb)
     {
         if (! m_ok) return;
         auto* h = hdr();
@@ -291,6 +311,7 @@ public:
         a.dynEnvPos     = envPos;
         a.dynModeActive = mode;
         a.sweepLength   = sweepLength;
+        a.noiseLevelDb  = noiseLevelDb;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
         std::atomic_thread_fence (std::memory_order_release);
@@ -316,6 +337,7 @@ public:
             out.dynEnvPos     = a.dynEnvPos;
             out.dynModeActive = a.dynModeActive;
             out.sweepLength   = a.sweepLength;
+            out.noiseLevelDb  = a.noiseLevelDb;
             for (int ch = 0; ch < out.numChannels; ++ch)
                 std::memcpy (out.preData[ch], a.preData[ch], (size_t) out.numSamples * sizeof (float));
             std::atomic_thread_fence (std::memory_order_acquire);

@@ -586,6 +586,15 @@ void PlugNspectrPostProcessor::resetStereoMeasurement()
     ++m_mimoGen;                          // the audio thread restarts its frame; frames in flight are dropped
 }                                         // (and the old vectors are freed here, unlocked)
 
+void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
+{
+    db = pns::clampNoiseLevelDb (db);
+    if (m_noiseLevelDb.exchange (db) == db) return;
+    // Start the curves over rather than average two levels into one.
+    resetMeasurement();
+    resetStereoMeasurement();
+}
+
 void PlugNspectrPostProcessor::setChannelMode (int m)
 {
     m = juce::jlimit (0, 3, m);
@@ -1036,7 +1045,10 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
     // Linear transfer function: only while the noise stimulus is armed, so
     // pausing Measure holds the last curve instead of drifting onto program.
     const int measN = juce::jmin (in.preSmp, in.numSmp);
-    if (m_linearMeasuring.load())
+    const double playing = m_preIn.noiseLevelDb;
+    const bool atLevel = m_noiseMatch.accept (playing != pns::kNoNoiseDb, playing,
+                                              m_noiseLevelDb.load(), in.alignLag, measN);
+    if (m_linearMeasuring.load() && atLevel)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
         if (resize.isLocked())
@@ -1047,7 +1059,7 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
         m_stereoMeasBlocked.store (in.numCh < 2 || in.preCh < 2);
     else if (! m_stereoMeasuring.load())
         m_stereoMeasBlocked.store (false);
-    if (m_stereoMeasuring.load() && in.numCh > 1 && in.preCh > 1)
+    if (m_stereoMeasuring.load() && atLevel && in.numCh > 1 && in.preCh > 1)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
         if (resize.isLocked())
@@ -1243,6 +1255,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.dynModeActive = stim.mode;
         m_preIn.dynEnvPos     = stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
+        m_preIn.noiseLevelDb  = stim.noiseLevelDb;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
         for (int start = 0; start < len; start += kAnaBlock)

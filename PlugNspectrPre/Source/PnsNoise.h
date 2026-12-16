@@ -21,9 +21,6 @@ namespace pns
 class NoiseGenerator
 {
 public:
-    // Today's fixed level: peak 0.25, about -12 dBFS.
-    static constexpr float kDefaultAmp = 0.25f;
-
     // `n` samples of noise at peak `amp` into `l`, and independent noise
     // into `r` unless it is null.
     void render (float* l, float* r, int n, float amp)

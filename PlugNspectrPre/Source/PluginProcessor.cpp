@@ -84,7 +84,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
-                          publishedSweepLength());
+                          publishedSweepLength(), m_noiseLevelPlaying);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
@@ -109,6 +109,7 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
         m_dynRampPhase = 0.0;
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
+    m_noiseLevelPlaying = pns::kNoNoiseDb;   // playNoise sets it when the noise plays
 
     if (toneActive)         playTone (buffer);
     else if (sweep)         playSweep (buffer);
@@ -223,9 +224,13 @@ void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
     // here so it passes through the plugin under analysis before Post
     // measures the transfer function. Independent noise per channel when the
     // routing asks for it (StimStereo); otherwise routed like the others.
+    // At the command's level, which is reported with the block so Post can
+    // tell blocks played before a level change.
+    m_noiseLevelPlaying = pns::clampNoiseLevelDb (m_cmd.noiseLevelDb);
+    const float amp = (float) std::pow (10.0, m_noiseLevelPlaying / 20.0);
     const bool stereo = m_cmd.stimRouting == pns::StimStereo && buffer.getNumChannels() > 1;
     m_noise.render (buffer.getWritePointer (0), stereo ? buffer.getWritePointer (1) : nullptr,
-                    buffer.getNumSamples(), pns::NoiseGenerator::kDefaultAmp);
+                    buffer.getNumSamples(), amp);
     if (! stereo)
         routeStimulus (buffer);
 }

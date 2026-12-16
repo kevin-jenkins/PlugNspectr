@@ -10,6 +10,7 @@
 #include <complex>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
+#include "PnsNoiseLevel.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -420,7 +421,11 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c) { m_lastCommand = c; m_ipc.writeCommand (c); }
+    void postCommand (const pns::PNS_CmdBlock& c) { setNoiseLevelDb (c.noiseLevelDb); m_lastCommand = c; m_ipc.writeCommand (c); }
+    // The EQ Curve's noise level, as Pre will play it (clamped the same way).
+    // A new level restarts both EQ averages, and blocks at another level are
+    // not averaged (pns::NoiseLevelMatch). Message thread (postCommand).
+    void setNoiseLevelDb (double db);
     const pns::PNS_CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
     // Host transport state — used by the editor to auto-stop a measurement
@@ -449,7 +454,11 @@ public:
     // The same with a stimulus Pre reports playing: its mode, its cycle
     // position at pre's first sample (counted on through the call), and the
     // sweep's length.
-    struct PreStimulus { uint32_t mode = pns::StimOff, position = 0, sweepLength = 0; };
+    struct PreStimulus
+    {
+        uint32_t mode = pns::StimOff, position = 0, sweepLength = 0;
+        double   noiseLevelDb = pns::kNoNoiseDb;   // the noise level Pre reports
+    };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
     void setTestTransportPlaying (bool p) { m_transportPlaying.store (p); }
@@ -543,6 +552,8 @@ private:
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
+    std::atomic<double>                    m_noiseLevelDb { pns::kNoiseLevelDefaultDb };   // asked for
+    pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference

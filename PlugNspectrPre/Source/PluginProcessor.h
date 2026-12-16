@@ -76,6 +76,8 @@ public:
     uint32_t publishedPositionForTest() const { return m_dynEnvBlockStart; }
     // And the sweep length it reports with it (sweepLength).
     uint32_t publishedSweepLengthForTest() const { return publishedSweepLength(); }
+    // And the noise level (pns::kNoNoiseDb while no noise plays).
+    double publishedNoiseLevelForTest() const { return m_noiseLevelPlaying; }
 
 private:
     //==========================================================================
@@ -91,6 +93,7 @@ private:
 
     // White-noise measurement stimulus (PnsNoise.h).
     pns::NoiseGenerator m_noise;
+    double              m_noiseLevelPlaying = pns::kNoNoiseDb;   // dBFS, as published
 
     // Spreads the stimulus just generated into channel 0 across the bus as
     // m_cmd.stimRouting asks (see pns::StimRouting).

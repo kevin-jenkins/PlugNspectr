@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <functional>
+#include <utility>
 
 using Pre = PlugNspectrPreProcessor;
 
@@ -99,6 +100,77 @@ TEST_CASE ("Pre: white-noise stimulus — level and bound")
     CHECK (std::abs (rms (buf) - 0.144f) < 0.02f);
     CHECK (peakAbs (buf) <= 0.25f);
     CHECK (peakAbs (buf) > 0.15f);
+}
+
+// The EQ Curve's noise level (kevin-jenkins/biltroy-bench-backlog#56): the
+// command's level, kept to -48..0 dBFS; anything else plays today's level.
+// Pre reports the level it plays, so Post can tell blocks at an old level.
+TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
+{
+    // Peak amplitude of uniform noise is sqrt(3) x its RMS.
+    auto play = [] (double levelDb, double& published)
+    {
+        Pre pre;
+        preparePre (pre);
+        pns::PNS_CmdBlock cmd {};
+        cmd.measureActive = 1;
+        cmd.noiseLevelDb  = levelDb;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (1, 8 * pnst::kBlk);
+        pump (pre, buf);
+        published = pre.publishedNoiseLevelForTest();
+        return std::pair<float, float> { rms (buf) * std::sqrt (3.0f), peakAbs (buf) };
+    };
+    struct Case { double asked, plays; };
+    for (const Case c : { Case { -30.0, -30.0 }, Case { -48.0, -48.0 }, Case { 0.0, 0.0 },
+                          Case { -100.0, -48.0 }, Case { 6.0, 0.0 } })
+    {
+        double published = 0.0;
+        const auto [peakFromRms, peak] = play (c.asked, published);
+        const float amp = (float) std::pow (10.0, c.plays / 20.0);
+        INFO ("asked " << c.asked << " dBFS: peak from rms " << peakFromRms << ", peak " << peak);
+        CHECK (peakFromRms == doctest::Approx (amp).epsilon (0.05));
+        CHECK (peak <= amp);
+        CHECK (published == c.plays);
+    }
+}
+
+TEST_CASE ("Pre: the default noise level is today's, and a bad one falls back to it")
+{
+    for (const double asked : { pns::PNS_CmdBlock {}.noiseLevelDb, std::nan (""), HUGE_VAL })
+    {
+        Pre pre;
+        preparePre (pre);
+        pns::PNS_CmdBlock cmd {};
+        cmd.measureActive = 1;
+        cmd.noiseLevelDb  = asked;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (1, 8 * pnst::kBlk);
+        pump (pre, buf);
+        INFO ("asked " << asked << ": rms " << rms (buf) << ", peak " << peakAbs (buf));
+        CHECK (rms (buf) * std::sqrt (3.0f) == doctest::Approx (0.25f).epsilon (0.05));
+        CHECK (peakAbs (buf) <= 0.25f);
+        CHECK (pre.publishedNoiseLevelForTest() == pns::kNoiseLevelDefaultDb);
+    }
+    CHECK ((float) std::pow (10.0, pns::kNoiseLevelDefaultDb / 20.0) == 0.25f);
+}
+
+TEST_CASE ("Pre: no noise playing reports no noise level")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.measureActive  = 1;
+    cmd.testToneActive = 1;   // the tone wins over the noise
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    pump (pre, buf);
+    CHECK (pre.publishedNoiseLevelForTest() == pns::kNoNoiseDb);
+
+    cmd = {};
+    pre.setTestCommand (cmd);
+    pump (pre, buf);
+    CHECK (pre.publishedNoiseLevelForTest() == pns::kNoNoiseDb);
 }
 
 TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")

@@ -6,6 +6,8 @@
 
 #include <array>
 #include <memory>
+#include <cmath>
+#include <utility>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -166,4 +168,119 @@ TEST_CASE ("Linear: 10000-sample chain delay measures cleanly once aligned")
     CHECK (aligned.coh[k] > 0.98f);
     CHECK (std::abs (aligned.magDb[k]) < 0.3f);
     CHECK (aligned.latencySamples + aligned.alignSamples == 10000);
+}
+
+// The EQ Curve's noise level (kevin-jenkins/biltroy-bench-backlog#56). A
+// dynamic EQ changes shape with level, so a new level restarts the average
+// instead of mixing two levels into one curve. Blocks Pre played before it
+// took the new level, and the aligned Pre's tail at the old level, stay out.
+namespace
+{
+// A plugin that is a pure delay with a gain that depends on the level it was
+// fed at: what a level-dependent EQ looks like at one frequency.
+struct LevelRig
+{
+    static constexpr int kDelay = 8000;
+    std::unique_ptr<P> proc = std::make_unique<P>();
+    juce::Random rng { 56 };
+    std::vector<float> hist = std::vector<float> ((size_t) kDelay, 0.0f);
+    int64_t written = 0;
+    int channels;
+
+    explicit LevelRig (int ch) : channels (ch)
+    {
+        proc->prepareToPlay (pnst::kSR, blk);
+        proc->setTestPreActive (true);
+        proc->setAlignLag (kDelay);
+        proc->setNoiseLevelDb (pns::kNoiseLevelDefaultDb);
+        if (ch == 1) proc->setLinearMeasuring (true);
+        else         proc->setStereoMeasuring (true);
+    }
+
+    // `blocks` blocks of noise at `levelDb`, as Pre reports it, through the
+    // plugin at `gain`. Both channels get the same noise and gain.
+    void play (int blocks, double levelDb, float gain)
+    {
+        const float amp = (float) std::pow (10.0, levelDb / 20.0);
+        juce::AudioBuffer<float> pre (channels, blk), post (channels, blk);
+        P::PreStimulus stim;
+        stim.noiseLevelDb = levelDb;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < blk; ++i, ++written)
+            {
+                const float x = amp * (rng.nextFloat() * 2.0f - 1.0f);
+                float& slot = hist[(size_t) (written % kDelay)];
+                for (int c = 0; c < channels; ++c) { pre.setSample (c, i, x); post.setSample (c, i, slot); }
+                slot = gain * x;
+            }
+            proc->injectProgramBlock (pre, post, stim);
+        }
+        REQUIRE (proc->waitForEqWorkerForTest (5000));
+    }
+
+    std::pair<int, float> mono()
+    {
+        P::MeasResult r;
+        proc->getMeasurement (r);
+        return { r.frames, r.frames > 0 ? r.magDb[(size_t) pnst::binAt (1000.0, N)] : 0.0f };
+    }
+    int stereoFrames()
+    {
+        P::StereoMeasResult r;
+        proc->getStereoMeasurement (r, false);
+        return r.frames;
+    }
+};
+} // namespace
+
+TEST_CASE ("Linear: a new noise level restarts the EQ average")
+{
+    constexpr double kNew = -30.0;
+    LevelRig rig (1);
+    rig.play (60, pns::kNoiseLevelDefaultDb, 0.1f);
+    REQUIRE (rig.mono().first > 0);
+    CHECK (rig.mono().second == doctest::Approx (-20.0).epsilon (0.01));
+
+    rig.proc->setNoiseLevelDb (kNew);
+    CHECK (rig.mono().first == 0);
+
+    // Pre hasn't taken the new level yet: those blocks are not averaged.
+    rig.play (20, pns::kNoiseLevelDefaultDb, 0.1f);
+    CHECK (rig.mono().first == 0);
+
+    // At the new level, the first frames read the new gain alone: the
+    // aligned Pre's last kDelay samples at the old level are skipped.
+    rig.play (10, kNew, 0.5f);
+    const auto [frames, magDb] = rig.mono();
+    INFO ("frames " << frames << ", mag at 1 kHz " << magDb << " dB");
+    CHECK (frames > 0);
+    CHECK (magDb == doctest::Approx (-6.02).epsilon (0.02));
+
+    // The same level again is no change.
+    rig.proc->setNoiseLevelDb (kNew);
+    CHECK (rig.mono().first == frames);
+}
+
+TEST_CASE ("Linear: a new noise level restarts the two-curve EQ average too")
+{
+    LevelRig rig (2);
+    rig.play (60, pns::kNoiseLevelDefaultDb, 0.1f);
+    REQUIRE (rig.stereoFrames() > 0);
+    rig.proc->setNoiseLevelDb (-24.0);
+    CHECK (rig.stereoFrames() == 0);
+    rig.play (20, pns::kNoiseLevelDefaultDb, 0.1f);
+    CHECK (rig.stereoFrames() == 0);
+    rig.play (10, -24.0, 0.5f);
+    CHECK (rig.stereoFrames() > 0);
+}
+
+TEST_CASE ("Linear: a level outside -48..0 dBFS is clamped as Pre clamps it")
+{
+    LevelRig rig (1);
+    rig.play (60, pns::kNoiseLevelDefaultDb, 0.5f);
+    REQUIRE (rig.mono().first > 0);
+    rig.proc->setNoiseLevelDb (-100.0);
+    rig.play (20, -48.0, 0.5f);   // what Pre plays for -100
+    CHECK (rig.mono().first > 0);
 }
