@@ -333,6 +333,7 @@ public:
 
     // Test seams for the offline render harness.
     void selectTabForTest     (int index) { switchTab (index); }
+    void tickForTest()                    { timerCallback(); }   // one 60 Hz tick, no message loop
     void freezeLinearForTest()            { m_linearView.freezeForTest(); }
     void armMeasureForTest()              { m_linearView.setMeasureForTest (true); writeCmdBlock(); repaint(); }
     void setLinearCurvesForTest (int c)   { m_linearView.setCurvesForTest (c); }
