@@ -165,7 +165,9 @@ for entry in "${PLUGINS[@]}"; do
   vst3="$STAGE/signed/vst3/$product.vst3"
   au="$STAGE/signed/au/$product.component"
   if [ -n "${SIGN_PLUGIN:-}" ]; then
-    xattr -cr "$vst3" "$au"   # no extended attributes to land as ._ files inside a sealed bundle
+    # No extended attributes to land as ._ files inside a sealed bundle. One
+    # that won't clear isn't fatal: codesign --verify below still decides.
+    xattr -cr "$vst3" "$au" || echo "warning: could not clear every extended attribute on $product" >&2
     sign_bundle "$vst3"
     sign_bundle "$au"
     echo "$product: signed as $SIGN_PLUGIN"

@@ -17,8 +17,9 @@ name: macOS release
 # Application certificate (hardened runtime, timestamp), the .pkg with the
 # Developer ID Installer one, and the .pkg is notarized and stapled. Without
 # them the artifacts are unsigned, with a warning. Keep the secrets in the
-# "macos-release" environment, restricted to main and v* tags (Settings >
-# Environments), not as repository secrets. Set the variable
+# "macos-release" environment (Settings > Environments), with deployment rules
+# for the branch main and the TAG pattern v*; delete any repository-level
+# MACOS_* copies, which every branch's workflow could read. Set the variable
 # MACOS_REQUIRE_SIGNING to 1 once they are in, and a run without them fails.
 #
 # Runs on a version tag (v1.4.0), or by hand:
@@ -42,10 +43,11 @@ on:
 jobs:
   release:
     runs-on: macos-15        # Apple Silicon
-    # The signing secrets belong in this environment, restricted to main and
-    # v* tags: a dispatch from any other branch runs that branch's copy of
-    # this file, which must not be able to read them.
-    environment: macos-release
+    # The signing secrets belong in this environment, restricted to the main
+    # branch and v* tags: a dispatch from any other branch runs that branch's
+    # copy of this file, which must not be able to read them. Other refs run
+    # without it (unsigned), so the environment's rules can't refuse them.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'macos-release' || '' }}
     timeout-minutes: 90      # a hung build would otherwise bill macOS minutes for 6 h
     env:
       JUCE_REF: "8.0.12"            # same JUCE as the test suites and the Windows release
