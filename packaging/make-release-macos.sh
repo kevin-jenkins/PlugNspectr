@@ -11,12 +11,15 @@
 # Refuses to package if any bundle:
 #   - reports a version other than the one being released,
 #   - is not universal (arm64 + x86_64),
+#   - needs a newer macOS than the build's deployment target (CMake's
+#     CMAKE_OSX_DEPLOYMENT_TARGET, which INSTALL.txt also states),
 #   - has a VST3 class ID other than the released one,
 #   - has AU codes (type, manufacturer, subtype) other than the pinned ones.
 #
 # Produces in out-dir (default: the current folder):
 #   PlugNspectr-<Version>-macOS.zip  VST3/ and AU/ folders, plus INSTALL.txt
-#   PlugNspectr-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components}
+#   PlugNspectr-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components},
+#                                    for all users (system domain only)
 #
 # Unsigned for now; signing and notarization come later.
 set -euo pipefail
@@ -33,8 +36,8 @@ PKG_ID="com.biltroyaudio.plugnspectr"
 die() { echo "error: $*" >&2; exit 1; }
 
 # One line per plugin: CMake target, product name, VST3 class ID, AU subtype.
-# The class IDs are the released ones (the same as make-release.ps1 and
-# macos.yml check); a different one makes hosts treat the plugin as new and
+# The class IDs are the released ones (the same as make-release.ps1
+# checks); a different one makes hosts treat the plugin as new and
 # saved projects lose their instances. The AU codes are what Logic keys saved
 # instances on: type aufx (effect), manufacturer Bilt, subtype the plugin code.
 PLUGINS=(
@@ -46,6 +49,18 @@ AU_TYPE="aufx"
 AU_MANUFACTURER="Bilt"
 
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || true; }
+
+# The oldest macOS the build supports, from the CMake cache.
+MIN_MACOS="$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[A-Z]*=//p' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null || true)"
+[ -n "$MIN_MACOS" ] || die "no CMAKE_OSX_DEPLOYMENT_TARGET in $BUILD_DIR/CMakeCache.txt - configure with the top-level CMakeLists.txt"
+
+# Every slice must load on MIN_MACOS: without a deployment target the
+# compiler uses the SDK's version, and older Macs refuse the binary.
+check_min_os() {
+  local bin="$1" minos
+  minos="$(vtool -show-build "$bin" | awk '$1 == "minos" { print $2 }' | sort -u)"
+  [ "$minos" = "$MIN_MACOS" ] || die "$bin needs macOS '$minos', not $MIN_MACOS"
+}
 
 check_universal() {
   local bin="$1" archs
@@ -65,6 +80,7 @@ check_vst3() {
   [ -d "$bundle" ] || die "missing $bundle - build Release first"
   check_version "$bundle"
   check_universal "$bundle/Contents/MacOS/$product"
+  check_min_os "$bundle/Contents/MacOS/$product"
   info="$bundle/Contents/Resources/moduleinfo.json"
   [ -f "$info" ] || die "$bundle has no moduleinfo.json"
   grep -q "\"Version\": *\"$VERSION\"" "$info" || die "$info does not report Version $VERSION"
@@ -77,6 +93,7 @@ check_au() {
   [ -d "$bundle" ] || die "missing $bundle - build Release first"
   check_version "$bundle"
   check_universal "$bundle/Contents/MacOS/$product"
+  check_min_os "$bundle/Contents/MacOS/$product"
   p="$bundle/Contents/Info.plist"
   [ "$(plist "$p" AudioComponents:0:type)" = "$AU_TYPE" ] || die "$product AU type is not $AU_TYPE"
   [ "$(plist "$p" AudioComponents:0:manufacturer)" = "$AU_MANUFACTURER" ] || die "$product AU manufacturer is not $AU_MANUFACTURER"
@@ -87,20 +104,23 @@ check_au() {
 # must match the Windows template's word for word, so the two can't drift.
 render_install() {
   local mac="$REPO_ROOT/packaging/INSTALL-macOS.txt" win="$REPO_ROOT/packaging/INSTALL.txt"
+  local licence_win licence_mac
   [ -f "$mac" ] || die "missing template $mac"
-  if ! diff -q <(sed -n '/^Licensed under/,$p' "$win" | tr -d '\r') \
-               <(sed -n '/^Licensed under/,$p' "$mac" | tr -d '\r') >/dev/null; then
-    die "the licence text in INSTALL-macOS.txt differs from INSTALL.txt"
-  fi
-  sed "s/{VERSION}/$VERSION/g" "$mac" > "$1"
+  [ -f "$win" ] || die "missing template $win"
+  licence_win="$(sed -n '/^Licensed under/,$p' "$win" | tr -d '\r')"
+  licence_mac="$(sed -n '/^Licensed under/,$p' "$mac" | tr -d '\r')"
+  [ -n "$licence_win" ] || die "no licence paragraph in INSTALL.txt"
+  [ "$licence_win" = "$licence_mac" ] || die "the licence text in INSTALL-macOS.txt differs from INSTALL.txt"
+  sed -e "s/{VERSION}/$VERSION/g" -e "s/{MIN_MACOS}/$MIN_MACOS/g" "$mac" > "$1"
 }
 
 # ---- Check and stage -------------------------------------------------------
+# Each pkg root holds only the bundles, installed into an existing system
+# folder, so the payload never claims or re-permissions /Library itself.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 ZIP_ROOT="$STAGE/zip/$NAME"
-PKG_ROOT="$STAGE/pkg/Library/Audio/Plug-Ins"
-mkdir -p "$ZIP_ROOT/VST3" "$ZIP_ROOT/AU" "$PKG_ROOT/VST3" "$PKG_ROOT/Components" "$OUT_DIR"
+mkdir -p "$ZIP_ROOT/VST3" "$ZIP_ROOT/AU" "$STAGE/root/vst3" "$STAGE/root/au" "$STAGE/pkgs" "$OUT_DIR"
 
 for entry in "${PLUGINS[@]}"; do
   IFS='|' read -r target product cid subtype <<< "$entry"
@@ -108,11 +128,11 @@ for entry in "${PLUGINS[@]}"; do
   au="$BUILD_DIR/${target}_artefacts/Release/AU/$product.component"
   check_vst3 "$product" "$cid" "$vst3"
   check_au   "$product" "$subtype" "$au"
-  echo "$product: version $VERSION, universal, VST3 $cid, AU $AU_TYPE/$subtype/$AU_MANUFACTURER"
+  echo "$product: version $VERSION, universal, macOS $MIN_MACOS+, VST3 $cid, AU $AU_TYPE/$subtype/$AU_MANUFACTURER"
   ditto "$vst3" "$ZIP_ROOT/VST3/$product.vst3"
   ditto "$au"   "$ZIP_ROOT/AU/$product.component"
-  ditto "$vst3" "$PKG_ROOT/VST3/$product.vst3"
-  ditto "$au"   "$PKG_ROOT/Components/$product.component"
+  ditto "$vst3" "$STAGE/root/vst3/$product.vst3"
+  ditto "$au"   "$STAGE/root/au/$product.component"
 done
 render_install "$ZIP_ROOT/INSTALL.txt"
 
@@ -122,24 +142,38 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$ZIP_ROOT" "$ZIP"   # keeps bundle symlinks and metadata
 
 # ---- Installer -------------------------------------------------------------
-# pkgbuild marks bundles relocatable by default: the installer would then put
-# an update wherever it finds an older copy with the same bundle ID (a user's
-# ~/Library copy, say) instead of the system folders. Turn that off.
-COMPONENTS="$STAGE/components.plist"
-pkgbuild --analyze --root "$STAGE/pkg" "$COMPONENTS" >/dev/null
-i=0
-while /usr/libexec/PlistBuddy -c "Print :$i" "$COMPONENTS" >/dev/null 2>&1; do
-  # Not every entry carries the key, so replace it rather than set it.
-  /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" "$COMPONENTS" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" "$COMPONENTS"
-  i=$((i + 1))
-done
-[ "$i" -gt 0 ] || die "pkgbuild found no bundles to install"
+# One component package per folder. pkgbuild marks bundles relocatable by
+# default: the installer would then put an update wherever it finds an older
+# copy with the same bundle ID (a user's ~/Library copy, say) instead of the
+# system folder. Turn that off.
+component_pkg() {
+  local root="$1" id="$2" location="$3" plist="$STAGE/$2.plist" i=0
+  chmod 755 "$root"
+  pkgbuild --analyze --root "$root" "$plist" >/dev/null
+  while /usr/libexec/PlistBuddy -c "Print :$i" "$plist" >/dev/null 2>&1; do
+    # Not every entry carries the key, so replace it rather than set it.
+    /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" "$plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" "$plist"
+    i=$((i + 1))
+  done
+  [ "$i" -eq "${#PLUGINS[@]}" ] || die "pkgbuild found $i bundles in $root, expected ${#PLUGINS[@]}"
+  pkgbuild --root "$root" --component-plist "$plist" --identifier "$id" --version "$VERSION" \
+           --ownership recommended --install-location "$location" "$STAGE/pkgs/$id.pkg" >/dev/null
+}
+component_pkg "$STAGE/root/vst3" "$PKG_ID.vst3" /Library/Audio/Plug-Ins/VST3
+component_pkg "$STAGE/root/au"   "$PKG_ID.au"   /Library/Audio/Plug-Ins/Components
+
+# The product: both components, for the whole Mac only. Plug-in folders in a
+# user's home would leave the system ones stale (and hosts scan both).
+DIST="$STAGE/distribution.xml"
+productbuild --synthesize --package "$STAGE/pkgs/$PKG_ID.vst3.pkg" --package "$STAGE/pkgs/$PKG_ID.au.pkg" "$DIST"
+sed -i '' 's|<installer-gui-script minSpecVersion="[0-9]*">|&\
+    <title>PlugNspectr '"$VERSION"'</title>\
+    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>|' "$DIST"
+grep -q 'enable_currentUserHome="false"' "$DIST" || die "could not restrict the installer to the system domain"
 PKG="$OUT_DIR/$NAME.pkg"
 rm -f "$PKG"
-pkgbuild --root "$STAGE/pkg" --component-plist "$COMPONENTS" \
-         --identifier "$PKG_ID" --version "$VERSION" \
-         --install-location / "$PKG" >/dev/null
+productbuild --distribution "$DIST" --package-path "$STAGE/pkgs" --identifier "$PKG_ID" --version "$VERSION" "$PKG" >/dev/null
 
 echo "Created $ZIP ($(du -h "$ZIP" | cut -f1))"
 echo "Created $PKG ($(du -h "$PKG" | cut -f1))"

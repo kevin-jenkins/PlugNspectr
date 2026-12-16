@@ -15,9 +15,15 @@ name: macOS release
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "macOS release" --ref <branch> [-f version=1.4.0]
 # Never on push or PR: macOS minutes cost about ten times Windows ones.
+#
+# Release tags can't be moved or deleted, so bump the version in
+# CMakeLists.txt and merge that BEFORE tagging; a tag that doesn't match it
+# fails in the first step. Pre-release tags (v1.4.0-rc1) don't run this: the
+# bundles' version can't carry a suffix. Push one tag at a time (GitHub
+# starts nothing for a push of more than three tags).
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
   workflow_dispatch:
     inputs:
       version:
@@ -35,6 +41,21 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Release version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          project="$(sed -n 's/^project(PlugNspectr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then v="$INPUT_VERSION"
+          else v="$project"
+          fi
+          [ -n "$v" ] || { echo "::error::no release version"; exit 1; }
+          # Fail before the build, not after it: the bundles carry the CMake version.
+          [ "$v" = "$project" ] || { echo "::error::releasing $v, but CMakeLists.txt says $project - bump it first"; exit 1; }
+          echo "Packaging version $v"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
       - name: Cache JUCE
         id: juce-cache
         uses: actions/cache@v4
@@ -50,18 +71,6 @@ jobs:
           ref: ${{ env.JUCE_REF }}
           path: JUCE
 
-      - name: Release version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"
-          elif [ -n "$INPUT_VERSION" ]; then v="$INPUT_VERSION"
-          else v="$(sed -n 's/^project(PlugNspectr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
-          fi
-          [ -n "$v" ] || { echo "::error::no release version"; exit 1; }
-          echo "Packaging version $v"
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-
       - name: Configure (universal arm64 + x86_64, Release)
         run: cmake -B build -DJUCE_DIR="$PWD/JUCE" -DCMAKE_BUILD_TYPE=Release
 
@@ -73,12 +82,26 @@ jobs:
 
       - name: Install the .pkg
         run: |
+          # The plug-in folders' owner and mode must survive the install.
+          modes() { for d in /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components; do
+                      [ -d "$d" ] && stat -f "%N %Su:%Sg %Lp" "$d"; done; true; }
+          before="$(modes)"
           sudo installer -pkg "dist/PlugNspectr-$VERSION-macOS.pkg" -target /
           for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
             for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
               [ -d "$b" ] || { echo "::error::the .pkg did not install $b"; exit 1; }
               echo "installed: $b"
             done
+          done
+          after="$(modes)"
+          echo "$after"
+          while read -r line; do
+            [ -z "$line" ] || grep -qxF "$line" <<< "$after" || { echo "::error::the install changed $line"; exit 1; }
+          done <<< "$before"
+          # The receipts own the bundles only, never /Library or its folders.
+          for id in com.biltroyaudio.plugnspectr.vst3 com.biltroyaudio.plugnspectr.au; do
+            pkgutil --files "$id" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr |
+              grep -vxE '\.|.*\.(vst3|component)' && { echo "::error::$id owns more than its bundles"; exit 1; } || true
           done
 
       - name: Validate AUs with auval
@@ -89,6 +112,15 @@ jobs:
             echo "== auval aufx $sub Bilt =="
             auval -v aufx "$sub" Bilt
           done
+          # The Intel slice too, under Rosetta, where the image has it.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            for sub in BNSP BNSQ BScp; do
+              echo "== auval (x86_64) aufx $sub Bilt =="
+              arch -x86_64 auval -v aufx "$sub" Bilt
+            done
+          else
+            echo "::warning::Rosetta is not installed on this runner: the x86_64 slices were not validated"
+          fi
 
       - name: Install pluginval
         run: |
@@ -114,3 +146,4 @@ jobs:
             dist/*.zip
             dist/*.pkg
           if-no-files-found: error
+          retention-days: 90   # attach them to the GitHub release before then
