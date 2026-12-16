@@ -77,7 +77,7 @@ security list-keychains -d user -s "$keychain" $existing
 identity() {   # $1: the certificate kind, e.g. "Developer ID Application"
     local found
     found=$(security find-identity -v "$keychain" | sed -nE "s/^ *[0-9]+\) [0-9A-F]{40} \"($1: .*)\"$/\1/p" | sort -u)
-    [ -n "$found" ] || die "no valid \"$1\" identity in the imported certificates"
+    [ -n "$found" ] || die "no valid \"$1\" identity in the imported certificates (a .p12 without that certificate, or Apple's Developer ID G2 intermediate missing: see any warning above)"
     [ "$(printf '%s\n' "$found" | wc -l | tr -d ' ')" = "1" ] || die "more than one \"$1\" identity: $found"
     printf '%s' "$found"
 }

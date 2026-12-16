@@ -16,9 +16,10 @@ name: macOS release
 # import_signing.sh lists them), every bundle is signed with the Developer ID
 # Application certificate (hardened runtime, timestamp), the .pkg with the
 # Developer ID Installer one, and the .pkg is notarized and stapled. Without
-# them the artifacts are unsigned, with a warning. Set the repository
-# variable MACOS_REQUIRE_SIGNING to 1 once the secrets are in, and a run
-# without them fails instead.
+# them the artifacts are unsigned, with a warning. Keep the secrets in the
+# "macos-release" environment, restricted to main and v* tags (Settings >
+# Environments), not as repository secrets. Set the variable
+# MACOS_REQUIRE_SIGNING to 1 once they are in, and a run without them fails.
 #
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "macOS release" --ref <branch> [-f version=1.4.0]
@@ -41,6 +42,10 @@ on:
 jobs:
   release:
     runs-on: macos-15        # Apple Silicon
+    # The signing secrets belong in this environment, restricted to main and
+    # v* tags: a dispatch from any other branch runs that branch's copy of
+    # this file, which must not be able to read them.
+    environment: macos-release
     timeout-minutes: 90      # a hung build would otherwise bill macOS minutes for 6 h
     env:
       JUCE_REF: "8.0.12"            # same JUCE as the test suites and the Windows release
@@ -86,6 +91,9 @@ jobs:
         run: cmake --build build --config Release --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Apple signing - import the certificates and the notary key
+        # Only main and release tags sign. The environment's rules are what
+        # keep the secrets from other branches; this keeps their builds unsigned.
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           MACOS_CERT_APP_P12: ${{ secrets.MACOS_CERT_APP_P12 }}
           MACOS_CERT_INSTALLER_P12: ${{ secrets.MACOS_CERT_INSTALLER_P12 }}

@@ -165,6 +165,7 @@ for entry in "${PLUGINS[@]}"; do
   vst3="$STAGE/signed/vst3/$product.vst3"
   au="$STAGE/signed/au/$product.component"
   if [ -n "${SIGN_PLUGIN:-}" ]; then
+    xattr -cr "$vst3" "$au"   # no extended attributes to land as ._ files inside a sealed bundle
     sign_bundle "$vst3"
     sign_bundle "$au"
     echo "$product: signed as $SIGN_PLUGIN"
@@ -179,7 +180,10 @@ render_install "$ZIP_ROOT/INSTALL.txt"
 # ---- Zip -------------------------------------------------------------------
 ZIP="$OUT_DIR/$NAME.zip"
 rm -f "$ZIP"
-ditto -c -k --keepParent "$ZIP_ROOT" "$ZIP"   # keeps bundle symlinks and metadata
+# Keeps bundle symlinks; --sequesterRsrc puts any extended attributes in
+# __MACOSX/ instead of ._ files beside the bundle's own, which other unzip
+# tools would leave inside Contents/ and break the signature's seal.
+ditto -c -k --sequesterRsrc --keepParent "$ZIP_ROOT" "$ZIP"
 
 # ---- Installer -------------------------------------------------------------
 # One component package per folder. pkgbuild marks bundles relocatable by

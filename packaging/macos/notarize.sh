@@ -25,8 +25,8 @@ if [ -z "${NOTARY_KEY:-}" ]; then
 fi
 [ -f "$NOTARY_KEY" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ] \
     || die "NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER must all be set"
-pkgutil --check-signature "$PKG" | grep -q "Developer ID Installer" \
-    || die "$PKG is not signed with a Developer ID Installer certificate"
+sig=$(pkgutil --check-signature "$PKG" 2>&1) || die "pkgutil --check-signature failed on $PKG: $sig"
+case "$sig" in *"Developer ID Installer"*) ;; *) die "$PKG is not signed with a Developer ID Installer certificate";; esac
 
 auth=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
 out=$(mktemp)
@@ -52,5 +52,10 @@ for try in 1 2 3 4 5; do
 done
 xcrun stapler validate "$PKG"
 # What a user's Mac decides when they open the download.
-spctl --assess --type install -vv "$PKG"
+# Gatekeeper must actually assess it ("security disabled" on a runner proves nothing)
+# and see Apple's notarization.
+assess=$(spctl --assess --type install -vv "$PKG" 2>&1) || die "Gatekeeper rejects $PKG: $assess"
+echo "$assess"
+case "$assess" in *"override=security disabled"*) die "Gatekeeper is off on this Mac: $PKG was not assessed";; esac
+case "$assess" in *"Notarized Developer ID"*) ;; *) die "Gatekeeper does not see $PKG as notarized: $assess";; esac
 echo "notarize: $PKG is notarized and stapled"
