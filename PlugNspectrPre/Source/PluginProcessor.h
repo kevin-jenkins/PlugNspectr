@@ -80,7 +80,8 @@ public:
     uint32_t publishedSweepLengthForTest() const { return publishedSweepLength(); }
     // And the noise level (pns::kNoNoiseDb while no noise plays).
     double publishedNoiseLevelForTest() const { return m_noiseLevelPlaying; }
-    uint32_t publishedRampCycleForTest() const { return m_rampCycle; }
+    uint32_t publishedRampCycleForTest() const { return m_stimCycle; }
+    uint32_t publishedStepCycleForTest() const { return m_stimCycle; }
     uint32_t publishedRampRiseForTest()  const { return m_rampRise; }
 
 private:
@@ -115,7 +116,7 @@ private:
 
     // Level ramp (Compression, PnsLevelRamp.h)
     pns::LevelRamp m_ramp;
-    uint32_t       m_rampCycle = 0, m_rampRise = 0;   // published with the block: 0 when not playing
+    uint32_t       m_stimCycle = 0, m_rampRise = 0;   // ramp's or step's cycle, published with the block: 0 when not playing
     // Level step (Attack/Release, PnsLevelStep.h)
     pns::LevelStep m_step;
 

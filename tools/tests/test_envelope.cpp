@@ -4,6 +4,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <cmath>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -68,4 +69,176 @@ TEST_CASE ("Envelope: attack 10 ms / release 100 ms GR-vs-time")
     CHECK (at (600) < 2.8f);
     // Attack must be faster than release: more GR at +10 ms than at +100 ms into release.
     CHECK (at (10) > at (600));
+}
+
+// The step is editable (kevin-jenkins/biltroy-bench-backlog#70): levels,
+// lengths and tone, two levels or three. Post times each level change.
+namespace
+{
+// A compressor (T=-20, 2:1) whose gain reduction moves in dB, one pole each
+// way: `attack` to 90% of a rise, `release` to 10% of a fall (seconds).
+struct TestComp
+{
+    double atk, rel, gr = 0.0;
+    TestComp (double attack, double release)
+        : atk (1.0 - std::exp (-std::log (10.0) / (attack  * pnst::kSR))),
+          rel (1.0 - std::exp (-std::log (10.0) / (release * pnst::kSR))) {}
+    float operator() (double levelDb, float s)
+    {
+        const double target = levelDb > -20.0 ? (levelDb + 20.0) * 0.5 : 0.0;
+        gr += (target - gr) * (target > gr ? atk : rel);
+        return (float) (s * std::pow (10.0, -gr / 20.0));
+    }
+};
+
+// `cycles` cycles of the step `c` asks for, through `comp`, into Post
+// (which is told the step with postCommand, as the editor will).
+void playStep (P& proc, const pns::PNS_CmdBlock& c, TestComp& comp, int cycles)
+{
+    proc.postCommand (c);
+    const auto shape = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, pnst::kSR);
+    const double end0 = shape.seconds[0] * pnst::kSR, end1 = end0 + shape.seconds[1] * pnst::kSR;
+    const uint32_t period = (uint32_t) std::ceil (end1 + shape.seconds[2] * pnst::kSR);
+    const double PI = 3.14159265358979323846;
+    double amp[3];
+    for (int i = 0; i < 3; ++i) amp[i] = std::pow (10.0, shape.levelDb[i] / 20.0) * std::sqrt (2.0);   // levels as RMS, as the first test
+    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    double phase = 0.0;
+    uint32_t pos = 0;
+    for (int64_t i = 0; i < (int64_t) period * cycles; i += pnst::kBlk)
+    {
+        const uint32_t start = pos;
+        for (int k = 0; k < pnst::kBlk; ++k)
+        {
+            const int seg = pos < end0 ? 0 : pos < end1 ? 1 : 2;
+            phase += 2.0 * PI * shape.toneHz / pnst::kSR;
+            if (phase > 2.0 * PI) phase -= 2.0 * PI;
+            const float s = (float) (amp[seg] * std::sin (phase));
+            pre [(size_t) k] = s;
+            post[(size_t) k] = comp (shape.levelDb[seg], s);
+            if (++pos >= period) pos = 0;
+        }
+        proc.injectEnvelopeBlock (pre.data(), post.data(), pnst::kBlk, start, period);
+    }
+}
+} // namespace
+
+TEST_CASE ("Envelope: release up to 5 s is timed within 5%")
+{
+    for (const double release : { 0.05, 0.5, 2.0, 5.0 })
+    {
+        P proc;
+        proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+        pns::PNS_CmdBlock c {};
+        c.dynMeasureMode = pns::StimLevelStep;
+        c.stepSeconds[0] = 1.0;
+        c.stepSeconds[1] = release * 1.4 + 0.3;
+        TestComp comp (0.010, release);
+        playStep (proc, c, comp, 3);
+
+        const auto fit = proc.getEnvelopeFit();
+        INFO ("release " << release << " s: attack " << fit.step[0].ms << " ms, release " << fit.step[1].ms << " ms");
+        REQUIRE (fit.steps == 2);
+        CHECK (fit.step[0].up);
+        CHECK (! fit.step[1].up);
+        CHECK (fit.step[1].ms == doctest::Approx (release * 1000.0).epsilon (0.05));
+        CHECK (std::abs (fit.step[0].ms - 10.0) <= 6.0);
+    }
+}
+
+TEST_CASE ("Envelope: three levels time each change")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 1.0, 1.0, 1.5 };
+    for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
+    TestComp comp (0.010, 0.5);
+    playStep (proc, c, comp, 20);   // the first cycle (from no gain reduction) averaged out
+
+    const auto fit = proc.getEnvelopeFit();
+    INFO (fit.step[0].ms << " / " << fit.step[1].ms << " / " << fit.step[2].ms << " ms");
+    REQUIRE (fit.steps == 3);
+    CHECK (! fit.step[0].up);                                                   // -16 -> -40: all the way back
+    CHECK (fit.step[0].ms == doctest::Approx (500.0).epsilon (0.05));
+    CHECK (fit.step[1].up);                                                     // -40 -> -10
+    CHECK (std::abs (fit.step[1].ms - 10.0) <= 6.0);
+    CHECK (! fit.step[2].up);                                                   // -10 -> -16: part of the way back
+    CHECK (fit.step[2].ms == doctest::Approx (500.0).epsilon (0.05));
+}
+
+// With today's step, the fit gives the Attack/Release tab's own readings
+// (EnvelopeView::summary): attack to 90% of the most, release to 10%.
+TEST_CASE ("Envelope: the default step reads as it always has")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    TestComp comp (0.010, 0.1);
+    playStep (proc, pns::PNS_CmdBlock {}, comp, 20);
+
+    P::EnvResult e;
+    proc.getEnvelope (e);
+    const int half = P::kEnvBins / 2;
+    float peak = 0.0f;
+    for (int b = 0; b < half; ++b) if (e.valid[(size_t) b]) peak = juce::jmax (peak, e.grDb[(size_t) b]);
+    int att = 0;
+    for (int b = 0; b < half; ++b) if (e.valid[(size_t) b] && e.grDb[(size_t) b] >= 0.9f * peak) { att = b; break; }
+    const float startGr = e.valid[(size_t) half] ? e.grDb[(size_t) half] : peak;
+    int rel = -1;
+    for (int b = half; b < P::kEnvBins; ++b) if (e.valid[(size_t) b] && e.grDb[(size_t) b] <= 0.1f * startGr) { rel = b; break; }
+    REQUIRE (rel > 0);
+
+    const auto fit = proc.getEnvelopeFit();
+    REQUIRE (fit.steps == 2);
+    CHECK (fit.step[0].ms == doctest::Approx (att * 4.0));
+    CHECK (fit.step[1].ms == doctest::Approx ((rel - half) * 4.0));
+}
+
+// New step settings empty the curve; blocks Pre still plays with the old
+// ones (its echoed stimulus id) are not averaged.
+TEST_CASE ("Envelope: new step settings restart it, without the old step")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.setTestPreActive (true);
+    proc.setAlignLag (0);
+    auto play = [&] (uint32_t id, int blocks)
+    {
+        juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+        P::PreStimulus stim;
+        stim.mode = pns::StimLevelStep;
+        stim.cycleLength = (uint32_t) pnst::kSR;
+        stim.stimulusId = id;
+        for (int b = 0; b < blocks; ++b)
+        {
+            stim.position = (uint32_t) ((b * pnst::kBlk) % (int) pnst::kSR);
+            for (int k = 0; k < pnst::kBlk; ++k)
+            {
+                const float s = 0.3f * (float) std::sin (0.13 * (b * pnst::kBlk + k));
+                pre.setSample (0, k, s); post.setSample (0, k, s * 0.5f);
+            }
+            proc.injectProgramBlock (pre, post, stim);
+        }
+    };
+    auto validBins = [&]
+    {
+        P::EnvelopeCurve c;   // large, but a test
+        proc.getEnvelopeCurve (c);
+        int n = 0;
+        for (int b = 0; b < c.bins; ++b) n += c.valid[(size_t) b] ? 1 : 0;
+        return n;
+    };
+    play (0, 10);
+    REQUIRE (validBins() > 0);
+
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    c.stepLevelDb[1] = -30.0;
+    proc.postCommand (c);
+    CHECK (validBins() == 0);
+    play (0, 10);                    // Pre hasn't taken it yet
+    CHECK (validBins() == 0);
+    play (1, 10);                    // now it has
+    CHECK (validBins() > 0);
 }

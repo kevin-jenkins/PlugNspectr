@@ -14,6 +14,7 @@
 #include "PnsNoiseLevel.h"
 #include "PnsTransfer.h"
 #include "PnsEnvelope.h"
+#include "PnsEnvelopeFit.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -363,9 +364,17 @@ public:
         std::array<bool,  kEnvBins> valid {};
         double sampleRate = 0.0;
     };
-    void getEnvelope (EnvResult& out) const;
+    void getEnvelope (EnvResult& out) const;   // the first second, as the view draws it
+    // The whole cycle (4 ms bins, however long the step), and how fast the
+    // plugin reacted to each of the step's level changes (pns::fitEnvelope).
+    // Message thread.
+    using EnvelopeCurve = pns::EnvelopeEngine::Curve;
+    void getEnvelopeCurve (EnvelopeCurve& out) const;
+    pns::EnvelopeFit getEnvelopeFit() const;
     void resetEnvelope ();
-    void injectEnvelopeBlock (const float* pre, const float* post, int n, uint32_t envPosAtStart);
+    // Straight into the engine, at `period` samples a cycle (0: today's 1 s).
+    void injectEnvelopeBlock (const float* pre, const float* post, int n, uint32_t envPosAtStart,
+                              uint32_t period = 0);
 
     //==========================================================================
     // Harmonics: the test tone's spectrum, harmonics and THD+N
@@ -446,6 +455,7 @@ public:
     {
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
         if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
+        if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
         c.stimulusId = m_stimulusId.load();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
@@ -455,6 +465,9 @@ public:
     // averaged. postCommand sets it whenever the ramp is asked for. Message
     // thread.
     void setRamp (const pns::PNS_CmdBlock& c);
+    // The same for the Attack/Release step (the command's step fields): new
+    // settings empty the envelope. Message thread.
+    void setStep (const pns::PNS_CmdBlock& c);
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
     // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
@@ -804,7 +817,7 @@ private:
     // Dynamics transfer-curve engine (PnsTransfer.h).
     pns::TransferEngine                  m_transfer;
     pns::PNS_CmdBlock                    m_rampAsked;                // message thread
-    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp settings
+    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp or step settings
     uint32_t                             m_stimulusSeen = 0;         // audio thread
     bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
@@ -812,6 +825,10 @@ private:
     //==========================================================================
     // Attack/release envelope engine (PnsEnvelope.h).
     pns::EnvelopeEngine                  m_envelope;
+    pns::PNS_CmdBlock                    m_stepAsked;                // message thread
+    uint32_t                             m_stepSeen = 0;             // audio thread
+    bool                                 m_stepPlaying = false;      // audio thread
+    pns::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
 
     //==========================================================================
     pns::HarmonicsEngine                 m_harm;

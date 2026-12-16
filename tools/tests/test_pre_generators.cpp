@@ -590,3 +590,99 @@ TEST_CASE ("Pre: the ramp publishes where it is")
     CHECK (pre.publishedRampCycleForTest() == 0u);
     CHECK (pre.publishedRampRiseForTest()  == 0u);
 }
+
+// The step is editable (kevin-jenkins/biltroy-bench-backlog#70); its
+// default is the step Pre has always played, sample for sample.
+TEST_CASE ("Pre: the default step is today's, sample for sample")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelStep;
+    pre.setTestCommand (cmd);
+
+    // Today's playLevelStep, as it was.
+    const double sr = pnst::kSR, phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
+    const double period = 1.0 * sr, half = period * 0.5;
+    double phase = 0.0, pos = 0.0;
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    int wrong = 0;
+    for (int b = 0; b < 25; ++b)
+    {
+        pump (pre, buf);
+        for (int i = 0; i < pnst::kBlk; ++i)
+        {
+            phase += phaseInc;
+            if (phase > juce::MathConstants<double>::twoPi) phase -= juce::MathConstants<double>::twoPi;
+            const double levelDb = (pos < half) ? -10.0 : -40.0;
+            const float  want = (float) (std::pow (10.0, levelDb / 20.0) * std::sin (phase));
+            pos += 1.0;
+            if (pos >= period) pos = 0.0;
+            wrong += buf.getSample (0, i) != want ? 1 : 0;
+        }
+    }
+    CHECK (wrong == 0);
+    CHECK (pre.publishedStepCycleForTest() == (uint32_t) pnst::kSR);
+}
+
+TEST_CASE ("Pre: a three-level step plays its levels, lengths and tone")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelStep;
+    cmd.stepLevelDb[0] = -50.0; cmd.stepSeconds[0] = 0.3;
+    cmd.stepLevelDb[1] =  -6.0; cmd.stepSeconds[1] = 0.2;
+    cmd.stepLevelDb[2] = -20.0; cmd.stepSeconds[2] = 0.5;
+    cmd.stepToneHz = 500.0;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> all (1, (int) pnst::kSR), buf (1, pnst::kBlk);
+    for (int at = 0; at < (int) pnst::kSR; at += pnst::kBlk)
+    {
+        pump (pre, buf);
+        all.copyFrom (0, at, buf, 0, 0, pnst::kBlk);
+    }
+    const int ms = (int) (pnst::kSR / 1000.0);
+    CHECK (sineLevelDb (all,  50 * ms, 200 * ms) == doctest::Approx (-50.0).epsilon (0.01));
+    CHECK (sineLevelDb (all, 320 * ms, 160 * ms) == doctest::Approx  (-6.0).epsilon (0.01));
+    CHECK (sineLevelDb (all, 550 * ms, 400 * ms) == doctest::Approx (-20.0).epsilon (0.01));
+    int crossings = 0;                                   // 500 Hz: 500 upward zero crossings in the second
+    for (int i = 1; i < all.getNumSamples(); ++i) crossings += (all.getSample (0, i - 1) < 0.0f && all.getSample (0, i) >= 0.0f) ? 1 : 0;
+    CHECK (std::abs (crossings - 500) <= 2);
+    CHECK (pre.publishedStepCycleForTest() == (uint32_t) pnst::kSR);
+}
+
+TEST_CASE ("Pre: the step is kept to what Pre can play")
+{
+    const double lv[3] = { 20.0, -300.0, std::nan ("") }, secs[3] = { 0.001, 99.0, -1.0 };
+    const auto s = pns::StepShape::of (lv, secs, 30000.0, pnst::kSR);
+    CHECK (s.levelDb[0] == 0.0);
+    CHECK (s.levelDb[1] == -100.0);
+    CHECK (s.levelDb[2] == pns::StepShape {}.levelDb[2]);
+    CHECK (s.seconds[0] == 0.05);
+    CHECK (s.seconds[1] == 10.0);
+    CHECK (s.seconds[2] == 0.0);
+    CHECK (s.segments() == 2);
+    CHECK (s.toneHz == 10000.0);
+    const double secs3[3] = { 0.5, 0.5, 0.01 };
+    CHECK (pns::StepShape::of (lv, secs3, 1000.0, pnst::kSR).seconds[2] == 0.05);   // a third level, at least 50 ms
+    const double nan3[3] = { std::nan (""), 0.5, 0.0 };
+    CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).seconds[0] == 0.5);
+    CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).toneHz == 1000.0);
+}
+
+TEST_CASE ("Pre: a new step starts its cycle again")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelStep;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    for (int b = 0; b < 7; ++b) pump (pre, buf);          // 0.7 s: in the low part
+    cmd.stepLevelDb[0] = -20.0;
+    pre.setTestCommand (cmd);
+    pump (pre, buf);
+    CHECK (pre.publishedPositionForTest() == 0u);
+    CHECK (sineLevelDb (buf, 0, pnst::kBlk) == doctest::Approx (-20.0).epsilon (0.01));   // the new first level
+}

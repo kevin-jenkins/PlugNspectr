@@ -710,15 +710,44 @@ void PlugNspectrPostProcessor::getEnvelope (EnvResult& out) const
     m_envelope.read (out.grDb, out.valid);
 }
 
+void PlugNspectrPostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
+{
+    m_envelope.read (out);
+}
+
+pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
+{
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
+    m_envelope.read (*curve);
+    const auto shape = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds,
+                                           m_stepAsked.stepToneHz, sr);
+    return pns::fitEnvelope (*curve, shape, sr);
+}
+
 void PlugNspectrPostProcessor::resetEnvelope()
 {
     m_envelope.reset();
 }
 
-void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
-                                                    int n, uint32_t envPosAtStart)
+// The step Post asks Pre for. New settings get a new stimulus id (which Pre
+// echoes) and empty the bins: Post averages again once Pre plays them.
+void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
 {
-    m_envelope.push (pre, post, n, envPosAtStart, (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate());
+    bool same = c.stepToneHz == m_stepAsked.stepToneHz;
+    for (int i = 0; i < 3; ++i)
+        same = same && c.stepLevelDb[i] == m_stepAsked.stepLevelDb[i] && c.stepSeconds[i] == m_stepAsked.stepSeconds[i];
+    if (same) return;
+    m_stepAsked = c;
+    ++m_stimulusId;
+    resetEnvelope();
+}
+
+void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
+                                                    int n, uint32_t envPosAtStart, uint32_t period)
+{
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true);
 }
 
 //==============================================================================
@@ -1050,15 +1079,28 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos,
                          m_preIn.riseLength, (uint32_t) cycle, asked && real);
     }
-    else if (dynMode == pns::StimLevelStep)
+
+    // The step, as the ramp: only blocks Pre played with the step asked
+    // for, a window after the aligned Pre has caught up with them (on new
+    // settings, and whenever the step starts), and no stale Pre.
+    const bool stepPlays = dynMode == pns::StimLevelStep && m_preIn.cycleLength > 0;
+    if (! stepPlays) m_stepPlaying = false;
+    if (stepPlays)
     {
-        // The aligned Pre is alignLag samples older, so it sits that much
-        // earlier in the 1 s step cycle.
-        const double   sr     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-        const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as EnvelopeEngine::push
-        const uint32_t pos = (m_preIn.dynEnvPos + (uint32_t) in.preOffset) % period;
-        m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN,
-                         (pos + period - (uint32_t) in.alignLag % period) % period, sr);
+        const double   sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        const uint32_t id = m_stimulusId.load();
+        const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
+                                               in.alignLag + pns::EnvelopeEngine::kWin, measN,
+                                               id != m_stepSeen || ! m_stepPlaying);
+        m_stepSeen    = id;
+        m_stepPlaying = true;
+        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        // The aligned Pre is alignLag samples older: that much earlier in the cycle.
+        const int64_t cycle = m_preIn.cycleLength;
+        const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
+        m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
+                         asked && real);
     }
 }
 
