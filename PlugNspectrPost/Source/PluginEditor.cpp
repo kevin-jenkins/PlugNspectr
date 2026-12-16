@@ -279,7 +279,8 @@ void PlugNspectrPostEditor::writeCmdBlock()
     // Noise stimulus only while the Linear tab is showing AND Measure is on.
     c.measureActive     = (m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
     // Dynamics stimulus: level ramp on the Transfer tab, level step on the
-    // Envelope tab, THD sweep on the Distortion tab — only while showing + Measure on.
+    // Envelope tab — only while showing + Measure on. The Distortion tab's
+    // sweep is added below, on the same terms, at the header's tone level.
     // Routing: the two-curve EQ needs independent noise on L and R; everything
     // else follows the analysis channel, so Side measures with an anti-phase
     // signal and L / R with that channel alone.
@@ -293,9 +294,9 @@ void PlugNspectrPostEditor::writeCmdBlock()
                                                 : pns::StimInPhase;
     c.dynMeasureMode    = (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
-                        : (m_activeTab == TabThd      && m_thdView.isMeasureActive())      ? 3u
                                                                                           : 0u;
-    audioProcessor.postCommand (audioProcessor.withSweepCommand (c));
+    audioProcessor.setSweepLevelDb (m_toneLevel);
+    audioProcessor.postCommand (m_activeTab == TabThd ? audioProcessor.withSweepCommand (c) : c);
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so
     // pausing/leaving the tab/stopping transport all hold the curve.
@@ -323,7 +324,6 @@ bool PlugNspectrPostEditor::isStimulusActive() const
     if (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) return true;
     if (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) return true;
     if (m_activeTab == TabThd      && m_thdView     .isMeasureActive()) return true;
-    if (audioProcessor.isSweepMeasuring()) return true;   // no tab of its own yet (#61)
     return false;
 }
 
@@ -341,11 +341,6 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
     changed |= m_transferView.disarm();
     changed |= m_envelopeView.disarm();
     changed |= m_thdView     .disarm();
-    if (audioProcessor.isSweepMeasuring())
-    {
-        audioProcessor.setSweepMeasuring (false);
-        changed = true;
-    }
     if (changed) { writeCmdBlock(); repaint(); }
     return changed;
 }

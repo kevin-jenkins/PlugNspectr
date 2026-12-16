@@ -377,7 +377,7 @@ private:
         auto& ok  = out.harmonicValid[(size_t) (n - 2)];
         dst.assign (out.freqHz.size(), {});
         ok.assign (out.freqHz.size(), 0);
-        const double top = p.f2 * std::pow (2.0, -sweep::kEdgeOctaves);
+        const double top = sweep::harmonicTopHz (p);
         const double bottom = n * p.f1 + sweep::kMinWindowCycles * p.sampleRate / len;
         for (size_t i = 0; i < out.freqHz.size(); ++i)
         {
@@ -390,7 +390,7 @@ private:
     }
 
     double            m_sampleRate = 0.0;
-    std::atomic<int>  m_length { 1 };          // index into sweep::kLengths (default 2 s)
+    std::atomic<int>  m_length { sweep::kDefaultLength };   // index into sweep::kLengths
     sweep::Plan       m_plan;                  // m_lock
     std::atomic<int>  m_cycle { 0 };           // m_plan.cycleSamples, for the audio thread
     std::atomic<bool> m_restart { false };
