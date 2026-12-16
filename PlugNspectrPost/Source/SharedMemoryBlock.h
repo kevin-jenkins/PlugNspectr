@@ -18,6 +18,10 @@
 */
 
 #pragma once
+// A classic guard as well: Biltroy Scope compiles Pre and Post into one
+// binary, and one translation unit includes both (identical) copies.
+#ifndef PNS_SHARED_MEMORY_BLOCK_H
+#define PNS_SHARED_MEMORY_BLOCK_H
 
 #include <atomic>
 #include <cstdint>
@@ -49,7 +53,15 @@ inline constexpr int      kMaxChannels  = 2;
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
 inline constexpr uint32_t kMagic        = 0x504E5335u;   // 'PNS5' — bump if layout changes
-inline constexpr char     kSegmentName[] = "PlugNspectrIPC";   // bare; wrapper adds platform prefix
+// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC5":
+// Scope keeps the name on macOS, so a new layout needs a new name)
+// Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
+// own name, so a Scope pair and a legacy PlugNspectr pair never share one.
+#ifdef PNS_SEGMENT_NAME
+inline constexpr char     kSegmentName[] = PNS_SEGMENT_NAME;
+#else
+inline constexpr char     kSegmentName[] = "PlugNspectrIPC";
+#endif
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
@@ -127,13 +139,13 @@ public:
     SharedRegion& operator= (const SharedRegion&) = delete;
 
     // Create the named segment, or open it if another process already did.
-    bool open (size_t bytes)
+    bool open (size_t bytes, const char* segmentName = kSegmentName)
     {
         if (m_ptr != nullptr) return true;
         m_bytes = bytes;
 
        #if JUCE_WINDOWS
-        const juce::String name = "Local\\" + juce::String (kSegmentName);
+        const juce::String name = "Local\\" + juce::String (segmentName);
         HANDLE h = CreateFileMappingA (INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                        0, (DWORD) bytes, name.toRawUTF8());
         if (h == nullptr) return false;
@@ -144,7 +156,7 @@ public:
         m_ptr = p;
         return true;
        #else
-        m_name = "/" + juce::String (kSegmentName);
+        m_name = "/" + juce::String (segmentName);
         const char* cname = m_name.toRawUTF8();
         int fd = ::shm_open (cname, O_CREAT | O_EXCL | O_RDWR, 0600);
         if (fd >= 0)
@@ -178,7 +190,14 @@ public:
        #else
         ::munmap (m_ptr, m_bytes);
         if (m_fd >= 0) ::close (m_fd);
+       #ifndef PNS_SHM_KEEP_NAME
         if (m_created) ::shm_unlink (m_name.toRawUTF8());   // only the creator unlinks
+       #endif
+        // Biltroy Scope keeps the name: each Scope opens it twice over (its
+        // Pre and its Post side) and instances come and go in any order, so
+        // the creator going away would leave the others on an unlinked
+        // segment a new instance can't find. Contents are only ever a
+        // handful of KB and hold nothing that outlives its heartbeat.
         m_fd = -1;
        #endif
         m_ptr = nullptr;
@@ -381,3 +400,5 @@ private:
 };
 
 } // namespace pns
+
+#endif // PNS_SHARED_MEMORY_BLOCK_H

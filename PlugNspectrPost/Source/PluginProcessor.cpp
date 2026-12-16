@@ -1843,7 +1843,9 @@ juce::AudioProcessorEditor* PlugNspectrPostProcessor::createEditor()
 #endif
 }
 
+#ifndef PNS_NO_PLUGIN_ENTRY   // Biltroy Scope wraps this processor and has its own entry point
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PlugNspectrPostProcessor();
 }
+#endif

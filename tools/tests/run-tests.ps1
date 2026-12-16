@@ -23,11 +23,11 @@ if ($JuceDir) {
 $log = & $cmake @cfgArgs 2>&1
 if ($LASTEXITCODE -ne 0) { $log | Write-Host; Write-Host "CMake configure failed" -ForegroundColor Red; exit 1 }
 
-$log = & $cmake --build $bld --config Release --parallel --target PnsTests PnsTestsPre PnsTestsUi 2>&1
+$log = & $cmake --build $bld --config Release --parallel --target PnsTests PnsTestsPre PnsTestsUi PnsTestsScope PnsTestsScopeUi 2>&1
 if ($LASTEXITCODE -ne 0) { $log | Write-Host; Write-Host "Build failed" -ForegroundColor Red; exit 1 }
 
 $fail = 0
-foreach ($t in @("PnsTests", "PnsTestsPre", "PnsTestsUi")) {
+foreach ($t in @("PnsTests", "PnsTestsPre", "PnsTestsUi", "PnsTestsScope", "PnsTestsScopeUi")) {
     Write-Host "`n=== $t ===" -ForegroundColor Cyan
     $exe = Get-ChildItem $bld -Recurse -Filter "$t.exe" | Select-Object -First 1
     if (-not $exe) { Write-Host "$t.exe not found" -ForegroundColor Red; $fail = 1; continue }
