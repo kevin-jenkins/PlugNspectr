@@ -59,9 +59,10 @@ inline pns::plot::PlotStyle plotStyle()
     s.markText      = colour (tk::colour::text::secondary);
 
     // The LISTEN tabs' extras, from the tokens there are: no colour of their own.
-    s.preAverage  = colour (pal.reference);              // a steady line, lighter than Pre
-    s.postAverage = colour (pal.post);
-    s.gainChange  = colour (pal.post);                   // what the plugin did is Post's colour
+    s.preAverage  = colour (pal.preAverage);             // steady lines, paler than the live curves
+    s.postAverage = colour (pal.postAverage);
+    s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
+    s.gainChange  = colour (pal.postAverage);            // a cut: paler than Post, which marks a boost
     s.ceiling     = colour (pal.reference);              // the mockup's dashed ceiling
     s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
     s.panel       = colour (tk::colour::surface::tooltip);

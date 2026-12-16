@@ -50,6 +50,7 @@ PlotStyle PlotStyle::classic()
 
     s.preAverage  = PnsTheme::kColorPreAvg;
     s.postAverage = PnsTheme::kColorPostAvg;
+    s.averageAlpha = 0.75f;
     s.gainChange  = PnsTheme::kColorGainRed;
     s.ceiling     = PnsTheme::kClipLine;
     s.warn        = PnsTheme::kWarn;

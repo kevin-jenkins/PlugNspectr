@@ -559,7 +559,7 @@ void SpectrumView::paint (juce::Graphics& g)
             avgPath.startNewSubPath (pts.front());
             for (size_t i = 1; i < pts.size(); ++i)
                 avgPath.lineTo (pts[i]);
-            g.setColour (colour.withAlpha (0.75f));
+            g.setColour (colour.withAlpha (m_style.averageAlpha));
             g.strokePath (avgPath, juce::PathStrokeType (1.5f));
         };
 
@@ -609,7 +609,11 @@ void SpectrumView::paint (juce::Graphics& g)
             // Boost markers get a "↑" indicator and a slightly wider pill
             if (mk.isBoost)
                 lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
-            const float markerPillW = mk.isBoost ? 63.0f : 52.0f;
+            // 1.x's fixed widths, wider only when the style's font needs it.
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (pillFont, lbl, 0.0f, 0.0f);
+            const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f,
+                                                  std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 8.0f);
             layout.push_back ({ x, dotY, mk.alpha, markerPillW, lbl });
         }
 

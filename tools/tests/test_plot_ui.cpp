@@ -288,6 +288,7 @@ TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
     // The LISTEN tabs' extras (#101)
     CHECK (s.preAverage  == PnsTheme::kColorPreAvg);
     CHECK (s.postAverage == PnsTheme::kColorPostAvg);
+    CHECK (s.averageAlpha == doctest::Approx (0.75f));
     CHECK (s.gainChange  == PnsTheme::kColorGainRed);
     CHECK (s.ceiling     == PnsTheme::kClipLine);
     CHECK (s.warn        == PnsTheme::kWarn);

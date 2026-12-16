@@ -45,6 +45,7 @@ struct PlotStyle
     // gain-change trace and cut pills, the ceiling (clip) line, a result worth
     // acting on, and the floating panels (legend, readouts) over a plot.
     juce::Colour preAverage, postAverage, gainChange, ceiling, warn;
+    float        averageAlpha = 1.0f;   // the averages' opacity over the well
     juce::Colour panel, panelBorder;
     float        panelRadius = 6.0f;
 

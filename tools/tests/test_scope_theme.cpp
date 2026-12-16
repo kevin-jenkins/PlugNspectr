@@ -61,7 +61,7 @@ TEST_CASE ("Theme: selection is a grey lift, and no data colour is the warning a
     }
     // No data colour is the warning amber or the brand orange.
     const auto& d = tk::palette::standard;
-    for (auto c : { d.pre, d.post, d.reference })
+    for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage })
     {
         CHECK (c != tk::colour::accent::warning);
         CHECK (c != tk::colour::accent::brand);
@@ -76,6 +76,12 @@ TEST_CASE ("Theme: the data palette is Pre grey, Post cyan with a 10 % fill, ref
     CHECK (d.reference == 0xFFB7BEC6u);
     CHECK ((d.postFill & 0x00FFFFFFu) == (d.post & 0x00FFFFFFu));
     CHECK ((d.postFill >> 24) == 0x1Au);   // 10 % of 255
+    // Tone's long-term averages: paler than the live curves, so they never read as them (#101).
+    CHECK (d.preAverage  == 0xFFC9CED6u);
+    CHECK (d.postAverage == 0xFFA8E4F8u);
+    for (auto avg : { d.preAverage, d.postAverage })
+        for (auto live : { d.pre, d.post, d.reference })
+            CHECK (avg != live);
 }
 
 TEST_CASE ("Theme: the window sizes and frame heights the frame is built on")
