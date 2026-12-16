@@ -178,11 +178,35 @@ TEST_CASE ("Tone bands: the content-added edge has hysteresis, walked both ways 
     CHECK_FALSE (added (27.0f, &state));
 
     // On L+R (no reference) the state can't stick a band as added.
-    an::ToneEdgeState lr { true, true, true };
+    an::ToneEdgeState lr;
+    lr.preEmpty = { true, true, true };
+    lr.added    = { true, true, true };
     const Spec pre = preAt (27.0f);
     for (const auto& x : an::toneBands (pre.data(), postSide.data(), nullptr, kBins, kBinW, &lr))
         CHECK (x.valid);
     CHECK (lr == an::ToneEdgeState {});
+}
+
+TEST_CASE ("Tone bands: the 'faint, not worth naming' edge has hysteresis too (#52)")
+{
+    // Pre's Side is empty (60 dB under L+R). Post's Side walks from 20 dB
+    // under L+R down to 40 dB under and back. Once added, a band stays added
+    // until Post falls 36 dB under; it is named again within 30 dB.
+    const Spec preRef  = flat (1.0e-2f);
+    const Spec preSide = flat (1.0e-2f * std::pow (10.0f, -60.0f / 20.0f));
+    auto added = [&] (float underDb, an::ToneEdgeState* st)
+    {
+        const Spec post = flat (1.0e-2f * std::pow (10.0f, -underDb / 20.0f));
+        const auto b = an::toneBands (preSide.data(), post.data(), preRef.data(), kBins, kBinW, st);
+        for (const auto& x : b) { CHECK_FALSE (x.valid); CHECK (x.contentAdded == b[0].contentAdded); }
+        return b[0].contentAdded;
+    };
+    an::ToneEdgeState state;
+    for (int d = 20; d <= 40; ++d) { CAPTURE (d); CHECK (added ((float) d + 0.5f, &state) == (d < 36)); }
+    for (int d = 40; d >= 20; --d) { CAPTURE (d); CHECK (added ((float) d + 0.5f, &state) == (d < 30)); }
+    // The hard edge, for comparison.
+    CHECK (added (29.0f, nullptr));
+    CHECK_FALSE (added (31.0f, nullptr));
 }
 
 TEST_CASE ("Tone bands: with no Pre at all nothing is called added")

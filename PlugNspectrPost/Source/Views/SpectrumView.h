@@ -55,10 +55,10 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPreRef {};
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
-    // Per band, whether Pre's channel counts as empty (the 'content added'
-    // edge, with hysteresis: backlog #52). Cleared with the averages.
+    // Per band, the two "content added" edges (with hysteresis: backlog #52).
+    // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
-    mutable pns::analysis::ToneEdgeState m_toneLowPre {};
+    mutable pns::analysis::ToneEdgeState m_toneEdge;
     // Frames in a row where the chosen channel (Side, L or R) is silent while
     // Post has audio: the channel is empty here, not the song (#29 follow-up).
     // Judged against Post's own level, smoothed, so a faint trace or a blip
