@@ -62,8 +62,8 @@ inline pns::plot::PlotStyle plotStyle()
     s.preAverage  = colour (pal.preAverage);             // steady lines, paler than the live curves
     s.postAverage = colour (pal.postAverage);
     s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
-    s.gainChange  = colour (pal.postAverage);            // a cut: paler than Post, which marks a boost
-    s.ceiling     = colour (pal.reference);              // the mockup's dashed ceiling
+    s.gainChange  = colour (pal.postAverage);            // the cut trace and cut pills: paler than Post's own line
+    s.ceiling     = colour (pal.reference);              // the ceiling (clip) line
     s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
     s.panel       = colour (tk::colour::surface::tooltip);
     s.panelBorder = colour (tk::colour::surface::hairline);
@@ -72,7 +72,7 @@ inline pns::plot::PlotStyle plotStyle()
     s.chip        = colour (tk::colour::surface::tooltip);    // the mockup's measure boxes
     s.chipBorder  = colour (tk::colour::surface::hairline);
     s.chipRadius  = (float) tk::size::radiusWell;
-    s.highlight   = colour (tk::colour::text::primary);
+    s.highlight   = colour (pal.post);                       // a value that just changed: off the chips' cream
     s.scrim       = colour (tk::colour::surface::plotWell);
     s.valueFont   = font (tk::font::measure);
     s.messageFont = font (tk::font::body);

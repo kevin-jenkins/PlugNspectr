@@ -89,6 +89,12 @@ public:
     const Axis& yAxis() const noexcept { return m_y; }
 
     void drawWell    (juce::Graphics&) const;
+    // For views that draw inside the well themselves. 1.x's square-edged card
+    // lets lines sit on its edge; a rounded well keeps everything inside it:
+    // clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
+    // lineRow moves a horizontal line on the bottom edge one row up.
+    void clipToWell  (juce::Graphics&) const;
+    int  lineRow     (float y) const;
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
     void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it

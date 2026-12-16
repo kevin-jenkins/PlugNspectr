@@ -102,6 +102,20 @@ void Plot::drawWell (juce::Graphics& g) const
     }
 }
 
+void Plot::clipToWell (juce::Graphics& g) const
+{
+    if (m_style.squareEdge) return;
+    juce::Path well;
+    well.addRoundedRectangle (m_rect, m_style.wellRadius);
+    g.reduceClipRegion (well);
+}
+
+int Plot::lineRow (float y) const
+{
+    const int row = juce::roundToInt (y);
+    return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
+}
+
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
     const float py = m_rect.getY(), bottom = m_rect.getBottom();

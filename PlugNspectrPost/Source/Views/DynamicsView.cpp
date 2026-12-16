@@ -418,16 +418,20 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     plot.drawWell (g);
 
     // ── Clip lines ── only meaningful when not auto-zoomed (edges = ±1.0) ──
-    if (scale < 1.05f)
     {
-        g.setColour (m_style.ceiling);
-        g.drawHorizontalLine (juce::roundToInt (ampToY ( 1.0f)), px, px + pw);
-        g.drawHorizontalLine (juce::roundToInt (ampToY (-1.0f)), px, px + pw);
-    }
+        juce::Graphics::ScopedSaveState inWell (g);
+        plot.clipToWell (g);
+        if (scale < 1.05f)
+        {
+            g.setColour (m_style.ceiling);
+            g.drawHorizontalLine (plot.lineRow (ampToY ( 1.0f)), px, px + pw);
+            g.drawHorizontalLine (plot.lineRow (ampToY (-1.0f)), px, px + pw);
+        }
 
-    // ── Center line ───────────────────────────────────────────────────────
-    g.setColour (m_style.zeroLine);
-    g.drawHorizontalLine (juce::roundToInt (midY), px, px + pw);
+        // ── Center line ───────────────────────────────────────────────────
+        g.setColour (m_style.zeroLine);
+        g.drawHorizontalLine (juce::roundToInt (midY), px, px + pw);
+    }
 
     // ── Y axis labels ─────────────────────────────────────────────────────
     // The top/bottom edges represent amplitude 1/scale — show it in dBFS so the
@@ -515,6 +519,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
             // spill past the right border.
             juce::Graphics::ScopedSaveState clip (g);
             g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
+            plot.clipToWell (g);
 
             // PRE: lavender at 35% opacity — ghosted behind POST
             g.setColour (m_style.pre.withAlpha ((uint8_t) 0x59));
@@ -636,8 +641,12 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
     {
         const float gr = kMinGr * (float) i / (float) divs;
         const float gy = grToY (gr);
-        g.setColour (gr == 0.0f ? m_style.zeroLine : m_style.grid);
-        g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
+        {
+            juce::Graphics::ScopedSaveState inWell (g);
+            plot.clipToWell (g);
+            g.setColour (gr == 0.0f ? m_style.zeroLine : m_style.grid);
+            g.drawHorizontalLine (plot.lineRow (gy), px, px + pw);
+        }
 
         const juce::String lbl (juce::roundToInt (gr));
         g.setColour (m_style.tickLabel);
@@ -664,6 +673,8 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
     }
     fillPath.lineTo (px + pw, zeroY);
     fillPath.closeSubPath();
+    juce::Graphics::ScopedSaveState inWell (g);
+    plot.clipToWell (g);
     {
         juce::ColourGradient grad (m_style.gainChange.withAlpha (0.30f), px, py,
                                    m_style.gainChange.withAlpha (0.10f), px, py + ph,

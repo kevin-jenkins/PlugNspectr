@@ -223,7 +223,8 @@ TEST_CASE ("Plot style: Scope's readout chips and empty-plot cover are theme tok
     CHECK (s.chip.getARGB()       == tk::colour::surface::tooltip);
     CHECK (s.chipBorder.getARGB() == tk::colour::surface::hairline);
     CHECK (s.chipRadius == (float) tk::size::radiusWell);
-    CHECK (s.highlight.getARGB()  == tk::colour::text::primary);
+    CHECK (s.highlight.getARGB()  == tk::palette::standard.post);   // not the chips' own text colour
+    CHECK (s.highlight != s.panelText);
     CHECK (s.scrim.getARGB()      == tk::colour::surface::plotWell);
     CHECK (s.valueFont.getHeight() == doctest::Approx (scope::theme::font (tk::font::measure).getHeight()));
 }
@@ -252,4 +253,29 @@ TEST_CASE ("Dynamics in PlugNspectr Post: 1.x's colours (#102)")
     const auto img = r.snap();
     CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
     CHECK (countExact (img, PnsTheme::kClipLine) > 2 * 800);
+    // Both clip lines on the card's square edges, as 1.x drew them.
+    CHECK (img.getPixelAt (500, 20)  == PnsTheme::kClipLine);
+    CHECK (img.getPixelAt (500, 312) == PnsTheme::kClipLine);
+    // The cut lane under the cover: the card under 1.x's 2/3 dark.
+    const auto want = PnsTheme::kBgPanel.overlaidWith (PnsTheme::kBgDark.withAlpha ((juce::uint8) 0xaa));
+    const auto got  = img.getPixelAt (500, 600 - 20 - 3);
+    CHECK (std::abs (got.getRed()   - want.getRed())   <= 2);
+    CHECK (std::abs (got.getGreen() - want.getGreen()) <= 2);
+    CHECK (std::abs (got.getBlue()  - want.getBlue())  <= 2);
+    CHECK (got != PnsTheme::kBgPanel);
+}
+
+TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
+{
+    DynRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    const auto img = r.snap();
+    const juce::Colour window (tk::colour::surface::window), ceiling (tk::palette::standard.reference);
+    // The level plot's well runs from y 20 to 312 (x 42 to 988), at full scale.
+    CHECK (img.getPixelAt (500, 20)  == ceiling);   // the top clip line, inside
+    CHECK (img.getPixelAt (500, 311) == ceiling);   // the bottom one, moved up inside
+    CHECK (img.getPixelAt (500, 312) == window);    // nothing on the row below
+    // The rounded corners stay the window, not a square end of a line or fill.
+    for (auto c : { juce::Point<int> { 42, 20 }, juce::Point<int> { 987, 20 }, juce::Point<int> { 42, 311 }, juce::Point<int> { 987, 311 } })
+        CHECK (img.getPixelAt (c.x, c.y) != ceiling);
 }
