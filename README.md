@@ -510,6 +510,8 @@ cmake --build tools/render-harness/build --config Release --target RenderHarness
 powershell -File tools/tests/run-tests.ps1
 ```
 
+On macOS, run the same script with PowerShell 7 (`brew install powershell`): `pwsh tools/tests/run-tests.ps1 -JuceDir /path/to/JUCE`.
+
 A tracked **pre-push hook** runs the suites before every push; enable it once per clone with `powershell -File tools/tests/install-hooks.ps1`. See [tools/tests/README.md](tools/tests/README.md) for details.
 
 ### Contributing: draft, review, ready
@@ -521,6 +523,8 @@ CI runs the suites once per reviewed pull request, not on every push:
 3. Mark it **ready for review**. That runs the Windows suite (`Unit tests` / `windows`, the check `main` requires). Pushes to a ready PR run it again, cancelling the older run.
 
 A PR that changes only docs (`*.md`, `docs/`, `LICENSE`) skips the suite: the required check passes in a few seconds on a Linux runner, so it can merge. Keep build inputs out of `docs/`.
+
+The same five suites also run on Apple Silicon (`macOS unit tests`, on `macos-15`). macOS minutes cost about ten times Windows ones, so that job runs only on pushes to `main`, on manual dispatch (`gh workflow run "macOS unit tests" --ref <branch>`), and on ready PRs that touch platform code: `SharedMemoryBlock.h`, a `CMakeLists.txt`, `.github/`, `packaging/` or `tools/tests/run-tests.ps1`. It is not a required check.
 
 ### Key technical details
 

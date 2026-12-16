@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "PnsNull.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -321,7 +322,7 @@ float rmsOf (const std::vector<float>& v, size_t from, size_t to)
 {
     double s = 0.0;
     for (size_t i = from; i < to; ++i) s += (double) v[i] * v[i];
-    return (float) std::sqrt (s / (double) juce::jmax<size_t> (1, to - from));
+    return (float) std::sqrt (s / (double) std::max<size_t> (1, to - from));
 }
 } // namespace
 
