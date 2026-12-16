@@ -381,6 +381,9 @@ public:
     // against Pre delayed by this much, so a latency-adding chain doesn't read
     // as envelope spikes or a collapsed EQ curve.
     void setAlignLag (int samples) { m_alignLag.store (juce::jlimit (0, kMaxAlignLag, samples)); }
+    // Test seam: the next analysed block behaves as if Pre's blocks before it
+    // were lost (a sequence gap), so its Pre is not real.
+    void missPreBlockForTest() { m_preSeqGap = true; }
     int  getAlignLag () const      { return m_alignLag.load(); }
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
@@ -487,10 +490,25 @@ private:
     int                                    m_appliedMode = -1;        // audio thread: channel mode in use
     int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
     bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
-    // Ring position (m_alignWrite timeline) of the last sample in the align
-    // ring that is not real, current Pre: zero-filled for a missed Pre block,
-    // or written under another channel mode. -1: none. Audio thread.
-    int64_t                                m_alignStaleUntil = -1;
+    // Ranges of align-ring positions (m_alignWrite timeline) that are not
+    // real, current Pre: zero-filled for a missed Pre block, or written
+    // under another channel mode. Positions below 0 (before the first write
+    // since prepare) are never real. Kept as ranges, not a high-water mark,
+    // so the real Pre still in the ring ahead of a gap stays real, and the
+    // listen gate can see a gap coming `alignLag` samples before it plays.
+    // Few at once (a range is dropped once read past); when full, the last
+    // one grows to cover the new one, which only marks more as stale. Audio
+    // thread.
+    struct StaleRange { int64_t from, until; };
+    static constexpr int kMaxStaleRanges = 8;
+    std::array<StaleRange, kMaxStaleRanges> m_stale {};
+    int                                    m_staleCount = 0;
+    void markStale (int64_t from, int64_t until) noexcept;
+    void dropStaleBefore (int64_t pos) noexcept;
+    bool isStale (int64_t pos) const noexcept;
+    bool staleWithin (int64_t from, int64_t until) const noexcept;
+    std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
+    std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================

@@ -138,10 +138,14 @@ public:
     // Audio thread. `preAligned` is Pre already delayed to line up with
     // `post`, by `alignLag` samples (a change restarts the average).
     // `valid` is false when any of these aligned Pre samples is not real,
-    // current Pre. `diffOut` (may be null) gets post - g * preAligned (also
-    // before a fit), or silence where Pre isn't valid; the return value says
-    // whether it is real (see the header comment).
-    bool push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut)
+    // current Pre; it keeps the block out of the average. `real` (may be
+    // null: every sample as `valid`) says it per sample. `diffOut` (may be
+    // null) gets post - g * preAligned (also before a fit), or silence where
+    // Pre isn't real: never Post itself. Returns whether g is real for this
+    // block: fitted this session, and the lag unchanged (a new lag jumps the
+    // aligned Pre, so the whole block is silence).
+    bool push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut,
+               const uint8_t* real = nullptr)
     {
         // Forgetting the gain needs no lock: the audio thread owns it. Taken
         // here, not with the clear below, so a lost try-lock can't play the
@@ -154,7 +158,8 @@ public:
             m_fastXY = 0.0; m_fastXX = 0.0; m_fastFrames = 0;
         }
         // A new lag jumps the aligned Pre: this block's difference isn't real.
-        if (alignLag != m_lag) valid = false;
+        const bool lagJump = alignLag != m_lag;
+        if (lagJump) valid = false;
         if (m_resetPending.load() || alignLag != m_lag)
         {
             const juce::SpinLock::ScopedTryLockType sl (m_lock);
@@ -177,16 +182,19 @@ public:
         if (! valid) m_dirty = kFftSize + n;
 
         const float g1 = (float) m_gainLive.load();
-        const bool  live = valid && m_fitted.load();
-        // Coming back from silence, start on the current fit rather than
-        // ramping from an old (or forgotten) gain inside the first block.
+        const bool  live = ! lagJump && m_fitted.load();
+        // On the first fit, start on it rather than ramping from the
+        // forgotten gain inside the first block.
         const float g0 = (live && ! m_liveLast) ? g1 : m_gainOut;
         m_liveLast = live;
         for (int i = 0; i < n; ++i)
         {
             if (diffOut != nullptr)
-                diffOut[i] = valid ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i]
-                                   : 0.0f;   // never Post itself where Pre is missing
+            {
+                const bool r = lagJump ? false : (real != nullptr ? real[i] != 0 : valid);
+                diffOut[i] = r ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i]
+                               : 0.0f;   // never Post itself where Pre is missing
+            }
 
             m_pre[(size_t) m_pos]  = preAligned[i];
             m_post[(size_t) m_pos] = post[i];

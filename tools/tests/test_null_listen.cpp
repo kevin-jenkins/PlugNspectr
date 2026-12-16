@@ -245,10 +245,20 @@ TEST_CASE ("Null: where Pre isn't real, the difference is silence, not Post")
     // A missed Pre block: aligned Pre is zero-filled, so post - g * pre would
     // be Post at full level. The block is marked invalid; it must be silent.
     std::vector<float> zero (512, 0.0f), diff (512, 1.0f);
-    CHECK_FALSE (e.push (zero.data(), x.data(), 512, 0, false, diff.data()));
+    e.push (zero.data(), x.data(), 512, 0, false, diff.data());
     CHECK (maxAbs (diff, 0, diff.size()) == 0.0f);
-    // A lag change: the aligned Pre jumps, so the block isn't live either.
+    // Per sample: only the samples marked not real are silent.
+    std::vector<uint8_t> real (512, 1);
+    std::fill (real.begin() + 256, real.end(), (uint8_t) 0);
+    std::vector<float> half (x.begin(), x.begin() + 512);
+    std::fill (half.begin() + 256, half.end(), 0.0f);
+    e.push (half.data(), x.data(), 512, 0, false, diff.data(), real.data());
+    CHECK (maxAbs (diff, 0, 256) < 1e-5f);     // real: nulls
+    CHECK (maxAbs (diff, 256, 512) == 0.0f);   // not real: silence, not Post
+    // A lag change: the aligned Pre jumps, so the whole block is silence and
+    // the gain isn't real for it.
     CHECK_FALSE (e.push (x.data(), x.data(), 512, 7, true, diff.data()));
+    CHECK (maxAbs (diff, 0, diff.size()) == 0.0f);
 }
 
 TEST_CASE ("Null listen through the processor: only while the null is active")
@@ -355,6 +365,83 @@ TEST_CASE ("Null listen edges: Start over and a channel switch don't click")
                                     });
         CHECK (maxStep (out, 0, c.n - 512) < c.stepBound);
         // Still playing the difference afterwards.
+        CHECK (rmsOf (out, c.n - 48000 / 2, c.n - 512) == doctest::Approx (0.15).epsilon (0.05));
+    }
+}
+
+TEST_CASE ("Null listen edges: a missed Pre block fades out ahead of it, and back in after")
+{
+    // The ring shows the gap `lag` samples before it plays: with 2048 samples
+    // of latency the gate has a full fade before it, and only the missed
+    // block itself is silent, not the real Pre ahead of it.
+    for (int blk : { 512, 64 })
+    {
+        CAPTURE (blk);
+        EqCase c (2048);
+        auto p = listeningProcessor();
+        p->setAlignLag (2048);
+        const size_t at = 144 * 512;   // a multiple of both block sizes
+        const auto out = runListen (*p, c.pre, c.post, [] (size_t) { return true; }, blk,
+                                    [&] (size_t s) { if (s == at) p->missPreBlockForTest(); });
+        CHECK (maxStep (out, 0, c.n - 512) < c.stepBound);
+        // Playing up to a fade before the missed block plays (at + 2048)...
+        CHECK (rmsOf (out, at, at + 2048 - 600) == doctest::Approx (0.15).epsilon (0.05));
+        // ...silent on it...
+        CHECK (maxAbs (out, at + 2048, at + 2048 + (size_t) blk) == 0.0f);
+        // ...and back to the difference a fade after it.
+        CHECK (rmsOf (out, at + 2048 + (size_t) blk + 600, at + 48000 / 4) == doctest::Approx (0.15).epsilon (0.05));
+    }
+}
+
+TEST_CASE ("Null listen edges: with no latency a missed Pre block is silence, never Post, and fades back in")
+{
+    for (int blk : { 512, 64 })
+    {
+        CAPTURE (blk);
+        EqCase c;
+        auto p = listeningProcessor();
+        const size_t at = 144 * 512;   // a multiple of both block sizes
+        const auto out = runListen (*p, c.pre, c.post, [] (size_t) { return true; }, blk,
+                                    [&] (size_t s) { if (s == at) p->missPreBlockForTest(); });
+        // The cut can't be seen coming (accepted), but it is to silence...
+        CHECK (maxAbs (out, at, at + (size_t) blk) == 0.0f);
+        // ...and every other edge, the way back included, is smooth.
+        CHECK (maxStep (out, 0, at - 1) < c.stepBound);
+        CHECK (maxStep (out, at + (size_t) blk - 1, c.n - 512) < c.stepBound);
+        CHECK (rmsOf (out, at + (size_t) blk + 600, at + 48000 / 4) == doctest::Approx (0.15).epsilon (0.05));
+    }
+}
+
+TEST_CASE ("Null listen edges: a re-prepare while listening starts over from Post, and plays again")
+{
+    // A re-prepare forgets the gain: the next block must be Post (fading to
+    // the difference once the new session fits), never Post minus an
+    // unscaled Pre. And it restarts the ring's timeline, so a stale mark not
+    // yet read (a missed Pre block within `lag` of it) must go too, or it
+    // lands on the new timeline as a phantom gap.
+    for (int lag : { 0, 2048 })
+    {
+        CAPTURE (lag);
+        EqCase c (lag);
+        auto p = listeningProcessor();
+        p->setAlignLag (lag);
+        const size_t prep = 80 * 512;
+        float postPeak = 0.0f;
+        for (float v : c.post) postPeak = juce::jmax (postPeak, std::abs (v));
+        const auto out = runListen (*p, c.pre, c.post, [] (size_t) { return true; }, 512,
+                                    [&] (size_t s)
+                                    {
+                                        if (s == prep - 512) p->missPreBlockForTest();
+                                        if (s == prep)       p->prepareToPlay (kSr, 512);
+                                    });
+        REQUIRE (std::abs (c.post[prep] - (c.post[prep] - c.pre[prep])) > 0.1f);
+        CHECK (std::abs (out[prep] - c.post[prep]) < 0.01f);
+        CHECK (maxStep (out, prep, c.n - 512) < c.stepBound);
+        CHECK (maxAbs (out, prep, c.n - 512) <= postPeak * 1.0001f);
+        // Where the old mark would land on the new timeline (positions
+        // prep - 512 .. prep - 1, read `lag` later), it plays.
+        const size_t ghost = prep + (prep - 512) + (size_t) lag;
+        CHECK (maxAbs (out, ghost, ghost + 512) > 0.1f);   // a sine of 0.15 rms, not silence
         CHECK (rmsOf (out, c.n - 48000 / 2, c.n - 512) == doctest::Approx (0.15).epsilon (0.05));
     }
 }
