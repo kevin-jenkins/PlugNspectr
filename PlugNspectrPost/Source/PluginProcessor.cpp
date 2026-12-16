@@ -1075,15 +1075,19 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
 void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
+    if (dynMode != pns::StimLevelRamp) m_rampPlaying = false;
     if (dynMode == pns::StimLevelRamp)
     {
         // Only blocks Pre played with the ramp asked for, once the aligned
         // Pre has caught up with them (alignLag) and a window has passed;
-        // and no stale Pre.
+        // and no stale Pre. The ramp starting (armed again, or after the
+        // tone) waits too: until then the aligned Pre is what played before.
         const uint32_t id = m_stimulusId.load();
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
-                                               in.alignLag + m_transfer.windowLength(), measN, id != m_stimulusSeen);
+                                               in.alignLag + m_transfer.windowLength(), measN,
+                                               id != m_stimulusSeen || ! m_rampPlaying);
         m_stimulusSeen = id;
+        m_rampPlaying  = true;
         const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
         const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
         // The aligned Pre is alignLag samples older: that much earlier in the cycle.

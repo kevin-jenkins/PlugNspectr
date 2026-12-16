@@ -805,6 +805,7 @@ private:
     pns::PNS_CmdBlock                    m_rampAsked;                // message thread
     std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp settings
     uint32_t                             m_stimulusSeen = 0;         // audio thread
+    bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================

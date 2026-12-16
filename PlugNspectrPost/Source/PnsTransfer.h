@@ -13,9 +13,10 @@
 
     The direction comes from where each sample is in Pre's ramp: Pre
     publishes the position, the cycle's length and the rising part's. A
-    window whose samples aren't all in one part (across the turn), or that
-    passes the cycle's start (the jump back, the bottom turn, a restart),
-    goes on AllWindows only. A window with any sample the caller marks unusable
+    window whose samples aren't all in one part (across the turn), that
+    passes the cycle's start (the jump back, the bottom turn, a restart), or
+    whose positions break (a lost block, the alignment lag moving), goes on
+    AllWindows only. A window with any sample the caller marks unusable
     (stale Pre, or Pre not yet playing the settings asked for) is dropped.
     With no position (cycle 0), windows go on AllWindows only.
 
@@ -78,10 +79,12 @@ public:
         {
             const bool rising = pos < rise;
             if (m_winCount == 0)                                  { m_winRising = rising; m_winOnePart = cycle > 0; }
-            // The cycle's start ends a part too: the jump back to the start,
-            // the bottom turn, or a restart.
-            else if (rising != m_winRising || pos == 0)               m_winOnePart = false;
+            // The cycle's start ends a part too (the jump back to the start,
+            // the bottom turn, a restart), and so does any break in the
+            // positions (a lost block, the alignment lag moving).
+            else if (rising != m_winRising || pos == 0 || pos != m_nextPos) m_winOnePart = false;
             pos = cycle > 0 ? (pos + 1) % cycle : 0;
+            m_nextPos = pos;
 
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
@@ -113,11 +116,9 @@ public:
     // next block.
     void reset()
     {
-        {
-            const juce::SpinLock::ScopedLockType sl (m_lock);
-            m_curves = {};
-        }
-        m_restart = true;
+        m_restart = true;   // first: a window the audio thread finishes from here on is not stored
+        const juce::SpinLock::ScopedLockType sl (m_lock);
+        m_curves = {};
     }
 
 private:
@@ -133,6 +134,7 @@ private:
         constexpr double kDecay = 0.9;
         if (! std::isfinite (inDb) || ! std::isfinite (outDb)) return;   // NaN from the plugin: no point
         if (inDb < kMinDb || inDb > 0.0) return;
+        if (m_restart.load()) return;   // from before a reset() not yet taken up
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 
         const juce::SpinLock::ScopedTryLockType sl (m_lock);
@@ -152,6 +154,7 @@ private:
     // were in it (and none at the cycle's start but the first), and whether
     // any was unusable.
     bool m_winRising = true, m_winOnePart = false, m_winUnusable = false;
+    uint32_t m_nextPos = 0;   // the position that follows the last sample, across blocks
 
     std::atomic<bool>      m_restart { false };
     Curves                 m_curves;
