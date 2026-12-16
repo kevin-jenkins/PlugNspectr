@@ -49,7 +49,7 @@ TEST_CASE ("Theme: direction A's decided colours")
     CHECK (tk::colour::control::knobArc != tk::palette::standard.post);
 }
 
-TEST_CASE ("Theme: no orange fills, and amber only for the warning")
+TEST_CASE ("Theme: selection is a grey lift, and no data colour is the warning amber or brand orange")
 {
     // Selection is a grey lift; the brand orange is chrome only, never a fill.
     for (auto c : { tk::colour::selection::tab, tk::colour::selection::segment })
@@ -76,10 +76,6 @@ TEST_CASE ("Theme: the data palette is Pre grey, Post cyan with a 10 % fill, ref
     CHECK (d.reference == 0xFFB7BEC6u);
     CHECK ((d.postFill & 0x00FFFFFFu) == (d.post & 0x00FFFFFFu));
     CHECK ((d.postFill >> 24) == 0x1Au);   // 10 % of 255
-    // A palette is one value: swapping it is all a colour-blind option needs (#73).
-    tk::DataPalette swapped = d;
-    swapped.post = 0xFFFFFFFFu;
-    CHECK (swapped.post != d.post);
 }
 
 TEST_CASE ("Theme: the window sizes and frame heights the frame is built on")
@@ -116,11 +112,19 @@ TEST_CASE ("Theme lint: finds each kind of colour literal")
     CHECK (colourLiterals ("g.setColour (juce::Colours::white);").size() == 1);
     CHECK (colourLiterals ("// background #20272D").size() == 1);
     CHECK (colourLiterals ("\"#4CC9F01A\"").size() == 1);
+    CHECK (colourLiterals ("g.setColour (colour (0xFF20272Du));").size() == 1);
+    CHECK (colourLiterals ("constexpr std::uint32_t kBg = 0xff20272d;").size() == 1);
+    CHECK (colourLiterals ("juce::Colour c = { 0xff20272d };").size() == 1);
+    CHECK (colourLiterals ("juce::Colour c ((juce::uint8) 32, 39, 45);").size() == 1);
+    CHECK (colourLiterals ("auto c = juce::Colour::greyLevel (0.2f);").size() == 1);
+    CHECK (colourLiterals ("juce::PixelARGB p (255, 32, 39, 45);").size() == 1);
+    CHECK (colourLiterals ("colour (tk::colour::text::primary).brighter (0.4f)").size() == 1);
     CHECK (colourLiterals ("g.setColour (PnsTheme::kBgDark);").size() == 1);
     // Taken from the tokens, or not a colour at all: fine.
     CHECK (colourLiterals ("g.setColour (colour (tk::colour::surface::window));").empty());
     CHECK (colourLiterals ("juce::Colour (argb)").empty());
-    CHECK (colourLiterals ("constexpr uint32_t kRoleMagic = 0x42535233u;").empty());
+    CHECK (colourLiterals ("constexpr uint32_t kRoleMagic = 0x42535233u;   // not a colour").empty());
+    CHECK (colourLiterals ("g.setColour (colour (tk::colour::surface::window).withAlpha (0.5f));").empty());
     CHECK (colourLiterals ("#include \"ScopeEditor.h\"").empty());
 }
 

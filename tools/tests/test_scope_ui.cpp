@@ -166,8 +166,15 @@ TEST_CASE ("Scope UI: Scope's own panel and role strip wear the Biltroy theme (#
         auto& e = r.open();
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
         CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
-        CHECK (e.roleBoxForTest().findColour (juce::ComboBox::backgroundColourId).getARGB() == tk::colour::surface::control);
-        CHECK (e.roleBoxForTest().findColour (juce::ComboBox::textColourId).getARGB() == tk::colour::text::primary);
+        // Inside the role switch, above its text: the control surface.
+        const auto box = e.roleBoxForTest().getBounds();
+        CHECK (img.getPixelAt (box.getCentreX(), box.getY() + 2).getARGB() == tk::colour::surface::control);
+        // The title is drawn in the primary text colour: some pixel of it is exactly that.
+        bool titleInk = false;
+        for (int y = tk::size::panelPadding; y < tk::size::panelPadding + 34 && ! titleInk; ++y)
+            for (int x = tk::size::panelPadding; x < e.getWidth() / 2 && ! titleInk; ++x)
+                titleInk = img.getPixelAt (x, y).getARGB() == tk::colour::text::primary;
+        CHECK (titleInk);
     }
     {
         Rig r;

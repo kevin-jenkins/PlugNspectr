@@ -1,6 +1,8 @@
 // Finds colours written into Scope's source instead of taken from the Biltroy
-// theme tokens (theme/biltroy-theme.json): hex colours, juce::Colour built
-// from numbers, JUCE's named colours, and the 1.x PlugNspectr theme.
+// theme tokens (theme/biltroy-theme.json): hex colours and hex integers,
+// juce::Colour built from numbers, colours derived from a token, JUCE's named
+// colours, and the 1.x PlugNspectr theme. A line marked "not a colour" (a
+// magic number, say) is skipped.
 
 #pragma once
 
@@ -17,14 +19,24 @@ namespace themelint
 inline std::vector<std::string> colourLiterals (const std::string& text)
 {
     static const std::regex pattern (
-        R"(#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b)"                     // "#20272D"
-        R"(|\bColour(?:\s+\w+)?\s*[({]\s*(?:0x|\d))"                   // juce::Colour (0xff...), Colour c { 32, ...
-        R"(|\bColour::from(?:RGB|RGBA|FloatRGBA|HSV|HSL|String)\b)"    // Colour::fromRGB (...)
-        R"(|\bColours::\w+)"                                           // juce::Colours::white
-        R"(|\bPnsTheme::\w+)");                                        // PlugNspectr 1.x's theme
+        R"(#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b)"                          // "#20272D"
+        R"(|\b0[xX][0-9A-Fa-f]{6,8}[uU]?\b)"                               // 0xff20272d, whatever takes it
+        R"(|\bcolour(?:\s+\w+)?\s*=?\s*[({]\s*(?:\([\w:]+\)\s*)?(?:[1-9]|0(?!x)))"   // Colour (32, ...), Colour c = { 32, ...
+        R"(|\bColour::(?:from\w+|greyLevel)\b)"                            // Colour::fromRGB, Colour::greyLevel
+        R"(|\bPixelARGB\b)"
+        R"(|\.(?:brighter|darker|withMultipliedBrightness|withBrightness|contrasting)\s*\()"   // derived from a token
+        R"(|\bColours::\w+)"                                                // juce::Colours::white
+        R"(|\bPnsTheme::\w+)",                                              // PlugNspectr 1.x's theme
+        std::regex::icase);
     std::vector<std::string> found;
-    for (std::sregex_iterator it (text.begin(), text.end(), pattern), end; it != end; ++it)
-        found.push_back (it->str());
+    std::istringstream lines (text);
+    for (std::string line; std::getline (lines, line);)
+    {
+        if (line.find ("not a colour") != std::string::npos)
+            continue;
+        for (std::sregex_iterator it (line.begin(), line.end(), pattern), end; it != end; ++it)
+            found.push_back (it->str());
+    }
     return found;
 }
 

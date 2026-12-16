@@ -65,7 +65,7 @@ enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 // Bump both together when the layout changes: on macOS the name outlives the
 // host (PNS_SHM_KEEP_NAME), so a new layout needs a new name, not just a new
 // magic, or it would find the old segment and give up until a reboot.
-inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3'
+inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3', not a colour
 inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole3";
 static_assert (kRoleSegmentName[sizeof (kRoleSegmentName) - 2] == (char) (kRoleMagic & 0xffu),
                "the role segment name ends in the layout digit: bump both together");

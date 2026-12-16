@@ -47,9 +47,24 @@ function(_bt_colour_value v out)
     endif()
 endfunction()
 
-# A JSON number as a C++ float literal (6 -> 6.0f).
+# A JSON number as a C++ float literal: 6 -> 6.0f, and 1.6 -> 1.6f although
+# CMake reads it back as 1.6000000000000001 (or 2.4 as 2.3999999999999999).
 function(_bt_float v out)
-    if(NOT v MATCHES "\\.")
+    if(NOT v MATCHES "^[0-9]+(\\.[0-9]+)?$")
+        message(FATAL_ERROR "biltroy-theme.json: '${v}' must be a plain decimal number")
+    endif()
+    if(v MATCHES "\\..*0000000+[0-9]?$")                             # 1.6000000000000001
+        string(REGEX REPLACE "0000000+[0-9]?$" "" v "${v}")
+    elseif(v MATCHES "^(.*\\..*)([0-8])9999999+[0-9]?$")            # 2.3999999999999999
+        math(EXPR up "${CMAKE_MATCH_2} + 1")
+        set(v "${CMAKE_MATCH_1}${up}")
+    endif()
+    if(v MATCHES "\\.")
+        string(REGEX REPLACE "0+$" "" v "${v}")
+    endif()
+    if(v MATCHES "\\.$")
+        set(v "${v}0")
+    elseif(NOT v MATCHES "\\.")
         set(v "${v}.0")
     endif()
     set(${out} "${v}f" PARENT_SCOPE)
@@ -62,7 +77,7 @@ function(_bt_int v what out)
     set(${out} "${v}" PARENT_SCOPE)
 endfunction()
 
-# The members of a JSON object, in file order.
+# The members of a JSON object, in key order (CMake sorts them).
 function(_bt_members json out)
     string(JSON n LENGTH "${json}" ${ARGN})
     set(keys "")
@@ -131,7 +146,7 @@ function(_bt_emit_palettes json out)
     foreach(p IN LISTS palettes)
         _bt_members("${json}" pf dataPalettes ${p})
         if(NOT pf STREQUAL fields)
-            message(FATAL_ERROR "biltroy-theme.json: palette '${p}' must name ${fields}, in that order")
+            message(FATAL_ERROR "biltroy-theme.json: palette '${p}' must name the same colours as '${first}': ${fields}")
         endif()
         set(vals "")
         foreach(f IN LISTS fields)

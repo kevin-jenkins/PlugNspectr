@@ -1,5 +1,5 @@
 {
-  "about": "Biltroy theme tokens, direction A on charcoal. The one source of truth for Scope's colours, type, sizes and strokes: theme/generate-theme.cmake turns this file into the C++ header Scope builds against (BiltroyThemeTokens.h, in the build folder). Colours are #RRGGBB or #RRGGBBAA. A value that starts with '=' names another token in the same group (=text.primary).",
+  "about": "Biltroy theme tokens, direction A on charcoal. The one source of truth for Scope's colours, type, sizes and strokes: theme/BiltroyTheme.cmake turns this file into the C++ header Scope builds against (BiltroyThemeTokens.h, in the build folder). Colours are #RRGGBB or #RRGGBBAA. A colour that starts with '=' names another colour token by group.name (=text.primary), and must name a literal, not another alias. 'contrast' lists the pairs drawn on each other: text needs 4.5:1; icons, knob arcs and data lines 3:1.",
 
   "colour": {
     "surface": {
@@ -132,6 +132,9 @@
     { "text": "text.cursor",    "on": "surface.plotWell", "min": 4.5 },
     { "text": "accent.warning", "on": "surface.window",   "min": 4.5 },
     { "text": "text.onWarning", "on": "accent.warning",   "min": 4.5 },
+    { "text": "accent.brand",               "on": "selection.tab",     "min": 3.0 },
+    { "text": "control.knobArc",            "on": "surface.bar",       "min": 3.0 },
+    { "text": "control.knobArc",            "on": "control.knobTrack", "min": 3.0 },
     { "text": "palette.standard.pre",       "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.post",      "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.reference", "on": "surface.plotWell", "min": 3.0 }
