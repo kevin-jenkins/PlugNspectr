@@ -248,3 +248,41 @@ TEST_CASE ("Scope: leaving the Post role resets Post's listen fades")
     REQUIRE (inPeak > 0.1f);
     CHECK (diff < 0.03f);                   // Post's audio, fading toward the difference
 }
+
+TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
+{
+    // A mixer listening to the difference when the role moves (a reorder,
+    // or set by hand) hears Post's output fade into the new role's over
+    // ~10 ms, not a one-sample cut (PR #74 review).
+    Shared sh;
+    auto a = scopeOn (sh);
+    a->setRoleSetting (Setting::Post);
+    a->postProcessor().setNullActive (true);
+    a->postProcessor().setNullListen (true);
+    juce::MidiBuffer midi;
+    int k = 0;
+    juce::AudioBuffer<float> last;
+    auto run = [&] { a->setBlockClockForTest (5000u + (uint32_t) k * 11u, 0); auto b = sineBlock (k++); a->processBlock (b, midi); return b; };
+    for (int i = 0; i < 40; ++i) last = run();   // listening: no Pre, so the difference is silence
+    REQUIRE (last.getMagnitude (0, kBlk - 16, 16) < 1.0e-4f);
+
+    a->setRoleSetting (Setting::Pre);
+    const auto in  = sineBlock (k);
+    const auto out = run();
+    const int fade = juce::roundToInt (0.010 * kSr);
+    REQUIRE (fade < kBlk);
+    // Starts from where Post was (silence) and ramps up, never jumping.
+    CHECK (std::abs (out.getSample (0, 0)) < 0.01f);
+    float maxStep = 0.0f;
+    for (int i = 1; i < kBlk; ++i)
+        maxStep = juce::jmax (maxStep, std::abs (out.getSample (0, i) - out.getSample (0, i - 1)));
+    const float sineStep = 0.5f * (float) (2.0 * juce::MathConstants<double>::pi * 1000.0 / kSr);
+    CHECK (maxStep < sineStep * 1.2f);
+    // And after the fade, the new role's audio, exactly.
+    for (int i = fade; i < kBlk; ++i)
+        REQUIRE (out.getSample (0, i) == in.getSample (0, i));
+    const auto in2 = sineBlock (k);
+    const auto out2 = run();
+    for (int i = 0; i < kBlk; ++i)
+        REQUIRE (out2.getSample (1, i) == in2.getSample (1, i));
+}

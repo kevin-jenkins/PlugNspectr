@@ -270,6 +270,45 @@ TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both
     CHECK (a.isConflicted());
 }
 
+TEST_CASE ("Scope role: parallel Scopes whose order changes in stretches never hold the same role past a swap")
+{
+    // Sticky runs of A first, B first or overlapping, hundreds of cycles
+    // each. A lock advertised as "ready" after its streak broke let the
+    // partner lock against it, both holding one role for seconds (PR #74
+    // review). "Ready" is now a live streak only.
+    for (uint32_t seed = 1; seed <= 100; ++seed)
+    {
+        CAPTURE (seed);
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        uint32_t rng = seed;
+        auto next = [&] { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % 1000u; };
+        int mode = 0, same = 0;
+        for (int i = 0; i < 60000; ++i)
+        {
+            if (next() < 5) mode = (int) (next() % 3);   // switch about every 200 cycles
+            if (mode == 0)      h.cycle ({ &a, &b });
+            else if (mode == 1) h.cycle ({ &b, &a });
+            else
+            {
+                auto& slotA = h.shared.slots[0];
+                const uint64_t before = slotA.stamp.load();
+                a.onBlock (h.nowMs, h.stamp());
+                const uint64_t after = slotA.stamp.exchange (before);
+                b.onBlock (h.nowMs, h.stamp());
+                slotA.stamp.store (after);
+                h.pos += h.block; h.nowMs += 11;
+            }
+            // A swap takes one cycle: the first to see the partner's new
+            // streak re-locks, the other on its next block. Never longer.
+            const Role ra = a.lockedRole(), rb = b.lockedRole();
+            same = (ra != Role::Unknown && ra == rb) ? same + 1 : 0;
+            REQUIRE (same <= 1);
+        }
+    }
+}
+
 TEST_CASE ("Scope role: a later insert one block ahead on the timeline doesn't lock inverted")
 {
     // The downstream insert's timeline exactly one block ahead looks like

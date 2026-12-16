@@ -85,7 +85,8 @@ public:
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
-    void        leaveRole (scope::Role now, juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    void        leaveRole (scope::Role now, juce::AudioBuffer<float>&);
+    void        fadeOutPost (juce::AudioBuffer<float>&);
     void        forwardContext (juce::AudioProcessor& inner);
 
     std::unique_ptr<PlugNspectrPreProcessor>  m_pre;
@@ -95,6 +96,14 @@ private:
     scope::RoleDetector m_detect;
     std::atomic<int>    m_setting { (int) RoleSetting::Auto };
     scope::Role         m_lastRole = scope::Role::Unknown;   // audio thread
+    // Leaving Post: Post keeps running on a copy of the input for kLeaveFadeMs
+    // and its output crossfades into the new role's, so a mixer listening to
+    // the difference hears a fade, not a click (PR #74 review).
+    static constexpr double  kLeaveFadeMs = 10.0;            // as Post's own listen fade
+    juce::AudioBuffer<float> m_leaveBuf;                     // the input, then Post's output
+    juce::MidiBuffer         m_leaveMidi;
+    int                      m_leaveLen  = 1;
+    int                      m_leaveLeft = 0;                // samples of fade left (0: none)
     bool                m_roleAttachedForTest = false;
 
     bool     m_testClock = false;

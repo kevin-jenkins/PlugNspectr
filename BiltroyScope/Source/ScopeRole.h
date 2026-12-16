@@ -25,12 +25,15 @@
     stops a host whose later insert sees a timeline exactly one block ahead
     from looking like the reverse order.
 
-    An instance publishes a role as "ready" only once kLockBlocks votes in a
-    row agree (or it holds a lock). It locks only when its own streak is
+    An instance publishes a role as "ready" only while its last kLockBlocks
+    votes agree. It locks only when its own streak is
     there AND the partner's published role is the opposite one: one stray
     vote on either side can't satisfy that. Two Scopes the host runs in
     parallel both build Pre streaks, see each other ready as Pre, and never
     lock; the panel says they run side by side.
+
+    A full streak against the lock with the partner not opposite (it leans
+    the same way) drops the lock to Unknown.
 
     Once locked, the role holds while there is no evidence against it (a
     partner that stops, a stopped transport, the odd reordered cycle). The
@@ -64,6 +67,8 @@ enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 // magic, or it would find the old segment and give up until a reboot.
 inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3'
 inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole3";
+static_assert (kRoleSegmentName[sizeof (kRoleSegmentName) - 2] == (char) (kRoleMagic & 0xffu),
+               "the role segment name ends in the layout digit: bump both together");
 
 // The shared part. Lock-free atomics only, so it can live in a mapped
 // segment shared by two processes.
@@ -168,14 +173,26 @@ public:
             // Both leaning the same way: one of them can't be right.
             m_conflict.store (theyLean == vote, std::memory_order_relaxed);
         }
-        // What this instance stands behind: a full streak, else its lock.
-        const Role ready = (m_agree >= kLockBlocks) ? m_vote : m_locked.load (std::memory_order_relaxed);
+        // What this instance stands behind: a live full streak only. Not its
+        // lock: a lock from before the order changed is stale evidence, and
+        // a partner locking against it would hold the same role (PR #74
+        // review). In a steady chain the streak never breaks, so a locked
+        // pair stays ready.
+        const Role ready = (m_agree >= kLockBlocks) ? m_vote : Role::Unknown;
         mine.ready.store ((uint32_t) ready, std::memory_order_release);
         if (ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
 
-        if (vote != Role::Unknown && m_agree >= kLockBlocks
-            && theyReady == (vote == Role::Pre ? Role::Post : Role::Pre))
-            m_locked.store (vote, std::memory_order_release);
+        if (vote != Role::Unknown && m_agree >= kLockBlocks)
+        {
+            const Role opposite = vote == Role::Pre ? Role::Post : Role::Pre;
+            if (theyReady == opposite)
+                m_locked.store (vote, std::memory_order_release);
+            else if (m_locked.load (std::memory_order_relaxed) == opposite)
+                // A full streak against my lock and no partner to pair with
+                // (it leans my way too: the two now run side by side). The
+                // lock is stale; holding it would leave both in one role.
+                m_locked.store (Role::Unknown, std::memory_order_release);
+        }
         return m_locked.load (std::memory_order_relaxed);
     }
 

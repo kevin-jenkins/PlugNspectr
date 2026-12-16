@@ -11,6 +11,14 @@
 
 #include <cstring>
 
+#ifdef PNS_SEGMENT_NAME
+// Scope keeps the IPC name on macOS (PNS_SHM_KEEP_NAME), so a new layout
+// needs a new name: the name set in CMake ends in kMagic's digit.
+namespace { constexpr char kIpcName[] = PNS_SEGMENT_NAME; }
+static_assert (kIpcName[sizeof (kIpcName) - 2] == (char) (pns::kMagic & 0xffu),
+               "PNS_SEGMENT_NAME must end in pns::kMagic's last byte: bump both together");
+#endif
+
 namespace
 {
 uint32_t randomId() { return (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u; }
@@ -81,6 +89,11 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
         inner->setNonRealtime (isNonRealtime());
         inner->prepareToPlay (sampleRate, samplesPerBlock);
     }
+    m_leaveLen  = juce::jmax (1, juce::roundToInt (kLeaveFadeMs * 0.001 * sampleRate));
+    m_leaveLeft = 0;
+    m_leaveBuf.setSize (juce::jmax (1, ins, outs), juce::jmax (1, samplesPerBlock));
+    m_leaveMidi.ensureSize (256);
+    m_lastRole = scope::Role::Unknown;
 }
 
 void BiltroyScopeProcessor::releaseResources()
@@ -136,20 +149,56 @@ void BiltroyScopeProcessor::forwardContext (juce::AudioProcessor& inner)
         inner.setNonRealtime (isNonRealtime());
 }
 
-void BiltroyScopeProcessor::leaveRole (scope::Role now, juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void BiltroyScopeProcessor::leaveRole (scope::Role now, juce::AudioBuffer<float>& buffer)
 {
-    // Leaving Post: Post stops being called, so its listen fades would freeze
-    // where they are and resume from there later. Its bypass path resets them
-    // (and passes the block through untouched).
-    if (m_lastRole == scope::Role::Post && now != scope::Role::Post)
-        m_post->processBlockBypassed (buffer, midi);
+    if (now == scope::Role::Post)
+        m_leaveLeft = 0;                       // back in Post (or still): Post runs for real
+    else if (m_lastRole == scope::Role::Post)
+        m_leaveLeft = m_leaveLen;              // just left: start the fade
     m_lastRole = now;
+
+    if (m_leaveLeft > 0)
+    {
+        // Post's output for this block, from the input, before the new role runs.
+        const int ch = buffer.getNumChannels(), n = buffer.getNumSamples();
+        m_leaveBuf.setSize (juce::jmax (1, ch), n, false, false, true);   // allocates only past the announced block size
+        for (int c = 0; c < ch; ++c)
+            m_leaveBuf.copyFrom (c, 0, buffer, c, 0, n);
+        m_leaveMidi.clear();
+        forwardContext (*m_post);
+        m_post->processBlock (m_leaveBuf, m_leaveMidi);
+    }
+}
+
+void BiltroyScopeProcessor::fadeOutPost (juce::AudioBuffer<float>& buffer)
+{
+    // After the new role has written `buffer`: Post's output fades into it.
+    if (m_leaveLeft <= 0) return;
+    const int ch = buffer.getNumChannels(), n = buffer.getNumSamples();
+    for (int c = 0; c < ch; ++c)
+    {
+        const float* post = m_leaveBuf.getReadPointer (c);
+        float*       out  = buffer.getWritePointer (c);
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = (float) juce::jmax (0, m_leaveLeft - i) / (float) m_leaveLen;   // 1 .. 0
+            out[i] = g * post[i] + (1.0f - g) * out[i];
+        }
+    }
+    m_leaveLeft = juce::jmax (0, m_leaveLeft - n);
+    if (m_leaveLeft == 0)
+    {
+        // Post stops being called now: reset its listen fades (its bypass
+        // path does), so coming back doesn't resume from a frozen fade.
+        m_leaveMidi.clear();
+        m_post->processBlockBypassed (m_leaveBuf, m_leaveMidi);
+    }
 }
 
 void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const auto role = onBlock();
-    leaveRole (role, buffer, midi);
+    leaveRole (role, buffer);
     switch (role)
     {
         case scope::Role::Pre:
@@ -164,13 +213,14 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         case scope::Role::Idle:
             break;   // pass through untouched
     }
+    fadeOutPost (buffer);
 }
 
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     // Bypassed blocks still stamp: a bypassed upstream Scope keeps its place.
     const auto role = onBlock();
-    leaveRole (role, buffer, midi);
+    leaveRole (role, buffer);
     if (role == scope::Role::Post)
     {
         forwardContext (*m_post);
@@ -178,6 +228,7 @@ void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buff
         return;
     }
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
+    fadeOutPost (buffer);
 }
 
 juce::AudioProcessorEditor* BiltroyScopeProcessor::createEditor()
