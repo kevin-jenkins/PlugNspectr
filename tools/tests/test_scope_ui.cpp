@@ -277,8 +277,8 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
                 minLabel = juce::jmin (minLabel, ft.labelFont().getHeight());
                 maxLabel = juce::jmax (maxLabel, ft.labelFont().getHeight());
             }
-            // ...and they shrink alike: no one label much smaller than the rest.
-            CHECK (maxLabel - minLabel <= 1.0f);
+            // ...and they shrink alike: one scale for the whole dock.
+            CHECK (maxLabel - minLabel <= 0.01f);
 
             // The question line is drawn unscaled: it must fit its row.
             const auto t = f.headlineText();
@@ -286,6 +286,38 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             CHECK (rendersSomething (e));
         }
     }
+}
+
+TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by one scale (#93)")
+{
+    namespace tk = biltroy::theme;
+    // Platform-independent: tabs far narrower than any window gives them, so
+    // labels shrink on every platform, not only where fonts run wide.
+    const char* names[] = { "Tone", "Dynamics", "Waveform", "Stereo", "Null",
+                            "Harmonics", "EQ curve", "Compression", "Attack/Rel", "Distortion" };
+    juce::OwnedArray<scope::FrameTab> owned;
+    juce::Array<scope::FrameTab*> tabs;
+    for (auto* n : names)
+    {
+        auto* t = owned.add (new scope::FrameTab (n));
+        t->setBounds (0, 0, 60, 30);
+        tabs.add (t);
+    }
+    tabs[3]->setActive (true);
+    const float s = scope::FrameTab::sharedLabelScale (tabs);
+    CHECK (s < 1.0f);
+    for (auto* t : tabs) t->setLabelScale (s);
+
+    const float h = tabs[0]->labelFont().getHeight();
+    CHECK (h < scope::theme::font (tk::font::tab).getHeight());
+    for (auto* t : tabs)
+    {
+        CAPTURE (t->getName());
+        CHECK (t->labelFont().getHeight() == doctest::Approx (h));
+        CHECK (t->labelFitsAt (s));   // "Tone" fits easily, yet wears the shared size
+    }
+    // The longest label sets the scale: just a touch larger and it clips.
+    CHECK_FALSE (tabs[7]->labelFitsAt (s * 1.05f));
 }
 
 TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")

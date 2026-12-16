@@ -53,44 +53,61 @@ struct Layout
     int  dockDividerX = 0;   // between the LISTEN and TEST groups
 };
 
+// What each dock tab's label asks for: the label's width at its design size,
+// plus `pad` that never shrinks and `air` the label would like either side.
+struct TabNeeds
+{
+    std::array<int, kTabCount> text {};
+    int pad = 0, air = 0;
+    int need (int i) const { return juce::jmax (1, text[(size_t) i]) + pad + air; }
+};
+
 // Tab widths for a row `avail` px wide. With no label widths, ten equal tabs
-// of at most the design width. With them (each label's width at its design
-// size, padding included) a tab is never narrower than its label while the
-// labels fit: a short label ("Null") leaves room for a long one
-// ("Compression"). Only when even the bare labels don't fit do all tabs
-// shrink by one ratio, so every label shrinks alike, and as little as it can.
-using TabNeeds = std::array<int, kTabCount>;
-inline std::array<int, kTabCount> tabWidths (int avail, const TabNeeds* need)
+// of at most the design width. With them a tab is never narrower than its
+// label while the labels fit: a short label ("Null") leaves room for a long
+// one ("Compression"). Only when even the bare labels don't fit does the air
+// go, and the rest is shared out in proportion to the labels, so that one
+// scale shrinks every label alike, and as little as it can.
+inline std::array<int, kTabCount> tabWidths (int avail, const TabNeeds* n)
 {
     std::array<int, kTabCount> out {};
     const int designW = (int) tk::size::tabW;
-    if (need == nullptr)
+    if (n == nullptr)
     {
         out.fill (juce::jmin (designW, avail / kTabCount));
         return out;
     }
-    int sumWant = 0, sumNeed = 0;
+    int sumWant = 0, sumNeed = 0, sumText = 0;
     for (int i = 0; i < kTabCount; ++i)
     {
-        sumWant += juce::jmax (designW, (*need)[(size_t) i]);
-        sumNeed += juce::jmax (1, (*need)[(size_t) i]);
+        sumWant += juce::jmax (designW, n->need (i));
+        sumNeed += n->need (i);
+        sumText += juce::jmax (1, n->text[(size_t) i]);
     }
     if (sumWant <= avail)
     {
-        for (int i = 0; i < kTabCount; ++i) out[(size_t) i] = juce::jmax (designW, (*need)[(size_t) i]);
+        for (int i = 0; i < kTabCount; ++i) out[(size_t) i] = juce::jmax (designW, n->need (i));
+        return out;
     }
-    else if (sumNeed <= avail)
+    int used = 0;
+    if (sumNeed <= avail)
     {
-        // Every label fits: share the spare room out evenly, the odd pixels left to right.
+        // Every label fits with its air: share the spare room out evenly.
         const int spare = avail - sumNeed;
         for (int i = 0; i < kTabCount; ++i)
-            out[(size_t) i] = juce::jmax (1, (*need)[(size_t) i]) + spare / kTabCount + (i < spare % kTabCount ? 1 : 0);
+            used += (out[(size_t) i] = n->need (i) + spare / kTabCount);
     }
     else
     {
+        // Each tab keeps its pad; the rest goes in proportion to the labels,
+        // so every label has the same room for its width.
+        const juce::int64 room = juce::jmax (0, avail - kTabCount * n->pad);
         for (int i = 0; i < kTabCount; ++i)
-            out[(size_t) i] = (int) ((juce::int64) juce::jmax (1, (*need)[(size_t) i]) * avail / sumNeed);
+            used += (out[(size_t) i] = n->pad + (int) (juce::jmax (1, n->text[(size_t) i]) * room / sumText));
     }
+    // The odd pixels, left to right, so the row fills.
+    for (int i = 0; used < avail && i < kTabCount; ++i, ++used)
+        ++out[(size_t) i];
     return out;
 }
 

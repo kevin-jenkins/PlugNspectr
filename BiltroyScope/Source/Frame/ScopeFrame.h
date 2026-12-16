@@ -31,17 +31,24 @@ public:
     explicit FrameTab (const juce::String& label) : juce::Button (label) {}
     void setActive (bool on) { if (on != m_active) { m_active = on; repaint(); } }
     bool isActive() const noexcept { return m_active; }
-    // The label's font: the design size, or smaller when a narrow window
-    // leaves the tab too little room, so the label never clips.
+    // The label's font: the design size times the scale the frame shares
+    // across the dock, so every label shrinks alike in a narrow window.
     juce::Font labelFont() const;
+    void setLabelScale (float s) { if (s != m_scale) { m_scale = s; repaint(); } }
+    // Whether the label, in its bolder (selected) weight, fits at scale s.
+    bool labelFitsAt (float s) const;
+    // The largest scale at which every one of these tabs' labels fits.
+    static float sharedLabelScale (const juce::Array<FrameTab*>& tabs);
     static constexpr int kLabelPad = 2;
     static constexpr float kMinLabelHeight = 9.0f;
     static constexpr int   kLabelBreath = 8;   // air either side of a label, inside its padding
-    int labelNeed() const;                     // its width at design size, padding and air included
+    int labelWidth() const;                    // the label's width at design size, selected weight
     void paintButton (juce::Graphics&, bool over, bool down) override;
 
 private:
-    bool m_active = false;
+    juce::Font scaled (juce::Font f, float s) const;
+    bool  m_active = false;
+    float m_scale  = 1.0f;
 };
 
 class ScopeFrame : public juce::Component,

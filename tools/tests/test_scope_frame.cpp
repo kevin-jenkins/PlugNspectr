@@ -147,23 +147,34 @@ TEST_CASE ("Scope frame: dock tabs are sized from their labels: never narrower t
     const int designW = (int) tk::size::tabW;
     auto sum = [] (const std::array<int, scope::frame::kTabCount>& a) { int s = 0; for (int v : a) s += v; return s; };
 
-    // Room to spare: design width each, wider where a label needs it.
-    TabNeeds need { 30, 60, 62, 42, 27, 66, 57, 84, 70, 65 };
-    auto w = tabWidths (900, &need);
-    for (size_t i = 0; i < need.size(); ++i) CHECK (w[i] == juce::jmax (designW, need[i]));
+    // Labels 18..72 px wide, with 4 px of pad and 8 px of air each.
+    TabNeeds need;
+    need.text = { 18, 48, 50, 30, 15, 54, 45, 72, 58, 53 };
+    need.pad = 4;
+    need.air = 8;
 
-    // Tight: short labels give room to long ones; every label still fits; the row fills.
+    // Room to spare: design width each, wider where a label needs it.
+    auto w = tabWidths (900, &need);
+    for (int i = 0; i < scope::frame::kTabCount; ++i) CHECK (w[(size_t) i] == juce::jmax (designW, need.need (i)));
+
+    // Tight: short labels give room to long ones; every label keeps its air; the row fills.
     w = tabWidths (600, &need);
     CHECK (sum (w) == 600);
-    for (size_t i = 0; i < need.size(); ++i) CHECK (w[i] >= need[i]);
+    for (int i = 0; i < scope::frame::kTabCount; ++i) CHECK (w[(size_t) i] >= need.need (i));
     CHECK (w[7] > w[4]);   // "Compression" wider than "Null"
 
-    // Too tight even for the bare labels: one ratio for all, inside the row.
+    // Too tight even for labels and air: the air goes, each tab keeps its pad, and
+    // every label gets the same room for its width, so one scale fits them all.
     w = tabWidths (400, &need);
-    CHECK (sum (w) <= 400);
-    CHECK (sum (w) > 390);
-    for (size_t i = 0; i < need.size(); ++i)
-        CHECK ((double) w[i] / need[i] == doctest::Approx (400.0 / sum (need)).epsilon (0.05));
+    CHECK (sum (w) == 400);
+    const double r = (400.0 - 10 * need.pad) / 443.0;   // 443: the labels' total width
+    for (int i = 0; i < scope::frame::kTabCount; ++i)
+    {
+        CAPTURE (i);
+        const double room = w[(size_t) i] - need.pad;
+        CHECK (room >  need.text[(size_t) i] * r - 1.0);        // the shared scale, less rounding
+        CHECK (room <  need.text[(size_t) i] * r + 2.0);        // and no more than rounding
+    }
 
     // No label widths: ten equal tabs, never wider than the design.
     w = tabWidths (560, nullptr);
