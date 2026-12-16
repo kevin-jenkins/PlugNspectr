@@ -57,6 +57,16 @@ inline pns::plot::PlotStyle plotStyle()
     s.legendFont    = font (tk::font::legend);
     s.markLine      = colour (tk::colour::text::axis);
     s.markText      = colour (tk::colour::text::secondary);
+
+    // The LISTEN tabs' extras, from the tokens there are: no colour of their own.
+    s.preAverage  = colour (pal.reference);              // a steady line, lighter than Pre
+    s.postAverage = colour (pal.post);
+    s.gainChange  = colour (pal.post);                   // what the plugin did is Post's colour
+    s.ceiling     = colour (pal.reference);              // the mockup's dashed ceiling
+    s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
+    s.panel       = colour (tk::colour::surface::tooltip);
+    s.panelBorder = colour (tk::colour::surface::hairline);
+    s.panelRadius = (float) tk::size::radiusWell;
     return s;
 }
 } // namespace scope::theme

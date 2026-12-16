@@ -41,6 +41,13 @@ struct PlotStyle
     juce::Colour title, titleDim, legendText, markLine, markText;
     juce::Font   titleFont { juce::FontOptions() }, titleTechFont { juce::FontOptions() }, legendFont { juce::FontOptions() };
 
+    // What the LISTEN tabs draw beyond Pre and Post: long-term averages, the
+    // gain-change trace and cut pills, the ceiling (clip) line, a result worth
+    // acting on, and the floating panels (legend, readouts) over a plot.
+    juce::Colour preAverage, postAverage, gainChange, ceiling, warn;
+    juce::Colour panel, panelBorder;
+    float        panelRadius = 6.0f;
+
     static PlotStyle classic();
 };
 
@@ -82,6 +89,7 @@ public:
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
+    void drawPanel   (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel: legend, readout
 
     // Series
     void strokePre       (juce::Graphics&, const juce::Path&) const;

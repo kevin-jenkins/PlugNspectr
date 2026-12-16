@@ -47,6 +47,15 @@ PlotStyle PlotStyle::classic()
                                                   .withHeight (10.5f).withStyle ("Bold"));
     s.titleTechFont = PnsTheme::fontLabel();
     s.legendFont = PnsTheme::fontLabel();
+
+    s.preAverage  = PnsTheme::kColorPreAvg;
+    s.postAverage = PnsTheme::kColorPostAvg;
+    s.gainChange  = PnsTheme::kColorGainRed;
+    s.ceiling     = PnsTheme::kClipLine;
+    s.warn        = PnsTheme::kWarn;
+    s.panel       = PnsTheme::kBgPanel.withAlpha (0.86f);       // PnsTheme::drawFrostedPanel
+    s.panelBorder = PnsTheme::kBorderSubtle.withAlpha (0.9f);
+    s.panelRadius = (float) PnsTheme::kCornerRadius;
     return s;
 }
 
@@ -179,6 +188,14 @@ void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) 
                     juce::Justification::centredLeft, false);
         xr = x0 - kItemGap;
     }
+}
+
+void Plot::drawPanel (juce::Graphics& g, juce::Rectangle<float> r) const
+{
+    g.setColour (m_style.panel);
+    g.fillRoundedRectangle (r, m_style.panelRadius);
+    g.setColour (m_style.panelBorder);
+    g.drawRoundedRectangle (r, m_style.panelRadius, 1.0f);
 }
 
 void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label) const

@@ -547,7 +547,7 @@ void SpectrumView::paint (juce::Graphics& g)
             for (int i = (int) prePts.size() - 2; i >= 0; --i)
                 fillPath.lineTo (prePts[(size_t) i]);
             fillPath.closeSubPath();
-            g.setColour (PnsTheme::kColorPostAvg.withAlpha (0.08f));
+            g.setColour (m_style.postAverage.withAlpha (0.08f));
             g.fillPath (fillPath);
         }
 
@@ -563,8 +563,8 @@ void SpectrumView::paint (juce::Graphics& g)
             g.strokePath (avgPath, juce::PathStrokeType (1.5f));
         };
 
-        drawAvgLine (prePts,  PnsTheme::kColorPreAvg);
-        drawAvgLine (postPts, PnsTheme::kColorPostAvg);
+        drawAvgLine (prePts,  m_style.preAverage);
+        drawAvgLine (postPts, m_style.postAverage);
     }
 
     g.restoreState();   // end plot-area clip
@@ -576,9 +576,9 @@ void SpectrumView::paint (juce::Graphics& g)
         constexpr float stemLen   = 28.0f;
         constexpr float dotR      = 3.0f;
         constexpr int   kSmH      = 2;   // must match kSmoothHalf in collectAvg above
-        const juce::Colour kPillBg   = PnsTheme::kColorPostAvg;
-        const juce::Colour kPillText = PnsTheme::kBgPanel;
-        const juce::Font   pillFont  = PnsTheme::fontLabel();
+        const juce::Colour kPillBg   = m_style.postAverage;
+        const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
+        const juce::Font   pillFont  = m_style.legendFont;
 
         struct LayoutMk { float x, dotY, alpha, pillW; juce::String label; };
         std::vector<LayoutMk> layout;
@@ -659,7 +659,7 @@ void SpectrumView::paint (juce::Graphics& g)
     }
 
     // ── Legend — drawn before hairline so tooltip renders on top ─────────
-    g.setFont (PnsTheme::fontLabel());
+    g.setFont (m_style.legendFont);
     constexpr float sw = 8.0f, sh = 8.0f, rowH = 13.0f;
     constexpr float kLegendW = 88.0f;
     constexpr float kCtrlBottom = (float) (PnsTheme::kPaddingSmall + PnsTheme::kButtonHeight);
@@ -669,7 +669,7 @@ void SpectrumView::paint (juce::Graphics& g)
     const float legendPanelT = kCtrlBottom + 8.0f;
     const float legendPanelL = legendPanelR - kLegendW;
     const juce::Rectangle<float> legendRect { legendPanelL, legendPanelT, kLegendW, legendH };
-    PnsTheme::drawFrostedPanel (g, legendRect);
+    plot.drawPanel (g, legendRect);
 
     {
         const float lx = legendPanelL + (float) PnsTheme::kPaddingSmall;
@@ -679,7 +679,7 @@ void SpectrumView::paint (juce::Graphics& g)
             const float ry = ly + row * rowH;
             g.setColour (swatch);
             g.fillRect (lx, ry, sw, sh);
-            g.setColour (PnsTheme::kTextSecondary);
+            g.setColour (m_style.legendText);
             g.drawText (label,
                         juce::roundToInt (lx + sw + 4), juce::roundToInt (ry - 1),
                         60, 11, juce::Justification::centredLeft);
@@ -688,8 +688,8 @@ void SpectrumView::paint (juce::Graphics& g)
         drawLegendRow (1.0f, m_style.post, "Post");
         if (m_showAvg)
         {
-            drawLegendRow (2.0f, PnsTheme::kColorPreAvg,  "Pre Avg");
-            drawLegendRow (3.0f, PnsTheme::kColorPostAvg, "Post Avg");
+            drawLegendRow (2.0f, m_style.preAverage,  "Pre Avg");
+            drawLegendRow (3.0f, m_style.postAverage, "Post Avg");
         }
     }
 
@@ -755,7 +755,7 @@ void SpectrumView::paint (juce::Graphics& g)
             return (db >= 0.0f ? "+" : "") + juce::String (db, 1) + " dB";
         };
 
-        const juce::Font ttFont  = PnsTheme::fontLabel();
+        const juce::Font ttFont  = m_style.cursorFont;
         constexpr float ttPad    = 6.0f;
         constexpr float lineH    = 12.0f;
         constexpr float lineGap  = 13.0f;
@@ -787,7 +787,7 @@ void SpectrumView::paint (juce::Graphics& g)
             {
                 showPill   = true;
                 pillColour = (deltaDb > 0.0f) ? m_style.post
-                                               : PnsTheme::kColorGainRed;
+                                               : m_style.gainChange;
                 deltaStr   = (deltaDb > 0.0f ? "+" : "")
                              + juce::String (deltaDb, 1) + " dB";
                 pillW      = strW (deltaStr) + pillPadX * 2.0f;
@@ -806,7 +806,7 @@ void SpectrumView::paint (juce::Graphics& g)
         {
             // Case 3 — pre valid, post silent: plugin removing content
             showPill   = true;
-            pillColour = PnsTheme::kColorGainRed;
+            pillColour = m_style.gainChange;
             deltaStr   = juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93"))
                          + " -" + juce::String (std::abs (preDb - kValidFloor), 1) + " dB";
             pillW      = strW (deltaStr) + pillPadX * 2.0f;
@@ -834,12 +834,12 @@ void SpectrumView::paint (juce::Graphics& g)
         if (tooltipOverlapsLegend (ttx))
             tty = legendRect.getBottom() + 4.0f;
 
-        PnsTheme::drawFrostedPanel (g, { ttx, tty, ttW, ttH });
+        plot.drawPanel (g, { ttx, tty, ttW, ttH });
 
         g.setFont (ttFont);
 
         // Frequency label
-        g.setColour (PnsTheme::kTextPrimary);
+        g.setColour (m_style.cursorText);
         g.drawText (freqStr,
                     juce::roundToInt (ttx + ttPad), juce::roundToInt (tty + ttPad),
                     juce::roundToInt (contentW), juce::roundToInt (lineH),
