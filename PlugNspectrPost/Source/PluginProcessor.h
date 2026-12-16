@@ -13,6 +13,7 @@
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
+#include "PnsSweepAnalyser.h"
 
 class PlugNspectrPostProcessor  : public juce::AudioProcessor
 {
@@ -233,6 +234,15 @@ public:
     // The editor applies it to what it sends; every way the editor stops the
     // stimuli (a load, the transport stopping, closing) also stops this.
     pns::PNS_CmdBlock withSweepCommand (pns::PNS_CmdBlock c) const;
+    // Distortion against frequency (THD and H2..H5) from each new capture,
+    // analysed on a worker thread once the editor starts it (an analysis
+    // takes up to a second). A reader copies the result when its
+    // generation moves. Any thread but the audio thread.
+    void     startSweepBackground ()                              { m_sweepAnalyser.start(); }
+    bool     sweepInBackground () const                           { return m_sweepAnalyser.running(); }
+    uint32_t sweepDistortionGeneration () const                   { return m_sweepAnalyser.generation(); }
+    void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
+    bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
@@ -551,6 +561,7 @@ private:
     std::atomic<bool>                      m_sweepMeasuring { false };
     std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
     std::atomic<bool>                      m_sweepRunning { false };
+    pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };

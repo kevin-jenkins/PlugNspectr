@@ -1,0 +1,109 @@
+/*
+  ==============================================================================
+    PnsSweepAnalyser.h - analyses each new sweep capture off the message
+    thread and keeps the latest distortion result for a reader
+    (kevin-jenkins/biltroy-bench-backlog#61).
+
+    An analysis is a few large FFTs (about a second and 50 MB for the 4 s
+    sweep at 192 kHz), too slow for a host's message thread. With start(),
+    a worker thread looks for a new capture every kPollMs (one atomic load)
+    and runs analysePending(); a reader copies what it published when
+    generation() moves. Without it (tests), analysePending() runs where it
+    is called.
+
+    Threads: start(), stop(), read() and analysePending() from any thread but
+    the audio thread. The engine's own lock guards the capture; ours guards
+    the published result only, so a reader never waits on an FFT.
+  ==============================================================================
+*/
+#pragma once
+
+#include <JuceHeader.h>
+#include "PnsSweep.h"
+#include "PnsSweepDistortion.h"
+
+#include <atomic>
+#include <memory>
+
+namespace pns
+{
+class SweepAnalyser
+{
+public:
+    explicit SweepAnalyser (const SweepEngine& engine) : m_engine (engine) {}
+    ~SweepAnalyser() { stop(); }
+
+    void start()
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        if (m_worker != nullptr) return;
+        m_worker = std::make_unique<Worker> (*this);
+        m_worker->startThread (juce::Thread::Priority::low);
+    }
+    void stop()
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        if (m_worker == nullptr) return;
+        m_worker->stopThread (-1);   // let the analysis in hand finish: killing it could leave the heap locked
+        m_worker.reset();
+    }
+    bool running() const
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        return m_worker != nullptr;
+    }
+
+    // Analyses the engine's latest capture if it is new; publishes it (an
+    // unreadable one, from silent Pre, as invalid). True if it published.
+    bool analysePending()
+    {
+        const juce::ScopedLock busy (m_analyseLock);   // one analysis at a time
+        const uint32_t latest = m_engine.captures();
+        if (latest == m_analysed) return false;
+        SweepResult r;
+        const bool ok = m_engine.analyse (r);
+        m_analysed = latest;
+        auto d = ok ? distortionFrom (r) : SweepDistortion {};
+        d.capture = latest;
+        const juce::ScopedLock sl (m_resultLock);
+        m_result = std::move (d);
+        m_gen.fetch_add (1);
+        return true;
+    }
+
+    // Moves whenever a result is published.
+    uint32_t generation() const { return m_gen.load(); }
+    void read (SweepDistortion& out) const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        out = m_result;
+    }
+
+private:
+    class Worker : public juce::Thread
+    {
+    public:
+        explicit Worker (SweepAnalyser& a) : juce::Thread ("PnsSweep"), m_analyser (a) {}
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                m_analyser.analysePending();
+                wait (kPollMs);
+            }
+        }
+    private:
+        static constexpr int kPollMs = 100;
+        SweepAnalyser& m_analyser;
+    };
+
+    const SweepEngine&            m_engine;
+    juce::CriticalSection         m_analyseLock;
+    uint32_t                      m_analysed = 0;    // m_analyseLock: the capture last analysed
+    mutable juce::CriticalSection m_resultLock;
+    SweepDistortion               m_result;          // m_resultLock
+    std::atomic<uint32_t>         m_gen { 0 };
+    std::unique_ptr<Worker>       m_worker;
+    mutable juce::CriticalSection m_workerLock;
+};
+} // namespace pns

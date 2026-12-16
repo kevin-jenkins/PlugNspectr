@@ -377,7 +377,7 @@ private:
         auto& ok  = out.harmonicValid[(size_t) (n - 2)];
         dst.assign (out.freqHz.size(), {});
         ok.assign (out.freqHz.size(), 0);
-        const double top = p.f2 * std::pow (2.0, -sweep::kEdgeOctaves);
+        const double top = sweep::harmonicTopHz (p);
         const double bottom = n * p.f1 + sweep::kMinWindowCycles * p.sampleRate / len;
         for (size_t i = 0; i < out.freqHz.size(); ++i)
         {

@@ -112,6 +112,9 @@ namespace sweep
 
     // The result's frequencies: kGridLoHz up to kGridHiHz, or below the
     // inverse's fade at f2 if that is lower.
+    // The highest frequency a harmonic is read at: kEdgeOctaves under f2,
+    // where the inverse's top fade begins.
+    inline double harmonicTopHz (const Plan& p) { return p.f2 * std::pow (2.0, -kEdgeOctaves); }
     inline double gridHiHz (const Plan& p) { return std::min (kGridHiHz, p.f2 * std::pow (2.0, -kEdgeOctaves)); }
 }
 } // namespace pns
