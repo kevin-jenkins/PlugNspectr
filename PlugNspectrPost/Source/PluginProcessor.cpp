@@ -734,10 +734,12 @@ void PlugNspectrPostProcessor::resetEnvelope()
 // echoes) and empty the bins: Post averages again once Pre plays them.
 void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
 {
-    bool same = c.stepToneHz == m_stepAsked.stepToneHz;
-    for (int i = 0; i < 3; ++i)
-        same = same && c.stepLevelDb[i] == m_stepAsked.stepLevelDb[i] && c.stepSeconds[i] == m_stepAsked.stepSeconds[i];
-    if (same) return;
+    // As Pre will play them, so settings that play the same (a NaN, or two
+    // values past a limit) are no change.
+    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : (getSampleRate() > 0.0 ? getSampleRate() : 48000.0);
+    const auto asked = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, sr);
+    const auto now   = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
+    if (asked == now) return;
     m_stepAsked = c;
     ++m_stimulusId;
     resetEnvelope();

@@ -686,3 +686,27 @@ TEST_CASE ("Pre: a new step starts its cycle again")
     CHECK (pre.publishedPositionForTest() == 0u);
     CHECK (sineLevelDb (buf, 0, pnst::kBlk) == doctest::Approx (-20.0).epsilon (0.01));   // the new first level
 }
+
+// A lower sample rate shortens the cycle in samples: where Pre was may be
+// past its end, so it starts the cycle again (not a sample of the unused
+// third level, nor a position past the cycle).
+TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
+{
+    for (const auto mode : { pns::StimLevelStep, pns::StimLevelRamp })
+    {
+        Pre pre;
+        pre.setRateAndBufferSizeDetails (96000.0, pnst::kBlk);
+        pre.prepareToPlay (96000.0, pnst::kBlk);
+        pns::PNS_CmdBlock cmd {};
+        cmd.dynMeasureMode = (uint32_t) mode;
+        cmd.stepLevelDb[2] = 0.0;                         // unused (two levels)
+        cmd.rampSeconds = 1.0;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (1, pnst::kBlk);
+        for (int b = 0; b * pnst::kBlk < 52800; ++b) pump (pre, buf);   // past 48000 samples
+        preparePre (pre);                                 // 48 kHz
+        pump (pre, buf);
+        CAPTURE ((int) mode);
+        CHECK (pre.publishedPositionForTest() == 0u);
+    }
+}

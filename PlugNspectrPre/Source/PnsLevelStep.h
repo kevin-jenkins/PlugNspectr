@@ -38,13 +38,15 @@ public:
     // tone's phase is the caller's (shared with its other tones).
     void render (float* out, int n, double sampleRate, double& tonePhase, const StepShape& shape)
     {
-        if (shape != m_playing) { m_playing = shape; m_pos = 0.0; }
+        const double end0   = shape.seconds[0] * sampleRate;
+        const double end1   = end0 + shape.seconds[1] * sampleRate;
+        const double period = end1 + shape.seconds[2] * sampleRate;
+        // A new shape, or a cycle shorter than where it was (a lower sample
+        // rate), starts the cycle again.
+        if (shape != m_playing || m_pos >= period) { m_playing = shape; m_pos = 0.0; }
         const StepShape& s = m_playing;
 
         const double phaseInc = (2.0 * juce::MathConstants<double>::pi * s.toneHz) / sampleRate;
-        const double end0     = s.seconds[0] * sampleRate;
-        const double end1     = end0 + s.seconds[1] * sampleRate;
-        const double period   = end1 + s.seconds[2] * sampleRate;
 
         // m_pos counts whole samples: the cycle is the first whole sample at
         // or past its (fractional) end.

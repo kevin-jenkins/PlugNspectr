@@ -80,6 +80,7 @@ namespace
 struct TestComp
 {
     double atk, rel, gr = 0.0;
+    double makeupDb = 0.0;   // gain after the reduction
     TestComp (double attack, double release)
         : atk (1.0 - std::exp (-std::log (10.0) / (attack  * pnst::kSR))),
           rel (1.0 - std::exp (-std::log (10.0) / (release * pnst::kSR))) {}
@@ -87,9 +88,12 @@ struct TestComp
     {
         const double target = levelDb > -20.0 ? (levelDb + 20.0) * 0.5 : 0.0;
         gr += (target - gr) * (target > gr ? atk : rel);
-        return (float) (s * std::pow (10.0, -gr / 20.0));
+        return (float) (s * std::pow (10.0, (makeupDb - gr) / 20.0));
     }
 };
+
+// A fast attack reads to within the level follower's window (128 samples).
+const double kWinMs = 128.0 / pnst::kSR * 1000.0;
 
 // `cycles` cycles of the step `c` asks for, through `comp`, into Post
 // (which is told the step with postCommand, as the editor will).
@@ -125,14 +129,14 @@ void playStep (P& proc, const pns::PNS_CmdBlock& c, TestComp& comp, int cycles)
 
 TEST_CASE ("Envelope: release up to 5 s is timed within 5%")
 {
-    for (const double release : { 0.05, 0.5, 2.0, 5.0 })
+    for (const double release : { 0.05, 0.065, 0.08, 0.2, 0.5, 2.0, 5.0 })
     {
         P proc;
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
         pns::PNS_CmdBlock c {};
         c.dynMeasureMode = pns::StimLevelStep;
         c.stepSeconds[0] = 1.0;
-        c.stepSeconds[1] = release * 1.4 + 0.3;
+        c.stepSeconds[1] = juce::jmin (10.0, release * 2.0 + 0.3);   // a reading needs a part twice as long
         TestComp comp (0.010, release);
         playStep (proc, c, comp, 3);
 
@@ -142,7 +146,7 @@ TEST_CASE ("Envelope: release up to 5 s is timed within 5%")
         CHECK (fit.step[0].up);
         CHECK (! fit.step[1].up);
         CHECK (fit.step[1].ms == doctest::Approx (release * 1000.0).epsilon (0.05));
-        CHECK (std::abs (fit.step[0].ms - 10.0) <= 6.0);
+        CHECK (std::abs (fit.step[0].ms - 10.0) <= kWinMs);
     }
 }
 
@@ -152,7 +156,7 @@ TEST_CASE ("Envelope: three levels time each change")
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
     pns::PNS_CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
-    const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 1.0, 1.0, 1.5 };
+    const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 1.2, 1.0, 1.5 };
     for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
     TestComp comp (0.010, 0.5);
     playStep (proc, c, comp, 20);   // the first cycle (from no gain reduction) averaged out
@@ -163,13 +167,15 @@ TEST_CASE ("Envelope: three levels time each change")
     CHECK (! fit.step[0].up);                                                   // -16 -> -40: all the way back
     CHECK (fit.step[0].ms == doctest::Approx (500.0).epsilon (0.05));
     CHECK (fit.step[1].up);                                                     // -40 -> -10
-    CHECK (std::abs (fit.step[1].ms - 10.0) <= 6.0);
+    CHECK (std::abs (fit.step[1].ms - 10.0) <= kWinMs);
     CHECK (! fit.step[2].up);                                                   // -10 -> -16: part of the way back
     CHECK (fit.step[2].ms == doctest::Approx (500.0).epsilon (0.05));
 }
 
 // With today's step, the fit gives the Attack/Release tab's own readings
-// (EnvelopeView::summary): attack to 90% of the most, release to 10%.
+// (EnvelopeView::summary: attack to 90% of the most, release to 10%), to
+// within a bin and half a window: the fit times between bins, at the
+// middle of their windows.
 TEST_CASE ("Envelope: the default step reads as it always has")
 {
     P proc;
@@ -191,8 +197,95 @@ TEST_CASE ("Envelope: the default step reads as it always has")
 
     const auto fit = proc.getEnvelopeFit();
     REQUIRE (fit.steps == 2);
-    CHECK (fit.step[0].ms == doctest::Approx (att * 4.0));
-    CHECK (fit.step[1].ms == doctest::Approx ((rel - half) * 4.0));
+    const double within = 4.0 + 0.5 * 128.0 / pnst::kSR * 1000.0;
+    INFO ("fit " << fit.step[0].ms << " / " << fit.step[1].ms << " ms, view " << att * 4 << " / " << (rel - half) * 4 << " ms");
+    CHECK (std::abs (fit.step[0].ms - att * 4.0) <= within);
+    CHECK (std::abs (fit.step[1].ms - (rel - half) * 4.0) <= within);
+}
+
+// A part too short is not reached, equal neighbours are one part, and no
+// reaction reads as none.
+TEST_CASE ("Envelope: a part too short for the release is not reached")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 0.5, 0.5, 0.5 };
+    for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
+    TestComp comp (0.010, 2.0);
+    playStep (proc, c, comp, 20);
+    const auto fit = proc.getEnvelopeFit();
+    INFO (fit.step[0].ms << " / " << fit.step[1].ms << " / " << fit.step[2].ms << " ms");
+    REQUIRE (fit.steps == 3);
+    CHECK (fit.step[0].ms < 0.0);                                   // -16 -> -40 in 0.5 s: no
+    CHECK (std::abs (fit.step[1].ms - 10.0) <= kWinMs); // the attack is
+    CHECK (fit.step[2].ms < 0.0);                                   // -10 -> -16 in 0.5 s: no
+}
+
+TEST_CASE ("Envelope: two parts at one level are one long part")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    const double levels[3] = { -10.0, -40.0, -40.0 }, secs[3] = { 0.5, 0.5, 4.5 };
+    for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
+    TestComp comp (0.010, 2.0);
+    playStep (proc, c, comp, 3);
+    const auto fit = proc.getEnvelopeFit();
+    INFO (fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+    REQUIRE (fit.steps == 2);
+    CHECK (fit.step[1].ms == doctest::Approx (2000.0).epsilon (0.05));
+}
+
+TEST_CASE ("Envelope: no reaction reads as none, and makeup gain doesn't hide one")
+{
+    {
+        P proc;
+        proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+        pns::PNS_CmdBlock c {};
+        c.dynMeasureMode = pns::StimLevelStep;
+        c.stepLevelDb[0] = -30.0;                                   // both under the threshold
+        TestComp comp (0.010, 0.1);
+        playStep (proc, c, comp, 5);
+        const auto fit = proc.getEnvelopeFit();
+        CHECK (! fit.reacted);
+        CHECK (fit.steps == 0);
+    }
+    {
+        P proc;
+        proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+        TestComp comp (0.010, 0.1);
+        comp.makeupDb = 6.0;                                        // the reduction reads -6 .. -1 dB
+        playStep (proc, pns::PNS_CmdBlock {}, comp, 20);
+        const auto fit = proc.getEnvelopeFit();
+        INFO (fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+        REQUIRE (fit.reacted);
+        REQUIRE (fit.steps == 2);
+        CHECK (std::abs (fit.step[0].ms - 10.0) <= kWinMs);
+        CHECK (fit.step[1].ms == doctest::Approx (100.0).epsilon (0.05));
+    }
+}
+
+// Settings that play the same as Post's (a NaN takes the default) are no
+// change: the curve stays.
+TEST_CASE ("Envelope: settings that play the same don't restart it")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    c.stepSeconds[0] = std::nan ("");
+    TestComp comp (0.010, 0.1);
+    playStep (proc, c, comp, 2);
+    proc.postCommand (c);
+    proc.postCommand (c);
+    P::EnvelopeCurve curve;   // large, but a test
+    proc.getEnvelopeCurve (curve);
+    int n = 0;
+    for (int b = 0; b < curve.bins; ++b) n += curve.valid[(size_t) b] ? 1 : 0;
+    CHECK (n == curve.bins);
 }
 
 // New step settings empty the curve; blocks Pre still plays with the old
