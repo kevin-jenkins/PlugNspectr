@@ -5,7 +5,15 @@
 # Bypass for a single push:  git push --no-verify
 echo "[pre-push] Running PlugNspectr unit tests..."
 
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1
+# Windows PowerShell on Windows; PowerShell 7 (pwsh) on macOS. GUI git
+# clients on a Mac often start hooks without Homebrew's folders on PATH.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+# Where JUCE is, set once per clone (a GUI client doesn't read your shell
+# profile):  git config pns.juceDir /path/to/JUCE
+juce="$(git config --get pns.juceDir || true)"
+[ -n "$juce" ] && export JUCE_DIR="$juce"
+if command -v powershell >/dev/null 2>&1; then ps=powershell; else ps=pwsh; fi
+"$ps" -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1
 status=$?
 
 if [ "$status" -ne 0 ]; then

@@ -22,15 +22,25 @@ beyond what `juce_audio_utils` pulls in.
 pwsh tools/tests/run-tests.ps1
 ```
 
+The same script runs on macOS with PowerShell 7 (`pwsh`); pass `-JuceDir` for
+your JUCE checkout, set `JUCE_DIR`, or tell the pre-push hook once per clone
+with `git config pns.juceDir /path/to/JUCE` (a GUI git client doesn't read your
+shell profile). CI runs it on Windows for every ready PR and on Apple
+Silicon (`macos-15`) for pushes to `main` and ready PRs that touch platform code.
+
 Or manually (the targets live in the render-harness CMake project):
 
 ```powershell
-cmake -S tools/render-harness -B tools/render-harness/build
-cmake --build tools/render-harness/build --config Release --target PnsTests PnsTestsPre PnsTestsUi
+cmake -S tools/render-harness -B tools/render-harness/build -DCMAKE_BUILD_TYPE=Release
+cmake --build tools/render-harness/build --config Release --target PnsTests PnsTestsPre PnsTestsUi PnsTestsScope PnsTestsScopeUi
 ./tools/render-harness/build/PnsTests_artefacts/Release/PnsTests.exe
 ./tools/render-harness/build/PnsTestsPre_artefacts/Release/PnsTestsPre.exe
 ./tools/render-harness/build/PnsTestsUi_artefacts/Release/PnsTestsUi.exe
+./tools/render-harness/build/PnsTestsScope_artefacts/Release/PnsTestsScope.exe
+./tools/render-harness/build/PnsTestsScopeUi_artefacts/Release/PnsTestsScopeUi.exe
 ```
+
+On macOS the binaries have no `.exe`.
 
 Each exe returns a non-zero exit code on failure (doctest), so it gates CI.
 
