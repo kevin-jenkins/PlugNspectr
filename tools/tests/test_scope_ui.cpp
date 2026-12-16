@@ -594,6 +594,30 @@ TEST_CASE ("Scope UI: no test signal plays on a LISTEN tab (#94)")
     CHECK_FALSE (f.contentForTest().isStimulusActive());
 }
 
+TEST_CASE ("Scope UI: leaving a TEST tab stops its signal, and coming back doesn't restart it (#94)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
+        for (int away : { (int) PostTabIds::TabSpectrum, i == PostTabIds::TabCount - 1 ? i - 1 : i + 1 })
+        {
+            CAPTURE (i);
+            CAPTURE (away);
+            f.tabForTest (i).onClick();
+            f.measureButtonForTest().onClick();
+            REQUIRE (f.contentForTest().measureActive());
+            f.tabForTest (away).onClick();
+            CHECK_FALSE (f.contentForTest().isStimulusActive());
+            f.tabForTest (i).onClick();
+            CHECK_FALSE (f.contentForTest().measureActive());
+            CHECK_FALSE (f.contentForTest().isStimulusActive());
+            CHECK_FALSE (f.measureButtonForTest().getToggleState());
+        }
+}
+
 TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select, focus shows (#94)")
 {
     Rig r;
@@ -605,9 +629,18 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     e.addToDesktop (0);
     auto& first = f.tabForTest (0);
     first.grabKeyboardFocus();
+    // A mouse click never leaves a tab or Measure holding the focus, so the
+    // host keeps Space and the arrows, and no focus ring follows the mouse.
+    for (int i = 0; i < PostTabIds::TabCount; ++i)
+        CHECK_FALSE (f.tabForTest (i).getMouseClickGrabsKeyboardFocus());
+    CHECK_FALSE (f.measureButtonForTest().getMouseClickGrabsKeyboardFocus());
     if (! first.hasKeyboardFocus (false))
     {
+       #if JUCE_WINDOWS
+        FAIL ("no keyboard focus on the desktop");
+       #else
         MESSAGE ("no keyboard focus on this machine's desktop: skipped");
+       #endif
         e.removeFromDesktop();
         return;
     }

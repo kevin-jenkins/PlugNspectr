@@ -82,6 +82,7 @@ public:
     static const char* testSignalName (int tab);   // "" on a LISTEN tab
     bool   measureActive() const;
     void   setMeasureActive (bool on);
+    void   stopMeasure (int tab);                  // that tab's own signal, shown or not
     void   setViewMeasureButtonsShown (bool on);   // false: the dock's Measure stands in for them
     bool   disarmAllStimuli();   // true if anything was playing
     void   writeCmdBlock();      // tell Pre what to play now

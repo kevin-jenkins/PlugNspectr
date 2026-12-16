@@ -76,7 +76,10 @@ FrameTab::FrameTab (const juce::String& label, const char* iconSvgPath)
     : juce::Button (label),
       m_icon (juce::Drawable::parseSVGPath (iconSvgPath))
 {
+    // Reached with the keyboard only: a mouse click mustn't leave a tab
+    // holding the focus, or it would take Space and the arrows from the host.
     setWantsKeyboardFocus (true);
+    setMouseClickGrabsKeyboardFocus (false);
 }
 
 bool FrameTab::keyPressed (const juce::KeyPress& k)
@@ -200,8 +203,8 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
     // A play triangle, or a stop square while measuring, then the two lines.
     const auto lf = font (tk::font::measure);
     const auto sf = font (tk::font::measureSignal);
-    const auto text = label();
-    const int  textW = juce::jmax (textWidth (lf, text), textWidth (sf, m_signal));
+    const auto words = label();
+    const int  textW = juce::jmax (textWidth (lf, words), textWidth (sf, m_signal));
     constexpr float kIcon = 12.0f, kGap = 8.0f;
     const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
     const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
@@ -221,7 +224,7 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
     const float lh = lf.getHeight(), sh = sf.getHeight();
     const float ty = b.getCentreY() - (lh + 1.0f + sh) / 2.0f;
     g.setFont (lf);
-    g.drawText (text, juce::Rectangle<float> (tx, ty, (float) textW + 2.0f, lh), juce::Justification::centredLeft, false);
+    g.drawText (words, juce::Rectangle<float> (tx, ty, (float) textW + 2.0f, lh), juce::Justification::centredLeft, false);
     g.setFont (sf);
     g.drawText (m_signal, juce::Rectangle<float> (tx, ty + lh + 1.0f, (float) textW + 2.0f, sh), juce::Justification::centredLeft, false);
 }
@@ -270,6 +273,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     // The dock's Measure stands in for each TEST view's own.
     m_content.setViewMeasureButtonsShown (false);
     m_measureBtn.setClickingTogglesState (false);
+    m_measureBtn.setMouseClickGrabsKeyboardFocus (false);   // a stray Enter mustn't start a signal
     m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
     addAndMakeVisible (m_measureBtn);
 
@@ -414,6 +418,11 @@ void ScopeFrame::onTabChanged()
     const int index = m_content.activeTab();
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setActive (i == index);
+    // Leaving a TEST tab stops its signal, as the headline says: none comes
+    // back by itself when the tab shows again.
+    if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
+        m_content.stopMeasure (m_shownTab);
+    m_shownTab = index;
     // The test-signal panel belongs to the TEST tabs alone, the same on each:
     // the tab's own knobs, then Measure at the far right. Hidden rather than
     // greyed: a dimmed control still asks to be touched.

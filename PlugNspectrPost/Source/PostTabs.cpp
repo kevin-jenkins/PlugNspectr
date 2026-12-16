@@ -250,6 +250,19 @@ void PostTabs::setMeasureActive (bool on)
     }
 }
 
+void PostTabs::stopMeasure (int tab)
+{
+    switch (tab)
+    {
+        case TabHarmonics: if (m_toneActive) setToneActive (false); break;
+        case TabLinear:    m_linearView  .setMeasure (false);       break;
+        case TabTransfer:  m_transferView.setMeasure (false);       break;
+        case TabEnvelope:  m_envelopeView.setMeasure (false);       break;
+        case TabThd:       m_thdView     .setMeasure (false);       break;
+        default:                                                    break;
+    }
+}
+
 void PostTabs::setViewMeasureButtonsShown (bool on)
 {
     m_linearView  .setOwnMeasureShown (on);

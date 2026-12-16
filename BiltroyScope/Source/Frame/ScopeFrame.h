@@ -147,6 +147,7 @@ private:
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
     int          m_tick = 0;
+    int          m_shownTab = -1;   // the tab the dock last showed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };
