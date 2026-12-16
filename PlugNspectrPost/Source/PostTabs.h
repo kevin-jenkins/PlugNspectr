@@ -77,6 +77,12 @@ public:
     double toneLevel() const noexcept { return m_toneLevel; }
     bool   toneActive() const noexcept { return m_toneActive; }
     bool   isStimulusActive() const;
+    // The TEST tabs' Measure, as Scope's dock shows it: the signal each one
+    // plays, and starting or stopping the active tab's own signal.
+    static const char* testSignalName (int tab);   // "" on a LISTEN tab
+    bool   measureActive() const;
+    void   setMeasureActive (bool on);
+    void   setViewMeasureButtonsShown (bool on);   // false: the dock's Measure stands in for them
     bool   disarmAllStimuli();   // true if anything was playing
     void   writeCmdBlock();      // tell Pre what to play now
     bool   channelChoiceApplies() const;   // the analysis channel means something here

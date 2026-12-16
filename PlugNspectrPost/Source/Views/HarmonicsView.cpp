@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "HarmonicsView.h"
 
 #include <algorithm>
@@ -114,7 +115,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("Turn on Test Tone (bottom bar) - Pre plays a pure tone through your plugin",
+        g.drawText (juce::String (PnsNames::kStartTone) + " - Pre plays a pure tone through your plugin",
                     getLocalBounds(), juce::Justification::centred);
         return;
     }
@@ -458,7 +459,7 @@ void HarmonicsView::drawFloorRow (juce::Graphics& g, Column col, int y) const
 PnsTheme::Summary HarmonicsView::summary() const
 {
     if (! m_toneActive && ! m_harmonicsPaused)
-        return { "Turn on Test Tone  -  Pre plays a pure tone through your plugin." };
+        return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
     if (m_res.frames == 0)
         return { "Measuring...  the first reading takes about a second." };
 

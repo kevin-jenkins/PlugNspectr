@@ -211,6 +211,53 @@ bool PostTabs::isStimulusActive() const
     return false;
 }
 
+const char* PostTabs::testSignalName (int tab)
+{
+    switch (tab)
+    {
+        case TabHarmonics: return "Sine";
+        case TabLinear:    return "Pink noise";
+        case TabTransfer:  return "Level ramp";
+        case TabEnvelope:  return "Tone bursts";
+        case TabThd:       return "Sine sweep";
+        default:           return "";
+    }
+}
+
+bool PostTabs::measureActive() const
+{
+    switch (m_activeTab)
+    {
+        case TabHarmonics: return m_toneActive;
+        case TabLinear:    return m_linearView  .isMeasureActive();
+        case TabTransfer:  return m_transferView.isMeasureActive();
+        case TabEnvelope:  return m_envelopeView.isMeasureActive();
+        case TabThd:       return m_thdView     .isMeasureActive();
+        default:           return false;
+    }
+}
+
+void PostTabs::setMeasureActive (bool on)
+{
+    switch (m_activeTab)
+    {
+        case TabHarmonics: setToneActive (on);              break;
+        case TabLinear:    m_linearView  .setMeasure (on);  break;
+        case TabTransfer:  m_transferView.setMeasure (on);  break;
+        case TabEnvelope:  m_envelopeView.setMeasure (on);  break;
+        case TabThd:       m_thdView     .setMeasure (on);  break;
+        default:                                            break;
+    }
+}
+
+void PostTabs::setViewMeasureButtonsShown (bool on)
+{
+    m_linearView  .setOwnMeasureShown (on);
+    m_transferView.setOwnMeasureShown (on);
+    m_envelopeView.setOwnMeasureShown (on);
+    m_thdView     .setOwnMeasureShown (on);
+}
+
 bool PostTabs::disarmAllStimuli()
 {
     bool changed = false;

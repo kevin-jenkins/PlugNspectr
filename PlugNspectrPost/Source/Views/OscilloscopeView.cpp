@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "OscilloscopeView.h"
 
 #include <algorithm>
@@ -252,13 +253,13 @@ void OscilloscopeView::paint (juce::Graphics& g)
 PnsTheme::Summary OscilloscopeView::summary() const
 {
     if (! m_hasDisplay)
-        return { "Play some audio  -  or turn on Test Tone for the clearest picture" };
+        return { PnsNames::kOscIdle };
 
     const juce::String outPk (juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f), 1);
     // With music, a snapshot is a few random milliseconds; a steady tone makes
     // any change to the shape unmistakable, so say so until the tone is on.
     const juce::String advice = m_toneOn ? juce::String()
-        : juce::String ("  -  for a clear picture, turn on Test Tone (bottom right)");
+        : juce::String (PnsNames::kOscToneTip);
 
     if (m_shapePost.peak >= 0.999f)
         return { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
