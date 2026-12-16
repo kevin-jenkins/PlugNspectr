@@ -1,0 +1,66 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "../PlugNspectrTheme.h"
+#include "../PluginProcessor.h"
+#include "../PnsNull.h"
+#include "ViewCommon.h"
+
+//==============================================================================
+// Null view (kevin-jenkins/biltroy-bench-backlog#53): what the plugin changed,
+// as Post minus delay- and gain-matched Pre. The difference against frequency
+// (|H - g|, relative to Pre), the "Nulls to -X dB" headline, and a switch to
+// listen to the difference. Drawn from the #51 engine; kept thin until the S2
+// screens are designed.
+//
+// The null is only shown, and only played, once the editor's LagTracker has
+// locked on the plugin's delay: an unlocked tracker and a zero-latency chain
+// both read lag 0, and a wrong lag reads as a shallow null.
+//==============================================================================
+class NullView : public juce::Component
+{
+public:
+    explicit NullView (PlugNspectrPostProcessor& p);
+    void paint   (juce::Graphics& g) override;
+    void resized ()                   override;
+    void update  ();
+    PnsTheme::Summary summary() const;
+
+    // From the editor's LagTracker, every tick. Listen can only be pressed
+    // once the delay is known, and turns off if it isn't any more, so it
+    // never starts playing by itself later.
+    void setLagState (bool locked)
+    {
+        m_lagLocked = locked;
+        // Untoggle first: a disabled JUCE button ignores setToggleState.
+        if (! locked) m_listenBtn.setToggleState (false, juce::dontSendNotification);
+        m_listenBtn.setEnabled (locked);
+    }
+    // The Listen button's state: the editor gates it on the lag and the tab.
+    bool listenRequested() const { return m_listenBtn.getToggleState(); }
+    void stopListening()  { m_listenBtn.setToggleState (false, juce::dontSendNotification); }
+    std::function<void()> onListenChanged;
+
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
+    void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; }
+
+    static constexpr float kTopDb = 10.0f, kBottomDb = -150.0f;
+
+private:
+    bool showing() const { return m_lagLocked && m_res.frames > 0 && m_res.signalPresent; }
+    juce::Rectangle<float> plotArea() const;
+
+    PlugNspectrPostProcessor& m_proc;
+    pns::NullEngine::Result   m_res;
+    bool                      m_lagLocked = false;
+    HoverCursor               m_cursor;
+
+    juce::TextButton m_listenBtn { "Listen to difference" };
+    juce::TextButton m_resetBtn  { "Start over" };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NullView)
+};

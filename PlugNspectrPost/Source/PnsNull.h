@@ -28,8 +28,15 @@
       average with that length (about 5.5 s at 48 kHz), so a change to the
       plugin under test shows within seconds.
 
-    The time-domain difference (for listening, S2) uses the fitted gain,
-    ramped across each block so a new fit doesn't click.
+    The time-domain difference (for listening, backlog #53) uses its own,
+    fast gain fit (a few frames, about 0.35 s at 48 kHz), so it follows a
+    change to the plugin within a fraction of a second while the measured
+    null keeps its longer average. It is ramped across each block so a new
+    fit doesn't click. push() reports whether the block's difference is real
+    ("live": valid Pre, a fit since the session started, no lag change in
+    the block); the caller fades it in and out on that. startSession()
+    forgets the gain, so a new session never plays the previous chain's
+    gain; reset() and a lag change restart the average but keep it.
 
     Threads: push() on the audio thread (owns the frame buffers, m_pos and
     every reset); getResult() and reset() from any thread. The audio thread
@@ -39,6 +46,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <vector>
@@ -56,6 +64,7 @@ public:
     static constexpr int    kMaxAvgFrames = 64;
     static constexpr double kFloorDb      = -200.0;          // reported when nothing is left
     static constexpr double kSilence      = 1e-14;           // frame mean square below this is silence (-140 dBFS)
+    static constexpr int    kListenFitFrames = 4;            // the listening gain's average (~0.35 s at 48 kHz)
 
     struct Result
     {
@@ -72,7 +81,13 @@ public:
         // Per bin, 0..kNumBins-1 (bin k is k * sampleRate / kFftSize Hz):
         std::vector<float> residualDb;  // residual power, dB re full-scale sine
         std::vector<float> relativeDb;  // residual / Pre: |H - g| for a linear plugin H
+        // Null depth per band (kBandNames, edges kBandEdgesHz), residual /
+        // Post; bandValid false where Post has nothing in the band.
+        std::array<double, 3> bandDepthDb { 0.0, 0.0, 0.0 };
+        std::array<bool, 3>   bandValid   { false, false, false };
     };
+    static constexpr const char* kBandNames[3]   = { "Lows", "Mids", "Highs" };
+    static constexpr double      kBandEdgesHz[4] = { 20.0, 250.0, 4000.0, 20000.0 };
 
     NullEngine()
     {
@@ -106,19 +121,45 @@ public:
             const juce::SpinLock::ScopedLockType sl (m_lock);
             m_sr = sampleRate > 0.0 ? sampleRate : 48000.0;
         }
-        reset();
+        startSession();
     }
 
     // Any thread. Taken by the next push; getResult reads as empty meanwhile.
+    // The listening gain is kept (Start over, a channel switch).
     void reset() { m_resetPending.store (true); }
+
+    // Any thread: reset() and forget the gain too, so the difference isn't
+    // live until the first fit of the new session.
+    void startSession() { m_forgetGain.store (true); m_resetPending.store (true); }
+
+    // Any thread: a gain has been fitted since the session started.
+    bool hasFit() const { return m_fitted.load(); }
 
     // Audio thread. `preAligned` is Pre already delayed to line up with
     // `post`, by `alignLag` samples (a change restarts the average).
     // `valid` is false when any of these aligned Pre samples is not real,
-    // current Pre. `diffOut` (may be null) gets post - g * preAligned, or
-    // silence where Pre is not valid.
-    void push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut)
+    // current Pre; it keeps the block out of the average. `real` (may be
+    // null: every sample as `valid`) says it per sample. `diffOut` (may be
+    // null) gets post - g * preAligned (also before a fit), or silence where
+    // Pre isn't real: never Post itself. Returns whether g is real for this
+    // block: fitted this session, and the lag unchanged (a new lag jumps the
+    // aligned Pre, so the whole block is silence).
+    bool push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut,
+               const uint8_t* real = nullptr)
     {
+        // Forgetting the gain needs no lock: the audio thread owns it. Taken
+        // here, not with the clear below, so a lost try-lock can't play the
+        // old gain for a block.
+        if (m_forgetGain.exchange (false))
+        {
+            m_fitted.store (false);
+            m_gainLive.store (1.0);
+            m_gainOut = 1.0f;
+            m_fastXY = 0.0; m_fastXX = 0.0; m_fastFrames = 0;
+        }
+        // A new lag jumps the aligned Pre: this block's difference isn't real.
+        const bool lagJump = alignLag != m_lag;
+        if (lagJump) valid = false;
         if (m_resetPending.load() || alignLag != m_lag)
         {
             const juce::SpinLock::ScopedTryLockType sl (m_lock);
@@ -140,11 +181,20 @@ public:
         // kFftSize - 1 samples after its last sample.
         if (! valid) m_dirty = kFftSize + n;
 
-        const float g0 = m_gainOut, g1 = (float) m_gainLive.load();
+        const float g1 = (float) m_gainLive.load();
+        const bool  live = ! lagJump && m_fitted.load();
+        // On the first fit, start on it rather than ramping from the
+        // forgotten gain inside the first block.
+        const float g0 = (live && ! m_liveLast) ? g1 : m_gainOut;
+        m_liveLast = live;
         for (int i = 0; i < n; ++i)
         {
             if (diffOut != nullptr)
-                diffOut[i] = valid ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i] : 0.0f;
+            {
+                const bool r = lagJump ? false : (real != nullptr ? real[i] != 0 : valid);
+                diffOut[i] = r ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i]
+                               : 0.0f;   // never Post itself where Pre is missing
+            }
 
             m_pre[(size_t) m_pos]  = preAligned[i];
             m_post[(size_t) m_pos] = post[i];
@@ -158,6 +208,7 @@ public:
             }
         }
         m_gainOut = g1;
+        return live;
     }
 
     // Any thread.
@@ -181,6 +232,8 @@ public:
         out.gain = 1.0; out.gainDb = 0.0; out.polarityInverted = false;
         out.nullDepthDb = 0.0; out.signalPresent = false;
         out.residualDbfs = out.postDbfs = kFloorDb;
+        out.bandDepthDb = { 0.0, 0.0, 0.0 };
+        out.bandValid   = { false, false, false };
         if (sn.frames == 0) return;
 
         const auto [k0, k1] = bandBins (sn.sr);
@@ -196,6 +249,8 @@ public:
         out.polarityInverted = g < 0.0;
 
         double resBand = 0.0;
+        std::array<double, 3> resB { 0.0, 0.0, 0.0 }, postB { 0.0, 0.0, 0.0 };
+        const double binHz = sn.sr / kFftSize;
         for (int k = 0; k < kNumBins; ++k)
         {
             // Rounding can take an exact null's residual a hair below zero.
@@ -204,6 +259,18 @@ public:
             out.residualDb[(size_t) k] = (float) toDb (res / m_sineRef);
             out.relativeDb[(size_t) k] = (float) (pxx > 0.0 ? toDb (res / pxx) : kFloorDb);
             if (k >= k0 && k <= k1) resBand += res;
+            const double f = k * binHz;
+            for (int b = 0; b < 3; ++b)
+                if (f >= kBandEdgesHz[b] && f < kBandEdgesHz[b + 1])
+                {
+                    resB[(size_t) b]  += res;
+                    postB[(size_t) b] += sn.pyy[(size_t) k];
+                }
+        }
+        for (size_t b = 0; b < 3; ++b)
+        {
+            out.bandValid[b]   = postB[b] > 0.0;
+            out.bandDepthDb[b] = out.bandValid[b] ? toDb (resB[b] / postB[b]) : 0.0;
         }
         out.residualDbfs = toDb (resBand * toMeanSquare() / 0.5);
         out.nullDepthDb  = toDb (resBand / postBand);
@@ -240,8 +307,8 @@ private:
         return sxx > 0.0 ? sxy / sxx : 1.0;
     }
 
-    // Under m_lock. The live gain is kept, so the difference doesn't jump
-    // (a polarity flip would otherwise play at +6 dB until the next frame).
+    // Under m_lock. The listening gain is kept, so the difference doesn't
+    // jump on a Start over or a channel switch.
     void clearLocked()
     {
         std::fill (m_pxx.begin(), m_pxx.end(), 0.0);
@@ -267,6 +334,29 @@ private:
         m_fft.performRealOnlyForwardTransform (m_work.data(), true);
         m_fft.performRealOnlyForwardTransform (m_workPost.data(), true);
 
+        // The listening gain: this frame's band sums, averaged over only a
+        // few frames, so it re-fits quickly when the plugin changes.
+        // Before the try-lock: a frame the reader makes us skip must still
+        // update it. (m_sr only changes in prepare, with audio stopped.)
+        const auto [k0, k1] = bandBins (m_sr);
+        double fxy = 0.0, fxx = 0.0;
+        for (int k = k0; k <= k1; ++k)
+        {
+            const double xr = m_work[(size_t) (2 * k)],     xi = m_work[(size_t) (2 * k + 1)];
+            const double yr = m_workPost[(size_t) (2 * k)], yi = m_workPost[(size_t) (2 * k + 1)];
+            fxy += xr * yr + xi * yi;
+            fxx += xr * xr + xi * xi;
+        }
+        ++m_fastFrames;
+        const double af = 1.0 / juce::jmin (m_fastFrames, kListenFitFrames);
+        m_fastXY += af * (fxy - m_fastXY);
+        m_fastXX += af * (fxx - m_fastXX);
+        if (m_fastXX > 0.0)
+        {
+            m_gainLive.store (m_fastXY / m_fastXX);
+            m_fitted.store (true);
+        }
+
         // The reader holds the lock only to copy; skip the frame rather than wait.
         const juce::SpinLock::ScopedTryLockType sl (m_lock);
         if (! sl.isLocked()) return;
@@ -280,8 +370,6 @@ private:
             m_pyy[(size_t) k] += a * (yr * yr + yi * yi - m_pyy[(size_t) k]);
             m_rxy[(size_t) k] += a * (xr * yr + xi * yi - m_rxy[(size_t) k]);
         }
-        const auto [k0, k1] = bandBins (m_sr);
-        m_gainLive.store (fittedGain (m_pxx, m_rxy, k0, k1));
     }
 
     juce::dsp::FFT      m_fft { kFftOrder };
@@ -290,6 +378,9 @@ private:
     int                 m_pos = 0;
     int                 m_dirty = 0;           // samples until a frame may be used again
     float               m_gainOut = 1.0f;      // gain at the end of the last block's difference
+    bool                m_liveLast = false;    // the last block's difference was real
+    double              m_fastXY = 0.0, m_fastXX = 0.0;   // the listening gain's band sums
+    int                 m_fastFrames = 0;
     double              m_sineRef = 1.0, m_winPow = 1.0;
 
     mutable juce::SpinLock m_lock;
@@ -299,6 +390,64 @@ private:
     double              m_sr = 48000.0;        // guarded by m_lock
     std::atomic<double> m_gainLive { 1.0 };
     std::atomic<bool>   m_resetPending { true };
+    std::atomic<bool>   m_forgetGain { true };   // set by reset(): the next clear also drops the gain
+    std::atomic<bool>   m_fitted { false };      // a gain fitted since the last reset
 };
+
+//==============================================================================
+// The null view's headline, in words (backlog #53). `depthDb` is what it
+// quotes; identical Pre and Post (a null below kIdenticalDb) say so.
+struct NullHeadline
+{
+    juce::String text;
+    bool   hasDepth = false;
+    double depthDb  = 0.0;
+};
+
+static constexpr double kNullIdenticalDb = -90.0;
+static constexpr double kNullTransparentDb = -60.0;
+static constexpr double kNullSubtleDb = -20.0;
+
+inline NullHeadline nullHeadline (const NullEngine::Result& r)
+{
+    NullHeadline h;
+    if (r.frames == 0 || ! r.signalPresent)
+    {
+        h.text = "Play some audio  -  this shows what the plugin changes: Post minus Pre, matched in delay and level";
+        return h;
+    }
+    h.hasDepth = true;
+    h.depthDb  = r.nullDepthDb;
+    const juce::String num = juce::String (juce::roundToInt (r.nullDepthDb)) + " dB";
+
+    juce::StringArray matched;
+    if (std::abs (r.gainDb) >= 0.05)
+        matched.add (juce::String (r.gainDb, 1) + " dB level match");
+    if (r.polarityInverted)
+        matched.add ("a polarity flip");
+    const juce::String after = matched.isEmpty() ? juce::String()
+                                                 : ", after a " + matched.joinIntoString (" and ");
+
+    if (r.nullDepthDb <= kNullIdenticalDb)
+    {
+        h.text = "Nulls to " + num + "  -  Post is identical to Pre" + after;
+        return h;
+    }
+    // Where the plugin changes the sound most: the shallowest band.
+    int worst = -1;
+    for (int b = 0; b < 3; ++b)
+        if (r.bandValid[(size_t) b] && (worst < 0 || r.bandDepthDb[(size_t) b] > r.bandDepthDb[(size_t) worst]))
+            worst = b;
+    const juce::String where = worst >= 0 ? juce::String ("; most in the ") + NullEngine::kBandNames[worst]
+                                            + " (" + juce::String (juce::roundToInt (r.bandDepthDb[(size_t) worst])) + " dB)"
+                                          : juce::String();
+    if (r.nullDepthDb <= kNullTransparentDb)
+        h.text = "Nulls to " + num + "  -  practically no change" + after;
+    else if (r.nullDepthDb <= kNullSubtleDb)
+        h.text = "Nulls to " + num + "  -  a small change" + after + where;
+    else
+        h.text = "Nulls only to " + num + "  -  the plugin clearly changes the sound" + after + where;
+    return h;
+}
 
 } // namespace pns
