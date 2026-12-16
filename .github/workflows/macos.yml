@@ -118,7 +118,7 @@ jobs:
             echo "== auval aufx $sub Bilt =="
             auval -v aufx "$sub" Bilt
           done
-          # The Intel slice too, under Rosetta, where the image has it.
+          # The Intel slice too, under Rosetta; without it the step fails.
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             for sub in BNSP BNSQ BScp; do
               echo "== auval (x86_64) aufx $sub Bilt =="
@@ -136,8 +136,8 @@ jobs:
 
       - name: Validate VST3 and AU with pluginval
         # Instantiating Pre and Post exercises the POSIX shared-memory path.
-        # Native (arm64), then the Intel slices under Rosetta where the runner
-        # has it and pluginval is universal.
+        # Native (arm64), then the Intel slices under Rosetta; without Rosetta
+        # or a universal pluginval the step fails.
         run: |
           PV="pluginval.app/Contents/MacOS/pluginval"
           runs=("")
