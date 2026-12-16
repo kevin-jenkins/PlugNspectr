@@ -9,6 +9,8 @@
 #include "PluginEditor.h"
 #endif
 
+#include "../../PlugNspectrPost/Source/PnsSweepPlan.h"   // the sweep Post analyses, by path: one plan for both
+
 #include <cstring>   // std::memcpy
 #include <cmath>
 
@@ -81,7 +83,8 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     {
         m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
-                          getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode);
+                          getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
+                          m_cmd.sweepLength);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
@@ -95,17 +98,21 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
 {
     const bool toneActive    = (m_cmd.testToneActive != 0);
     const bool measureActive = (m_cmd.measureActive  != 0);
-    const bool dynRamp       = (m_cmd.dynMeasureMode == 1);
-    const bool dynStep       = (m_cmd.dynMeasureMode == 2);
-    const bool thdSweep      = (m_cmd.dynMeasureMode == 3);
+    const bool dynRamp       = (m_cmd.dynMeasureMode == pns::StimLevelRamp);
+    const bool dynStep       = (m_cmd.dynMeasureMode == pns::StimLevelStep);
+    const bool thdSweep      = (m_cmd.dynMeasureMode == pns::StimThdSweep);
+    const bool sweep         = (m_cmd.dynMeasureMode == pns::StimSweep);
 
     // Park the shared sweep/ramp counter at the start whenever no dynamic stimulus
     // is generating, so each (re)arm begins from the beginning (Distortion 50 Hz,
     // Compression -60 dB, Attack/Release cycle start) instead of resuming mid-sweep.
     if (! ((thdSweep || dynStep || dynRamp) && ! toneActive))
         m_dynRampPhase = 0.0;
+    if (! (sweep && ! toneActive))
+        m_sweepPos = 0;
 
     if (toneActive)         playTone (buffer);
+    else if (sweep)         playSweep (buffer);
     else if (thdSweep)      playThdSweep (buffer);
     else if (dynStep)       playLevelStep (buffer);
     else if (dynRamp)       playLevelRamp (buffer);
@@ -119,6 +126,30 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
 double PlugNspectrPreProcessor::commandLevelDb() const
 {
     return std::isfinite (m_cmd.testToneLevelDb) ? juce::jlimit (-90.0, 0.0, m_cmd.testToneLevelDb) : -6.0;
+}
+
+// The exponential sine sweep (PnsSweepPlan.h) at the command's level and
+// length, cycle after cycle (each the sweep and then its silent gap). The
+// position in the cycle at the block's start is published, so Post knows
+// where each block falls. A new length starts a new cycle.
+void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
+{
+    const int lengthIndex = juce::jlimit (0, pns::sweep::kNumLengths - 1, (int) m_cmd.sweepLength);
+    const auto plan = pns::sweep::planFor (getSampleRate(), pns::sweep::kLengths[lengthIndex].seconds);
+    if (! plan.valid) { buffer.clear(); return; }
+    if (lengthIndex != m_sweepLengthPlaying || m_sweepPos >= plan.cycleSamples)
+        m_sweepPos = 0;
+    m_sweepLengthPlaying = lengthIndex;
+    m_dynEnvBlockStart   = (uint32_t) m_sweepPos;
+
+    const double amp = std::pow (10.0, commandLevelDb() / 20.0);
+    float* ch0 = buffer.getWritePointer (0);
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+    {
+        ch0[i] = (float) (amp * pns::sweep::sample (plan, m_sweepPos));
+        if (++m_sweepPos == plan.cycleSamples) m_sweepPos = 0;
+    }
+    routeStimulus (buffer);
 }
 
 void PlugNspectrPreProcessor::playThdSweep (juce::AudioBuffer<float>& buffer)

@@ -12,6 +12,7 @@
 #include "PnsAnalysis.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
+#include "PnsSweep.h"
 
 class PlugNspectrPostProcessor  : public juce::AudioProcessor
 {
@@ -205,6 +206,27 @@ public:
     void resetNull ()           { m_null.reset(); }
     void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
     const float* nullDifference () const { return m_anaNull.data(); }
+
+    //==========================================================================
+    // Exponential sine sweep (backlog #60). While measuring, Pre plays the
+    // sweep (withSweepCommand puts it in the command) and the engine records
+    // aligned Pre and Post cycle by cycle; analyseSweep reads the latest
+    // whole one: the linear response and H2..H7 (pns::SweepResult).
+    void  setSweepMeasuring (bool b) { m_sweepMeasuring.store (b); }
+    bool  isSweepMeasuring () const  { return m_sweepMeasuring.load(); }
+    void  setSweepLength (int index) { m_sweep.setLength (index); }   // into pns::sweep::kLengths
+    int   getSweepLength () const    { return m_sweep.length(); }
+    void  setSweepLevelDb (float db) { m_sweepLevelDb.store (db); }
+    float getSweepLevelDb () const   { return m_sweepLevelDb.load(); }
+    // How far the cycle being recorded is (0..1), and how many have finished.
+    float    getSweepProgress () const { return m_sweep.progress(); }
+    uint32_t sweepCaptures () const    { return m_sweep.captures(); }
+    // On the calling thread, never the audio thread (it runs the FFTs).
+    // False if no cycle has finished.
+    bool  analyseSweep (pns::SweepResult& out) const { return m_sweep.analyse (out); }
+    // `c` as the editor made it, with the sweep in it (its mode, length and
+    // level) while the sweep is measuring and `c` asks for no other stimulus.
+    pns::PNS_CmdBlock withSweepCommand (pns::PNS_CmdBlock c) const;
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
@@ -402,7 +424,7 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c) { m_ipc.writeCommand (c); }
+    void postCommand (const pns::PNS_CmdBlock& c) { m_ipc.writeCommand (withSweepCommand (c)); }
 
     // Host transport state — used by the editor to auto-stop a measurement
     // stimulus when playback stops (the test signal replaces your audio, so it
@@ -427,6 +449,12 @@ public:
     // Runs the full per-block analysis on recorded audio: `pre` as if it came
     // from PlugNspectrPre, `post` as this plugin's input. Any length.
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
+    // The same with a stimulus Pre reports playing: its mode, its cycle
+    // position at pre's first sample (counted on through the call; for
+    // StimThdSweep the fundamental, as is), and the sweep's length.
+    struct PreStimulus { uint32_t mode = pns::StimOff, position = 0, sweepLength = 0; };
+    void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
+                             const PreStimulus& stim);
     void setTestTransportPlaying (bool p) { m_transportPlaying.store (p); }
 
 
@@ -457,6 +485,7 @@ private:
     void runNullBlock (const AnaBlock&);
     void pushPreMeasurements (const juce::AudioBuffer<float>&, const AnaBlock&);
     void pushDynamicsBlock (const AnaBlock&, int measN);
+    void pushSweepBlock (const AnaBlock&, int measN);
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
@@ -509,6 +538,11 @@ private:
     std::atomic<bool>                      m_nullActive { false };
     std::array<float, kAnaBlock>           m_anaNull {};
     bool                                   m_nullWasActive = false;   // audio thread
+
+    // Exponential sine sweep, fed from m_anaPreAligned and m_anaPost.
+    pns::SweepEngine                       m_sweep;
+    std::atomic<bool>                      m_sweepMeasuring { false };
+    std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference

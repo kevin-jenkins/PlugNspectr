@@ -1,14 +1,16 @@
 // The exponential sine sweep (backlog #60): the plan, the sweep itself, and
 // what the engine (PnsSweep.h) reads from known systems, against closed
-// forms.
+// forms; then the engine in Post's processor, fed as Pre feeds it.
 
 #include "doctest.h"
 #include "helpers.h"
 #include "PnsSweep.h"
+#include "PluginProcessor.h"
 
 #include <cmath>
 #include <complex>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace sw = pns::sweep;
@@ -361,4 +363,230 @@ TEST_CASE ("Sweep: a length change drops the capture under way and plans the new
         e.push (c.pre.data() + pos, c.post.data() + pos, std::min (4096, p0.cycleSamples - pos), pos, true);
     CHECK (e.captures() == 0u);
     CHECK (e.progress() == 0.0f);
+}
+
+//==============================================================================
+// Through Post's processor: Pre's sweep as Pre publishes it (its mode, its
+// cycle position, its length), through a "plugin", into analyseBlock.
+namespace
+{
+using P = PlugNspectrPostProcessor;
+
+std::unique_ptr<P> sweepPost (int lengthIndex, double sr = pnst::kSR)
+{
+    auto proc = std::make_unique<P>();
+    proc->setRateAndBufferSizeDetails (sr, pnst::kBlk);
+    proc->prepareToPlay (sr, pnst::kBlk);
+    proc->setSweepLength (lengthIndex);
+    proc->setSweepMeasuring (true);
+    return proc;
+}
+
+// Pre plays `samples` of the sweep from cycle position `pos` (moved on) at
+// `amp`; Post gets it through `plugin`, with Pre's report `stim`.
+struct SweepFeed
+{
+    sw::Plan plan;
+    double amp = 0.5;
+    int pos = 0;
+    P::PreStimulus stim { pns::StimSweep, 0, 0 };
+    std::function<double (double)> plugin = [] (double x) { return x; };
+
+    void run (P& proc, int samples, int block = pnst::kBlk)
+    {
+        for (int done = 0; done < samples; done += block)
+        {
+            const int n = std::min (block, samples - done);
+            juce::AudioBuffer<float> pre (1, n), post (1, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = amp * sw::sample (plan, (pos + i) % plan.cycleSamples);
+                pre.setSample (0, i, (float) x);
+                post.setSample (0, i, (float) plugin (x));
+            }
+            stim.position = (uint32_t) pos;
+            proc.injectProgramBlock (pre, post, stim);
+            pos = (pos + n) % plan.cycleSamples;
+        }
+    }
+};
+
+SweepFeed feedFor (int lengthIndex)
+{
+    SweepFeed f;
+    f.plan = sw::planFor (pnst::kSR, sw::kLengths[lengthIndex].seconds);
+    f.stim.sweepLength = (uint32_t) lengthIndex;
+    return f;
+}
+
+// White noise through `eq` into the EQ engine (64k frames: fine at 20 Hz).
+P::MeasResult noiseMeasured (std::function<float (float)> eq)
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->setEqFftSize (65536);
+    juce::Random rng (11);
+    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    for (int b = 0; b < 600; ++b)
+    {
+        for (int i = 0; i < pnst::kBlk; ++i)
+        {
+            pre[(size_t) i]  = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
+            post[(size_t) i] = eq (pre[(size_t) i]);
+        }
+        proc->injectMeasurementBlock (pre.data(), post.data(), pnst::kBlk);
+    }
+    P::MeasResult r;
+    proc->getMeasurement (r);
+    return r;
+}
+
+double noiseDbAt (const P::MeasResult& r, double f)
+{
+    const double b = f * r.fftSize / pnst::kSR;
+    const int k = (int) b;
+    const double a = b - k;
+    return r.magDb[(size_t) k] * (1.0 - a) + r.magDb[(size_t) k + 1] * a;
+}
+} // namespace
+
+TEST_CASE ("Sweep in Post: an EQ matches its noise-measured curve within 0.2 dB, 20 Hz to 20 kHz")
+{
+    // Acceptance: the same EQ, measured by sweep and by the noise
+    // measurement, within 0.2 dB across 20 Hz..20 kHz.
+    const auto shelf = Biquad::highShelf (pnst::kSR, 6000.0, 5.0);
+    const auto bell  = Biquad::peak (pnst::kSR, 350.0, 1.0, -4.0);
+    auto s0 = shelf; auto b0 = bell;
+    const auto noise = noiseMeasured ([&] (float x) { return b0.process (s0.process (x)); });
+    auto proc = sweepPost (1);
+    auto feed = feedFor (1);
+    auto s1 = shelf; auto b1 = bell;
+    feed.plugin = [&] (double x) { return b1.process (s1.process (x)); };
+    feed.run (*proc, 2 * feed.plan.cycleSamples);
+    pns::SweepResult r;
+    REQUIRE (proc->analyseSweep (r));
+    double worst = 0.0, worstAt = 0.0;
+    for (int i = 0; i < sw::kGridPoints; ++i)
+    {
+        const double f = r.freqHz[(size_t) i];
+        const double want = noiseDbAt (noise, f);
+        const double err = std::abs (r.linearDb (i) - want);
+        if (err > worst) { worst = err; worstAt = f; }
+    }
+    MESSAGE ("sweep against noise: worst " << worst << " dB, at " << worstAt << " Hz");
+    CHECK (worst < 0.2);
+    CHECK (r.freqHz.front() == doctest::Approx (20.0));
+    CHECK (r.freqHz.back()  == doctest::Approx (20000.0));
+}
+
+TEST_CASE ("Sweep in Post: progress climbs through a cycle and a capture lands at its end")
+{
+    auto proc = sweepPost (0);
+    auto feed = feedFor (0);
+    const int cycle = feed.plan.cycleSamples;
+    CHECK (proc->getSweepProgress() == 0.0f);
+    feed.run (*proc, cycle / 4);
+    CHECK (proc->getSweepProgress() == doctest::Approx (0.25).epsilon (0.05));
+    feed.run (*proc, cycle / 2);
+    CHECK (proc->getSweepProgress() == doctest::Approx (0.75).epsilon (0.05));
+    CHECK (proc->sweepCaptures() == 0u);
+    feed.run (*proc, cycle - cycle / 4 - cycle / 2);
+    CHECK (proc->sweepCaptures() == 1u);
+    feed.run (*proc, cycle);
+    CHECK (proc->sweepCaptures() == 2u);
+}
+
+TEST_CASE ("Sweep in Post: nothing is recorded unless Pre plays this sweep, at this rate, while measuring")
+{
+    auto capturesAfterACycle = [] (std::function<void (P&, SweepFeed&)> change)
+    {
+        auto proc = sweepPost (0);
+        auto feed = feedFor (0);
+        change (*proc, feed);
+        feed.run (*proc, feed.plan.cycleSamples + pnst::kBlk);
+        return proc->sweepCaptures();
+    };
+    CHECK (capturesAfterACycle ([] (P&, SweepFeed&) {}) == 1u);
+    CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setSweepMeasuring (false); }) == 0u);
+    CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.mode = pns::StimLevelStep; }) == 0u);
+    // Pre still plays the old length (its command not through yet).
+    CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.sweepLength = 1; }) == 0u);
+    // Pre at another rate than Post.
+    CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setRateAndBufferSizeDetails (44100.0, pnst::kBlk); }) == 0u);
+}
+
+TEST_CASE ("Sweep in Post: a missed Pre block drops the cycle it falls in")
+{
+    auto proc = sweepPost (0);
+    auto feed = feedFor (0);
+    const int cycle = feed.plan.cycleSamples;
+    feed.run (*proc, cycle / 2);
+    proc->missPreBlockForTest();
+    feed.run (*proc, cycle - cycle / 2);
+    CHECK (proc->sweepCaptures() == 0u);
+    feed.run (*proc, cycle);
+    CHECK (proc->sweepCaptures() == 1u);
+}
+
+TEST_CASE ("Sweep in Post: with a chain delay longer than the gap, the first sweep reads right once aligned")
+{
+    // The aligned Pre is alignLag samples older than Pre's report, so it sits
+    // that far earlier in the cycle. Counted from the report alone, the first
+    // capture after silence would start `delay` early and miss the end of
+    // the sweep. (Later cycles hide it: back to back, a capture that starts
+    // early is the same periodic cycle, rotated.)
+    constexpr int kDelay = 30000;   // 0.625 s; the gap is 0.5 s
+    auto proc = sweepPost (1);
+    proc->setAlignLag (kDelay);
+    std::vector<double> line ((size_t) kDelay, 0.0);
+    size_t at = 0;
+    auto delay = [&] (double x) { const double y = line[at]; line[at] = x; at = (at + 1) % line.size(); return y; };
+    {   // Silence first: real Pre, no stimulus, through the delay.
+        juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+        pre.clear();
+        for (int b = 0; b < 2 * kDelay / pnst::kBlk; ++b)
+        {
+            for (int i = 0; i < pnst::kBlk; ++i) post.setSample (0, i, (float) delay (0.0));
+            proc->injectProgramBlock (pre, post);
+        }
+    }
+    auto feed = feedFor (1);
+    feed.plugin = delay;
+    feed.run (*proc, feed.plan.cycleSamples + kDelay + pnst::kBlk);
+    REQUIRE (proc->sweepCaptures() == 1u);
+    pns::SweepResult r;
+    REQUIRE (proc->analyseSweep (r));
+    double worst = 0.0, worstPh = 0.0;
+    for (int i = 0; i < sw::kGridPoints; ++i)
+    {
+        worst   = std::max (worst, std::abs (r.linearDb (i)));
+        worstPh = std::max (worstPh, std::abs (r.phaseDeg (i)));
+    }
+    CHECK (worst < 0.05);
+    CHECK (worstPh < 1.0);
+}
+
+TEST_CASE ("Sweep in Post: the command asks Pre for the sweep only when nothing else is playing")
+{
+    auto proc = sweepPost (2);
+    proc->setSweepLevelDb (-18.0f);
+    pns::PNS_CmdBlock idle;
+    auto c = proc->withSweepCommand (idle);
+    CHECK (c.dynMeasureMode == pns::StimSweep);
+    CHECK (c.sweepLength == 2u);
+    CHECK (c.testToneLevelDb == doctest::Approx (-18.0));
+
+    pns::PNS_CmdBlock tone;  tone.testToneActive = 1u; tone.testToneLevelDb = -6.0;
+    pns::PNS_CmdBlock noise; noise.measureActive = 1u;
+    pns::PNS_CmdBlock thd;   thd.dynMeasureMode = pns::StimThdSweep;
+    for (const auto& other : { tone, noise, thd })
+    {
+        const auto o = proc->withSweepCommand (other);
+        CHECK (o.dynMeasureMode == other.dynMeasureMode);
+        CHECK (o.testToneLevelDb == doctest::Approx (other.testToneLevelDb));
+    }
+    proc->setSweepMeasuring (false);
+    CHECK (proc->withSweepCommand (idle).dynMeasureMode == pns::StimOff);
+    // The default level.
+    CHECK (sweepPost (0)->withSweepCommand (idle).testToneLevelDb == doctest::Approx (sw::kDefaultLevelDb));
 }

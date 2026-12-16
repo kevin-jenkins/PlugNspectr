@@ -40,6 +40,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_measSampleRate = sampleRate;
     m_null.prepare (sampleRate);
+    m_sweep.prepare (sampleRate);
     if (m_eqWorker == nullptr)
     {
         m_eqWorker = std::make_unique<EqWorker> (*this);
@@ -1166,9 +1167,9 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
 void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
-    if (dynMode == 1)
+    if (dynMode == pns::StimLevelRamp)
         pushDynamicsSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
-    else if (dynMode == 2)
+    else if (dynMode == pns::StimLevelStep)
     {
         // The aligned Pre is alignLag samples older, so it sits that much
         // earlier in the 1 s step cycle.
@@ -1178,8 +1179,38 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
                              (pos + period - (uint32_t) in.alignLag % period) % period);
     }
-    else if (dynMode == 3)
+    else if (dynMode == pns::StimThdSweep)
         pushThdSweepSamples (m_anaPost.data(), measN, (double) m_preIn.dynEnvPos);
+    else if (dynMode == pns::StimSweep)
+        pushSweepBlock (in, measN);
+}
+
+// The sweep: aligned Pre and Post, with where they fall in Pre's cycle (the
+// aligned Pre is alignLag samples older, so that much earlier in it). Only
+// while measuring, and while Pre plays the length the engine records at the
+// engine's rate; a block whose aligned Pre isn't all real, current Pre goes
+// in as invalid, and the cycle it is in is dropped.
+void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in, int measN)
+{
+    const int cycle = m_sweep.cycleSamples();
+    if (! m_sweepMeasuring.load() || measN <= 0 || cycle <= 0
+        || (int) m_preIn.sweepLength != m_sweep.length()
+        || std::abs (m_preIn.sampleRate - m_measSampleRate) > 0.5)
+        return;
+    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+    const bool    real = ! staleWithin (firstAligned, firstAligned + measN - 1);
+    const int64_t pos  = ((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle;
+    m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
+}
+
+pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock c) const
+{
+    const bool other = c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != pns::StimOff;
+    if (! m_sweepMeasuring.load() || other) return c;
+    c.dynMeasureMode  = pns::StimSweep;
+    c.sweepLength     = (uint32_t) m_sweep.length();
+    c.testToneLevelDb = m_sweepLevelDb.load();
+    return c;
 }
 
 // RMS for the dynamics display, on the derived analysis channel.
@@ -1298,6 +1329,12 @@ void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& b
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
                                                    juce::AudioBuffer<float>& post)
 {
+    injectProgramBlock (pre, post, {});   // programme material, no stimulus
+}
+
+void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
+                                                   juce::AudioBuffer<float>& post, const PreStimulus& stim)
+{
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
     const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
     for (int start = 0; start < n; start += kAnaBlock)
@@ -1306,7 +1343,9 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.numChannels   = ch;
         m_preIn.numSamples    = len;
         m_preIn.sampleRate    = getSampleRate();
-        m_preIn.dynModeActive = 0;   // programme material, no stimulus
+        m_preIn.dynModeActive = stim.mode;
+        m_preIn.dynEnvPos     = stim.mode == pns::StimThdSweep ? stim.position : stim.position + (uint32_t) start;
+        m_preIn.sweepLength   = stim.sweepLength;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, start), len, m_preIn.preData[c]);
         juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(), start, len);

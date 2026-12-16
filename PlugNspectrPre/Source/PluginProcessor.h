@@ -71,6 +71,8 @@ public:
     // Test seam — feed a command directly so the stimulus generators can be
     // driven without any shared memory (used by the unit tests).
     void setTestCommand (const pns::PNS_CmdBlock& c) { m_cmd = c; m_testCmd = true; }
+    // What the last block published as its cycle position (dynEnvPos).
+    uint32_t publishedPositionForTest() const { return m_dynEnvBlockStart; }
 
 private:
     //==========================================================================
@@ -96,6 +98,7 @@ private:
     // One function per stimulus; generateStimulus picks the one m_cmd asks for.
     void   generateStimulus (juce::AudioBuffer<float>& buffer);
     double commandLevelDb() const;
+    void   playSweep     (juce::AudioBuffer<float>& buffer);
     void   playThdSweep  (juce::AudioBuffer<float>& buffer);
     void   playLevelStep (juce::AudioBuffer<float>& buffer);
     void   playLevelRamp (juce::AudioBuffer<float>& buffer);
@@ -105,6 +108,11 @@ private:
     // Level-ramp (transfer-curve) / level-step (envelope) stimulus position
     double   m_dynRampPhase     = 0.0;
     uint32_t m_dynEnvBlockStart = 0;   // envelope cycle position at block start
+
+    // The exponential sine sweep: position in its cycle, and the length
+    // (index into pns::sweep::kLengths) it is playing (-1: none yet).
+    int m_sweepPos           = 0;
+    int m_sweepLengthPlaying = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlugNspectrPreProcessor)
 };

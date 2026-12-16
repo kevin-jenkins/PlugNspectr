@@ -52,8 +52,8 @@ inline constexpr int      kMaxChannels  = 2;
 // FL, offline renders) used to lose everything past 4096; Post analyses the
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
-inline constexpr uint32_t kMagic        = 0x504E5335u;   // 'PNS5' — bump if layout changes
-// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC5":
+inline constexpr uint32_t kMagic        = 0x504E5336u;   // 'PNS6' — bump if layout changes
+// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC6":
 // Scope keeps the name on macOS, so a new layout needs a new name)
 // Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
 // own name, so a Scope pair and a legacy PlugNspectr pair never share one.
@@ -70,12 +70,26 @@ struct PNS_CmdBlock
     uint32_t testToneActive    = 0;       // non-zero -> Pre generates a sine test tone
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
-    uint32_t dynMeasureMode    = 0;       // 0 off / 1 level-ramp / 2 level-step / 3 THD-sweep
+    uint32_t dynMeasureMode    = 0;       // StimMode: off / level ramp / level step / THD sweep / sweep
     double   testToneLevelDb   = -6.0;    // dBFS
     // Where every stimulus goes (Stim*): both channels in phase, one channel,
     // anti-phase (all side, no mid), or independent noise per channel (the
     // two-curve EQ measurement; the other generators send it in phase).
     uint32_t stimRouting       = 0;
+    // The exponential sine sweep's length (StimSweep): an index into
+    // pns::sweep::kLengths (PnsSweepPlan.h). Its level is testToneLevelDb.
+    uint32_t sweepLength       = 0;
+};
+
+// What dynMeasureMode asks Pre to play, and what Pre reports it is playing
+// (AudioPayload::dynModeActive).
+enum StimMode : uint32_t
+{
+    StimOff       = 0,
+    StimLevelRamp = 1,   // 1 kHz, -60 -> 0 dBFS over 6 s (Transfer)
+    StimLevelStep = 2,   // 1 kHz, -10 / -40 dBFS steps (Envelope)
+    StimThdSweep  = 3,   // stepped sine, 50 Hz -> 5 kHz (Distortion)
+    StimSweep     = 4    // exponential sine sweep (PnsSweepPlan.h), back to back
 };
 
 enum StimRouting : uint32_t
@@ -93,8 +107,9 @@ struct AudioPayload
     int32_t  numChannels   = 0;
     int32_t  numSamples    = 0;
     double   sampleRate    = 0.0;
-    uint32_t dynEnvPos     = 0;           // envelope cycle position / THD fundamental Hz
+    uint32_t dynEnvPos     = 0;           // cycle position (level step, sweep) / THD fundamental Hz
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
+    uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
@@ -262,7 +277,7 @@ public:
 
     // ---- audio payload: Pre writes, Post reads ----
     void writeBlock (const float* const* chans, int numCh, int numSmp,
-                     double sr, uint32_t envPos, uint32_t mode)
+                     double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0)
     {
         if (! m_ok) return;
         auto* h = hdr();
@@ -275,6 +290,7 @@ public:
         a.sampleRate    = sr;
         a.dynEnvPos     = envPos;
         a.dynModeActive = mode;
+        a.sweepLength   = sweepLength;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
         std::atomic_thread_fence (std::memory_order_release);
@@ -299,6 +315,7 @@ public:
             out.sampleRate    = a.sampleRate;
             out.dynEnvPos     = a.dynEnvPos;
             out.dynModeActive = a.dynModeActive;
+            out.sweepLength   = a.sweepLength;
             for (int ch = 0; ch < out.numChannels; ++ch)
                 std::memcpy (out.preData[ch], a.preData[ch], (size_t) out.numSamples * sizeof (float));
             std::atomic_thread_fence (std::memory_order_acquire);

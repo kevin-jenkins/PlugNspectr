@@ -23,6 +23,7 @@ TEST_CASE ("Transport: command round-trips intact")
     c.measureActive     = 0u;
     c.dynMeasureMode    = 3u;
     c.testToneLevelDb   = -12.5;
+    c.sweepLength       = 2u;
     tx.writeCommand (c);
 
     pns::PNS_CmdBlock out;
@@ -32,6 +33,22 @@ TEST_CASE ("Transport: command round-trips intact")
     CHECK (out.measureActive     == 0u);
     CHECK (out.dynMeasureMode    == 3u);
     CHECK (out.testToneLevelDb   == doctest::Approx (-12.5));
+    CHECK (out.sweepLength       == 2u);
+}
+
+TEST_CASE ("Transport: a block carries Pre's stimulus mode, cycle position and sweep length")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    std::vector<float> chan (64, 0.5f);
+    const float* chans[1] = { chan.data() };
+    tx.writeBlock (chans, 1, 64, 48000.0, 12345u, pns::StimSweep, 2u);
+    auto out = std::make_unique<pns::AudioPayload>();
+    REQUIRE (tx.readBlock (*out));
+    CHECK (out->dynEnvPos     == 12345u);
+    CHECK (out->dynModeActive == (uint32_t) pns::StimSweep);
+    CHECK (out->sweepLength   == 2u);
 }
 
 TEST_CASE ("Transport: concurrent command writer/reader never tears")

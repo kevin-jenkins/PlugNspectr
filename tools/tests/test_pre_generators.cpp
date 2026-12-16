@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "../../PlugNspectrPre/Source/PluginProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
+#include "../../PlugNspectrPost/Source/PnsSweepPlan.h"
 
 #include <cmath>
 #include <functional>
@@ -195,6 +196,108 @@ TEST_CASE ("Pre: THD sweep restarts from the beginning after a stop")
 }
 
 //==============================================================================
+// The exponential sine sweep (kevin-jenkins/biltroy-bench-backlog#60).
+namespace
+{
+pns::PNS_CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
+{
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode  = pns::StimSweep;
+    cmd.sweepLength     = lengthIndex;
+    cmd.testToneLevelDb = levelDb;
+    return cmd;
+}
+
+// Plays `blocks` blocks of `blk`, checking every sample against the plan's
+// sweep from cycle position `pos` (moved on) and each block's published
+// position. Returns the samples that differed.
+int playAndCompare (Pre& pre, const pns::sweep::Plan& plan, double amp, int& pos, int blocks, int blk)
+{
+    juce::AudioBuffer<float> buf (2, blk);
+    int wrong = 0;
+    for (int b = 0; b < blocks; ++b)
+    {
+        pump (pre, buf);
+        if (pre.publishedPositionForTest() != (uint32_t) pos) ++wrong;
+        for (int i = 0; i < blk; ++i, pos = (pos + 1) % plan.cycleSamples)
+        {
+            const float want = (float) (amp * pns::sweep::sample (plan, pos));
+            wrong += (buf.getSample (0, i) != want) + (buf.getSample (1, i) != want);
+        }
+    }
+    return wrong;
+}
+} // namespace
+
+TEST_CASE ("Pre: the exponential sweep is the plan's sweep at the command's level, cycle after cycle")
+{
+    for (uint32_t len = 0; len < (uint32_t) pns::sweep::kNumLengths; ++len)
+    {
+        CAPTURE (len);
+        Pre pre;
+        preparePre (pre);
+        pre.setTestCommand (sweepCommand (len, -12.0));
+        const auto plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[len].seconds);
+        constexpr int blk = 512;
+        const int blocks = (int) (2.2 * plan.cycleSamples / blk);   // past two cycle ends
+        int pos = 0;
+        CHECK (playAndCompare (pre, plan, std::pow (10.0, -12.0 / 20.0), pos, blocks, blk) == 0);
+    }
+}
+
+TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at the start")
+{
+    Pre pre;
+    preparePre (pre);
+    const double amp = std::pow (10.0, -6.0 / 20.0);
+    const auto plan0 = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[0].seconds);
+    const auto plan2 = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[2].seconds);
+    juce::AudioBuffer<float> buf (2, 512);
+
+    pre.setTestCommand (sweepCommand (0, -6.0));
+    for (int b = 0; b < 30; ++b) pump (pre, buf);
+    CHECK (pre.publishedPositionForTest() > 0u);
+
+    // A new length: from the start of its own cycle.
+    pre.setTestCommand (sweepCommand (2, -6.0));
+    int pos = 0;
+    CHECK (playAndCompare (pre, plan2, amp, pos, 10, 512) == 0);
+
+    // Stopped for a block, then armed again at the same length: from the start.
+    pns::PNS_CmdBlock stop {};
+    pre.setTestCommand (stop);
+    pump (pre, buf);
+    pre.setTestCommand (sweepCommand (2, -6.0));
+    pos = 0;
+    CHECK (playAndCompare (pre, plan2, amp, pos, 10, 512) == 0);
+
+    // A length change on its own starts over as well.
+    pre.setTestCommand (sweepCommand (0, -6.0));
+    pos = 0;
+    CHECK (playAndCompare (pre, plan0, amp, pos, 10, 512) == 0);
+
+    // A length index out of range plays the longest.
+    Pre pre2;
+    preparePre (pre2);
+    pre2.setTestCommand (sweepCommand (99, -6.0));
+    pos = 0;
+    CHECK (playAndCompare (pre2, plan2, amp, pos, 4, 512) == 0);
+}
+
+TEST_CASE ("Pre: the test tone wins over the sweep")
+{
+    Pre pre;
+    preparePre (pre);
+    auto cmd = sweepCommand (0, -6.0);
+    cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    pump (pre, buf);
+    // A 1 kHz tone: 200 crossings in 0.1 s; the sweep's first 0.1 s is near 10 Hz.
+    CHECK (std::abs (zeroCrossings (buf) - 200) <= 2);
+}
+
+//==============================================================================
 // Stereo routing of the stimuli (kevin-jenkins/biltroy-bench-backlog#11).
 namespace
 {
@@ -215,7 +318,7 @@ void forEachStimulus (uint32_t routing, const std::function<void (const char*, c
 {
     struct Mode { const char* name; uint32_t tone, measure, dyn; };
     const Mode modes[] = { { "tone", 1, 0, 0 }, { "noise", 0, 1, 0 }, { "ramp", 0, 0, 1 },
-                           { "step", 0, 0, 2 }, { "sweep", 0, 0, 3 } };
+                           { "step", 0, 0, 2 }, { "sweep", 0, 0, 3 }, { "ess", 0, 0, pns::StimSweep } };
     for (const auto& m : modes)
     {
         Pre pre;
