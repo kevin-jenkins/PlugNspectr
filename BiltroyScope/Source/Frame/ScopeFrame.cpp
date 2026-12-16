@@ -61,7 +61,7 @@ void styleButton (juce::TextButton& b)
 //==============================================================================
 int FrameTab::labelWidth() const
 {
-    return textWidth (font (tk::font::tabSelected), getName());
+    return textWidth (scaled (font (tk::font::tabSelected), 1.0f), getName());   // as drawn
 }
 
 juce::Font FrameTab::scaled (juce::Font f, float s) const
@@ -92,7 +92,7 @@ float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
         if (need > room && need > 0)
             scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
     }
-    for (int step = 0; step < 32 && scale < 1.0f; ++step)
+    for (int step = 0; step < 32; ++step)
     {
         bool fits = true;
         for (auto* t : tabs)

@@ -320,6 +320,17 @@ TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by on
     }
     // The longest label sets the scale: just a touch larger and it clips.
     CHECK_FALSE (tabs[7]->labelFitsAt (s * 1.05f));
+
+    // A label's width is measured in the font it's drawn in, so the layout's
+    // sums hold on every platform (on macOS the bold face's own size is not
+    // the size labels are drawn at).
+    for (auto* t : tabs)
+    {
+        t->setLabelScale (1.0f);
+        t->setActive (true);
+        CHECK (t->labelWidth() == textWidth (t->labelFont(), t->getName()));
+        t->setActive (false);
+    }
 }
 
 TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
