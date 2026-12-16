@@ -115,7 +115,7 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     // so each (re)arm begins from the beginning (Compression -60 dB,
     // Attack/Release cycle start) instead of resuming mid-cycle.
     if (! (dynStep && ! toneActive))
-        m_dynRampPhase = 0.0;
+        m_step.park();
     if (! (dynRamp && ! toneActive))
         m_ramp.park();
     if (! (sweep && ! toneActive))
@@ -175,31 +175,8 @@ void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 {
-    // Level-stepped 1 kHz sine for attack/release measurement: HIGH (-10 dBFS)
-    // for the first half-second of a 1 s cycle (step up → attack), LOW
-    // (-40 dBFS) for the second half (step down → release). The cycle position
-    // is published so Post can synchronously average GR vs time.
-    const double sr       = getSampleRate();
-    const double phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
-    const double period   = 1.0 * sr;
-    const double half     = period * 0.5;
-    const int    numSmp   = buffer.getNumSamples();
-
-    m_dynEnvBlockStart = (uint32_t) m_dynRampPhase;   // reuse ramp counter as cycle pos
-
-    float* ch0 = buffer.getWritePointer (0);
-    for (int i = 0; i < numSmp; ++i)
-    {
-        m_tonePhase += phaseInc;
-        if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
-
-        const double levelDb = (m_dynRampPhase < half) ? -10.0 : -40.0;
-        const double amp     = std::pow (10.0, levelDb / 20.0);
-        ch0[i] = (float) (amp * std::sin (m_tonePhase));
-
-        m_dynRampPhase += 1.0;
-        if (m_dynRampPhase >= period) m_dynRampPhase = 0.0;
-    }
+    m_step.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase);
+    m_dynEnvBlockStart = m_step.blockStart();
     routeStimulus (buffer);
 }
 
