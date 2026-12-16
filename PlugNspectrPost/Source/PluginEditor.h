@@ -160,7 +160,8 @@ public:
     explicit LagTracker (PlugNspectrPostProcessor& p) : m_proc (p) {}
 
     // Drain the capture and, every ~0.5 s of audio, re-estimate. Keeps the last
-    // confident answer when the audio gives none (silence, a steady tone).
+    // confident answer when the audio gives none (silence, a steady tone), and
+    // holds it through an estimate's wander (pns::analysis::LagHold).
     void update (const CaptureChunk& cap)
     {
         const double sr = m_proc.getSampleRate();
@@ -175,6 +176,7 @@ public:
             m_post.assign ((size_t) need, 0.0f);
             m_write = m_filled = m_sinceEstimate = 0;
             m_locked = false; m_heardUnlocked = 0;
+            m_hold = pns::analysis::LagHold (sr);
         }
 
         const int n = cap.n;
@@ -195,7 +197,7 @@ public:
 
         m_sinceEstimate += n;
         if (! m_locked) m_heardUnlocked += n;
-        if (m_filled >= need && m_sinceEstimate >= (int) (sr * 0.5))
+        if (m_filled >= need && m_sinceEstimate >= (int) (sr * pns::analysis::kLagEstimateIntervalMs * 1.0e-3))
         {
             m_sinceEstimate = 0;
             // Oldest sample first: the ring from the write position onwards.
@@ -204,7 +206,7 @@ public:
             std::copy (m_ringPost.begin() + m_write, m_ringPost.end(), m_post.begin());
             std::copy (m_ringPost.begin(),           m_ringPost.begin() + m_write, m_post.end() - m_write);
             const int lag = pns::analysis::estimateLag (m_pre.data(), m_post.data(), need, sr);
-            if (lag >= 0) { m_lag = lag; m_locked = true; }
+            if (lag >= 0) { m_lag = m_hold.offer (lag); m_locked = true; }
         }
     }
 
@@ -223,6 +225,7 @@ private:
     int                       m_write = 0;
     double m_sr = 0.0;
     int    m_filled = 0, m_sinceEstimate = 0, m_lag = 0;
+    pns::analysis::LagHold m_hold { 0.0 };   // rebuilt for the sample rate on the first update
     bool   m_locked = false;
     juce::int64 m_heardUnlocked = 0;
 };
@@ -333,6 +336,7 @@ public:
 
     // Test seams for the offline render harness.
     void selectTabForTest     (int index) { switchTab (index); }
+    void tickForTest()                    { timerCallback(); }   // one 60 Hz tick, no message loop
     void freezeLinearForTest()            { m_linearView.freezeForTest(); }
     void armMeasureForTest()              { m_linearView.setMeasureForTest (true); writeCmdBlock(); repaint(); }
     void setLinearCurvesForTest (int c)   { m_linearView.setCurvesForTest (c); }

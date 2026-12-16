@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 namespace pns::analysis
@@ -33,6 +34,7 @@ namespace pns::analysis
     // answer (too short, too steady, or no convincing match).
     //==========================================================================
     static constexpr int kLagWindowMs = 1500, kMaxLagMs = 250;
+    static constexpr int kLagEstimateIntervalMs = 500;   // how often LagTracker re-estimates
 
     inline int requiredLagSamples (double sampleRate)
     {
@@ -100,6 +102,121 @@ namespace pns::analysis
         }
         return best;
     }
+
+    //==========================================================================
+    // Which lag to line Pre up with, given estimateLag's answers over time.
+    //
+    // On a plugin that shifts phase (an EQ) the estimates scatter around the
+    // true delay, mostly to one side of it (a filter's group delay adds
+    // delay), while the true delay stays the most common answer. Every view
+    // that compares Pre with Post, the null above all (it restarts its
+    // average on any change), needs one steady lag there. So the held lag is
+    // the most common of the last kWindowEstimates estimates, and it moves only:
+    //   - on a jump: kConfirmEstimates estimates in a row more than kJumpMs
+    //     from the held lag, and within kJumpMs of each other. A stray
+    //     estimate or two, e.g. from a window straddling a plugin swap, is
+    //     not enough. It moves to their median and the window restarts from
+    //     them, so a plugin swapped, or its latency changed, is followed in
+    //     under two seconds.
+    //   - to a new most common value: one seen at least kModeMinCount times
+    //     in the window and kModeMargin times more often than the held lag.
+    //     Within kNearMs of the held lag, only once the held lag itself has
+    //     become rare (seen at most kNearHeldMax times in the window): a
+    //     filter that scatters the estimates evenly over a fraction of a
+    //     millisecond (a high-pass) mustn't move it from one common value to
+    //     the next, but a held lag the estimates no longer give (a first
+    //     estimate, or a jump's median, that landed off the true delay) must
+    //     move. Off-centre locks correct within seconds, a small real change
+    //     within about eight.
+    // The first estimate is held as it is until the window says otherwise.
+    // The bands are times, not counts of samples: a filter's phase spreads
+    // the estimates over the same fraction of a millisecond at any rate.
+    //==========================================================================
+    class LagHold
+    {
+    public:
+        static constexpr double kJumpMs           = 1.0;   // 48 samples at 48 kHz; wider than an EQ's scatter
+        static constexpr int    kConfirmEstimates = 3;     // a jump in ~1.5 s (kLagEstimateIntervalMs each)
+        static constexpr int    kWindowEstimates  = 16;    // ~8 s
+        static constexpr int    kModeMinCount     = 4;
+        static constexpr int    kModeMargin       = 3;
+        static constexpr double kNearMs           = 0.3;   // 14 samples at 48 kHz; a high-pass scatters about this far
+        static constexpr int    kNearHeldMax      = 1;
+
+        explicit LagHold (double sampleRate)
+            : m_jump (toSamples (kJumpMs, sampleRate)), m_near (toSamples (kNearMs, sampleRate)) {}
+
+        int jumpSamples() const { return m_jump; }
+        int nearSamples() const { return m_near; }
+
+        // Feed one estimate (>= 0); returns the held lag.
+        int offer (int estimate)
+        {
+            if (m_held < 0) m_held = estimate;
+            if (confirmsJump (estimate))
+            {
+                m_count = 0;
+                for (int i = 0; i < m_runLen; ++i) remember (m_run[(size_t) i]);
+                auto run = m_run;
+                std::nth_element (run.begin(), run.begin() + m_runLen / 2, run.begin() + m_runLen);
+                m_held   = run[(size_t) m_runLen / 2];
+                m_runLen = 0;
+                return m_held;
+            }
+            remember (estimate);
+            followMode();
+            return m_held;
+        }
+
+    private:
+        static int toSamples (double ms, double sampleRate)
+        {
+            return std::max (1, (int) std::lround (ms * 1.0e-3 * sampleRate));
+        }
+
+        // Tracks the run of estimates outside the jump band; true once it confirms.
+        bool confirmsJump (int estimate)
+        {
+            if (std::abs (estimate - m_held) <= m_jump) { m_runLen = 0; return false; }
+            if (m_runLen > 0 && std::abs (estimate - m_run[(size_t) m_runLen - 1]) > m_jump) m_runLen = 0;
+            m_run[(size_t) m_runLen++] = estimate;
+            return m_runLen >= kConfirmEstimates;
+        }
+
+        void remember (int estimate)
+        {
+            if (m_count == kWindowEstimates) std::copy (m_window.begin() + 1, m_window.end(), m_window.begin());
+            else ++m_count;
+            m_window[(size_t) m_count - 1] = estimate;
+        }
+
+        int occurrences (int value) const
+        {
+            return (int) std::count (m_window.begin(), m_window.begin() + m_count, value);
+        }
+
+        void followMode()
+        {
+            int best = m_held, bestCount = occurrences (m_held);
+            const int heldCount = bestCount;
+            for (int i = m_count - 1; i >= 0; --i)   // newest first: a tie goes to the newer value
+            {
+                const int c = occurrences (m_window[(size_t) i]);
+                if (c > bestCount) { best = m_window[(size_t) i]; bestCount = c; }
+            }
+            const bool smallMove = std::abs (best - m_held) <= m_near;
+            if (bestCount >= kModeMinCount && bestCount >= heldCount + kModeMargin
+                && (! smallMove || heldCount <= kNearHeldMax))
+                m_held = best;
+        }
+
+        int m_jump, m_near;
+        int m_held = -1;
+        std::array<int, kWindowEstimates>  m_window {};
+        int m_count = 0;
+        std::array<int, kConfirmEstimates> m_run {};
+        int m_runLen = 0;
+    };
 
     //==========================================================================
     // Gain reduction of an already delay-aligned Pre / Post stretch, measured as
