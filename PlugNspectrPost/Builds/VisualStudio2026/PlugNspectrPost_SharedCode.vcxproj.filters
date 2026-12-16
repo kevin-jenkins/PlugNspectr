@@ -733,6 +733,9 @@
     <ClCompile Include="..\..\Source\Views\ThdSweepView.cpp">
       <Filter>PlugNspectrPost\Source\Views</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\Source\Views\NullView.cpp">
+      <Filter>PlugNspectrPost\Source\Views</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\Source\PluginEditor.cpp">
       <Filter>PlugNspectrPost\Source</Filter>
     </ClCompile>
@@ -3802,6 +3805,9 @@
       <Filter>PlugNspectrPost\Source\Views</Filter>
     </ClInclude>
     <ClInclude Include="..\..\Source\Views\ThdSweepView.h">
+      <Filter>PlugNspectrPost\Source\Views</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Views\NullView.h">
       <Filter>PlugNspectrPost\Source\Views</Filter>
     </ClInclude>
     <ClInclude Include="..\..\Source\PluginEditor.h">

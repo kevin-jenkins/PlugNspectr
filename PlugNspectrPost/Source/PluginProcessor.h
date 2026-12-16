@@ -203,6 +203,15 @@ public:
     void resetNull ()           { m_null.reset(); }
     void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
     const float* nullDifference () const { return m_anaNull.data(); }
+    // Listen to the difference (backlog #53): Post's output becomes Post minus
+    // aligned, gain-matched Pre (the analysis channel, on every output
+    // channel), crossfaded in and out over kListenFadeMs. Level-safe: silent
+    // until the null has a fit and wherever Pre isn't real, current Pre, and
+    // clamped to full scale. Only while the null is active; the editor also
+    // holds it off until the plugin's delay is known.
+    void setNullListen (bool b) { m_nullListen.store (b); }
+    bool isNullListening () const { return m_nullListen.load(); }
+    static constexpr double kListenFadeMs = 10.0;
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -466,6 +475,9 @@ private:
     std::array<float, kAnaBlock>           m_anaNull {};
     bool                                   m_nullWasActive = false;   // audio thread
     int                                    m_nullMode = -1;           // audio thread
+    std::atomic<bool>                      m_nullListen { false };
+    float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
+    float                                  m_listenGate = 0.0f;       // audio thread: difference usable (has a fit)
     // Ring position (m_alignWrite timeline) of the last sample in the align
     // ring that is not real, current Pre: zero-filled for a missed Pre block,
     // or written under another channel mode. -1: none. Audio thread.

@@ -1281,6 +1281,38 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         }
         m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
     }
+
+    // ── Listen to the difference (backlog #53). Last: everything above has
+    //    read Post's own audio. Two smoothed gains, so neither switching
+    //    the monitor nor the first fit clicks: the mix (Post -> difference)
+    //    and the gate on the difference (silent until it is real) ─────────
+    {
+        const bool  listen = m_nullListen.load() && m_nullActive.load();
+        const float mixTo  = listen ? 1.0f : 0.0f;
+        const float gateTo = (listen && m_null.hasFit()) ? 1.0f : 0.0f;
+        if (mixTo > 0.0f || m_listenMix > 0.0f)
+        {
+            const double sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+            const float  step = (float) (1000.0 / (kListenFadeMs * sr));
+            auto toward = [step] (float v, float to) { return v + juce::jlimit (-step, step, to - v); };
+            const int outCh = buffer.getNumChannels();
+            for (int i = 0; i < numSmp; ++i)
+            {
+                m_listenMix  = toward (m_listenMix,  mixTo);
+                m_listenGate = toward (m_listenGate, gateTo);
+                const float d = m_listenGate * juce::jlimit (-1.0f, 1.0f, m_anaNull[(size_t) i]);
+                for (int c = 0; c < outCh; ++c)
+                {
+                    float* x = buffer.getWritePointer (c);
+                    x[i] += m_listenMix * (d - x[i]);
+                }
+            }
+        }
+        else
+        {
+            m_listenGate = 0.0f;
+        }
+    }
 }
 
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,

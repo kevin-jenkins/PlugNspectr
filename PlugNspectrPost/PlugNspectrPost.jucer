@@ -36,6 +36,8 @@
         <FILE id="pnsv18" name="EnvelopeView.cpp" compile="1" resource="0" file="Source/Views/EnvelopeView.cpp"/>
         <FILE id="pnsv19" name="ThdSweepView.h" compile="0" resource="0" file="Source/Views/ThdSweepView.h"/>
         <FILE id="pnsv20" name="ThdSweepView.cpp" compile="1" resource="0" file="Source/Views/ThdSweepView.cpp"/>
+        <FILE id="pnsv21" name="NullView.h" compile="0" resource="0" file="Source/Views/NullView.h"/>
+        <FILE id="pnsv22" name="NullView.cpp" compile="1" resource="0" file="Source/Views/NullView.cpp"/>
       </GROUP>
       <FILE id="pns009" name="PlugNspectrTheme.h" compile="0" resource="0"
             file="Source/PlugNspectrTheme.h"/>

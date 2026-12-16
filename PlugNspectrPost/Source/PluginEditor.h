@@ -25,6 +25,7 @@
 #include "Views/TransferView.h"
 #include "Views/EnvelopeView.h"
 #include "Views/ThdSweepView.h"
+#include "Views/NullView.h"
 
 // (logo is embedded in PnsLogoData.h — no Projucer BinaryData dependency)
 
@@ -233,7 +234,7 @@ private:
 class DockTab : public juce::Button
 {
 public:
-    enum Icon { Tone, Dynamics, Waveform, Stereo, Harmonics, EqCurve, Compression, AttackRelease, Distortion };
+    enum Icon { Tone, Dynamics, Waveform, Stereo, Null, Harmonics, EqCurve, Compression, AttackRelease, Distortion };
 
     DockTab (const juce::String& label, Icon icon) : juce::Button (label), m_icon (icon) {}
 
@@ -261,8 +262,10 @@ public:
 
         g.setColour (col);
         g.setFont (PnsTheme::fontLabel());
-        g.drawText (getButtonText(), b.withTrimmedTop (iconSz + 12.0f).withHeight (16.0f),
-                    juce::Justification::centred, false);
+        // Fitted: at the minimum window width the longest labels squeeze a
+        // little rather than clip.
+        g.drawFittedText (getButtonText(), b.withTrimmedTop (iconSz + 12.0f).withHeight (16.0f).toNearestInt(),
+                          juce::Justification::centred, 1, 0.8f);
     }
 
 private:
@@ -284,6 +287,7 @@ private:
                                 p.cubicTo (12, 20, 15, 20, 17, 12);
                                 p.cubicTo (18, 8, 20, 8, 21, 10); break;
             case Stereo:        p.addEllipse (4, 7, 10, 10); p.addEllipse (10, 7, 10, 10); break;
+            case Null:          p.addEllipse (5, 5, 14, 14); poly ({ 4,20, 20,4 }); break;
             case Harmonics:     poly ({ 5,20, 5,6 }); poly ({ 10,20, 10,12 }); poly ({ 15,20, 15,9 }); poly ({ 20,20, 20,15 }); break;
             case EqCurve:       p.startNewSubPath (3, 15);
                                 p.cubicTo (8, 15, 8, 8, 12, 8);
@@ -313,7 +317,7 @@ public:
     // used to mean chasing the same integers through eight unrelated places.
     enum Tab
     {
-        TabSpectrum = 0, TabDynamics, TabOscilloscope, TabStereo,
+        TabSpectrum = 0, TabDynamics, TabOscilloscope, TabStereo, TabNull,
         TabHarmonics, TabLinear, TabTransfer, TabEnvelope, TabThd,
         TabCount
     };
@@ -336,6 +340,12 @@ public:
     void setTransferCursorForTest (int x) { m_transferView.setCursorForTest (x); m_transferView.repaint(); }
     void setEnvelopeCursorForTest (int x) { m_envelopeView.setCursorForTest (x); m_envelopeView.repaint(); }
     void setThdCursorForTest (int x)      { m_thdView.setCursorForTest (x);      m_thdView.repaint(); }
+    void setNullListenForTest (bool on)   { m_nullView.setListenForTest (on); }
+    void setNullLagLockedForTest (bool l) { m_nullLockedForTest = l ? 1 : 0; syncNullListen(); }
+    void setNullResultForTest (const pns::NullEngine::Result& r) { m_nullView.setResultForTest (r); }
+    PnsTheme::Summary summaryForTest() const { return currentSummary(); }
+    juce::Rectangle<int> dockTabBoundsForTest (int i) const { return m_tabs[i]->getBounds(); }
+    int  toneControlsLeftForTest() const  { return m_toneFreqSlider.getX(); }
     void freezeTransferForTest()          { m_transferView.freezeForTest(); }
     void freezeThdForTest()               { m_thdView.freezeForTest(); }
     void showAboutForTest()               { m_about.setVisible (true); m_about.toFront (true); }
@@ -358,6 +368,10 @@ private:
     void timerCallback      () override;
     void paintOverChildren  (juce::Graphics& g) override;
     void switchTab          (int index);
+    // Post plays the difference only while the Null tab shows, its Listen
+    // button is on, and the plugin's delay is known (#53).
+    void syncNullListen();
+    int  m_nullLockedForTest = -1;   // -1: follow the LagTracker
 
     // Saved state: hand the editor's settings to the processor (which saves
     // them with the project), and apply what it holds.
@@ -433,6 +447,7 @@ private:
     TransferView      m_transferView;
     EnvelopeView      m_envelopeView;
     ThdSweepView      m_thdView;
+    NullView          m_nullView;
 
     InfoButton        m_infoBtn;     // top-right "i" — opens the About modal
     AboutOverlay      m_about;       // dark scrim + card
