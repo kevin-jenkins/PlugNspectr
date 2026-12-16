@@ -424,9 +424,17 @@ namespace pns::analysis
     // given a dB figure: it is content added if Post rose to within that
     // margin, too quiet to compare if Post did not rise, and left out if it
     // rose but stayed faint (kevin-jenkins/biltroy-bench-backlog#29).
-    // The margin is a hard edge: a band near it reads either way.
+    //
+    // The edge has hysteresis when the caller keeps `lowPre` (one flag per
+    // band, false to start, cleared whenever the averages restart): a band
+    // goes "Pre empty" below kContentAddedMarginDb and only comes back above
+    // kContentAddedLeaveDb, so a band near the edge doesn't flip between a
+    // dB figure and "added" as the long average drifts (backlog #52).
+    // Without `lowPre` the edge is the hard 30 dB one.
     //==========================================================================
-    static constexpr float kContentAddedMarginDb = 30.0f;
+    static constexpr float kContentAddedMarginDb = 30.0f;   // Pre this far under its L+R: empty
+    static constexpr float kContentAddedLeaveDb  = 24.0f;   // ...until it comes back within this
+    using ToneEdgeState = std::array<bool, 3>;
 
     struct ToneBand
     {
@@ -439,14 +447,16 @@ namespace pns::analysis
     };
 
     inline std::array<ToneBand, 3> toneBands (const float* pre, const float* post, const float* preRef,
-                                              int numBins, double binW)
+                                              int numBins, double binW, ToneEdgeState* lowPre = nullptr)
     {
         std::array<ToneBand, 3> bands {{ { "Lows",    20.0,   250.0 },
                                           { "Mids",   250.0,  4000.0 },
                                           { "Highs", 4000.0, 20000.0 } }};
         const double margin = std::pow (10.0, -kContentAddedMarginDb / 10.0);
-        for (auto& b : bands)
+        const double leave  = std::pow (10.0, -kContentAddedLeaveDb  / 10.0);
+        for (size_t i = 0; i < bands.size(); ++i)
         {
+            auto& b = bands[i];
             double ePre = 0.0, ePost = 0.0, eRef = 0.0;
             for (int k = 1; k < numBins; ++k)
             {
@@ -461,8 +471,15 @@ namespace pns::analysis
             // there at all; with no reference (L+R) or no Pre (no energy in it
             // either), an empty Pre means there is nothing to compare.
             const bool preThere = preRef != nullptr && eRef > 1.0e-12;
+            bool preEmpty = preThere && ePre < eRef * margin;
+            if (lowPre != nullptr)
+            {
+                bool& low = (*lowPre)[i];
+                low = preThere && ePre < eRef * (low ? leave : margin);
+                preEmpty = low;
+            }
             if (! preThere && ePre < 1.0e-12) continue;
-            if (preThere && ePre < eRef * margin)
+            if (preEmpty)
             {
                 // Content the plugin added: Post rose out of the negligible
                 // zone (a faint spill, like a shelf's tail on one side, is

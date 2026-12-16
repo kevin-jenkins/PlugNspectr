@@ -125,6 +125,66 @@ TEST_CASE ("Tone bands: a faint spill into an empty channel is not called added"
         CHECK_FALSE ((x.valid || x.contentAdded || x.tooQuiet));
 }
 
+TEST_CASE ("Tone bands: the content-added edge has hysteresis, walked both ways (#52)")
+{
+    // Pre's Side walks from 20 dB under its L+R down to 36 dB under and back,
+    // in 1 dB steps, half a dB off each edge so float rounding can't decide;
+    // Post's Side sits 10 dB under L+R throughout (a widener).
+    // With the edge state kept, a band goes "added" at 30 dB and only reads
+    // in dB again once Pre is back within 24 dB. Without it, the hard 30 dB edge.
+    const Spec preRef = flat (1.0e-2f);
+    const Spec postSide = flat (1.0e-2f * std::pow (10.0f, -10.0f / 20.0f));
+    auto preAt = [&] (float underDb) { return flat (1.0e-2f * std::pow (10.0f, -underDb / 20.0f)); };
+
+    an::ToneEdgeState state {};
+    auto added = [&] (float underDb, an::ToneEdgeState* st)
+    {
+        const Spec pre = preAt (underDb);
+        const auto b = an::toneBands (pre.data(), postSide.data(), preRef.data(), kBins, kBinW, st);
+        // Every band sees the same spectra, so every band must agree.
+        for (const auto& x : b)
+        {
+            CHECK (x.contentAdded != x.valid);
+            CHECK (x.contentAdded == b[0].contentAdded);
+        }
+        return b[0].contentAdded;
+    };
+
+    // Down: a dB figure until Pre is more than 30 dB under, then added.
+    for (int d = 20; d <= 36; ++d)
+    {
+        CAPTURE (d);
+        CHECK (added ((float) d + 0.5f, &state) == (d >= 30));
+    }
+    // Back up: stays added through the 30..24 dB band, a dB figure again only
+    // once Pre is within 24 dB.
+    for (int d = 36; d >= 20; --d)
+    {
+        CAPTURE (d);
+        CHECK (added ((float) d + 0.5f, &state) == (d >= 24));
+    }
+    // Hovering just around 30 dB no longer flips once it has gone added...
+    for (int i = 0; i < 10; ++i)
+    {
+        CHECK (added (31.0f, &state));
+        CHECK (added (29.0f, &state));
+    }
+    // ...whereas the hard edge flips on every step.
+    CHECK (added (31.0f, nullptr));
+    CHECK_FALSE (added (29.0f, nullptr));
+
+    // Clearing the state (the averages restart) starts from the 30 dB edge.
+    state = {};
+    CHECK_FALSE (added (27.0f, &state));
+
+    // On L+R (no reference) the state can't stick a band as added.
+    an::ToneEdgeState lr { true, true, true };
+    const Spec pre = preAt (27.0f);
+    for (const auto& x : an::toneBands (pre.data(), postSide.data(), nullptr, kBins, kBinW, &lr))
+        CHECK (x.valid);
+    CHECK (lr == an::ToneEdgeState {});
+}
+
 TEST_CASE ("Tone bands: with no Pre at all nothing is called added")
 {
     const Spec zero {}, post = flat (1.0e-3f);
