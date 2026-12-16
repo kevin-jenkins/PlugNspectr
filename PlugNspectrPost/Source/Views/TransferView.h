@@ -7,6 +7,7 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "../PnsState.h"
+#include "Plot.h"
 
 //==============================================================================
 // Transfer view — measured dynamics transfer curve (output level vs input level)
@@ -33,13 +34,19 @@ public:
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
                     repaint(); return true; }
 
+    // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
+    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kDynBins;
+    static constexpr float kLoDb = -60.0f, kHiDb = 0.0f;
     void doFreeze();
+    pns::plot::Plot classicPlot() const;
+    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
     HoverCursor m_cursor;
 
     PlugNspectrPostProcessor& m_proc;

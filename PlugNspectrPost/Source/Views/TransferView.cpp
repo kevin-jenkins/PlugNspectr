@@ -5,13 +5,23 @@
 #include <cmath>
 #include <set>
 
-static juce::Rectangle<float> transferPlot (juce::Component& c)
+// 1.x's square plot, centred under the button row: its margins and label
+// places are 1.x's, so it draws the same pixels through the shared plot.
+pns::plot::Plot TransferView::classicPlot() const
 {
-    auto a = c.getLocalBounds().toFloat().reduced (8.0f);
+    auto a = getLocalBounds().toFloat().reduced (8.0f);
     a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
     const float side = juce::jmin (a.getWidth(), a.getHeight());
     const juce::Rectangle<float> r (a.getX() + (a.getWidth() - side) * 0.5f, a.getY(), side, side);
-    return { r.getX() + 40.0f, r.getY() + 16.0f, r.getWidth() - 52.0f, r.getHeight() - 36.0f };
+
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 40.0f; geo.marginR = 12.0f; geo.marginT = 16.0f; geo.marginB = 20.0f;
+    geo.dottedGrid = false;
+    geo.xLabelGap = 2.0f; geo.xLabelH = 12.0f; geo.xLabelW = 28.0f;
+    geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
+    geo.zeroLabelBright = false; geo.outline = true;
+    geo.zeroLine = false;   // 0 dB is the plot's edge, drawn as grid
+    return { m_style, geo, r, pns::plot::Axis::linear (kLoDb, kHiDb), pns::plot::Axis::linear (kLoDb, kHiDb) };
 }
 
 //==============================================================================
@@ -51,7 +61,7 @@ void TransferView::freezeForTest() { doFreeze(); repaint(); }
 
 void TransferView::mouseMove (const juce::MouseEvent& e)
 {
-    if (m_cursor.move (e.position, transferPlot (*this).contains (e.position))) repaint();
+    if (m_cursor.move (e.position, classicPlot().contains (e.position))) repaint();
 }
 
 void TransferView::mouseExit (const juce::MouseEvent&)
@@ -61,7 +71,7 @@ void TransferView::mouseExit (const juce::MouseEvent&)
 
 void TransferView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, transferPlot (*this).contains (e.position))) repaint();
+    if (m_cursor.down (e.position, classicPlot().contains (e.position))) repaint();
 }
 
 void TransferView::resized()
@@ -79,45 +89,24 @@ void TransferView::update()
 
 void TransferView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
+    g.fillAll (m_style.background);
 
-    auto area = getLocalBounds().toFloat().reduced (8.0f);
-    area.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
+    const auto p = classicPlot();
+    if (! p.isValid()) return;
+    const auto pr = p.rect();
 
-    // Square plot, centred.
-    const float side = juce::jmin (area.getWidth(), area.getHeight());
-    const juce::Rectangle<float> r (area.getX() + (area.getWidth() - side) * 0.5f,
-                                    area.getY(), side, side);
+    p.drawTitle (g, "Output level vs input level", "transfer curve, dB");
+    p.drawWell (g);
 
-    constexpr float kML = 40.0f, kMR = 12.0f, kMT = 16.0f, kMB = 20.0f;
-    const float px = r.getX() + kML, py = r.getY() + kMT;
-    const float pw = r.getWidth() - kML - kMR, ph = r.getHeight() - kMT - kMB;
-    if (pw <= 0 || ph <= 0) return;
-
-    constexpr float lo = -60.0f, hi = 0.0f;
-    auto X = [&] (float inDb)  { return px + pw * (inDb  - lo) / (hi - lo); };
-    auto Y = [&] (float outDb) { return py + ph * (hi - outDb) / (hi - lo); };
-
-    PnsTheme::drawPanelTitle (g, r.withHeight (13.0f), "OUTPUT LEVEL vs INPUT LEVEL", "transfer curve, dB");
-
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
-
-    for (int v = -60; v <= 0; v += 10)
-    {
-        const float gx = X ((float) v), gy = Y ((float) v);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawVerticalLine   (juce::roundToInt (gx), py, py + ph);
-        g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
-        g.setColour (PnsTheme::kGridLabel);
-        g.drawText (juce::String (v), (int) r.getX(), juce::roundToInt (gy) - 6,
-                    (int) kML - 4, 12, juce::Justification::centredRight);
-        g.drawText (juce::String (v), juce::roundToInt (gx) - 14, juce::roundToInt (py + ph) + 2,
-                    28, 12, juce::Justification::centred);
-    }
+    std::vector<pns::plot::Tick> ticks;
+    for (int v = (int) kLoDb; v <= (int) kHiDb; v += 10)
+        ticks.push_back ({ (double) v, juce::String (v) });
+    p.drawYGrid (g, ticks);
+    p.drawXGrid (g, ticks);
 
     // Unity (no-change) reference diagonal.
-    g.setColour (PnsTheme::kZeroLine);
-    g.drawLine (X (lo), Y (lo), X (hi), Y (hi), 1.0f);
+    g.setColour (m_style.zeroLine);
+    g.drawLine (p.x (kLoDb), p.y (kLoDb), p.x (kHiDb), p.y (kHiDb), 1.0f);
 
     auto buildPath = [&] (const std::array<float, kBins>& out,
                           const std::array<bool, kBins>& valid, int& count) -> juce::Path
@@ -130,7 +119,7 @@ void TransferView::paint (juce::Graphics& g)
             if (! valid[(size_t) b]) continue;
             const float inDb  = PlugNspectrPostProcessor::kDynMinDb
                               + (float) b * PlugNspectrPostProcessor::kDynBinW;
-            const float x = X (inDb), y = Y (juce::jlimit (lo, hi, out[(size_t) b]));
+            const float x = p.x (inDb), y = p.y (juce::jlimit (kLoDb, kHiDb, out[(size_t) b]));
             if (! started) { path.startNewSubPath (x, y); started = true; }
             else             path.lineTo (x, y);
             ++count;
@@ -138,46 +127,45 @@ void TransferView::paint (juce::Graphics& g)
         return path;
     };
 
-    // Frozen reference (dimmed grey) under the live curve.
+    // Frozen reference (dimmed) under the live curve.
     if (m_hasFrozen)
     {
         int fc = 0;
         const juce::Path fp = buildPath (m_frozenOut, m_frozenValid, fc);
-        if (fc > 1) { g.setColour (PnsTheme::kTextSecondary.withAlpha (0.5f));
-                      g.strokePath (fp, juce::PathStrokeType (1.0f)); }
+        if (fc > 1) p.strokeLine (g, fp, m_style.reference.withAlpha (0.5f), 1.0f, false);
     }
 
     int nValid = 0;
     const juce::Path path = buildPath (m_dyn.outDb, m_dyn.valid, nValid);
     if (nValid > 1)
-        PnsTheme::drawGlowLine (g, path, PnsTheme::kColorPost, 1.5f);
+        p.strokeLine (g, path, m_style.post, 1.5f, m_style.glow);
 
     // Cursor readout — input level → output level / gain reduction.
     if (nValid > 1 && m_cursor.x >= 0.0f)
     {
-        const float cx = juce::jlimit (px, px + pw, m_cursor.x);
-        const float inDb = lo + (cx - px) / pw * (hi - lo);
+        const float cx = juce::jlimit (pr.getX(), pr.getRight(), m_cursor.x);
+        const float inDb = (float) p.xValueAt (cx);
         const int b = juce::jlimit (0, kBins - 1,
                                     (int) std::lround ((inDb - PlugNspectrPostProcessor::kDynMinDb)
                                                        / PlugNspectrPostProcessor::kDynBinW));
         if (m_dyn.valid[(size_t) b])
         {
-            const float outDb = juce::jlimit (lo, hi, m_dyn.outDb[(size_t) b]);
+            const float outDb = juce::jlimit (kLoDb, kHiDb, m_dyn.outDb[(size_t) b]);
             juce::StringArray rows;
             rows.add (juce::String (inDb, 1) + " dB in");
             rows.add (juce::String (outDb, 1) + " dB out");
             rows.add ("GR " + juce::String (inDb - outDb, 1) + " dB");
-            drawCursorChip (g, { px, py, pw, ph }, cx, Y (outDb), PnsTheme::kColorPost, rows, m_cursor.locked);
+            p.drawCursorLine (g, cx, { { p.y (outDb), m_style.post } });
+            p.drawCursorBox (g, cx, pr.getY() + 6.0f, 104.0f, rows, m_cursor.locked, pr.getRight());
         }
     }
 
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (px, py, pw, ph, 1.0f);
+    p.drawOutline (g);
 
     if (nValid < 2)
     {
         g.setFont (PnsTheme::fontPrimary());
-        g.setColour (PnsTheme::kTextSecondary);
+        g.setColour (m_style.legendText);
         g.drawText ("Press Measure (top right) - Pre ramps a tone up in level to map how hard your plugin compresses",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }

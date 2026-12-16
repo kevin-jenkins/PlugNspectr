@@ -108,7 +108,7 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
     for (const auto& t : ticks)
     {
         const float gy   = y (t.value);
-        const bool  zero = std::abs (t.value) < 1.0e-3;
+        const bool  zero = m_geo.zeroLine && std::abs (t.value) < 1.0e-3;
         if (zero)
         {
             g.setColour (m_style.zeroLine);

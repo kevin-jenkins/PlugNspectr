@@ -56,6 +56,7 @@ struct PlotGeometry
     bool  truncateLabelY = false;   // label y from (int) rather than rounding
     bool  zeroLabelBright = true;   // the 0 label in zeroLabel, not tickLabel
     bool  outline = false;          // a square outline over the well, after the curves
+    bool  zeroLine = true;          // a 0 tick gets the zero line; off, it is an ordinary grid line
 };
 
 struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; };
