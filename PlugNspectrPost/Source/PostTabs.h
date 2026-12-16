@@ -1,0 +1,151 @@
+/*
+  ==============================================================================
+    PlugNspectrPost  -  PostTabs.h
+
+    The ten tabs' content and what drives it, apart from any window chrome: the
+    views, the 60 Hz feed from the processor (capture, lag, null), the test
+    signals each tab starts (tone, noise, ramp, step, sweep), and the saved
+    state. PlugNspectr 1.x's editor and Biltroy Scope's frame each put their
+    own header and dock around one of these.
+  ==============================================================================
+*/
+
+#pragma once
+
+#include <JuceHeader.h>
+#include <functional>
+#include "PlugNspectrTheme.h"
+#include "PluginProcessor.h"
+#include "PnsAnalysis.h"
+#include "LagTracker.h"
+#include "Views/ViewOptions.h"
+#include "Views/SpectrumView.h"
+#include "Views/DynamicsView.h"
+#include "Views/OscilloscopeView.h"
+#include "Views/StereoView.h"
+#include "Views/HarmonicsView.h"
+#include "Views/LinearView.h"
+#include "Views/TransferView.h"
+#include "Views/EnvelopeView.h"
+#include "Views/ThdSweepView.h"
+#include "Views/NullView.h"
+
+// Tab order, as laid out left to right in the dock: the LISTEN tabs first, then
+// the test-signal tabs from kFirstMeasTab. Named so no code hardcodes an index.
+struct PostTabIds
+{
+    enum Tab
+    {
+        TabSpectrum = 0, TabDynamics, TabOscilloscope, TabStereo, TabNull,
+        TabHarmonics, TabLinear, TabTransfer, TabEnvelope, TabThd,
+        TabCount
+    };
+    static constexpr int kFirstMeasTab = TabHarmonics;   // first tab in the dock's TEST group
+};
+
+class PostTabs : public juce::Component,
+                 public PostTabIds
+{
+public:
+    explicit PostTabs (PlugNspectrPostProcessor& p);
+    ~PostTabs() override;   // stops every test signal, the null and the gates
+
+    void resized() override;   // the active view fills the component
+
+    // ── One 60 Hz tick: the processor's audio into the views.
+    void tick();
+
+    // ── Tabs
+    void switchTab (int index);
+    int  activeTab() const noexcept { return m_activeTab; }
+    static const char* tabQuestion (int tab);
+    static bool toneFreqOn  (int tab);   // TONE and Test Tone belong to this tab
+    static bool toneLevelOn (int tab);   // LEVEL does
+
+    // ── What the active tab found, and how Pre and Post are lined up
+    const PnsTheme::Summary& summary() const noexcept { return m_summary; }
+    PnsTheme::Summary currentSummary() const;
+    const juce::String& delayNote() const noexcept { return m_delayNote; }
+
+    // ── Test signals. The tone's ranges and steps; a value is snapped to them.
+    static juce::NormalisableRange<double> toneHzRange() { return { 20.0, 20000.0, 1.0 }; }
+    static juce::NormalisableRange<double> toneDbRange() { return { -48.0, 0.0, 0.5 }; }
+    void   setToneFreq  (double hz);
+    void   setToneLevel (double db);
+    void   setToneActive (bool on);
+    double toneFreq()  const noexcept { return m_toneFreq; }
+    double toneLevel() const noexcept { return m_toneLevel; }
+    bool   toneActive() const noexcept { return m_toneActive; }
+    bool   isStimulusActive() const;
+    bool   disarmAllStimuli();   // true if anything was playing
+    void   writeCmdBlock();      // tell Pre what to play now
+    bool   channelChoiceApplies() const;   // the analysis channel means something here
+    void   stopNullListening() { m_nullView.stopListening(); }
+
+    // ── Saved state (the processor keeps it with the project)
+    void pushState (int windowW, int windowH);
+    bool hostStateChanged() const;
+    juce::ValueTree applyHostState();   // returns what was applied, for the window's own settings
+
+    // ── Callbacks for the chrome around it
+    std::function<void()> onTabChanged;        // after switchTab
+    std::function<void()> onStimulusChanged;   // a test signal started or stopped
+    std::function<void()> onHeadlineChanged;   // summary or delay note changed
+
+    // ── The views, for the chrome's test seams
+    SpectrumView&     spectrumView()     noexcept { return m_specView; }
+    DynamicsView&     dynamicsView()     noexcept { return m_dynView; }
+    OscilloscopeView& oscilloscopeView() noexcept { return m_oscView; }
+    StereoView&       stereoView()       noexcept { return m_stereoView; }
+    HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
+    LinearView&       linearView()       noexcept { return m_linearView; }
+    TransferView&     transferView()     noexcept { return m_transferView; }
+    EnvelopeView&     envelopeView()     noexcept { return m_envelopeView; }
+    ThdSweepView&     thdView()          noexcept { return m_thdView; }
+    NullView&         nullView()         noexcept { return m_nullView; }
+    const LinearView& linearView() const noexcept { return m_linearView; }
+
+    void setNullLagLockedForTest (bool l) { m_nullLockedForTest = l ? 1 : 0; syncNullListen(); }
+
+private:
+    void drainCapture();
+    void followTransport();
+    void updateViews();
+    void updateHeadline();
+    juce::String computeDelayNote() const;
+    void setViewVisibility (int index);
+    void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known (#53)
+    void stimulusChanged();
+
+    PlugNspectrPostProcessor& m_proc;
+
+    int  m_activeTab = 0;
+    int  m_tickCounter = 0;
+    int  m_stateGen = -1;           // processor stateGeneration() last applied
+    int  m_nullLockedForTest = -1;  // -1: follow the LagTracker
+
+    bool     m_toneActive = false;
+    uint32_t m_harmToneRev = 0;     // processor harmonicsToneRevision() last sent
+    double   m_toneFreq  = 1000.0;
+    double   m_toneLevel = -6.0;    // test-tone level, dBFS
+    bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
+
+    PnsTheme::Summary m_summary;
+    juce::String      m_delayNote;
+
+    CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader
+    uint64_t          m_capReadPos = 0;
+    LagTracker        m_lagTracker;   // Post-vs-Pre latency, shared by Dynamics + Waveform
+    SpectrumView      m_specView;
+    DynamicsView      m_dynView;
+    OscilloscopeView  m_oscView;
+    StereoView        m_stereoView;
+    HarmonicsView     m_harmView;
+    LinearView        m_linearView;
+    TransferView      m_transferView;
+    EnvelopeView      m_envelopeView;
+    ThdSweepView      m_thdView;
+    NullView          m_nullView;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PostTabs)
+};
