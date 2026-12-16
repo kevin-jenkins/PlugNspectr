@@ -285,6 +285,16 @@ TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
     CHECK (s.squareEdge);
     CHECK_FALSE (scope::theme::plotStyle().squareEdge);
     CHECK (s.tickFont.getHeight() == doctest::Approx (PnsTheme::fontLabel().getHeight()));
+    // The LISTEN tabs' extras (#101)
+    CHECK (s.preAverage  == PnsTheme::kColorPreAvg);
+    CHECK (s.postAverage == PnsTheme::kColorPostAvg);
+    CHECK (s.averageAlpha == doctest::Approx (0.75f));
+    CHECK (s.gainChange  == PnsTheme::kColorGainRed);
+    CHECK (s.ceiling     == PnsTheme::kClipLine);
+    CHECK (s.warn        == PnsTheme::kWarn);
+    CHECK (s.panel       == PnsTheme::kBgPanel.withAlpha (0.86f));      // PnsTheme::drawFrostedPanel
+    CHECK (s.panelBorder == PnsTheme::kBorderSubtle.withAlpha (0.9f));
+    CHECK (s.panelRadius == doctest::Approx ((float) PnsTheme::kCornerRadius));
     const pns::plot::PlotGeometry tone;   // the default geometry is Tone's
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
     CHECK (tone.marginT == 10.0f); CHECK (tone.marginB == 24.0f);
