@@ -59,14 +59,53 @@ void styleButton (juce::TextButton& b)
 } // namespace
 
 //==============================================================================
+int FrameTab::labelWidth() const
+{
+    return textWidth (scaled (font (tk::font::tabSelected), 1.0f), getName());   // as drawn
+}
+
+juce::Font FrameTab::scaled (juce::Font f, float s) const
+{
+    // One pixel height for every label, bold or not: the tab style's, times
+    // the dock's scale. A point size alone isn't enough: each weight of a
+    // typeface turns points into pixels by its own metrics, and on macOS the
+    // bold label came out 2 px taller than the rest at the same 12 pt.
+    const float h = font (tk::font::tab).getHeight() * juce::jmin (1.0f, s);
+    return f.withHeight (juce::jmax (kMinLabelHeight, h));
+}
+
+bool FrameTab::labelFitsAt (float s) const
+{
+    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * kLabelPad;
+}
+
+float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
+{
+    // The largest scale at which every label fits its tab. Text width isn't
+    // exactly linear in height (hinting, rounding), so step down until each
+    // one really fits.
+    float scale = 1.0f;
+    for (auto* t : tabs)
+    {
+        const int room = t->getWidth() - 2 * kLabelPad;
+        const int need = t->labelWidth();
+        if (need > room && need > 0)
+            scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
+    }
+    for (int step = 0; step < 32; ++step)
+    {
+        bool fits = true;
+        for (auto* t : tabs)
+            fits = fits && t->labelFitsAt (scale);
+        if (fits) break;
+        scale *= 0.98f;
+    }
+    return scale;
+}
+
 juce::Font FrameTab::labelFont() const
 {
-    auto f = font (m_active ? tk::font::tabSelected : tk::font::tab);
-    const int room = getWidth() - 2 * kLabelPad;
-    const int need = textWidth (f, getName());
-    if (need > room && room > 0)
-        f = f.withHeight (juce::jmax (kMinLabelHeight, f.getHeight() * (float) room / (float) need));
-    return f;
+    return scaled (font (m_active ? tk::font::tabSelected : tk::font::tab), m_scale);
 }
 
 void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
@@ -422,12 +461,27 @@ void ScopeFrame::paintOverChildren (juce::Graphics& g)
 
 void ScopeFrame::resized()
 {
-    m_layout = frame::layoutFor (getWidth(), getHeight());
+    // Each tab asks for its label's width at design size, in the bolder
+    // (selected) weight so it fits either way; the layout shares the row out.
+    frame::TabNeeds needs;
+    needs.pad = 2 * FrameTab::kLabelPad;
+    needs.air = FrameTab::kLabelBreath;
+    for (int i = 0; i < TabCount; ++i)
+        needs.text[(size_t) i] = m_tabs[i]->labelWidth();
+    m_layout = frame::layoutFor (getWidth(), getHeight(), &needs);
     const auto& L = m_layout;
 
     m_content.setBounds (L.plot);
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setBounds (L.tab[(size_t) i]);
+
+    // One label scale for the whole dock, so labels shrink alike.
+    juce::Array<FrameTab*> tabs;
+    for (int i = 0; i < TabCount; ++i)
+        tabs.add (m_tabs[i]);
+    const float scale = FrameTab::sharedLabelScale (tabs);
+    for (int i = 0; i < TabCount; ++i)
+        m_tabs[i]->setLabelScale (scale);
 
     auto knobIn = [] (juce::Rectangle<int> col)
     {

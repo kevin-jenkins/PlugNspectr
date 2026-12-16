@@ -259,6 +259,7 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             }
 
             // Every tab's name fits its tab, selected (bold) or not.
+            float minLabel = 1000.0f, maxLabel = 0.0f;
             for (int i = 0; i < PostTabIds::TabCount; ++i)
             {
                 auto& ft = f.tabForTest (i);
@@ -267,16 +268,68 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
                 // ...at (all but) its design size from 1280 up: "Compression" is a
                 // pixel or two wider than the 74 px design tab. Only a narrower
                 // window shrinks it further, and never to the floor.
-                const auto design = scope::theme::font (ft.isActive() ? tk::font::tabSelected : tk::font::tab);
+                // Every label's design size is the tab style's pixel height,
+                // bold or not (fonts turn points into pixels by their own metrics).
+                const auto design = scope::theme::font (tk::font::tab);
                 if (w >= tk::size::windowW) CHECK (ft.labelFont().getHeight() >= 0.9f * design.getHeight());
                 else                        CHECK (ft.labelFont().getHeight() >= scope::FrameTab::kMinLabelHeight + 1.0f);
+                // Tabs are sized from their labels, so even the smallest window keeps
+                // every label close to its design size, whatever the platform's metrics.
+                CHECK (ft.labelFont().getHeight() >= 0.8f * design.getHeight());
+                minLabel = juce::jmin (minLabel, ft.labelFont().getHeight());
+                maxLabel = juce::jmax (maxLabel, ft.labelFont().getHeight());
             }
+            // ...and they shrink alike: one scale for the whole dock.
+            CHECK (maxLabel - minLabel <= 0.01f);
 
             // The question line is drawn unscaled: it must fit its row.
             const auto t = f.headlineText();
             CHECK (textWidth (scope::theme::font (tk::font::question), t.question) <= f.layoutForTest().question.getWidth());
             CHECK (rendersSomething (e));
         }
+    }
+}
+
+TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by one scale (#93)")
+{
+    namespace tk = biltroy::theme;
+    // Platform-independent: tabs far narrower than any window gives them, so
+    // labels shrink on every platform, not only where fonts run wide.
+    const char* names[] = { "Tone", "Dynamics", "Waveform", "Stereo", "Null",
+                            "Harmonics", "EQ curve", "Compression", "Attack/Rel", "Distortion" };
+    juce::OwnedArray<scope::FrameTab> owned;
+    juce::Array<scope::FrameTab*> tabs;
+    for (auto* n : names)
+    {
+        auto* t = owned.add (new scope::FrameTab (n));
+        t->setBounds (0, 0, 60, 30);
+        tabs.add (t);
+    }
+    tabs[3]->setActive (true);
+    const float s = scope::FrameTab::sharedLabelScale (tabs);
+    CHECK (s < 1.0f);
+    for (auto* t : tabs) t->setLabelScale (s);
+
+    const float h = tabs[0]->labelFont().getHeight();
+    CHECK (h < scope::theme::font (tk::font::tab).getHeight());
+    for (auto* t : tabs)
+    {
+        CAPTURE (t->getName());
+        CHECK (t->labelFont().getHeight() == doctest::Approx (h));
+        CHECK (t->labelFitsAt (s));   // "Tone" fits easily, yet wears the shared size
+    }
+    // The longest label sets the scale: just a touch larger and it clips.
+    CHECK_FALSE (tabs[7]->labelFitsAt (s * 1.05f));
+
+    // A label's width is measured in the font it's drawn in, so the layout's
+    // sums hold on every platform (on macOS the bold face's own size is not
+    // the size labels are drawn at).
+    for (auto* t : tabs)
+    {
+        t->setLabelScale (1.0f);
+        t->setActive (true);
+        CHECK (t->labelWidth() == textWidth (t->labelFont(), t->getName()));
+        t->setActive (false);
     }
 }
 
