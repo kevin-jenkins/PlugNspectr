@@ -42,6 +42,7 @@ TEST_CASE ("THD+N UI: the rows draw the shown band, marked at the floor")
         t->valid = true;
     r.thdnPreBand[0].db = -120.0; r.thdnPostBand[0].db = -92.04;   // far over the floor
     r.thdnPreBand[2].db = -95.0;  r.thdnPostBand[2].db = -91.0;    // within 6 dB
+    r.thdnAtFloorBand[2] = true;                                    // as the engine marks it
     v.setResultForTest (r);
     CHECK (v.thdnLabel().pre  == "-120.0 dB");
     CHECK (v.thdnLabel().post == "-92.0 dB");
@@ -53,7 +54,7 @@ TEST_CASE ("THD+N UI: the rows draw the shown band, marked at the floor")
     CHECK (v.thdnLabel().mark == "at floor");
     // The box sits under the panel, inside the view.
     CHECK (v.thdnBandBoxForTest().getBottom() <= v.getHeight());
-    CHECK (v.thdnBandBoxForTest().getY() > 278);
+    CHECK (v.thdnBandBoxForTest().getY() > HarmonicsView::kPanelH);
 }
 
 TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processor restarts")

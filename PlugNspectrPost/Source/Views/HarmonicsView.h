@@ -28,7 +28,10 @@ public:
     juce::ComboBox& thdnBandBoxForTest()  { return m_bandBox; }
     struct ThdnLabel { juce::String pre, post, mark; };   // what the THD+N rows draw
     ThdnLabel       thdnLabel() const;
-    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; markFloor(); }
+    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; }
+
+    static constexpr int kReadoutW = 176;   // the readout column, right of the spectrum
+    static constexpr int kPanelH   = 278;   // its panel: THD, THD+N, harmonics, floor
 
 private:
     // ── Test-tone state (set by the editor's dock) ─────────────────────────────
@@ -53,11 +56,6 @@ private:
     // THD+N band (backlog #64), under the readouts.
     juce::ComboBox m_bandBox;
     int  shownBand() const { return juce::jmax (0, m_bandBox.getSelectedId() - 1); }
-    // "At floor" per band, with hysteresis across readings (thdnAtFloor).
-    std::array<bool, pns::analysis::kNumThdnBands> m_atFloor {};
-    void markFloor();
-    static constexpr int kReadoutW = 176;
-    static constexpr int kPanelH   = 278;   // the readout panel: THD, THD+N, harmonics, floor
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -65,6 +63,16 @@ private:
     // ── Drawing helpers ───────────────────────────────────────────────────
     void drawSpectrumArea (juce::Graphics&, juce::Rectangle<float> area);
     void drawReadouts     (juce::Graphics&, juce::Rectangle<float> area);
+    // The readout sections, top to bottom; each takes the row it starts on
+    // and returns the next.
+    struct Column { int lx, rx; };
+    int  drawThdRows      (juce::Graphics&, Column, int y) const;
+    int  drawThdnRows     (juce::Graphics&, Column, int y) const;
+    int  drawHarmonicRows (juce::Graphics&, Column, int y) const;
+    void drawFloorRow     (juce::Graphics&, Column, int y) const;
+    static int  drawDivider    (juce::Graphics&, Column, int y);
+    static int  drawPairRow    (juce::Graphics&, Column, int y, const juce::String& label,
+                                const juce::String& pre, const juce::String& post);
 
     PlugNspectrPostProcessor& m_proc;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonicsView)

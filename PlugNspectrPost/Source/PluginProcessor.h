@@ -363,6 +363,7 @@ public:
     void     startHarmonicsBackground()               { m_harm.startBackground(); }
     bool     harmonicsInBackground() const            { return m_harm.background(); }
     uint64_t thdnInlineForTest() const                { return m_harm.thdnInlineForTest(); }
+    pns::HarmonicsEngine& harmonicsEngineForTest()    { return m_harm; }
     uint64_t thdnAnalysedForTest() const { return m_harm.thdnAnalysedForTest(); }
     void resetHarmonics () { m_harm.reset(); }
     // Test seams: feed Pre/Post straight into the averager (ignores the

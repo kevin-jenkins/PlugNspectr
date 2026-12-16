@@ -7,6 +7,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
+#include "PnsThdn.h"
 
 #include <functional>
 #include <memory>
@@ -479,4 +480,88 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
     CHECK (proc.thdnInlineForTest() == 0u);
     REQUIRE (r.thdnPost().valid);
     CHECK (std::abs (r.thdnPost().db - -60.0) < 0.5);
+}
+
+TEST_CASE ("THD+N: the engine marks Post at the floor, with hysteresis across reads")
+{
+    // Pre carries noise sd, Post sd * g. Each read sees the last two frames.
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    const double sr = 48000.0, sd = 1.0e-4;
+    proc.prepareToPlay (sr, 4800);
+    double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::mt19937 rng (5);
+    std::normal_distribution<double> g (0.0, 1.0);
+    double phase = 0.0;
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    auto feed = [&] (int frames, double overDb)
+    {
+        const double k = std::pow (10.0, overDb / 20.0);
+        for (int f = 0; f < frames; ++f)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                phase += 2.0 * kPi * hz / sr;
+                if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+                const double x = 0.5 * std::sin (phase);
+                pre [(size_t) i] = (float) (x + sd * g (rng));
+                post[(size_t) i] = (float) (x + k * sd * g (rng));
+            }
+            proc.injectHarmonicsBlock (pre.data(), post.data(), N);
+        }
+    };
+    auto read = [&]
+    {
+        P::HarmResult r;
+        proc.getHarmonics (r);
+        REQUIRE (r.thdnPost().valid);
+        return r;
+    };
+    feed (P::kHarmWarmup + 2, 4.0);
+    CHECK (read().thdnAtFloor());                    // 4 dB over: marked
+    feed (2, 7.0);
+    const auto held = read();
+    CHECK (held.thdnPost().db - held.thdnPre().db == doctest::Approx (7.0).epsilon (0.05));
+    CHECK (held.thdnAtFloor());                      // 7 dB: held, once marked
+    CHECK (read().thdnAtFloor());                    // a read with no new frame keeps it
+    feed (2, 9.0);
+    CHECK_FALSE (read().thdnAtFloor());              // 9 dB: released
+    feed (2, 7.0);
+    CHECK_FALSE (read().thdnAtFloor());              // 7 dB, not marked before: not marked
+    // A new run starts unmarked, whatever the last one ended on.
+    feed (2, 4.0);
+    REQUIRE (read().thdnAtFloor());
+    hz = proc.setHarmonicsTone (1000.0, -7.0, true);   // a level change restarts the run
+    feed (P::kHarmWarmup + 2, 7.0);
+    CHECK_FALSE (read().thdnAtFloor());
+}
+
+TEST_CASE ("THD+N: an analysis a restart overtook publishes nothing")
+{
+    // Frames analysed, then the run restarts before they are published:
+    // they are the old run's, and must not become the new run's reading.
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    const double sr = 48000.0;
+    proc.prepareToPlay (sr, 4800);
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    bool restarted = false;
+    proc.harmonicsEngineForTest().setAfterAnalyseForTest ([&]
+    {
+        if (! restarted) { restarted = true; proc.resetHarmonics(); }
+    });
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::vector<float> x ((size_t) N);
+    double phase = 0.0;
+    for (int f = 0; f < P::kHarmWarmup + 2; ++f)
+    {
+        for (auto& s : x) { phase += 2.0 * kPi * hz / sr; s = (float) (0.5 * std::sin (phase)); }
+        proc.injectHarmonicsBlock (x.data(), x.data(), N);
+    }
+    P::HarmResult r;
+    proc.getHarmonics (r);
+    REQUIRE (restarted);
+    CHECK_FALSE (r.thdnPost().valid);
+    proc.harmonicsEngineForTest().setAfterAnalyseForTest ({});
 }

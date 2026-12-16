@@ -50,7 +50,6 @@ void HarmonicsView::setToneActive (bool active)
         m_harmonicsPaused = false;
         m_bandBox.setVisible (true);
         m_res             = {};
-        m_atFloor         = {};
         m_lastGen         = 0xffffffffu;
     }
     else
@@ -102,15 +101,6 @@ void HarmonicsView::update()
         m_lastThdnGen = tgen;
         m_proc.getHarmonicsThdn (m_res);
     }
-    else return;
-    markFloor();
-}
-
-void HarmonicsView::markFloor()
-{
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
-        m_atFloor[(size_t) b] = pns::analysis::thdnAtFloor (m_res.thdnPreBand[(size_t) b],
-                                                            m_res.thdnPostBand[(size_t) b], m_atFloor[(size_t) b]);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -319,7 +309,7 @@ HarmonicsView::ThdnLabel HarmonicsView::thdnLabel() const
 {
     const auto b = (size_t) shownBand();
     return { fmtThdn (m_res.thdnPreBand[b]), fmtThdn (m_res.thdnPostBand[b]),
-             m_atFloor[b] ? juce::String ("at floor") : juce::String() };
+             m_res.thdnAtFloorBand[b] ? juce::String ("at floor") : juce::String() };
 }
 
 // THD as a percentage while it is readable that way, in dB once it is tiny.
@@ -330,118 +320,130 @@ static juce::String fmtThd (double pct, bool valid)
     return juce::String (juce::roundToInt (20.0 * std::log10 (juce::jmax (pct / 100.0, 1.0e-15)))) + " dB";
 }
 
+namespace
+{
+constexpr int kRowH = 15;
+
+// A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
+juce::String harmDbStr (const pns::analysis::Harmonics& h, int k, int frames)
+{
+    if (frames == 0)      return "---";
+    if (! h.inBand[k])    return "n/a";
+    if (h.amp[k] <= 0.0)  return "<fl";
+    return juce::String (juce::roundToInt (20.0 * std::log10 (h.amp[k])));
+}
+
+void drawSectionTitle (juce::Graphics& g, int lx, int rx, int y, const juce::String& title)
+{
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText (title, lx, y, rx - lx, 11, juce::Justification::centredLeft);
+}
+
+// A "Pre" or "Post" label with its reading right-aligned.
+void drawReadoutRow (juce::Graphics& g, int lx, int rx, int y, const juce::String& label,
+                     const juce::String& value, juce::Colour colour, int valueX = 28)
+{
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText (label, lx, y, 30, 12, juce::Justification::centredLeft);
+    g.setFont (PnsTheme::fontReadout());
+    g.setColour (colour);
+    g.drawText (value, lx + valueX, y - 1, rx - lx - valueX, 14, juce::Justification::centredRight);
+}
+} // namespace
+
 void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    // A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
-    auto harmDbStr = [] (const pns::analysis::Harmonics& h, int k, int frames) -> juce::String {
-        if (frames == 0)      return "---";
-        if (! h.inBand[k])    return "n/a";
-        if (h.amp[k] <= 0.0)  return "<fl";
-        return juce::String (juce::roundToInt (20.0 * std::log10 (h.amp[k])));
-    };
-
-    const int lx = (int) area.getX() + PnsTheme::kPaddingSmall;
-    const int rx = (int) area.getRight() - PnsTheme::kPaddingMid;
+    const Column col { (int) area.getX() + PnsTheme::kPaddingSmall,
+                       (int) area.getRight() - PnsTheme::kPaddingMid };
     int y = (int) area.getY() + PnsTheme::kPaddingLarge + 16;
-    constexpr int rowH = 15;
+    // Frosted panel under all the readouts (THD, THD+N, harmonics, floor).
+    PnsTheme::drawFrostedPanel (g, juce::Rectangle<float> (
+        (float) col.lx, (float) (y - PnsTheme::kPaddingSmall), (float) (col.rx - col.lx), (float) kPanelH));
+    y = drawThdRows (g, col, y);
+    y = drawDivider (g, col, y);
+    y = drawThdnRows (g, col, y);
+    y = drawDivider (g, col, y);
+    y = drawHarmonicRows (g, col, y);
+    drawFloorRow (g, col, drawDivider (g, col, y + 2));
+}
 
-    // Frosted panel — covers all readout content (THD, THD+N, harmonics, floor rows)
-    {
-        PnsTheme::drawFrostedPanel (g, juce::Rectangle<float> (
-            (float) lx, (float) (y - PnsTheme::kPaddingSmall),
-            (float) (rx - lx), (float) kPanelH));
-    }
-
-    // ── THD section ───────────────────────────────────────────────────────
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("DISTORTION (THD)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
-    y += 14;
-
-    g.drawText ("Pre",  lx, y, 30, 12, juce::Justification::centredLeft);
-    g.setFont (PnsTheme::fontReadout());
-    g.setColour (PnsTheme::kTextPrimary);
-    g.drawText (fmtThd (m_res.pre.thdPct, m_res.preFrames > 0), lx + 28, y - 1, rx - lx - 28, 14,
-                juce::Justification::centredRight);
-    y += rowH;
-
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("Post", lx, y, 30, 12, juce::Justification::centredLeft);
-    g.setFont (PnsTheme::fontReadout());
-    g.setColour (PnsTheme::kColorPost);
-    g.drawText (fmtThd (m_res.post.thdPct, m_res.frames > 0), lx + 28, y - 1, rx - lx - 28, 14,
-                juce::Justification::centredRight);
-    y += rowH + 4;
-
-    // ── THD+N: Pre's reading is the floor (the tone and the measurement with
-    // nothing in between); Post within 6 dB of it is marked (backlog #64).
+int HarmonicsView::drawDivider (juce::Graphics& g, Column col, int y)
+{
     g.setColour (PnsTheme::kBorderSubtle);
-    g.drawHorizontalLine (y, (float) lx, (float) rx);
-    y += 6;
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("THD+N  (Pre is the floor)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
+    g.drawHorizontalLine (y, (float) col.lx, (float) col.rx);
+    return y + 6;
+}
+
+int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
+{
+    drawSectionTitle (g, col.lx, col.rx, y, "DISTORTION (THD)");
+    y += 14;
+    drawReadoutRow (g, col.lx, col.rx, y, "Pre", fmtThd (m_res.pre.thdPct, m_res.preFrames > 0),
+                    PnsTheme::kTextPrimary);
+    y += kRowH;
+    drawReadoutRow (g, col.lx, col.rx, y, "Post", fmtThd (m_res.post.thdPct, m_res.frames > 0),
+                    PnsTheme::kColorPost);
+    return y + kRowH + 4;
+}
+
+// THD+N: Pre's reading is the floor (the tone and the measurement with
+// nothing in between); Post near it is marked by the engine (backlog #64).
+int HarmonicsView::drawThdnRows (juce::Graphics& g, Column col, int y) const
+{
+    drawSectionTitle (g, col.lx, col.rx, y, "THD+N  (Pre is the floor)");
     y += 14;
     const auto lab = thdnLabel();
-    g.drawText ("Pre", lx, y, 30, 12, juce::Justification::centredLeft);
-    g.setFont (PnsTheme::fontReadout());
-    g.setColour (PnsTheme::kTextPrimary);
-    g.drawText (lab.pre, lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
-    y += rowH;
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("Post", lx, y, 30, 12, juce::Justification::centredLeft);
-    if (lab.mark.isNotEmpty())
-    {
-        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.8f));
-        g.drawText (lab.mark, lx + 30, y, 50, 12, juce::Justification::centredLeft);
-    }
-    g.setFont (PnsTheme::fontReadout());
-    g.setColour (lab.mark.isNotEmpty() ? PnsTheme::kTextSecondary : PnsTheme::kColorPost);
-    g.drawText (lab.post, lx + 80, y - 1, rx - lx - 80, 14, juce::Justification::centredRight);
-    y += rowH + 4;
-
-    // Divider
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawHorizontalLine (y, (float) lx, (float) rx);
-    y += 6;
-
-    // ── HARMONICS (dBFS) ──────────────────────────────────────────────────
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("EACH HARMONIC (dBFS)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
-    y += 14;
-
-    auto row = [&] (const juce::String& label, const juce::String& pre, const juce::String& post)
+    drawReadoutRow (g, col.lx, col.rx, y, "Pre", lab.pre, PnsTheme::kTextPrimary);
+    y += kRowH;
+    const bool marked = lab.mark.isNotEmpty();
+    // The value starts right of the mark, so the two never overlap.
+    drawReadoutRow (g, col.lx, col.rx, y, "Post", lab.post,
+                    marked ? PnsTheme::kTextSecondary : PnsTheme::kColorPost, 80);
+    if (marked)
     {
         g.setFont (PnsTheme::fontLabel());
-        g.setColour (PnsTheme::kTextSecondary);
-        g.drawText (label, lx, y, 34, 12, juce::Justification::centredLeft);
-        g.setColour (PnsTheme::kColorPreAvg);
-        g.drawText (pre,  lx + 36, y, 34, 12, juce::Justification::centredLeft);
-        g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("/",  lx + 70, y, 8, 12, juce::Justification::centred);
-        g.setColour (PnsTheme::kColorPost);
-        g.drawText (post, lx + 80, y, 34, 12, juce::Justification::centredLeft);
-        y += rowH;
-    };
+        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.8f));
+        g.drawText (lab.mark, col.lx + 30, y, 50, 12, juce::Justification::centredLeft);
+    }
+    return y + kRowH + 4;
+}
 
+int HarmonicsView::drawPairRow (juce::Graphics& g, Column col, int y, const juce::String& label,
+                                const juce::String& pre, const juce::String& post)
+{
+    const int lx = col.lx;
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText (label, lx, y, 34, 12, juce::Justification::centredLeft);
+    g.setColour (PnsTheme::kColorPreAvg);
+    g.drawText (pre,  lx + 36, y, 34, 12, juce::Justification::centredLeft);
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText ("/",  lx + 70, y, 8, 12, juce::Justification::centred);
+    g.setColour (PnsTheme::kColorPost);
+    g.drawText (post, lx + 80, y, 34, 12, juce::Justification::centredLeft);
+    return y + kRowH;
+}
+
+int HarmonicsView::drawHarmonicRows (juce::Graphics& g, Column col, int y) const
+{
+    drawSectionTitle (g, col.lx, col.rx, y, "EACH HARMONIC (dBFS)");
+    y += 14;
     for (int h = 1; h < kNumH; ++h)   // H2-H8
-        row ("H" + juce::String (h + 1) + ":",
-             harmDbStr (m_res.pre, h, m_res.preFrames), harmDbStr (m_res.post, h, m_res.frames));
+        y = drawPairRow (g, col, y, "H" + juce::String (h + 1) + ":",
+                         harmDbStr (m_res.pre, h, m_res.preFrames), harmDbStr (m_res.post, h, m_res.frames));
+    return y;
+}
 
-    // Divider
-    y += 2;
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawHorizontalLine (y, (float) lx, (float) rx);
-    y += 6;
-
-    // ── Noise floor: the deepest level the harmonics above can be read to ──
+// The deepest level the harmonics above can be read to.
+void HarmonicsView::drawFloorRow (juce::Graphics& g, Column col, int y) const
+{
     auto floorStr = [] (double db, int frames) {
         return frames > 0 ? juce::String (juce::roundToInt (db)) : juce::String ("---");
     };
-    row ("Floor:", floorStr (m_res.pre.floorDb, m_res.preFrames), floorStr (m_res.post.floorDb, m_res.frames));
+    drawPairRow (g, col, y, "Floor:", floorStr (m_res.pre.floorDb, m_res.preFrames),
+                 floorStr (m_res.post.floorDb, m_res.frames));
 }
 
 PnsTheme::Summary HarmonicsView::summary() const
