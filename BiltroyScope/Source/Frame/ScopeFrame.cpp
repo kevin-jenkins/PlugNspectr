@@ -22,6 +22,19 @@ const char* const kTabLabels[PostTabIds::TabCount] = {
     "Tone", "Dynamics", "Waveform", "Stereo", "Null",
     "Harmonics", "EQ curve", "Compression", "Attack/Rel", "Distortion" };
 
+// Each tab's icon: a 24 x 24 stroke, as the design draws it.
+const char* const kTabIcons[PostTabIds::TabCount] = {
+    "M3 17l4-6 4 3 4-8 6 9",                                                  // Tone
+    "M3 12h4l2-5 3 10 2-5h7",                                                 // Dynamics
+    "M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0",                                      // Waveform
+    "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10",  // Stereo
+    "M6 18L18 6M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14",                          // Null
+    "M5 20V6M10 20v-9M14 20v-6M18 20v-4",                                     // Harmonics
+    "M3 15c4 0 5-6 9-6s5 6 9 6",                                              // EQ curve
+    "M4 20L13 11L20 8",                                                       // Compression
+    "M3 18h4l2-12h6l2 12h4",                                                  // Attack/Rel
+    "M3 19c6 0 12-4 18-14" };                                                 // Distortion
+
 const juce::String kDot = juce::String::fromUTF8 ("  \xc2\xb7  ");
 
 int textWidth (const juce::Font& f, const juce::String& t)
@@ -59,6 +72,25 @@ void styleButton (juce::TextButton& b)
 } // namespace
 
 //==============================================================================
+FrameTab::FrameTab (const juce::String& label, const char* iconSvgPath)
+    : juce::Button (label),
+      m_icon (juce::Drawable::parseSVGPath (iconSvgPath))
+{
+    setWantsKeyboardFocus (true);
+}
+
+bool FrameTab::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::leftKey  && onArrow) { onArrow (-1); return true; }
+    if (k == juce::KeyPress::rightKey && onArrow) { onArrow (+1); return true; }
+    if (k == juce::KeyPress::returnKey || k == juce::KeyPress::spaceKey)
+    {
+        if (onClick) onClick();
+        return true;
+    }
+    return juce::Button::keyPressed (k);
+}
+
 int FrameTab::labelWidth() const
 {
     return textWidth (scaled (font (tk::font::tabSelected), 1.0f), getName());   // as drawn
@@ -118,10 +150,80 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
         g.setColour (colour (tk::colour::accent::brand));
         g.fillRect (b.withHeight (tk::size::tabBar));
     }
+
+    // The icon over the name, the pair centred in the tab.
+    const auto f = labelFont();
+    const int labelH = (int) std::ceil (f.getHeight());
+    const int blockH = kIconSize + kIconGap + labelH;
+    auto block = b.withSizeKeepingCentre (b.getWidth(), blockH);
+    const auto iconBox = block.removeFromTop (kIconSize).withSizeKeepingCentre (kIconSize, kIconSize).toFloat();
+    block.removeFromTop (kIconGap);
+
+    const auto iconInk = m_active ? tk::colour::accent::brand
+                       : over     ? tk::colour::text::primary
+                                  : tk::colour::text::secondary;
+    g.setColour (colour (iconInk));
+    auto icon = m_icon;
+    icon.applyTransform (juce::AffineTransform::scale (kIconSize / 24.0f).translated (iconBox.getX(), iconBox.getY()));
+    g.strokePath (icon, juce::PathStrokeType (tk::stroke::icon * kIconSize / 24.0f,
+                                              juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
     const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
     g.setColour (colour (ink));
-    g.setFont (labelFont());
-    g.drawText (getName(), b.reduced (kLabelPad, 0), juce::Justification::centred, false);
+    g.setFont (f);
+    g.drawText (getName(), block.reduced (kLabelPad, 0), juce::Justification::centredTop, false);
+
+    // Keyboard focus shows as a ring inside the tab.
+    if (hasKeyboardFocus (false))
+    {
+        g.setColour (colour (tk::colour::text::cursor));
+        g.drawRoundedRectangle (b.toFloat().reduced (1.5f), (float) tk::size::radiusSegment, (float) tk::size::hairline);
+    }
+}
+
+void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto b = getLocalBounds().toFloat();
+    const bool on = getToggleState();
+    const float r = (float) tk::size::radiusControl;
+    const auto fill = on ? tk::colour::accent::warning : tk::colour::surface::control;
+    const auto ink  = on ? tk::colour::text::onWarning : tk::colour::text::primary;
+    g.setColour (colour (fill));
+    g.fillRoundedRectangle (b, r);
+    if (! on)
+    {
+        const auto edge = over ? tk::colour::text::secondary : tk::colour::surface::hairline;
+        g.setColour (colour (edge));
+        g.drawRoundedRectangle (b.reduced (0.5f), r, (float) tk::size::hairline);
+    }
+
+    // A play triangle, or a stop square while measuring, then the two lines.
+    const auto lf = font (tk::font::measure);
+    const auto sf = font (tk::font::measureSignal);
+    const auto text = label();
+    const int  textW = juce::jmax (textWidth (lf, text), textWidth (sf, m_signal));
+    constexpr float kIcon = 12.0f, kGap = 8.0f;
+    const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
+    const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
+    g.setColour (colour (ink));
+    if (on)
+        g.fillRect (iconBox.reduced (1.5f));
+    else
+    {
+        juce::Path tri;
+        tri.addTriangle (iconBox.getX() + 2.0f, iconBox.getY() + 1.0f,
+                         iconBox.getRight() - 1.0f, iconBox.getCentreY(),
+                         iconBox.getX() + 2.0f, iconBox.getBottom() - 1.0f);
+        g.fillPath (tri);
+    }
+
+    const float tx = iconBox.getRight() + kGap;
+    const float lh = lf.getHeight(), sh = sf.getHeight();
+    const float ty = b.getCentreY() - (lh + 1.0f + sh) / 2.0f;
+    g.setFont (lf);
+    g.drawText (text, juce::Rectangle<float> (tx, ty, (float) textW + 2.0f, lh), juce::Justification::centredLeft, false);
+    g.setFont (sf);
+    g.drawText (m_signal, juce::Rectangle<float> (tx, ty + lh + 1.0f, (float) textW + 2.0f, sh), juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -139,9 +241,10 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 
     for (int i = 0; i < TabCount; ++i)
     {
-        auto* t = m_tabs.add (new FrameTab (kTabLabels[i]));
+        auto* t = m_tabs.add (new FrameTab (kTabLabels[i], kTabIcons[i]));
         t->setTooltip (PostTabs::tabQuestion (i));
         t->onClick = [this, i] { m_content.switchTab (i); };
+        t->onArrow = [this, i] (int step) { moveTabFocus (i, step); };
         addAndMakeVisible (t);
     }
 
@@ -164,10 +267,11 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_toneFreq .onValueChange = [this] { m_content.setToneFreq  (m_toneFreq.getValue());  repaint (m_layout.dock); };
     m_toneLevel.onValueChange = [this] { m_content.setToneLevel (m_toneLevel.getValue()); repaint (m_layout.dock); };
 
-    styleButton (m_toneBtn);
-    m_toneBtn.setClickingTogglesState (false);
-    m_toneBtn.onClick = [this] { m_content.setToneActive (! m_content.toneActive()); };
-    addAndMakeVisible (m_toneBtn);
+    // The dock's Measure stands in for each TEST view's own.
+    m_content.setViewMeasureButtonsShown (false);
+    m_measureBtn.setClickingTogglesState (false);
+    m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
+    addAndMakeVisible (m_measureBtn);
 
     {
         using P = PlugNspectrPostProcessor;
@@ -310,16 +414,29 @@ void ScopeFrame::onTabChanged()
     const int index = m_content.activeTab();
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setActive (i == index);
-    // Hidden rather than greyed: a dimmed control still asks to be touched.
-    m_toneFreq .setVisible (PostTabs::toneFreqOn (index));
-    m_toneLevel.setVisible (PostTabs::toneLevelOn (index));
-    m_toneBtn  .setVisible (PostTabs::toneFreqOn (index));
+    // The test-signal panel belongs to the TEST tabs alone, the same on each:
+    // the tab's own knobs, then Measure at the far right. Hidden rather than
+    // greyed: a dimmed control still asks to be touched.
+    const bool isTest = index >= kFirstMeasTab;
+    m_toneFreq .setVisible (isTest && PostTabs::toneFreqOn (index));
+    m_toneLevel.setVisible (isTest && PostTabs::toneLevelOn (index));
+    m_measureBtn.setVisible (isTest);
+    m_measureBtn.setSignal (PostTabs::testSignalName (index));
+    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
+    if (! isTest && m_content.toneActive())
+        m_content.setToneActive (false);
     onStimulusChanged();
+}
+
+void ScopeFrame::moveTabFocus (int from, int step)
+{
+    const int to = juce::jlimit (0, TabCount - 1, from + step);
+    if (to != from) m_tabs[to]->grabKeyboardFocus();
 }
 
 void ScopeFrame::onStimulusChanged()
 {
-    m_toneBtn.setToggleState (m_content.toneActive(), juce::dontSendNotification);
+    m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
     updateChannelEnable();
     repaint();   // the question line and the amber frame
 }
@@ -489,7 +606,7 @@ void ScopeFrame::resized()
     };
     m_toneFreq .setBounds (knobIn (L.toneFreq));
     m_toneLevel.setBounds (knobIn (L.toneLevel));
-    m_toneBtn  .setBounds (L.measure);
+    m_measureBtn.setBounds (L.measure);
 
     auto ch = L.channels;
     const int segW = ch.getWidth() / frame::kChannelCount;
