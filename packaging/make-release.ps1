@@ -1,16 +1,19 @@
 <#
-    make-release.ps1 - package a PlugNspectr release zip.
+    make-release.ps1 - package a PlugNspectr release zip (Windows).
 
-    Builds are NOT run here. Build both plugins Release|x64 first, then:
+    Builds are NOT run here. Build with CMake first, then:
 
         powershell -File packaging/build-release.ps1
-        powershell -File packaging/make-release.ps1 -Version 1.0.2
+        powershell -File packaging/make-release.ps1 -Version 1.4.0
 
-    Refuses to package if either bundle's moduleinfo.json or file version
-    differs from -Version.
+    Takes the bundles from the CMake build (-BuildDir, default build-release),
+    the build CI also compiles. Refuses to package if a bundle's
+    moduleinfo.json or file version differs from -Version, or if its VST3
+    class ID differs from the released one.
 
-    Produces <OutDir>/PlugNspectr-<Version>-Windows-x64.zip containing both
-    VST3 bundles plus INSTALL.txt, rendered from packaging/INSTALL.txt.
+    Produces <OutDir>/PlugNspectr-<Version>-Windows-x64.zip containing the
+    PlugNspectr Pre, PlugNspectr Post and Biltroy Scope VST3 bundles plus
+    INSTALL.txt, rendered from packaging/INSTALL.txt.
 
     The licence wording lives in that tracked template - never inline here and
     never hand-typed at release time - so it cannot silently drift out of sync
@@ -21,25 +24,39 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string] $Version,
-    [string] $OutDir = $env:TEMP
+    [string] $OutDir = $env:TEMP,
+    [string] $BuildDir = 'build-release'
 )
 
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repoRoot $BuildDir }
 $name     = "PlugNspectr-$Version-Windows-x64"
 $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "pns-pkg-$Version"
 $staging  = Join-Path $stageDir $name
 $zipPath  = Join-Path $OutDir "$name.zip"
 
+# Each bundle and its released VST3 class ID. A different ID makes hosts
+# treat it as a different plugin, and existing projects lose their
+# instances. Pre and Post keep JUCE's VST3-can-replace-VST2 IDs (Bilt +
+# BNSP/BNSQ), as shipped since 1.0; Biltroy Scope (BScp) has a plain VST3 ID.
+# The macOS twin, make-release-macos.sh, checks the same three.
+$bundles = @(
+    @{ Target = 'PlugNspectrPre';  Product = 'PlugNspectrPre';  Cid = '565354424E5350706C75676E73706563' },
+    @{ Target = 'PlugNspectrPost'; Product = 'PlugNspectrPost'; Cid = '565354424E5351706C75676E73706563' },
+    @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope';   Cid = 'ABCDEF019182FAEB42696C7442536370' }
+)
+
 # ---- Stage the built VST3 bundles ---------------------------------------
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Force $staging | Out-Null
 
-foreach ($p in @('PlugNspectrPre', 'PlugNspectrPost')) {
-    $bundle = Join-Path $repoRoot "$p\Builds\VisualStudio2026\x64\Release\VST3\$p.vst3"
+foreach ($b in $bundles) {
+    $p = $b.Product
+    $bundle = Join-Path $BuildDir "$($b.Target)_artefacts\Release\VST3\$p.vst3"
     if (-not (Test-Path $bundle)) {
-        throw "Missing $p.vst3 - build $p as Release|x64 first (packaging/build-release.ps1). Looked in: $bundle"
+        throw "Missing $p.vst3 - build first (packaging/build-release.ps1). Looked in: $bundle"
     }
 
     # Refuse to ship a bundle that reports a different version than the one
@@ -47,25 +64,18 @@ foreach ($p in @('PlugNspectrPre', 'PlugNspectrPost')) {
     # file version. Both drifted unnoticed to 1.0.0 in every release up to 1.0.3.
     $info = Join-Path $bundle 'Contents\Resources\moduleinfo.json'
     if (-not (Test-Path $info)) {
-        throw "$p.vst3 has no moduleinfo.json - build with packaging/build-release.ps1 (64-bit MSBuild)"
+        throw "$p.vst3 has no moduleinfo.json - build with packaging/build-release.ps1"
     }
-    $infoVer = ((Get-Content $info -Raw) | Select-String '"Version":\s*"([^"]+)"').Matches[0].Groups[1].Value
+    $json    = Get-Content $info -Raw
+    $infoVer = ($json | Select-String '"Version":\s*"([^"]+)"').Matches[0].Groups[1].Value
     $binVer  = (Get-Item (Join-Path $bundle "Contents\x86_64-win\$p.vst3")).VersionInfo.FileVersion
     if ($infoVer -ne $Version -or $binVer -ne $Version) {
-        throw "$p reports moduleinfo $infoVer / file version $binVer, not $Version - bump the version and rebuild"
+        throw "$p reports moduleinfo $infoVer / file version $binVer, not $Version - bump project(... VERSION) in CMakeLists.txt and rebuild"
     }
 
-    # Refuse to ship a bundle whose VST3 class ID differs from the released
-    # one: hosts would treat it as a different plugin, and existing projects
-    # would lose their Pre/Post instances. The IDs come from JUCE's
-    # VST3-can-replace-VST2 scheme (Bilt + BNSP/BNSQ), as shipped since 1.0.
-    $expectedCid = @{
-        'PlugNspectrPre'  = '565354424E5350706C75676E73706563'
-        'PlugNspectrPost' = '565354424E5351706C75676E73706563'
-    }[$p]
-    $cid = ((Get-Content $info -Raw) | Select-String '"CID":\s*"([0-9A-F]+)"').Matches[0].Groups[1].Value
-    if ($cid -ne $expectedCid) {
-        throw "$p has VST3 class ID $cid, not the released $expectedCid - existing projects would not find it. Check JUCE_VST3_CAN_REPLACE_VST2 and the plugin codes"
+    $cid = ($json | Select-String '"CID":\s*"([0-9A-F]+)"').Matches[0].Groups[1].Value
+    if ($cid -ne $b.Cid) {
+        throw "$p has VST3 class ID $cid, not the released $($b.Cid) - existing projects would not find it. Check JUCE_VST3_CAN_REPLACE_VST2 and the plugin codes"
     }
 
     Copy-Item $bundle (Join-Path $staging "$p.vst3") -Recurse
@@ -79,8 +89,30 @@ if (-not (Test-Path $template)) { throw "Missing template: $template" }
 
 # ---- Zip ----------------------------------------------------------------
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path $staging -DestinationPath $zipPath
+# Entries are added one by one with '/' separators. Compress-Archive and
+# ZipFile.CreateFromDirectory both write backslashes under Windows
+# PowerShell 5.1, which other unzip tools mis-extract. The zip holds one
+# folder, $name, as before.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $root = (Get-Item $staging).FullName   # the same form FullName below uses
+    foreach ($f in Get-ChildItem $root -Recurse -File) {
+        $rel = $name + '/' + $f.FullName.Substring($root.Length + 1).Replace('\', '/')
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $rel,
+            [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally { $zip.Dispose() }
 Remove-Item $stageDir -Recurse -Force
+
+# Every entry inside $name/ and '/'-separated, as unzip tools expect.
+Add-Type -AssemblyName System.IO.Compression
+$zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $bad = @($zip.Entries | Where-Object { $_.FullName.Contains('\') -or -not $_.FullName.StartsWith("$name/") })
+    if ($bad.Count -gt 0) { throw "Zip entry not under $name/ with '/' separators: $($bad[0].FullName)" }
+} finally { $zip.Dispose() }
 
 $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
 Write-Host "Created $zipPath ($mb MB)"
