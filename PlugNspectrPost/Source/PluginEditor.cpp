@@ -14,6 +14,7 @@
 PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
+      m_lagTracker (p.lagTracker()),
       m_specView (p),
       m_dynView  (p),
       m_oscView  (p),

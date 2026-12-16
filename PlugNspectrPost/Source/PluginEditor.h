@@ -364,7 +364,7 @@ private:
     juce::Image       m_pnsLogo;
     uint64_t          m_capReadPos = 0;
     CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader
-    pns::LagTracker   m_lagTracker;   // Post-vs-Pre latency, shared by Dynamics + Waveform
+    pns::LagTracker&  m_lagTracker;   // owned by the processor; Post-vs-Pre latency, shared by Dynamics + Waveform
     SpectrumView      m_specView;
     DynamicsView      m_dynView;
     OscilloscopeView  m_oscView;

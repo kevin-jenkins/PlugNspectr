@@ -70,6 +70,15 @@ struct Rig
         }
     }
 
+    // The host closes the plugin window and opens it again.
+    void reopenEditor()
+    {
+        e.reset();
+        e.reset (dynamic_cast<E*> (p.createEditor()));
+        REQUIRE (e != nullptr);
+        e->selectTabForTest (E::TabNull);
+    }
+
     pns::NullEngine::Result null() const { pns::NullEngine::Result r; p.getNull (r); return r; }
 
     size_t seconds (double s) const { return (size_t) (s * sr); }
@@ -148,4 +157,44 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     CHECK (r.frames >= 10);
     CHECK (r.alignLag == kNewLatency);
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
+}
+
+// kevin-jenkins/biltroy-bench-backlog#91: the delay doesn't change when a
+// window opens, so the held lag carries across editor sessions.
+TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
+    const auto y = delayed (pnst::eq (x, sr), kLatency);
+    rig.play (x, y, 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+    const int framesBefore = rig.null().frames;
+    REQUIRE (framesBefore > 0);
+
+    rig.reopenEditor();
+    rig.lagChanges.clear();
+    rig.play (x, y, rig.seconds (6.0), rig.seconds (6.5));
+    INFO ("alignment lags after reopening: " << rig.lagLog());
+    CHECK (rig.lagChanges == std::vector<int> { kLatency });   // was 0, then a new lock ~2 s later
+    CHECK (rig.null().frames > framesBefore);                    // the average carries on
+    CHECK (rig.e->summaryForTest().heroLabel == "Null depth");   // shown (and Listen allowed) at once
+}
+
+TEST_CASE ("Null tab: a new sample rate starts the lag over, window open or not")
+{
+    Rig rig (48000.0);
+    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, 48000.0);
+    rig.play (x, delayed (pnst::eq (x, 48000.0), kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.e.reset();
+    rig.sr = 96000.0;
+    rig.p.setRateAndBufferSizeDetails (rig.sr, pnst::kBlk);
+    rig.p.prepareToPlay (rig.sr, pnst::kBlk);
+    rig.reopenEditor();
+    const auto x96 = pnst::programme ((int) rig.seconds (1.0), 89, rig.sr);
+    rig.lagChanges.clear();
+    rig.play (x96, delayed (x96, 2 * kLatency), 0, rig.seconds (0.5));
+    CHECK (rig.p.getAlignLag() == 0);   // no lock yet at the new rate: 128 samples is no longer the delay
 }
