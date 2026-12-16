@@ -21,6 +21,8 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
         repaint();
     };
     addChildComponent (m_bandBox);
+    // THD+N's per-frame FFTs on a worker, not the host's message thread.
+    m_proc.startHarmonicsBackground();
 }
 
 void HarmonicsView::resized()
@@ -86,10 +88,21 @@ void HarmonicsView::update()
 
     // The FFT (32k points or more, double precision) runs only when the
     // processor has averaged a new frame — about once every 0.7 s.
-    const uint32_t gen = m_proc.harmonicsGeneration();
-    if (gen == m_lastGen) return;
-    m_lastGen = gen;
-    m_proc.getHarmonics (m_res);
+    const uint32_t gen  = m_proc.harmonicsGeneration();
+    const uint32_t tgen = m_proc.harmonicsThdnGeneration();
+    if (gen != m_lastGen)
+    {
+        m_lastGen = gen;
+        m_lastThdnGen = tgen;
+        m_proc.getHarmonics (m_res);
+    }
+    else if (tgen != m_lastThdnGen)
+    {
+        // The worker published THD+N for frames the last read didn't have.
+        m_lastThdnGen = tgen;
+        m_proc.getHarmonicsThdn (m_res);
+    }
+    else return;
     markFloor();
 }
 

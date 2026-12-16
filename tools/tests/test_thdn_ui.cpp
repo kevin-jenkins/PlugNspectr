@@ -15,6 +15,7 @@ TEST_CASE ("THD+N UI: the band box sets the processor's band")
     auto& box = v.thdnBandBoxForTest();
     CHECK (box.getNumItems() == pns::analysis::kNumThdnBands);
     CHECK (box.getSelectedId() == 1);
+    CHECK (p.harmonicsInBackground());           // the view moved THD+N's FFTs off this thread
     CHECK_FALSE (box.isVisible());               // nothing to read until the tone runs
     v.setToneActive (true);
     CHECK (box.isVisible());
@@ -90,4 +91,36 @@ TEST_CASE ("THD+N UI: a project loaded with the view open moves the band box")
     v.update();
     CHECK (v.thdnBandBoxForTest().getSelectedId() == 2);
     CHECK (p.thdnBand() == 1);   // following the load didn't write it back
+}
+
+TEST_CASE ("THD+N UI: the view picks up THD+N the worker publishes after its read")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 4800);
+    HarmonicsView v (p);
+    v.setToneActive (true);
+    const double hz = p.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = pns::analysis::harmonicsFftSize (48000.0, 1000.0);
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    double phase = 0.0;
+    juce::Random rnd (4);
+    for (int f = 0; f < PlugNspectrPostProcessor::kHarmWarmup + 2; ++f)
+    {
+        for (int i = 0; i < N; ++i)
+        {
+            phase += juce::MathConstants<double>::twoPi * hz / 48000.0;
+            pre [(size_t) i] = (float) (0.5 * std::sin (phase));
+            post[(size_t) i] = pre[(size_t) i] + 1.0e-3f * (rnd.nextFloat() - 0.5f);
+        }
+        p.injectHarmonicsBlock (pre.data(), post.data(), N);
+    }
+    // The first update reads the averages (THD+N may not be published yet);
+    // later ones copy THD+N in once the worker has it, with no new frame.
+    for (int t = 0; t < 500 && v.thdnLabel().post == "---"; ++t)
+    {
+        v.update();
+        juce::Thread::sleep (10);
+    }
+    CHECK (v.thdnLabel().post != "---");
+    CHECK (p.thdnInlineForTest() == 0u);
 }

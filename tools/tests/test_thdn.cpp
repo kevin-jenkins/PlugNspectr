@@ -374,6 +374,7 @@ TEST_CASE ("THD+N: each frame is analysed once, at its own run's tone")
     proc.getHarmonics (r);
     const auto first = proc.thdnAnalysedForTest();
     CHECK (first == 4u);                       // 2 frames x Pre and Post
+    CHECK (proc.thdnInlineForTest() == 1u);    // no worker: analysed in line
     proc.getHarmonics (r);                     // nothing new: nothing FFT'd
     CHECK (proc.thdnAnalysedForTest() == first);
     feed (1);
@@ -431,4 +432,51 @@ TEST_CASE ("THD+N: DC is not counted at 768 kHz")
     const auto t = an::measureThdn (spectrumOf (x), n, sr, f0, 20.0, 20000.0);
     REQUIRE (t.valid);
     CHECK (t.db < -150.0);
+}
+
+TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
+{
+    // The editor turns the worker on, so the host's message thread pays only
+    // for the two averages; THD+N's per-frame FFTs run on the worker, and its
+    // generation tells the view to copy the new result.
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    const double sr = 48000.0;
+    proc.prepareToPlay (sr, 4800);
+    proc.startHarmonicsBackground();
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::mt19937 rng (12);
+    std::normal_distribution<double> g (0.0, 1.0);
+    double phase = 0.0;
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    const uint32_t gen0 = proc.harmonicsThdnGeneration();
+    for (int f = 0; f < P::kHarmWarmup + 2; ++f)
+    {
+        for (int i = 0; i < N; ++i)
+        {
+            phase += 2.0 * kPi * hz / sr;
+            if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+            const double x = 0.5 * std::sin (phase);
+            pre [(size_t) i] = (float) x;
+            post[(size_t) i] = (float) (x + 3.9e-4 * g (rng));
+        }
+        proc.injectHarmonicsBlock (pre.data(), post.data(), N);
+    }
+    // Wait (up to 5 s) for the worker to publish both frames of each channel.
+    P::HarmResult r;
+    for (int t = 0; t < 500; ++t)
+    {
+        proc.getHarmonicsThdn (r);
+        if (proc.thdnAnalysedForTest() >= 4u && r.thdnPost().valid) break;
+        juce::Thread::sleep (10);
+    }
+    CHECK (proc.harmonicsThdnGeneration() != gen0);
+    const auto analysed = proc.thdnAnalysedForTest();
+    REQUIRE (analysed >= 4u);
+    proc.getHarmonics (r);                         // the view's full read
+    CHECK (proc.thdnAnalysedForTest() == analysed); // no FFT for THD+N on this thread
+    CHECK (proc.thdnInlineForTest() == 0u);
+    REQUIRE (r.thdnPost().valid);
+    CHECK (std::abs (r.thdnPost().db - -60.0) < 0.5);
 }

@@ -42,6 +42,7 @@ private:
 
     PlugNspectrPostProcessor::HarmResult m_res;   // latest averaged measurement
     uint32_t m_lastGen = 0xffffffffu;             // processor generation it came from
+    uint32_t m_lastThdnGen = 0xffffffffu;         // ...and THD+N's
 
     float thdPre()  const { return (float) m_res.pre.thdPct;  }
     float thdPost() const { return (float) m_res.post.thdPct; }

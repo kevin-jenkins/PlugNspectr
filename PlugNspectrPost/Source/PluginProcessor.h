@@ -356,6 +356,13 @@ public:
     uint32_t harmonicsGeneration() const   { return m_harm.generation(); }
     uint32_t harmonicsToneRevision() const { return m_harm.toneRevision(); }
     void getHarmonics (HarmResult& out) const { m_harm.read (out, harmSampleRate()); }
+    // THD+N alone, analysed off the caller's thread once the editor asked
+    // for that (startHarmonicsBackground): a copy when its generation moved.
+    void     getHarmonicsThdn (HarmResult& out) const { m_harm.readThdn (out); }
+    uint32_t harmonicsThdnGeneration() const          { return m_harm.thdnGeneration(); }
+    void     startHarmonicsBackground()               { m_harm.startBackground(); }
+    bool     harmonicsInBackground() const            { return m_harm.background(); }
+    uint64_t thdnInlineForTest() const                { return m_harm.thdnInlineForTest(); }
     uint64_t thdnAnalysedForTest() const { return m_harm.thdnAnalysedForTest(); }
     void resetHarmonics () { m_harm.reset(); }
     // Test seams: feed Pre/Post straight into the averager (ignores the

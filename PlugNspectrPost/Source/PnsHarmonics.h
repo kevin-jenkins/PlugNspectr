@@ -11,15 +11,20 @@
 
     THD+N can't use that average: it cancels the noise THD+N has to count. The
     engine also keeps the last kThdnFrames whole frames of each channel, each
-    stamped with a sequence number and the tone of the run it belongs to. A
-    read analyses each frame once (cached by sequence number), in every band,
-    and power-averages the frames of the current run
-    (pns::analysis::thdnPower / thdnFrom).
+    stamped with a sequence number and the tone of the run it belongs to.
+    analysePending() analyses each new frame once (cached by sequence
+    number), in every band, power-averages the frames of the current run
+    (pns::analysis::thdnPower / thdnFrom) and publishes the result. With
+    startBackground() a worker thread does that as frames arrive, so a
+    reader (the editor, on the host's message thread) only copies it and
+    pays for no FFT beyond the two averages; thdnGeneration() moves when a
+    new result is published. Without it, read() analyses in line.
 
     Threads: prepare() off the audio thread (it allocates). pushBlock() and
     inject*() on the audio thread: they own the frames being filled and only
     try-lock. setTone(), reset(), read() and the band from any other thread.
-    Lock order: the THD+N cache lock before the frame lock.
+    Lock order: analysis, then the THD+N cache, then the frames; FFTs run
+    under the analysis lock only.
   ==============================================================================
 */
 #pragma once
@@ -29,6 +34,7 @@
 
 #include <array>
 #include <atomic>
+#include <memory>
 #include <vector>
 
 namespace pns
@@ -37,6 +43,11 @@ namespace pns
 class HarmonicsEngine
 {
 public:
+    HarmonicsEngine() = default;
+    ~HarmonicsEngine() { stopBackground(); }
+    HarmonicsEngine (const HarmonicsEngine&) = delete;
+    HarmonicsEngine& operator= (const HarmonicsEngine&) = delete;
+
     static constexpr int kAvg    = 16;   // frames in the running coherent average
     static constexpr int kWarmup = 2;    // frames dropped after a (re)start
 
@@ -64,6 +75,7 @@ public:
     void prepare (double sampleRate)
     {
         const juce::ScopedLock sl (m_lock);
+        m_sampleRate = sampleRate;
         const int maxN = analysis::harmonicsMaxFftSize (sampleRate);
         const double req = m_requestedHz > 0.0 ? m_requestedHz : 1000.0;
         const int n = analysis::harmonicsFftSize (sampleRate, req);
@@ -162,8 +174,61 @@ public:
         std::vector<double> amp;
         readAverage (m_snapPre,  out.preFrames, n, out, out.specPreDb,  out.pre,  amp);
         readAverage (m_snapPost, out.frames,    n, out, out.specPostDb, out.post, amp);
-        readThdn (out, n);
+        readThdn (out);
     }
+
+    // THD+N only (cheap: a copy, unless analysing in line). A reader calls it
+    // when thdnGeneration() moved and generation() didn't.
+    void readThdn (Result& out) const
+    {
+        if (! m_background.load()) { ++m_thdnInline; analysePending(); }
+        const juce::ScopedLock cl (m_thdnCacheLock);
+        out.thdnBand     = m_band.load();
+        out.thdnPreBand  = m_pubPre;
+        out.thdnPostBand = m_pubPost;
+    }
+
+    // Analyses the frames not analysed yet and publishes THD+N. The worker
+    // calls it; read() does, when there is no worker.
+    void analysePending() const
+    {
+        const juce::ScopedLock al (m_analyseLock);
+        std::array<WantedFrames, 2> want;
+        std::array<int, 2> count {};
+        int n = 0;
+        double sampleRate = 0.0;
+        {
+            const juce::ScopedLock cl (m_thdnCacheLock);
+            n = collectFrames (want, count, sampleRate);
+        }
+        std::vector<double> amp;
+        for (auto& w : want)
+            for (auto& f : w)
+                if (! f.frame.empty()) analyseFrame (f, n, sampleRate, amp);
+        publish (want, count);
+    }
+
+    // Analyse on a worker thread from now on (the editor asks, so a host's
+    // message thread isn't made to). Any thread but the audio thread.
+    void startBackground()
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        if (m_worker != nullptr) return;
+        m_worker = std::make_unique<Worker> (*this);
+        m_background.store (true);
+        m_worker->startThread (juce::Thread::Priority::low);
+    }
+    void stopBackground()
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        if (m_worker == nullptr) return;
+        m_worker->stopThread (2000);
+        m_worker.reset();
+        m_background.store (false);
+    }
+    bool background() const { return m_background.load(); }
+    // Moves whenever analysePending() publishes a new THD+N.
+    uint32_t thdnGeneration() const { return m_thdnGen.load(); }
 
     // THD+N band: an index into analysis::kThdnBands. Any thread.
     void setBand (int index) { m_band.store (juce::jlimit (0, analysis::kNumThdnBands - 1, index)); }
@@ -176,7 +241,9 @@ public:
     // change): the editor then sends Pre the new frequency.
     uint32_t toneRevision() const  { return m_toneRev.load(); }
     // Test seam: frames whose THD+N has been analysed (each FFT'd once).
-    uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed; }
+    uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed.load(); }
+    // Test seam: reads that analysed THD+N on the reader's thread.
+    uint64_t thdnInlineForTest() const   { return m_thdnInline.load(); }
 
 private:
     static constexpr int K = analysis::kThdnFrames;
@@ -222,12 +289,31 @@ private:
         uint64_t seq = 0;
         std::array<analysis::ThdnPower, analysis::kNumThdnBands> p {};
     };
-    // A frame the reader wants: from the cache, or copied out to analyse.
+    // A frame wanted: from the cache, or copied out and analysed.
     struct Wanted
     {
         uint64_t seq = 0;
         double   tone = 0.0;
         std::vector<double> frame;   // empty: cached
+        std::array<analysis::ThdnPower, analysis::kNumThdnBands> p {};
+    };
+
+    // Polls for new frames while the tone is measured.
+    class Worker : public juce::Thread
+    {
+    public:
+        explicit Worker (const HarmonicsEngine& e) : juce::Thread ("PnsThdn"), m_engine (e) {}
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                if (m_engine.measuring()) m_engine.analysePending();
+                wait (kPollMs);
+            }
+        }
+    private:
+        static constexpr int kPollMs = 20;
+        const HarmonicsEngine& m_engine;
     };
     using WantedFrames = std::array<Wanted, K>;
 
@@ -321,42 +407,19 @@ private:
         h = analysis::measureHarmonics (amp, n, out.sampleRate, out.toneHz);
     }
 
-    // THD+N in every band: the powers of the latest frames of this run,
-    // summed, then the ratio. Each frame is analysed once (at its own run's
-    // tone) and cached, so a read costs one FFT per new frame per channel.
-    void readThdn (Result& out, int n) const
-    {
-        out.thdnBand = m_band.load();
-        out.thdnPreBand = {};
-        out.thdnPostBand = {};
-        const juce::ScopedLock cl (m_thdnCacheLock);
-        std::array<WantedFrames, 2> want;
-        std::array<int, 2> count {};
-        collectFrames (n, want, count);
-        std::vector<double> amp;
-        for (int c = 0; c < 2; ++c)
-        {
-            const auto& next = analyseFrames (c, want[(size_t) c], count[(size_t) c], n, out.sampleRate, amp);
-            auto& dst = c == 0 ? out.thdnPreBand : out.thdnPostBand;
-            for (int b = 0; b < analysis::kNumThdnBands; ++b)
-            {
-                std::array<analysis::ThdnPower, K> p {};
-                for (int i = 0; i < count[(size_t) c]; ++i) p[(size_t) i] = next[(size_t) i].p[(size_t) b];
-                dst[(size_t) b] = analysis::thdnFrom (p.data(), count[(size_t) c]);
-            }
-        }
-    }
-
-    // Under the frame lock: this run's frames of each channel, newest first;
-    // those not in the cache are copied out.
-    void collectFrames (int n, std::array<WantedFrames, 2>& want, std::array<int, 2>& count) const
+    // Under the cache lock (takes the frame lock): this run's frames of each
+    // channel, newest first; those not in the cache are copied out. Returns
+    // the frame length.
+    int collectFrames (std::array<WantedFrames, 2>& want, std::array<int, 2>& count, double& sampleRate) const
     {
         const juce::ScopedLock sl (m_lock);
+        sampleRate = m_sampleRate;
+        const int n = m_post.n;
         const Channel* chans[2] = { &m_pre, &m_post };
         for (int c = 0; c < 2; ++c)
         {
             const auto& ch = *chans[c];
-            if (ch.n != n) continue;   // a restart to another size since the snapshot
+            if (ch.n != n) continue;   // mid-restart to another size: nothing this time
             count[(size_t) c] = juce::jmin (ch.frames, K);   // this run's frames only
             for (int i = 0; i < count[(size_t) c]; ++i)
             {
@@ -364,41 +427,58 @@ private:
                 auto& w = want[(size_t) c][(size_t) i];
                 w.seq  = ch.lastSeq[slot];
                 w.tone = ch.lastTone[slot];
-                bool cached = false;
-                for (const auto& e : m_thdnCache[(size_t) c]) cached = cached || (e.seq == w.seq);
-                if (! cached) w.frame.assign (ch.last[slot].begin(), ch.last[slot].begin() + n);
+                const auto* hit = cached (c, w.seq);
+                if (hit != nullptr) w.p = hit->p;
+                else w.frame.assign (ch.last[slot].begin(), ch.last[slot].begin() + n);
             }
         }
+        return n;
     }
 
-    // Each wanted frame's powers, from the cache or analysed now; the cache
-    // becomes exactly these frames.
-    const std::array<ThdnCached, K>& analyseFrames (int c, WantedFrames& want, int count, int n,
-                                                     double sampleRate, std::vector<double>& amp) const
+    const ThdnCached* cached (int c, uint64_t seq) const
     {
-        std::array<ThdnCached, K> next {};
-        for (int i = 0; i < count; ++i)
+        for (const auto& e : m_thdnCache[(size_t) c]) if (e.seq == seq && seq != 0) return &e;
+        return nullptr;
+    }
+
+    // One frame's powers in every band, at its own run's tone.
+    void analyseFrame (Wanted& w, int n, double sampleRate, std::vector<double>& amp) const
+    {
+        analysis::amplitudeSpectrum (w.frame.data(), n, amp);
+        ++m_thdnAnalysed;
+        for (int b = 0; b < analysis::kNumThdnBands; ++b)
+            w.p[(size_t) b] = analysis::thdnPower (amp, n, sampleRate, w.tone,
+                                                   analysis::kThdnBands[b].loHz, analysis::kThdnBands[b].hiHz);
+    }
+
+    // The cache becomes exactly the wanted frames; THD+N in every band is
+    // published, and thdnGeneration() moves if it is from other frames.
+    void publish (const std::array<WantedFrames, 2>& want, const std::array<int, 2>& count) const
+    {
+        const juce::ScopedLock cl (m_thdnCacheLock);
+        bool changed = false;
+        for (int c = 0; c < 2; ++c)
         {
-            auto& w = want[(size_t) i];
-            auto& e = next[(size_t) i];
-            e.seq = w.seq;
-            if (w.frame.empty())
-            {
-                for (const auto& old : m_thdnCache[(size_t) c]) if (old.seq == w.seq) e = old;
-                continue;
-            }
-            analysis::amplitudeSpectrum (w.frame.data(), n, amp);
-            ++m_thdnAnalysed;
+            std::array<ThdnCached, K> next {};
+            for (int i = 0; i < count[(size_t) c]; ++i)
+                next[(size_t) i] = { want[(size_t) c][(size_t) i].seq, want[(size_t) c][(size_t) i].p };
+            for (int i = 0; i < K; ++i)
+                changed = changed || next[(size_t) i].seq != m_thdnCache[(size_t) c][(size_t) i].seq;
+            m_thdnCache[(size_t) c] = next;
+            auto& dst = c == 0 ? m_pubPre : m_pubPost;
             for (int b = 0; b < analysis::kNumThdnBands; ++b)
-                e.p[(size_t) b] = analysis::thdnPower (amp, n, sampleRate, w.tone,
-                                                       analysis::kThdnBands[b].loHz, analysis::kThdnBands[b].hiHz);
+            {
+                std::array<analysis::ThdnPower, K> p {};
+                for (int i = 0; i < count[(size_t) c]; ++i) p[(size_t) i] = next[(size_t) i].p[(size_t) b];
+                dst[(size_t) b] = analysis::thdnFrom (p.data(), count[(size_t) c]);
+            }
         }
-        m_thdnCache[(size_t) c] = next;
-        return m_thdnCache[(size_t) c];
+        if (changed) ++m_thdnGen;
     }
 
     Channel                  m_pre, m_post;
     std::atomic<int>         m_band { 0 };
+    double                   m_sampleRate = 0.0;  // (m_lock)
     double                   m_runToneHz = 0.0;   // the tone of the frames being taken (m_lock)
     uint64_t                 m_frameSeq  = 0;     // frames taken, ever (m_lock)
     std::atomic<int>         m_pendingN { 0 };    // frame length for the next restart
@@ -410,10 +490,18 @@ private:
     std::atomic<uint32_t>    m_gen { 0 };
     mutable std::vector<double> m_snapPre, m_snapPost;   // read() scratch
     mutable juce::CriticalSection m_lock;
-    // The THD+N cache: read() only, taken before m_lock.
+    // THD+N: the cache of analysed frames and the published result
+    // (m_thdnCacheLock, taken before m_lock); analysis one at a time.
     mutable std::array<std::array<ThdnCached, K>, 2> m_thdnCache {};   // Pre, Post
+    mutable std::array<analysis::Thdn, analysis::kNumThdnBands> m_pubPre {}, m_pubPost {};
     mutable juce::CriticalSection m_thdnCacheLock;
-    mutable uint64_t         m_thdnAnalysed = 0;
+    mutable juce::CriticalSection m_analyseLock;
+    mutable std::atomic<uint64_t> m_thdnAnalysed { 0 };
+    mutable std::atomic<uint32_t> m_thdnGen { 0 };
+    mutable std::atomic<uint64_t> m_thdnInline { 0 };
+    std::atomic<bool>        m_background { false };
+    std::unique_ptr<Worker>  m_worker;
+    juce::CriticalSection    m_workerLock;
 };
 
 } // namespace pns
