@@ -547,10 +547,10 @@ TEST_CASE ("THD+N: an analysis a restart overtook publishes nothing")
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     bool restarted = false;
-    proc.harmonicsEngineForTest().setAfterAnalyseForTest ([&]
+    REQUIRE (proc.harmonicsEngineForTest().setAfterAnalyseForTest ([&]
     {
         if (! restarted) { restarted = true; proc.resetHarmonics(); }
-    });
+    }));
     const int N = an::harmonicsFftSize (sr, 1000.0);
     std::vector<float> x ((size_t) N);
     double phase = 0.0;
@@ -564,4 +564,34 @@ TEST_CASE ("THD+N: an analysis a restart overtook publishes nothing")
     REQUIRE (restarted);
     CHECK_FALSE (r.thdnPost().valid);
     proc.harmonicsEngineForTest().setAfterAnalyseForTest ({});
+}
+
+TEST_CASE ("THD+N: a frame finished before the audio thread takes a reset is not counted")
+{
+    // The reset lands mid-block (or its try-lock fails): the frame that
+    // finishes in that block is the old settings', and must not become the
+    // new run's THD+N (or its average).
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    auto& eng = proc.harmonicsEngineForTest();
+    eng.setManualAnalysisForTest();
+    const double sr = 48000.0;
+    proc.prepareToPlay (sr, 4800);
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::vector<float> x ((size_t) N);
+    double phase = 0.0;
+    auto frame = [&] { for (auto& s : x) { phase += 2.0 * kPi * hz / sr; s = (float) (0.5 * std::sin (phase)); } };
+    for (int f = 0; f < P::kHarmWarmup + 2; ++f) { frame(); proc.injectHarmonicsBlock (x.data(), x.data(), N); }
+    eng.analysePending();
+    P::HarmResult r;
+    proc.getHarmonics (r);
+    REQUIRE (r.thdnPost().valid);
+    proc.resetHarmonics();
+    frame();
+    eng.injectWithoutResetForTest (x.data(), x.data(), N);
+    eng.analysePending();
+    proc.getHarmonics (r);
+    CHECK (r.frames == 0);
+    CHECK_FALSE (r.thdnPost().valid);
 }

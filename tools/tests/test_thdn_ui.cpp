@@ -125,6 +125,7 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
     p.prepareToPlay (48000.0, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
+    CHECK_FALSE (eng.setAfterAnalyseForTest ({}));   // refused: it would race the worker
     eng.setManualAnalysisForTest();
     v.setToneActive (true);
     feedThdnFrames (p, PlugNspectrPostProcessor::kHarmWarmup + 2);

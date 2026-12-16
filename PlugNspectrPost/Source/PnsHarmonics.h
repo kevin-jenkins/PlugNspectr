@@ -136,7 +136,9 @@ public:
     // in between (old tone or level) can't stay in the new average.
     // THD+N goes with it: a reading of the last run is never shown beside a
     // restarted THD. The run moves under both locks, so an analysis pass
-    // publishes either before the restart or not at all.
+    // publishes either before the restart or not at all. The request is
+    // raised under the lock too: from here until the audio thread takes it,
+    // a frame that finishes (the old settings) is dropped, not counted.
     void reset()
     {
         {
@@ -144,8 +146,8 @@ public:
             const juce::ScopedLock sl (m_lock);
             for (auto* ch : { &m_pre, &m_post }) ch->frames = 0;
             clearPublished();
+            m_resetReq.store (true);
         }
-        m_resetReq.store (true);
         ++m_gen;
     }
 
@@ -171,6 +173,13 @@ public:
         push (m_post, post, n);
     }
     void injectPreGap (int n) { pushGap (m_pre, n); }
+    // Test seam: a block the audio thread pushes without taking a pending
+    // reset (the reset landed mid-block, or its try-lock failed).
+    void injectWithoutResetForTest (const float* pre, const float* post, int n)
+    {
+        push (m_pre,  pre,  n);
+        push (m_post, post, n);
+    }
 
     // Any thread but the audio thread.
     void read (Result& out, double sampleRate) const
@@ -254,12 +263,13 @@ public:
     uint32_t toneRevision() const  { return m_toneRev.load(); }
     // Test seam: frames whose THD+N has been analysed (each FFT'd once).
     uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed.load(); }
-    // Test seam: runs between analysing frames and publishing them. Not with
-    // a worker running (it would race the worker's read of it).
-    void setAfterAnalyseForTest (std::function<void()> f)
+    // Test seam: runs between analysing frames and publishing them. Refused
+    // (false) with a worker running: it would race the worker's read of it.
+    bool setAfterAnalyseForTest (std::function<void()> f)
     {
-        jassert (! hasWorker());
+        if (hasWorker()) return false;
         m_afterAnalyseForTest = std::move (f);
+        return true;
     }
     // Test seam: no worker, but reads don't analyse either; the test calls
     // analysePending() itself, so it decides when THD+N is published.
@@ -324,7 +334,7 @@ private:
         std::array<analysis::ThdnPower, analysis::kNumThdnBands> p {};
     };
 
-    // Looks for a new frame every kPollMs (a frame takes 0.34 s or more) and
+    // Looks for a new frame every kPollMs (a frame is 0.17 s or more) and
     // analyses it. Looking is one atomic load: no lock the audio thread
     // could find taken.
     class Worker : public juce::Thread
@@ -410,7 +420,7 @@ private:
     void takeFrame (Channel& ch)
     {
         const juce::ScopedTryLock sl (m_lock);
-        if (! sl.isLocked()) return;
+        if (! sl.isLocked() || m_resetReq.load()) return;   // busy, or the old settings' frame
         const int N = ch.n;
         // Running mean over the first kAvg frames, then exponential with the
         // same weight, so a long run keeps tracking a plugin being adjusted.
