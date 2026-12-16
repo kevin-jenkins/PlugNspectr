@@ -16,13 +16,18 @@ public:
     explicit HarmonicsView (PlugNspectrPostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
-    void resized ()                   override {}
+    void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     // Called by the editor when the user changes the dock's tone controls
     void setToneFreq   (double freq);
     void setToneActive (bool active);
+
+    // Test seams.
+    juce::ComboBox& thdnBandBoxForTest()  { return m_bandBox; }
+    juce::String    thdnPostTextForTest() const;
+    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; }
 
 private:
     // ── Test-tone state (set by the editor's dock) ─────────────────────────────
@@ -42,6 +47,11 @@ private:
 
     // Hover state for harmonic dot tooltips
     int m_hoveredHarmonic = -1;   // 0-based index into H2-H8 (stored as H index 1-7)
+
+    // THD+N band (backlog #64), under the readouts.
+    juce::ComboBox m_bandBox;
+    static constexpr int kReadoutW = 176;
+    static constexpr int kPanelH   = 278;   // the readout panel: THD, THD+N, harmonics, floor
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;

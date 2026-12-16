@@ -9,6 +9,26 @@
 //==============================================================================
 HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+        m_bandBox.addItem (pns::analysis::kThdnBands[b].name, b + 1);
+    m_bandBox.setSelectedId (m_proc.thdnBand() + 1, juce::dontSendNotification);
+    m_bandBox.setTooltip ("THD+N band: the noise and distortion counted are those inside it");
+    m_bandBox.onChange = [this]
+    {
+        m_proc.setThdnBand (m_bandBox.getSelectedId() - 1);
+        // Re-read now, so a frozen reading follows the band too.
+        if (m_res.frames > 0) m_proc.getHarmonics (m_res);
+        repaint();
+    };
+    addChildComponent (m_bandBox);
+}
+
+void HarmonicsView::resized()
+{
+    const int lx = getWidth() - kReadoutW + PnsTheme::kPaddingSmall;
+    const int rx = getWidth() - PnsTheme::kPaddingMid;
+    const int panelTop = PnsTheme::kPaddingLarge + 16 - PnsTheme::kPaddingSmall;
+    m_bandBox.setBounds (lx, panelTop + kPanelH + 6, rx - lx, 20);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -26,6 +46,7 @@ void HarmonicsView::setToneActive (bool active)
         // its average when the tone starts).
         m_toneActive      = true;
         m_harmonicsPaused = false;
+        m_bandBox.setVisible (true);
         m_res             = {};
         m_lastGen         = 0xffffffffu;
     }
@@ -79,7 +100,6 @@ void HarmonicsView::paint (juce::Graphics& g)
     }
 
     // ── Split area: spectrum left, readouts right ─────────────────────────
-    constexpr int kReadoutW = 176;
     const float W = (float) getWidth(), H = (float) getHeight();
     const auto specArea    = juce::Rectangle<float> (0, 0, W - kReadoutW, H);
     const auto readoutArea = juce::Rectangle<float> (W - kReadoutW, 0, (float) kReadoutW, H);
@@ -259,6 +279,18 @@ void HarmonicsView::drawSpectrumArea (juce::Graphics& g, juce::Rectangle<float> 
 }
 
 //──────────────────────────────────────────────────────────────────────────────
+// THD+N in dB, as it is usually quoted; "---" until there is a frame.
+static juce::String fmtThdn (const pns::analysis::Thdn& t)
+{
+    if (! t.valid) return "---";
+    return juce::String (t.db, 1) + " dB";
+}
+
+juce::String HarmonicsView::thdnPostTextForTest() const
+{
+    return fmtThdn (m_res.thdnPost) + (m_res.nearFloor ? juce::String (" (floor)") : juce::String());
+}
+
 // THD as a percentage while it is readable that way, in dB once it is tiny.
 static juce::String fmtThd (double pct, bool valid)
 {
@@ -282,9 +314,8 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     int y = (int) area.getY() + PnsTheme::kPaddingLarge + 16;
     constexpr int rowH = 15;
 
-    // Frosted panel — covers all readout content (THD, harmonics, floor rows)
+    // Frosted panel — covers all readout content (THD, THD+N, harmonics, floor rows)
     {
-        constexpr int kPanelH = 226;   // measured span + padding
         PnsTheme::drawFrostedPanel (g, juce::Rectangle<float> (
             (float) lx, (float) (y - PnsTheme::kPaddingSmall),
             (float) (rx - lx), (float) kPanelH));
@@ -310,6 +341,33 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     g.setColour (PnsTheme::kColorPost);
     g.drawText (fmtThd (m_res.post.thdPct, m_res.frames > 0), lx + 28, y - 1, rx - lx - 28, 14,
                 juce::Justification::centredRight);
+    y += rowH + 4;
+
+    // ── THD+N: Pre's reading is the floor (the tone and the measurement with
+    // nothing in between); Post within 6 dB of it is marked (backlog #64).
+    g.setColour (PnsTheme::kBorderSubtle);
+    g.drawHorizontalLine (y, (float) lx, (float) rx);
+    y += 6;
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText ("THD+N", lx, y, rx - lx, 11, juce::Justification::centredLeft);
+    y += 14;
+    g.drawText ("Floor", lx, y, 40, 12, juce::Justification::centredLeft);
+    g.setFont (PnsTheme::fontReadout());
+    g.setColour (PnsTheme::kTextPrimary);
+    g.drawText (fmtThdn (m_res.thdnPre), lx + 40, y - 1, rx - lx - 40, 14, juce::Justification::centredRight);
+    y += rowH;
+    g.setFont (PnsTheme::fontLabel());
+    g.setColour (PnsTheme::kTextSecondary);
+    g.drawText ("Post", lx, y, 30, 12, juce::Justification::centredLeft);
+    if (m_res.nearFloor)
+    {
+        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.8f));
+        g.drawText ("at floor", lx + 30, y, 50, 12, juce::Justification::centredLeft);
+    }
+    g.setFont (PnsTheme::fontReadout());
+    g.setColour (m_res.nearFloor ? PnsTheme::kTextSecondary : PnsTheme::kColorPost);
+    g.drawText (fmtThdn (m_res.thdnPost), lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
     y += rowH + 4;
 
     // Divider

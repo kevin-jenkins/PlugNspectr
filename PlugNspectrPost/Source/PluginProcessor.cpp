@@ -889,6 +889,7 @@ void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
     for (auto* ch : { &m_harmPre, &m_harmPost })
     {
         ch->frame.assign ((size_t) maxN, 0.0f);
+        ch->last .assign ((size_t) maxN, 0.0f);
         ch->avg  .assign ((size_t) maxN, 0.0);
         ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = kHarmWarmup; ch->dirty = false;
     }
@@ -969,6 +970,7 @@ void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const floa
         const double a = 1.0 / (double) juce::jmin (ch.frames + 1, kHarmAvg);
         for (int k = 0; k < N; ++k)
             ch.avg[(size_t) k] += (ch.frame[(size_t) k] - ch.avg[(size_t) k]) * a;
+        std::copy (ch.frame.begin(), ch.frame.begin() + N, ch.last.begin());
         ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
         ++m_harmGen;
     }
@@ -1022,6 +1024,8 @@ void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
         out.preFrames  = m_harmPre.frames;
         m_harmSnapPre .assign (m_harmPre .avg.begin(), m_harmPre .avg.begin() + n);
         m_harmSnapPost.assign (m_harmPost.avg.begin(), m_harmPost.avg.begin() + n);
+        m_harmLastPre .assign (m_harmPre .last.begin(), m_harmPre .last.begin() + n);
+        m_harmLastPost.assign (m_harmPost.last.begin(), m_harmPost.last.begin() + n);
     }
     out.fftSize    = n;
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
@@ -1042,6 +1046,22 @@ void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
     };
     run (m_harmSnapPre,  out.preFrames, out.specPreDb,  out.pre);
     run (m_harmSnapPost, out.frames,    out.specPostDb, out.post);
+
+    // THD+N, from the latest single frame of each (see measureThdn).
+    const auto& band = pns::analysis::kThdnBands[m_thdnBand.load()];
+    std::vector<double> x;
+    auto thdn = [&] (const std::vector<float>& frame, int frames, pns::analysis::Thdn& t)
+    {
+        t = {};
+        if (frames == 0) return;
+        x.assign (frame.begin(), frame.end());
+        pns::analysis::amplitudeSpectrum (x.data(), n, amp);
+        t = pns::analysis::measureThdn (amp, n, out.sampleRate, out.toneHz, band.loHz, band.hiHz);
+    };
+    thdn (m_harmLastPre,  out.preFrames, out.thdnPre);
+    thdn (m_harmLastPost, out.frames,    out.thdnPost);
+    out.nearFloor = out.thdnPre.valid && out.thdnPost.valid
+                 && out.thdnPost.db - out.thdnPre.db < pns::analysis::kThdnNearFloorDb;
 }
 
 //==============================================================================

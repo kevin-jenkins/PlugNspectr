@@ -348,7 +348,14 @@ public:
         int    fftSize    = 0;
         int    frames     = 0;     // Post frames in the average (0 = nothing yet)
         int    preFrames  = 0;
+        // THD+N of the latest frame (backlog #64). Pre's is the floor: what
+        // the tone and the measurement read with nothing in between.
+        pns::analysis::Thdn      thdnPre, thdnPost;
+        bool nearFloor = false;    // Post within kThdnNearFloorDb of Pre's: can't be told apart
     };
+    // THD+N band: an index into pns::analysis::kThdnBands. Any thread.
+    void setThdnBand (int index) { m_thdnBand.store (juce::jlimit (0, pns::analysis::kNumThdnBands - 1, index)); }
+    int  thdnBand() const        { return m_thdnBand.load(); }
     // The tone frequency Pre should play for a requested one: the nearest odd
     // bin of the Harmonics FFT at the current sample rate.
     double harmonicsToneHz (double requestedHz) const;
@@ -739,11 +746,13 @@ private:
         int                 n   = 0;      // frame length in use (written under m_harmLock)
         int                 pos = 0;
         std::vector<double> avg;          // published average (m_harmLock)
+        std::vector<float>  last;         // the latest whole frame, for THD+N (m_harmLock)
         int                 frames = 0;   // frames averaged so far
         int                 skip   = 1;   // warm-up frames still to drop
         bool                dirty  = false;   // the frame filling has a gap in it
     };
     HarmChannel                          m_harmPre, m_harmPost;
+    std::atomic<int>                     m_thdnBand { 0 };
     std::atomic<int>                     m_harmPendingN { 0 };   // frame length for the next restart
     double                               m_harmToneHz = 0.0, m_harmLevelDb = 0.0;
     double                               m_harmRequestedHz = 0.0;   // before snapping
@@ -752,6 +761,7 @@ private:
     std::atomic<bool>                    m_harmResetReq  { false };
     std::atomic<uint32_t>                m_harmGen { 0 };
     mutable std::vector<double>          m_harmSnapPre, m_harmSnapPost;   // getHarmonics scratch
+    mutable std::vector<float>           m_harmLastPre, m_harmLastPost;   // getHarmonics scratch
     mutable juce::CriticalSection        m_harmLock;
 
     void pushHarmonicsSamples (HarmChannel& ch, const float* x, int n);
