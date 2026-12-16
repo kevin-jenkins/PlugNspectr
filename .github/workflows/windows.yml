@@ -11,7 +11,8 @@ name: Windows release
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "Windows release" --ref <branch> [-f version=1.4.0]
 # The same tag also starts the macOS release; attach both artifacts to the
-# GitHub release.
+# GitHub release. Dispatch it on main before tagging: a tag can't be moved,
+# so a pluginval failure first seen on one costs that version number.
 #
 # Release tags can't be moved or deleted, so bump the version in
 # CMakeLists.txt and merge that BEFORE tagging; a tag that doesn't match it
@@ -84,13 +85,16 @@ jobs:
           curl -fsSL "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_REF/pluginval_Windows.zip" -o pluginval.zip
           unzip -q pluginval.zip
 
-      - name: Validate each VST3 with pluginval
-        # bash, not PowerShell: pluginval is a GUI-subsystem exe, which
-        # PowerShell doesn't wait for, so its exit code would be lost.
+      - name: Validate each VST3 from the zip with pluginval
+        # The bundles as shipped: unzipped from the artifact, not the build
+        # folder. bash, not PowerShell: pluginval is a GUI-subsystem exe,
+        # which PowerShell doesn't wait for, so its exit code would be lost.
         shell: bash
         run: |
-          for p in PlugNspectrPre:PlugNspectrPre PlugNspectrPost:PlugNspectrPost "BiltroyScope:Biltroy Scope"; do
-            b="build-release/${p%%:*}_artefacts/Release/VST3/${p#*:}.vst3"
+          rm -rf unzipped && mkdir unzipped
+          unzip -q "dist/PlugNspectr-$VERSION-Windows-x64.zip" -d unzipped
+          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+            b="unzipped/PlugNspectr-$VERSION-Windows-x64/$p.vst3"
             echo "== pluginval $b =="
             ./pluginval.exe --strictness-level 7 --validate "$b"
           done

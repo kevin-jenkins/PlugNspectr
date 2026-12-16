@@ -89,8 +89,30 @@ if (-not (Test-Path $template)) { throw "Missing template: $template" }
 
 # ---- Zip ----------------------------------------------------------------
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path $staging -DestinationPath $zipPath
+# Entries are added one by one with '/' separators. Compress-Archive and
+# ZipFile.CreateFromDirectory both write backslashes under Windows
+# PowerShell 5.1, which other unzip tools mis-extract. The zip holds one
+# folder, $name, as before.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $root = (Get-Item $staging).FullName   # the same form FullName below uses
+    foreach ($f in Get-ChildItem $root -Recurse -File) {
+        $rel = $name + '/' + $f.FullName.Substring($root.Length + 1).Replace('\', '/')
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $rel,
+            [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally { $zip.Dispose() }
 Remove-Item $stageDir -Recurse -Force
+
+# Every entry inside $name/ and '/'-separated, as unzip tools expect.
+Add-Type -AssemblyName System.IO.Compression
+$zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $bad = @($zip.Entries | Where-Object { $_.FullName.Contains('\') -or -not $_.FullName.StartsWith("$name/") })
+    if ($bad.Count -gt 0) { throw "Zip entry not under $name/ with '/' separators: $($bad[0].FullName)" }
+} finally { $zip.Dispose() }
 
 $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
 Write-Host "Created $zipPath ($mb MB)"

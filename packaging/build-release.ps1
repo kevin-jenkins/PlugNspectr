@@ -49,15 +49,22 @@ if ($JuceDir) {
 & $cmake @cfg
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
-$targets = @('PlugNspectrPre_VST3', 'PlugNspectrPost_VST3', 'BiltroyScope_VST3')
-& $cmake --build $BuildDir --config Release --parallel --target @targets
-if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
-
 $bundles = @(
     @{ Target = 'PlugNspectrPre';  Product = 'PlugNspectrPre' },
     @{ Target = 'PlugNspectrPost'; Product = 'PlugNspectrPost' },
     @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope' }
 )
+# Remove the last build's bundles first, so a target that fails to build
+# can't leave an older bundle behind for make-release.ps1 to package.
+foreach ($b in $bundles) {
+    $old = Join-Path $BuildDir "$($b.Target)_artefacts\Release\VST3\$($b.Product).vst3"
+    if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+}
+
+$targets = @('PlugNspectrPre_VST3', 'PlugNspectrPost_VST3', 'BiltroyScope_VST3')
+& $cmake --build $BuildDir --config Release --parallel --target @targets
+if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
+
 foreach ($b in $bundles) {
     $info = Join-Path $BuildDir "$($b.Target)_artefacts\Release\VST3\$($b.Product).vst3\Contents\Resources\moduleinfo.json"
     if (-not (Test-Path $info)) { throw "$($b.Product) built but has no moduleinfo.json - the VST3 manifest step did not run" }

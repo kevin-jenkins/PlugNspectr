@@ -479,7 +479,7 @@ powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
 powershell -File packaging/make-release.ps1 -Version 1.3.0
 ```
 
-`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. On every ready PR that changes code, the `windows` check runs both scripts, so a source file the plugin targets miss fails the PR. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`). It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
+`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. On every ready PR that changes code, the `windows` check runs both scripts, so a source file the plugin targets miss fails the PR. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
 
 ### Windows (Projucer / Visual Studio) — local only
 
