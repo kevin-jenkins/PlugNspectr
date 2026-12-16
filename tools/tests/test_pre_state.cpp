@@ -1,7 +1,7 @@
 // Saved state (kevin-jenkins/biltroy-bench-backlog#13), Pre: a versioned,
 // empty state that round-trips, and foreign data that is ignored.
 #include "doctest.h"
-#include "PluginProcessor.h"
+#include "../../PlugNspectrPre/Source/PluginProcessor.h"   // by path: the Scope tests build Pre and Post together
 
 TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 {

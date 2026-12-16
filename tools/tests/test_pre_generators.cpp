@@ -3,7 +3,7 @@
 // output buffer for each stimulus mode.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"   // PlugNspectrPre
+#include "../../PlugNspectrPre/Source/PluginProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
 
 #include <cmath>
 #include <functional>
