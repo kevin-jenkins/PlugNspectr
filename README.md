@@ -87,7 +87,7 @@ Two complementary kinds of analysis:
    C:\Program Files\Common Files\VST3\
    ```
 
-   **macOS** — copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
+   **macOS** — either run `PlugNspectr-<version>-macOS.pkg`, which installs every plugin for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`. It isn't signed yet, so macOS blocks it the first time: open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, from the zip, copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
    `.component` (AU) bundles to `~/Library/Audio/Plug-Ins/Components/`:
    ```
    ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPre.vst3
@@ -95,8 +95,9 @@ Two complementary kinds of analysis:
    ~/Library/Audio/Plug-Ins/Components/PlugNspectrPre.component
    ~/Library/Audio/Plug-Ins/Components/PlugNspectrPost.component
    ```
-   > Since the Mac builds aren't notarized yet, macOS may quarantine them — clear it with
-   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them.
+   > Since the Mac builds aren't notarized yet, macOS may quarantine the copied bundles — clear it with
+   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them. Use the `.pkg` or the zip, not both:
+   > two copies of a plugin can load the older one.
 
 2. Open your DAW and perform a full plugin rescan.
 

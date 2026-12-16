@@ -85,7 +85,12 @@ jobs:
           # The plug-in folders' owner and mode must survive the install.
           modes() { for d in /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components; do
                       [ -d "$d" ] && stat -f "%N %Su:%Sg %Lp" "$d"; done; true; }
+          # Folders another vendor's installer made admin-writable must stay so.
+          sudo mkdir -p /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
+          sudo chown root:admin /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
+          sudo chmod 775 /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
           before="$(modes)"
+          echo "$before"
           sudo installer -pkg "dist/PlugNspectr-$VERSION-macOS.pkg" -target /
           for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
             for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
@@ -100,6 +105,7 @@ jobs:
           done <<< "$before"
           # The receipts own the bundles only, never /Library or its folders.
           for id in com.biltroyaudio.plugnspectr.vst3 com.biltroyaudio.plugnspectr.au; do
+            pkgutil --pkg-info "$id"   # fails if there is no such receipt
             pkgutil --files "$id" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr |
               grep -vxE '\.|.*\.(vst3|component)' && { echo "::error::$id owns more than its bundles"; exit 1; } || true
           done
@@ -129,12 +135,22 @@ jobs:
 
       - name: Validate VST3 and AU with pluginval
         # Instantiating Pre and Post exercises the POSIX shared-memory path.
+        # Native (arm64), then the Intel slices under Rosetta where the runner
+        # has it and pluginval is universal.
         run: |
           PV="pluginval.app/Contents/MacOS/pluginval"
-          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
-            for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
-              echo "== pluginval $b =="
-              "$PV" --strictness-level 7 --validate "$b"
+          runs=("")
+          if arch -x86_64 /usr/bin/true 2>/dev/null && lipo -archs "$PV" | grep -q x86_64; then
+            runs+=("arch -x86_64")
+          else
+            echo "::warning::no Rosetta or no x86_64 pluginval: the Intel VST3 and AU slices were not loaded"
+          fi
+          for prefix in "${runs[@]}"; do
+            for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+              for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
+                echo "== ${prefix:-native} pluginval $b =="
+                $prefix "$PV" --strictness-level 7 --validate "$b"
+              done
             done
           done
 

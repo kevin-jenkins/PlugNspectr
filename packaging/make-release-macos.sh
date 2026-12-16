@@ -171,6 +171,12 @@ sed -i '' 's|<installer-gui-script minSpecVersion="[0-9]*">|&\
     <title>PlugNspectr '"$VERSION"'</title>\
     <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>|' "$DIST"
 grep -q 'enable_currentUserHome="false"' "$DIST" || die "could not restrict the installer to the system domain"
+# Native on both: without this, Installer on Apple Silicon can ask for Rosetta.
+if ! grep -q 'hostArchitectures' "$DIST"; then
+  sed -i '' 's|<installer-gui-script minSpecVersion="[0-9]*">|&\
+    <options hostArchitectures="arm64,x86_64"/>|' "$DIST"
+fi
+grep -q 'hostArchitectures="[^"]*arm64' "$DIST" || die "the installer does not declare arm64"
 PKG="$OUT_DIR/$NAME.pkg"
 rm -f "$PKG"
 productbuild --distribution "$DIST" --package-path "$STAGE/pkgs" --identifier "$PKG_ID" --version "$VERSION" "$PKG" >/dev/null

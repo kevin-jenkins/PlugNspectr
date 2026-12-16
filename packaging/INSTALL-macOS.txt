@@ -17,8 +17,11 @@ INSTALL
     VST3/*.vst3       ->  ~/Library/Audio/Plug-Ins/VST3/
     AU/*.component    ->  ~/Library/Audio/Plug-Ins/Components/
     These builds are not yet signed or notarized, so clear the download
-    quarantine on the copied plugins once:
-      xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/*.vst3 ~/Library/Audio/Plug-Ins/Components/*.component
+    quarantine on the plugins you copied, once, in Terminal:
+      cd ~/Library/Audio/Plug-Ins/VST3
+      xattr -dr com.apple.quarantine PlugNspectrPre.vst3 PlugNspectrPost.vst3 "Biltroy Scope.vst3"
+      cd ~/Library/Audio/Plug-Ins/Components
+      xattr -dr com.apple.quarantine PlugNspectrPre.component PlugNspectrPost.component "Biltroy Scope.component"
 
   Then rescan plugins in your DAW (Logic: restart it).
 
