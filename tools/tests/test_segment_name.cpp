@@ -11,6 +11,8 @@
 // build never opens, so a DAW running PlugNspectr meanwhile is not disturbed.
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
+#include "PluginProcessor.h"
+#include "helpers.h"
 
 #include <cstring>
 
@@ -25,6 +27,22 @@ juce::String otherVersionName()
          + juce::String::charToString (digit == '0' ? (juce::juce_wchar) '9' : digit - 1);
 }
 
+// On POSIX a name outlives its process, so a test run killed mid-case leaves
+// its staged segment behind. Clear it if nothing beats in it. Only for the
+// test's own staging name (otherVersionName), which no build has shipped.
+void clearDeadLeftover (const juce::String& name)
+{
+   #if ! JUCE_WINDOWS
+    uint32_t w[3] = {};
+    const uint32_t now = juce::Time::getMillisecondCounter();
+    if (pns::SharedRegion::peek (name.toRawUTF8(), w, 3)
+        && now - w[1] >= pns::kHeartbeatTimeoutMs && now - w[2] >= pns::kHeartbeatTimeoutMs)
+        ::shm_unlink (("/" + name).toRawUTF8());
+   #else
+    juce::ignoreUnused (name);   // a mapping dies with its last handle
+   #endif
+}
+
 // A segment under `name`, stamped as another version's (`magic`, heartbeats),
 // held until destroyed. Writes only a segment it created, so a pair of
 // another version running right now is never touched (`planted` is false).
@@ -32,6 +50,7 @@ struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
+        if (name == otherVersionName()) clearDeadLeftover (name);
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
@@ -54,12 +73,15 @@ struct OtherVersionSegment
     bool              planted = false;
 };
 
-constexpr uint32_t kMagicPNS5 = 0x504E5335u;   // what 1.3.0 shipped under "PlugNspectrIPC"
+// An older magic under the 1.x name. Not 1.3.0's own 'PNS5', so a 1.3 Pre or
+// Post that loads while the test holds the name doesn't attach to it.
+constexpr uint32_t kOldMagic = 0x504E5334u;   // 'PNS4'
+
 } // namespace
 
 TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 {
-    OtherVersionSegment old ("PlugNspectrIPC", kMagicPNS5, 0u);
+    OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, 0u);
     if (! old.planted) MESSAGE ("PlugNspectrIPC is held by a running 1.x pair; opening anyway");
 
     // Opening writes nothing a live pair of this version would notice.
@@ -83,7 +105,7 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
     }
     SUBCASE ("the unversioned 1.x name counts too")
     {
-        OtherVersionSegment old ("PlugNspectrIPC", kMagicPNS5, juce::Time::getMillisecondCounter());
+        OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, juce::Time::getMillisecondCounter());
         if (! old.planted) return;   // a real 1.x pair holds it: nothing to stage
         if (juce::String (pns::kSegmentName).startsWith ("PlugNspectrIPC"))
             CHECK (pns::isOtherVersionAlive());
@@ -95,4 +117,25 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
         REQUIRE (stale.planted);
         if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
     }
+}
+
+TEST_CASE ("Segment name: Post reports a version clash only while another version runs")
+{
+    if (pns::isOtherVersionAlive()) { MESSAGE ("another version is running on this machine; skipped"); return; }
+
+    PlugNspectrPostProcessor post;
+    post.prepareToPlay (pnst::kSR, 512);
+    if (post.isPreActive()) { MESSAGE ("a Pre of this version is running; skipped"); return; }
+    REQUIRE_FALSE (post.isVersionClash());
+    {
+        OtherVersionSegment other (otherVersionName(), pns::kMagic - 1u, juce::Time::getMillisecondCounter());
+        REQUIRE (other.planted);
+        CHECK (post.isVersionClash());
+
+        post.setTestPreActive (true);   // a connected Pre: nothing to warn about
+        CHECK_FALSE (post.isVersionClash());
+        post.setTestPreActive (false);
+    }
+    CHECK_FALSE (post.isVersionClash());
+    post.releaseResources();
 }
