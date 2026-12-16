@@ -23,7 +23,8 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
       m_linearView (p),
       m_transferView (p),
       m_envelopeView (p),
-      m_thdView (p)
+      m_thdView (p),
+      m_nullView (p)
 {
     setLookAndFeel (&m_laf);
 
@@ -34,6 +35,7 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
         const Def defs[TabCount] = {
             { "Tone",       DockTab::Tone        }, { "Dynamics",   DockTab::Dynamics      },
             { "Waveform",   DockTab::Waveform    }, { "Stereo",     DockTab::Stereo        },
+            { "Null",       DockTab::Null        },
             { "Harmonics",  DockTab::Harmonics   }, { "EQ curve",   DockTab::EqCurve       },
             { "Compression",DockTab::Compression }, { "Attack/Rel", DockTab::AttackRelease },
             { "Distortion", DockTab::Distortion  } };
@@ -55,6 +57,8 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_transferView);
     addAndMakeVisible (m_envelopeView);
     addAndMakeVisible (m_thdView);
+    addAndMakeVisible (m_nullView);
+    m_nullView.onListenChanged = [this] { syncNullListen(); };
 
     // Measure toggles re-publish the cmd block (stimulus on/off).
     m_linearView.onMeasureChanged   = [this] { updateChannelSelector(); writeCmdBlock(); repaint(); };
@@ -146,7 +150,7 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
 
     setSize (1280, 800);
     setResizable (true, true);
-    setResizeLimits (960, 600, 2560, 1600);   // 960 still fits the nine dock tabs + tone controls
+    setResizeLimits (960, 600, 2560, 1600);   // 960 still fits the ten dock tabs + tone controls
     applyState();   // the project's saved tab, tone, view options and frozen curves
     startTimerHz (60);
 }
@@ -166,6 +170,10 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
     // averaging programme material into the held curve after the window closes.
     audioProcessor.setLinearMeasuring (false);
     audioProcessor.setStereoMeasuring (false);
+    // And the null: Post must never keep playing the difference with no
+    // window open to turn it off.
+    audioProcessor.setNullListen (false);
+    audioProcessor.setNullActive (false);
     setLookAndFeel (nullptr);
     stopTimer();
 }
@@ -174,7 +182,7 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 // Saved state (kevin-jenkins/biltroy-bench-backlog#13). Tabs are saved by name,
 // not index, so a later release can add or reorder tabs.
 static const char* const kTabKeys[PlugNspectrPostEditor::TabCount] = {
-    "spectrum", "dynamics", "waveform", "stereo", "harmonics",
+    "spectrum", "dynamics", "waveform", "stereo", "null", "harmonics",
     "eqCurve", "compression", "attackRelease", "distortion" };
 
 void PlugNspectrPostEditor::pushState()
@@ -202,6 +210,7 @@ void PlugNspectrPostEditor::applyState()
     // A load must never start a test signal: whatever was armed stops first
     // (a view's Measure stays armed while another tab is showing).
     disarmAllStimuli();
+    m_nullView.stopListening();
 
     m_stateGen = audioProcessor.stateGeneration();
     const auto ui = audioProcessor.getUiState();
@@ -407,6 +416,7 @@ void PlugNspectrPostEditor::timerCallback()
     m_lagTracker.update (m_cap);
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
     audioProcessor.setAlignLag (m_lagTracker.locked() ? m_lagTracker.lagSamples() : 0);
+    syncNullListen();
     if (const auto note = delayNote(); note != m_delayNote)
     {
         m_delayNote = note;
@@ -442,6 +452,9 @@ void PlugNspectrPostEditor::timerCallback()
 
         m_thdView.update();
         if (m_activeTab == TabThd) m_thdView.repaint();
+
+        m_nullView.update();
+        if (m_activeTab == TabNull) m_nullView.repaint();
 
         const auto sm = currentSummary();
         if (sm != m_summary)
@@ -602,6 +615,7 @@ const char* PlugNspectrPostEditor::tabQuestion (int tab)
         case TabDynamics:     return "How much does it turn the level down?";
         case TabOscilloscope: return "Does it change the shape of the wave?";
         case TabStereo:       return "Does it make the sound wider or narrower?";
+        case TabNull:         return "What exactly does it change?";
         case TabHarmonics:    return "What does it add to a pure tone?";
         case TabLinear:       return "Which frequencies does it change?";
         case TabTransfer:     return "How hard does it squash loud sounds?";
@@ -646,6 +660,7 @@ PnsTheme::Summary PlugNspectrPostEditor::currentSummary() const
         case TabDynamics:     return m_dynView     .summary();
         case TabOscilloscope: return m_oscView     .summary();
         case TabStereo:       return m_stereoView  .summary();
+        case TabNull:         return m_nullView    .summary();
         case TabHarmonics:    return m_harmView    .summary();
         case TabLinear:       return m_linearView  .summary();
         case TabTransfer:     return m_transferView.summary();
@@ -668,6 +683,14 @@ bool PlugNspectrPostEditor::toneLevelOn (int tab)
 }
 
 //==============================================================================
+void PlugNspectrPostEditor::syncNullListen()
+{
+    const bool locked = m_nullLockedForTest >= 0 ? m_nullLockedForTest == 1 : m_lagTracker.locked();
+    m_nullView.setLagState (locked);
+    audioProcessor.setNullListen (m_activeTab == TabNull && m_nullView.listenRequested() && locked);
+}
+
+//==============================================================================
 void PlugNspectrPostEditor::switchTab (int index)
 {
     m_activeTab = index;
@@ -684,6 +707,7 @@ void PlugNspectrPostEditor::switchTab (int index)
     m_transferView.setVisible (index == TabTransfer);
     m_envelopeView.setVisible (index == TabEnvelope);
     m_thdView     .setVisible (index == TabThd);
+    m_nullView    .setVisible (index == TabNull);
 
     // ── Tone-control relevance per tab (see toneFreqOn) ────────────────────────
     const bool freqOn  = toneFreqOn (index);
@@ -692,6 +716,11 @@ void PlugNspectrPostEditor::switchTab (int index)
 
     // Four extra FFTs — only run them while the Stereo tab is actually showing.
     audioProcessor.setStereoActive (index == TabStereo);
+    // The null averages only while its tab shows; each visit starts a fresh
+    // session (the processor resets it on activation). Leaving stops listening.
+    audioProcessor.setNullActive (index == TabNull);
+    if (index != TabNull) m_nullView.stopListening();
+    syncNullListen();
     updateChannelSelector();
 
     // Entering a tab that doesn't own the tone kills a stray tone so it can't
@@ -881,7 +910,7 @@ void PlugNspectrPostEditor::resized()
                                          .withTrimmedLeft (kPadX - 10).withTrimmedRight (kPadX - 16);
     for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
                                                              &m_harmView, &m_linearView, &m_transferView,
-                                                             &m_envelopeView, &m_thdView })
+                                                             &m_envelopeView, &m_thdView, &m_nullView })
         v->setBounds (content);
 
     // ── Dock: tone controls take a fixed block at the right, tabs share the rest
@@ -898,7 +927,7 @@ void PlugNspectrPostEditor::resized()
 
     constexpr int kCaptionW = 20, kDividerW = 17;
     const int tabsLeft = 14, tabsRight = W - 18 - toneW - 16;
-    const int tabW = juce::jlimit (56, 88, (tabsRight - tabsLeft - 2 * kCaptionW - kDividerW) / TabCount);
+    const int tabW = juce::jlimit (50, 88, (tabsRight - tabsLeft - 2 * kCaptionW - kDividerW) / TabCount);
     x = tabsLeft + kCaptionW;
     for (int i = 0; i < TabCount; ++i)
     {

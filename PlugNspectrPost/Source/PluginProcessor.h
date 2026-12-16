@@ -79,6 +79,7 @@ public:
    #endif
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
     bool                        hasEditor()    const override { return true; }
@@ -196,13 +197,24 @@ public:
     // scaled by a fitted gain. Averages while active; the S2 null view gates
     // it on tab visibility, like setStereoActive; turning it on restarts the
     // average. nullDifference() holds the difference for the last analysed
-    // block (up to kAnaBlock samples; silence where Pre wasn't valid or the
-    // null is off). Audio thread only.
+    // block (up to kAnaBlock samples; post - g * pre as it stands, even where
+    // Pre wasn't valid; silence while the null is off). Audio thread only.
     void setNullActive (bool b) { m_nullActive.store (b); }
     bool isNullActive () const  { return m_nullActive.load(); }
     void resetNull ()           { m_null.reset(); }
     void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
     const float* nullDifference () const { return m_anaNull.data(); }
+    // Listen to the difference (backlog #53): Post's output becomes Post minus
+    // aligned, gain-matched Pre (the analysis channel, on every output
+    // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
+    // edge fades (Listen, tab, window, the first fit, invalid Pre, a lag
+    // change, host bypass), the difference is capped at Post's own recent
+    // peak, and an offline render never plays it. Only while the null is
+    // active; the editor also holds it off until the plugin's delay is known.
+    void setNullListen (bool b) { m_nullListen.store (b); }
+    bool isNullListening () const { return m_nullListen.load(); }
+    static constexpr double kListenFadeMs = 10.0;
+    static constexpr double kListenCapReleaseMs = 50.0;   // the "never louder than Post" cap
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -369,6 +381,9 @@ public:
     // against Pre delayed by this much, so a latency-adding chain doesn't read
     // as envelope spikes or a collapsed EQ curve.
     void setAlignLag (int samples) { m_alignLag.store (juce::jlimit (0, kMaxAlignLag, samples)); }
+    // Test seam: the next analysed block behaves as if Pre's blocks before it
+    // were lost (a sequence gap), so its Pre is not real.
+    void missPreBlockForTest() { m_preSeqGap = true; }
     int  getAlignLag () const      { return m_alignLag.load(); }
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
@@ -466,10 +481,35 @@ private:
     std::array<float, kAnaBlock>           m_anaNull {};
     bool                                   m_nullWasActive = false;   // audio thread
     int                                    m_nullMode = -1;           // audio thread
-    // Ring position (m_alignWrite timeline) of the last sample in the align
-    // ring that is not real, current Pre: zero-filled for a missed Pre block,
-    // or written under another channel mode. -1: none. Audio thread.
-    int64_t                                m_alignStaleUntil = -1;
+    std::atomic<bool>                      m_nullListen { false };
+    float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
+    float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
+    float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
+    float                                  m_listenEnvPost = 0.0f, m_listenEnvDiff = 0.0f;
+    bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
+    int                                    m_appliedMode = -1;        // audio thread: channel mode in use
+    int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
+    bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
+    // Ranges of align-ring positions (m_alignWrite timeline) that are not
+    // real, current Pre: zero-filled for a missed Pre block, or written
+    // under another channel mode. Positions below 0 (before the first write
+    // since prepare) are never real. Kept as ranges, not a high-water mark,
+    // so the real Pre still in the ring ahead of a gap stays real, and the
+    // listen gate can see a gap coming `alignLag` samples before it plays.
+    // Few at once (a range is dropped once no allowed lag can read it, about
+    // 1.3 s at 48 kHz, since a lag increase reads back); when full, the last
+    // one grows to cover the new one, which only marks more as stale. Audio
+    // thread.
+    struct StaleRange { int64_t from, until; };
+    static constexpr int kMaxStaleRanges = 8;
+    std::array<StaleRange, kMaxStaleRanges> m_stale {};
+    int                                    m_staleCount = 0;
+    void markStale (int64_t from, int64_t until) noexcept;
+    void dropStaleBefore (int64_t pos) noexcept;
+    bool isStale (int64_t pos) const noexcept;
+    bool staleWithin (int64_t from, int64_t until) const noexcept;
+    std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
+    std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================

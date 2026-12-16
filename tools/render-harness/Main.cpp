@@ -511,7 +511,7 @@ int main (int argc, char* argv[])
     if (argc > 1 && juce::String (argv[1]) == "transport-test")
     {
         editor->setSize (1280, 800);
-        editor->selectTabForTest (4);
+        editor->selectTabForTest (PlugNspectrPostEditor::TabLinear);   // by name: tab indices move
         editor->armMeasureForTest();                                      // transport defaults to playing
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);   // settle (no edge yet)
         const bool armed = editor->isStimulusActiveForTest();
