@@ -65,7 +65,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
 
     resetMeasurement();
     resetStereoMeasurement();
-    resetDynamics();
+    m_transfer.prepare (sampleRate);
     resetEnvelope();
     resetStereo();
     m_harm.prepare (sampleRate);
@@ -661,8 +661,22 @@ bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
 // Dynamics transfer curve (PnsTransfer.h).
 void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
 {
+    TransferResult t;
+    getTransfer (t);
+    out.sampleRate = t.sampleRate;
+    constexpr int from = (int) ((kDynMinDb - kTransferMinDb) / kTransferBinW);
+    static_assert (from + kDynBins == kTransferBins, "the view's range ends at 0 dBFS, as the engine's");
+    for (int b = 0; b < kDynBins; ++b)
+    {
+        out.outDb[(size_t) b] = t.outDb[AllWindows][(size_t) (from + b)];
+        out.valid[(size_t) b] = t.valid[AllWindows][(size_t) (from + b)];
+    }
+}
+
+void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
+{
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    m_transfer.read (out.outDb, out.valid);
+    m_transfer.read (out);
 }
 
 void PlugNspectrPostProcessor::resetDynamics()

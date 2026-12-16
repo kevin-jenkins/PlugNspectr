@@ -91,6 +91,14 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // which passes through to the plugin-under-analysis as intended.
 }
 
+// The command's defaults are the ramp's own: today's ramp.
+static_assert (pns::PNS_CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
+            && pns::PNS_CmdBlock {}.rampEndDb   == pns::LevelRamp::Settings {}.endDb
+            && pns::PNS_CmdBlock {}.rampToneHz  == pns::LevelRamp::Settings {}.toneHz
+            && pns::PNS_CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
+            && pns::PNS_CmdBlock {}.rampBack    == 0u,
+               "PNS_CmdBlock's ramp defaults must be LevelRamp's");
+
 //==============================================================================
 // The stimulus the command asks for, into the buffer. The tone wins over
 // every other stimulus; with none asked for, the audio passes untouched.
@@ -195,7 +203,9 @@ void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
 {
-    m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase);
+    const pns::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
+                                           m_cmd.rampSeconds, m_cmd.rampBack != 0 };
+    m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, asked);
     routeStimulus (buffer);
 }
 

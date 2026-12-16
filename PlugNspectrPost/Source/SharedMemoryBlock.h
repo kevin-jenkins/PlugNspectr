@@ -98,6 +98,16 @@ struct PNS_CmdBlock
     // The noise stimulus's level (measureActive), peak dBFS: see
     // clampNoiseLevelDb.
     double   noiseLevelDb      = kNoiseLevelDefaultDb;
+    // The Compression ramp (StimLevelRamp): a tone from rampStartDb up to
+    // rampEndDb (peak dBFS, -100..0) over rampSeconds, then back to the
+    // start: at once, or ramping down as long when rampBack is non-zero. Pre
+    // keeps each to what it can play; the defaults are the ramp it has
+    // always played.
+    double   rampStartDb       = -60.0;
+    double   rampEndDb         = 0.0;
+    double   rampToneHz        = 1000.0;
+    double   rampSeconds       = 6.0;
+    uint32_t rampBack          = 0;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing

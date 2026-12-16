@@ -35,9 +35,13 @@ public:
 
     // Dynamics transfer-curve measurement (output level vs input level), binned
     // over a -60..0 dBFS input range at 0.5 dB resolution.
-    static constexpr float kDynMinDb = pns::TransferEngine::kMinDb;
+    // The Dynamics view's range; the engine measures -100..0 (kTransfer*).
+    static constexpr float kDynMinDb = -60.0f;
     static constexpr float kDynBinW  = pns::TransferEngine::kBinW;
-    static constexpr int   kDynBins  = pns::TransferEngine::kBins;
+    static constexpr int   kDynBins  = 121;
+    static constexpr float kTransferMinDb = pns::TransferEngine::kMinDb;
+    static constexpr float kTransferBinW  = pns::TransferEngine::kBinW;
+    static constexpr int   kTransferBins  = pns::TransferEngine::kBins;
 
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
@@ -335,7 +339,16 @@ public:
         std::array<bool,  kDynBins> valid {};
         double sampleRate = 0.0;
     };
-    void getDynamics (DynResult& out) const;
+    void getDynamics (DynResult& out) const;   // AllWindows, -60..0 dBFS
+
+    // The whole transfer curve, -100..0 dBFS: every window, and the windows
+    // on the ramp's way up and way down apart (PnsTransfer.h).
+    using TransferCurve = pns::TransferEngine::Curve;
+    static constexpr TransferCurve AllWindows = pns::TransferEngine::AllWindows;
+    static constexpr TransferCurve Rising     = pns::TransferEngine::Rising;
+    static constexpr TransferCurve Falling    = pns::TransferEngine::Falling;
+    struct TransferResult : pns::TransferEngine::Curves { double sampleRate = 0.0; };
+    void getTransfer (TransferResult& out) const;
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);
 
