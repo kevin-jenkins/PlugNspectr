@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "PnsFft.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,14 +26,82 @@ namespace pns::analysis
     // Coarse pass: 1 ms peak envelopes, Post's last 1.5 s slid against Pre over
     // 0..250 ms, best Pearson match accepted if r > 0.7. Envelopes, so it works
     // on any programme material and survives EQ / saturation changing the
-    // waveform. Fine pass: raw cross-correlation within one envelope bin of the
-    // coarse answer, by magnitude so a polarity-inverting plugin still lines up.
+    // waveform. A low-frequency phase shift can move the envelope a bin.
+    // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
+    // kFineSpanBins envelope bins of the coarse answer, by magnitude so a
+    // polarity-inverting plugin still lines up. Only the band from kFineLowHz
+    // up counts: there an EQ's group delay is a small fraction of a sample,
+    // while below it a low cut or a low bell shifts a mix's waveform by
+    // milliseconds and the raw correlation peak with it. If that band holds
+    // nothing that matches (a mix with nothing up there, or Post's own noise),
+    // the whole band decides, as before.
     //
     // Returns the lag in samples, or -1 when the audio gives no confident
     // answer (too short, too steady, or no convincing match).
     //==========================================================================
     static constexpr int kLagWindowMs = 1500, kMaxLagMs = 250;
     static constexpr int kLagEstimateIntervalMs = 500;   // how often LagTracker re-estimates
+
+    namespace lag
+    {
+        static constexpr int    kFineMs        = 500;     // fine-pass length: long, to average the mix
+        static constexpr int    kFineSpanBins  = 2;       // ± envelope bins around the coarse answer
+        static constexpr double kFineLowHz     = 1000.0;  // the fine pass's band starts here
+        static constexpr double kFineMinMatch  = 0.5;     // in-band normalised peak needed to trust the band
+
+        // Post's last W samples against Pre at each lag in [lo, hi], through
+        // the spectrum: c[k] = sum_i pre[n - W - hi + i + k] · post[n - W + i]
+        // is the correlation at lag hi - k. Bins below lowHz are left out.
+        // Returns the lag with the largest |c|, and that peak normalised by
+        // the two segments' in-band energies in `match` (1 for a pure delay).
+        inline int bandCorrelationPeak (const float* pre, const float* post, int n, int W,
+                                        int lo, int hi, double sampleRate, double lowHz, double& match)
+        {
+            const int span = hi - lo;
+            int N = 1;
+            while (N < W + span) N <<= 1;
+            std::vector<double> pr ((size_t) N, 0.0), pi ((size_t) N, 0.0), qr ((size_t) N, 0.0), qi ((size_t) N, 0.0);
+            for (int i = 0; i < W + span; ++i) pr[(size_t) i] = pre[n - W - hi + i];
+            for (int i = 0; i < W; ++i)        qr[(size_t) i] = post[n - W + i];
+            fftInPlace (pr, pi);
+            fftInPlace (qr, qi);
+
+            // conj(P)·Q, whose forward FFT is N·c (c is real).
+            const int kLow = (int) std::ceil (lowHz * N / sampleRate);
+            std::vector<double> xr ((size_t) N, 0.0), xi ((size_t) N, 0.0);
+            double ePre = 0.0, ePost = 0.0;
+            for (int k = 0; k < N; ++k)
+            {
+                if (std::min (k, N - k) < kLow) continue;
+                const size_t b = (size_t) k;
+                xr[b] = pr[b] * qr[b] + pi[b] * qi[b];
+                xi[b] = pr[b] * qi[b] - pi[b] * qr[b];
+                ePre  += pr[b] * pr[b] + pi[b] * pi[b];
+                ePost += qr[b] * qr[b] + qi[b] * qi[b];
+            }
+            fftInPlace (xr, xi);
+
+            double peak = -1.0;
+            int best = lo;
+            for (int k = 0; k <= span; ++k)
+                if (std::abs (xr[(size_t) k]) > peak) { peak = std::abs (xr[(size_t) k]); best = hi - k; }
+            // Parseval: sum x² = sum |X|² / N for each segment; c is N times too big.
+            match = ePre > 0.0 && ePost > 0.0 ? peak / std::sqrt (ePre * ePost) : 0.0;
+            return best;
+        }
+
+        // The fine pass around a coarse answer of `coarse` samples (B a bin).
+        inline int fineLag (const float* pre, const float* post, int n, double sampleRate, int coarse, int B)
+        {
+            const int W  = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
+            const int lo = std::max (0, coarse - kFineSpanBins * B);
+            const int hi = std::min (coarse + kFineSpanBins * B, n - W);
+            double match = 0.0;
+            const int inBand = bandCorrelationPeak (pre, post, n, W, lo, hi, sampleRate, kFineLowHz, match);
+            if (match >= kFineMinMatch) return inBand;
+            return bandCorrelationPeak (pre, post, n, W, lo, hi, sampleRate, 0.0, match);
+        }
+    }
 
     inline int requiredLagSamples (double sampleRate)
     {
@@ -85,19 +155,7 @@ namespace pns::analysis
         }
         if (bestBins < 0 || bestR <= 0.7f) return -1;
 
-        constexpr int kFine = 4096;
-        const int coarse = bestBins * B;
-        double bestC = -1.0; int best = coarse;
-        for (int lag = std::max (0, coarse - B); lag <= coarse + B; ++lag)
-        {
-            if (kFine + lag > n) break;
-            const float* q = post + (n - kFine);
-            const float* p = pre  + (n - kFine - lag);
-            double c = 0.0;
-            for (int i = 0; i < kFine; ++i) c += (double) p[i] * q[i];
-            if (std::abs (c) > bestC) { bestC = std::abs (c); best = lag; }
-        }
-        return best;
+        return lag::fineLag (pre, post, n, sampleRate, bestBins * B, B);
     }
 
     //==========================================================================

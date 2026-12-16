@@ -4,9 +4,11 @@
 // known answer.
 #include "doctest.h"
 #include "PnsAnalysis.h"
+#include "programme.h"
 
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <random>
 #include <vector>
 
@@ -173,6 +175,103 @@ TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz do
     an::LagHold h48 (kSR);
     h48.offer (128);
     CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
+}
+
+// kevin-jenkins/biltroy-bench-backlog#90: a filter's low-frequency phase
+// shift must not move the estimates. A mix through each EQ, estimated every
+// kLagEstimateIntervalMs for a minute as the Null tab does, through a LagHold.
+namespace
+{
+struct LagRun
+{
+    std::map<int, int> estimates;   // estimate -> how often
+    int held = -1, heldChanges = 0;   // changes after the first lock
+};
+
+LagRun estimateOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr)
+{
+    LagRun run;
+    an::LagHold hold (sr);
+    const int need = an::requiredLagSamples (sr);
+    const int step = (int) std::lround (an::kLagEstimateIntervalMs * 1.0e-3 * sr);
+    for (int end = need; end <= (int) pre.size(); end += step)
+    {
+        const int e = an::estimateLag (pre.data() + end - need, post.data() + end - need, need, sr);
+        if (e < 0) continue;
+        ++run.estimates[e];
+        const int h = hold.offer (e);
+        if (run.held >= 0 && h != run.held) ++run.heldChanges;
+        run.held = h;
+    }
+    return run;
+}
+
+// The render harness's eq, then a 24 dB/oct low cut at 80 Hz (two 12 dB/oct
+// sections) and +6 dB at 100 Hz.
+std::vector<float> lowCutAndBell (const std::vector<float>& x, double sr)
+{
+    auto hp1 = pnst::Biquad::highPass (sr, 80.0, 0.7071), hp2 = hp1;
+    auto bell = pnst::Biquad::peak (sr, 100.0, 0.7, 6.0);
+    auto y = pnst::eq (x, sr);
+    for (auto& v : y) v = bell.process (hp2.process (hp1.process (v)));
+    return y;
+}
+
+constexpr int kTrueDelay = 128;
+}
+
+TEST_CASE ("Analysis: a low cut and a low bell give one cluster of delay estimates, at the true delay")
+{
+    for (unsigned seed : { 89u, 90u })
+    {
+        CAPTURE (seed);
+        const auto x   = pnst::programme ((int) (60.0 * kSR), seed, kSR);
+        const auto run = estimateOverTime (x, delayed (lowCutAndBell (x, kSR), kTrueDelay), kSR);
+        int total = 0, atTrue = 0, far = 0;
+        for (auto [e, count] : run.estimates)
+        {
+            total += count;
+            if (e == kTrueDelay) atTrue += count;
+            if (std::abs (e - kTrueDelay) > 2) far += count;
+        }
+        REQUIRE (total > 100);
+        CHECK (far == 0);                    // was two clusters, ~114..119 and ~180..210
+        CHECK (atTrue >= total * 9 / 10);
+        CHECK (run.held == kTrueDelay);
+        CHECK (run.heldChanges <= 1);        // was 7 to 11 restarts of the null a minute
+    }
+}
+
+TEST_CASE ("Analysis: a high-pass leaves the held delay on the true delay, at 48 and 96 kHz")
+{
+    for (double sr : { kSR, 2.0 * kSR })
+    {
+        CAPTURE (sr);
+        const auto x   = pnst::programme ((int) (60.0 * sr), 89, sr);
+        const int  d   = (int) std::lround (kTrueDelay * sr / kSR);
+        const auto run = estimateOverTime (x, delayed (pnst::eq (x, sr, true), d), sr);
+        CHECK (std::abs (run.held - d) <= 2);   // was ~8 samples early at 48 kHz
+        CHECK (run.heldChanges <= 1);
+    }
+}
+
+TEST_CASE ("Analysis: a mix with nothing above 1 kHz that matches still finds its delay, from the whole band")
+{
+    // Low-passed hits (24 dB/oct at 300 Hz); Post adds its own faint noise,
+    // which is all there is above 1 kHz.
+    const int n = an::requiredLagSamples (kSR) + 4800;
+    auto lp1 = pnst::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
+    auto pre = hits (n, 5);
+    for (auto& v : pre) v = lp2.process (lp1.process (v));
+    for (int d : { 64, 2048 })
+    {
+        CAPTURE (d);
+        auto post = delayed (pre, d);
+        std::mt19937 rng (3);
+        std::normal_distribution<float> noise (0.0f, 1.0e-3f);
+        for (auto& v : post) v += noise (rng);
+        CHECK (an::estimateLag (pre.data(), post.data(), n, kSR) == d);
+    }
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")
