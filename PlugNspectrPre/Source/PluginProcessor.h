@@ -15,6 +15,7 @@
 #include <JuceHeader.h>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsNoise.h"
+#include "PnsLevelRamp.h"
 
 class PlugNspectrPreProcessor  : public juce::AudioProcessor
 {
@@ -109,7 +110,10 @@ private:
     void   playNoise     (juce::AudioBuffer<float>& buffer);
     void   playTone      (juce::AudioBuffer<float>& buffer);
 
-    // Level-ramp (transfer-curve) / level-step (envelope) stimulus position
+    // Level ramp (Compression, PnsLevelRamp.h)
+    pns::LevelRamp m_ramp;
+
+    // Level-step (envelope) stimulus position
     double   m_dynRampPhase     = 0.0;
     uint32_t m_dynEnvBlockStart = 0;   // envelope cycle position at block start
 
