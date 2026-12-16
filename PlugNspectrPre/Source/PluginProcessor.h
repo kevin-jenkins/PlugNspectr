@@ -3,7 +3,7 @@
     PlugNspectrPre  –  PluginProcessor.h
 
     Pass-through VST3 plugin inserted *before* the plugin under analysis.
-    On every processBlock it publishes the audio to the "PlugNspectrIPC6"
+    On every processBlock it publishes the audio to the "PlugNspectrIPC7"
     shared-memory segment (pns::Transport, SharedMemoryBlock.h) so
     PlugNspectrPost can compare the pre-signal against the post-signal, and
     plays any test stimulus Post requests over the same segment.
@@ -14,6 +14,7 @@
 
 #include <JuceHeader.h>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
+#include "PnsNoise.h"
 
 class PlugNspectrPreProcessor  : public juce::AudioProcessor
 {
@@ -75,6 +76,8 @@ public:
     uint32_t publishedPositionForTest() const { return m_dynEnvBlockStart; }
     // And the sweep length it reports with it (sweepLength).
     uint32_t publishedSweepLengthForTest() const { return publishedSweepLength(); }
+    // And the noise level (pns::kNoNoiseDb while no noise plays).
+    double publishedNoiseLevelForTest() const { return m_noiseLevelPlaying; }
 
 private:
     //==========================================================================
@@ -88,10 +91,9 @@ private:
     // Sine test-tone generator state
     double m_tonePhase = 0.0;
 
-    // White-noise measurement stimulus generator; the second feeds R when the
-    // routing asks for independent channels (StimStereo).
-    juce::Random m_noiseRng;
-    juce::Random m_noiseRngR { 0x5eed5eedLL };
+    // White-noise measurement stimulus (PnsNoise.h).
+    pns::NoiseGenerator m_noise;
+    double              m_noiseLevelPlaying = pns::kNoNoiseDb;   // dBFS, as published
 
     // Spreads the stimulus just generated into channel 0 across the bus as
     // m_cmd.stimRouting asks (see pns::StimRouting).

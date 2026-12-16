@@ -11,6 +11,7 @@
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
 #include "PnsLagTracker.h"
+#include "PnsNoiseLevel.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -431,7 +432,18 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c) { m_lastCommand = c; m_ipc.writeCommand (c); }
+    void postCommand (const pns::PNS_CmdBlock& c)
+    {
+        if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
+        m_lastCommand = c;
+        m_ipc.writeCommand (c);
+    }
+    // The EQ Curve's noise level, as Pre will play it (clamped the same way).
+    // A new level restarts both EQ averages, and blocks at another level are
+    // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
+    // noise on, so pausing or closing the window keeps the curve. Message
+    // thread.
+    void setNoiseLevelDb (double db);
     const pns::PNS_CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
     // Host transport state — used by the editor to auto-stop a measurement
@@ -460,7 +472,11 @@ public:
     // The same with a stimulus Pre reports playing: its mode, its cycle
     // position at pre's first sample (counted on through the call), and the
     // sweep's length.
-    struct PreStimulus { uint32_t mode = pns::StimOff, position = 0, sweepLength = 0; };
+    struct PreStimulus
+    {
+        uint32_t mode = pns::StimOff, position = 0, sweepLength = 0;
+        double   noiseLevelDb = pns::kNoNoiseDb;   // the noise level Pre reports
+    };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
     void setTestTransportPlaying (bool p) { m_transportPlaying.store (p); }
@@ -555,6 +571,10 @@ private:
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
+    std::atomic<double>                    m_noiseLevelDb { pns::kNoiseLevelDefaultDb };   // asked for
+    std::atomic<uint32_t>                  m_noiseLevelGen { 0 };      // bumped on a new level
+    uint32_t                               m_noiseLevelSeen = 0;       // audio thread
+    pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
@@ -718,7 +738,7 @@ private:
     // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
     // accumulating the cross-spectrum once per full frame.
     // inlineFft: do the FFTs here (test seams) instead of on the EQ worker.
-    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft);
+    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft, uint32_t gen);
     void processMeasurementFrame (const float* pre, const float* post, uint32_t gen);
 
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
@@ -759,7 +779,7 @@ private:
     mutable juce::CriticalSection        m_mimoLock;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
-                                       const float* postL, const float* postR, int n, bool inlineFft);
+                                       const float* postL, const float* postR, int n, bool inlineFft, uint32_t gen);
     void processStereoFrame (const float* const* frame, uint32_t gen);
 
     //==========================================================================
