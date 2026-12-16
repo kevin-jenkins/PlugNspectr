@@ -9,7 +9,7 @@
 //==============================================================================
 PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     : m_proc (p),
-      m_lagTracker (p),
+      m_lagTracker (p.lagTracker()),
       m_specView (p),
       m_dynView  (p),
       m_oscView  (p),
@@ -21,6 +21,8 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
       m_thdView (p),
       m_nullView (p)
 {
+    // The chain may have changed while no window was open.
+    m_lagTracker.reconfirm();
     for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
                                                              &m_harmView, &m_linearView, &m_transferView,
                                                              &m_envelopeView, &m_thdView, &m_nullView })
@@ -239,9 +241,12 @@ void PostTabs::tick()
     followTransport();
     drainCapture();
 
-    m_lagTracker.update (m_cap);
+    const bool heard = m_cap.n > 0;   // the capture has no channels until audio arrives
+    m_lagTracker.update (heard ? m_cap.pre.getReadPointer (0)  : nullptr,
+                         heard ? m_cap.post.getReadPointer (0) : nullptr, m_cap.n,
+                         m_proc.getSampleRate(), m_capReadPos);
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
-    m_proc.setAlignLag (m_lagTracker.locked() ? m_lagTracker.lagSamples() : 0);
+    m_proc.setAlignLag (m_lagTracker.aligning() ? m_lagTracker.lagSamples() : 0);
     syncNullListen();
     if (const auto note = computeDelayNote(); note != m_delayNote)
     {
@@ -350,12 +355,14 @@ juce::String PostTabs::computeDelayNote() const
     const double sr = m_proc.getSampleRate();
     if (! usesAlignment || ! m_proc.isPreActive() || sr <= 0.0) return {};
 
-    if (m_lagTracker.locked())
+    if (m_lagTracker.aligning())
     {
         const int lag = m_lagTracker.lagSamples();
         if (lag == 0) return {};
-        return "lined up for " + juce::String (lag) + " samples ("
-             + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
+        const juce::String lined = "lined up for " + juce::String (lag) + " samples ("
+                                 + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
+        // A lag kept from before the window opened, not yet measured again.
+        return m_lagTracker.locked() ? lined : lined + ", as last measured";
     }
     return m_lagTracker.settled() ? "plugin delay not measurable on this sound, assuming none"
                                   : "measuring plugin delay...";

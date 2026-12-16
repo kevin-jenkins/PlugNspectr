@@ -10,6 +10,7 @@
 #include <complex>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
+#include "PnsLagTracker.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -396,7 +397,7 @@ public:
         return m_ipc.isPreAlive (500u);
     }
 
-    // Plugin-chain delay (samples) measured by the editor's LagTracker. The
+    // Plugin-chain delay (samples) measured by lagTracker(). The
     // measurement engines (EQ curve, Compression, Attack/Release) compare Post
     // against Pre delayed by this much, so a latency-adding chain doesn't read
     // as envelope spikes or a collapsed EQ curve.
@@ -405,6 +406,11 @@ public:
     // were lost (a sequence gap), so its Pre is not real.
     void missPreBlockForTest() { m_preSeqGap = true; }
     int  getAlignLag () const      { return m_alignLag.load(); }
+
+    // The Post-vs-Pre lag tracker. The processor owns it so the measured lag
+    // outlives the editor: closing and reopening the window keeps it. Message
+    // thread only, like the editor that drives it.
+    pns::LagTracker& lagTracker() { return m_lagTracker; }
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
@@ -529,6 +535,7 @@ private:
     uint64_t                               m_alignWrite = 0;
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
+    pns::LagTracker                        m_lagTracker;   // message thread only (lagTracker())
 
     // Null measurement, fed from m_anaPreAligned and m_anaPost.
     pns::NullEngine                        m_null;
