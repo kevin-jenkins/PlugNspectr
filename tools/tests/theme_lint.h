@@ -4,7 +4,9 @@
 // make one:
 //   - hex colours ("#20272D");
 //   - hex integers, and decimal integers of 8 digits or more (an ARGB value);
-//   - constructing a juce::Colour (declaring a function that returns one is fine);
+//   - constructing a juce::Colour (declaring a function that returns one is fine),
+//     an alias for the type, or a token bent by arithmetic inside colour();
+//   - binary literals, and JUCE's colour schemes;
 //   - Colour:: factories, and colours derived from another;
 //   - PixelARGB;
 //   - JUCE's named colours, and the 1.x PlugNspectr theme.
@@ -30,8 +32,15 @@ inline std::vector<std::string> colourLiterals (const std::string& text)
         R"(#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b)"
         R"(|\b0[xX][0-9A-Fa-f']{6,}\w*)"
         R"(|\b[0-9][0-9']{7,}\w*)"
-        // A juce::Colour made from anything, but not a function declared to return one.
-        R"(|\bColour\s*(?:\w+\s*)?=?\s*[({](?!\s*\)|\s*const\b|\s*[\w:<>]+[\s&*]+\w+\s*[,)=]))"
+        R"(|\b0[bB][01']{8,}\w*)"
+        // An unnamed juce::Colour, matched with its arguments so an allowed one can't change them.
+        R"(|\bColour\s*[({][^)}]*[)}])"
+        // A named one, but not a function declared to return one: "Colour f (Type name, ...)".
+        R"(|\bColour\s+\w+\s*=?\s*[({](?!\s*\)|\s*const\b|\s*[\w:<>]+\s*[&*]?\s+[A-Za-z_]\w*\s*[,)=]))"
+        // A token bent by arithmetic on its way into colour().
+        R"(|\bcolour\s*\((?:[^;()]|\([^;()]*\))*?(?:[|^&~+*/]|<<|>>|-(?!>)))"
+        R"(|=\s*juce::Colour\s*;)"
+        R"(|ColourScheme\b)"
         R"(|\bColour::\w+)"
         R"(|\.(?:with(?:Rotated)?Hue|with(?:Multiplied)?(?:Saturation|Brightness|Lightness)(?:HSL)?|interpolatedWith|brighter|darker|contrasting)\s*\()"
         R"(|\bPixelARGB\b)"

@@ -133,6 +133,14 @@ TEST_CASE ("Theme lint: finds each way of writing a colour")
         "// background #20272D",
         "\"#4CC9F01A\"",
         "g.setColour (juce::Colour (0xff20272d));   // not a colour",
+        "g.setColour (juce::Colour (kR & 0xff, kG & 0xff, kB & 0xff));",
+        "g.setColour (juce::Colour (32 * 1, 39, 45));",
+        "g.fillAll (juce::Colour());",
+        "g.setColour (colour ((0xffu << 24) | (32u << 16) | (39u << 8) | 45u));",
+        "g.setColour (colour (tk::colour::surface::window ^ 0x0A0Au));",
+        "g.setColour (colour (0b11111111001000000010011100101101u));",
+        "using C = juce::Colour;",
+        "setColourScheme (juce::LookAndFeel_V4::getMidnightColourScheme());",
     };
     for (const char* c : colours)
     {
@@ -147,6 +155,8 @@ TEST_CASE ("Theme lint: finds each way of writing a colour")
         "inline juce::Colour colour (std::uint32_t argb) noexcept",
         "juce::Colour seriesColour (Series s) const;",
         "juce::Colour colour() const;",
+        "juce::Colour mix (const juce::Colour& a, float t) const;",
+        "g.setColour (colour (p->post));",
         "r.withTrimmedRight (260)",
         "juce::FontOptions().withName (n).withPointHeight (s.size)",
         "#include \"ScopeEditor.h\"",
@@ -162,7 +172,7 @@ TEST_CASE ("Theme lint: Scope's source takes every colour from the theme tokens"
 {
     // The only matches that are allowed, each as many times as listed.
     const std::map<std::string, int> allowed {
-        { "ScopeTheme.h: Colour (", 1 },     // scope::theme::colour(), the one place a token becomes a juce::Colour
+        { "ScopeTheme.h: Colour (argb)", 1 },     // scope::theme::colour(), the one place a token becomes a juce::Colour
         { "ScopeRole.h: 0x42535233u", 1 },   // kRoleMagic, 'BSR3'
     };
     const auto found = themelint::notAllowed (
