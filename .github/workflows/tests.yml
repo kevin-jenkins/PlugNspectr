@@ -8,17 +8,23 @@ name: Unit tests
 # ready for review runs the suite. Later pushes to a ready PR run it again.
 # A PR that changes only docs (*.md, docs/, LICENSE) skips the suite.
 #
-# The `windows` job is the check main's ruleset requires. It is skipped, not
-# removed, in those cases: GitHub reports a skipped job as passing, so a
-# docs-only PR can merge, while a workflow filtered out by `paths-ignore`
-# would leave the required check pending forever.
+# The `windows` job is the check main's ruleset requires, and GitHub reports a
+# skipped job as passing. So:
+#   - docs-only: `windows` is skipped and passes, and the PR can merge. (A
+#     workflow filtered out by `paths-ignore` would leave the check pending
+#     forever.)
+#   - draft: the job is renamed, so no `windows` check is reported for the
+#     commit at all. It stays pending until the ready run reports, and a
+#     draft run, or a re-run of one, can never turn it green.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
+# Draft runs (which do nothing) get their own group, so a late draft event
+# never cancels the ready run.
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +48,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          # A renamed file counts by its old path too: moving code into docs/
+          # takes it out of the build.
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
           code=false
           [ -z "$files" ] && code=true
           while IFS= read -r f; do
@@ -55,6 +63,8 @@ jobs:
           echo "code=$code"
 
   windows:
+    # On a draft this job is skipped under another name: see the top.
+    name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'windows (draft, not run)' || 'windows' }}
     needs: changes
     # Runs unless the PR is a draft (changes skipped) or docs-only. If the
     # changes job itself fails, its output is empty and the suite still runs:
