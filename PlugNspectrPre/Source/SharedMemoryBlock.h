@@ -57,17 +57,23 @@ inline constexpr uint32_t kMagic        = 0x504E5336u;   // 'PNS6' — bump if l
 // static_assert below checks it). On macOS a POSIX segment outlives the host,
 // so a new layout under an old name would open the old build's leftover,
 // reject its magic and not connect until a reboot.
-// Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
-// own name (PNS_SEGMENT_NAME, "BiltroyScopeIPC6"), so a Scope pair and a
-// legacy PlugNspectr pair never share one. The 1.x releases used the
-// unversioned "PlugNspectrIPC".
-#ifdef PNS_SEGMENT_NAME
-inline constexpr char     kSegmentName[] = PNS_SEGMENT_NAME;
+// Bare; the wrapper adds the platform prefix. Biltroy Scope has its own
+// name, so a Scope pair and a legacy PlugNspectr pair never share one. The
+// 1.x releases used the unversioned "PlugNspectrIPC".
+#ifdef PNS_SCOPE_BUILD
+inline constexpr char     kSegmentName[] = "BiltroyScopeIPC6";
 #else
 inline constexpr char     kSegmentName[] = "PlugNspectrIPC6";
 #endif
+// 'PNS' and one digit, so the name's last character is the whole version.
+// Past '9' this fires: pick a new naming scheme then, don't wrap round.
+static_assert ((kMagic >> 8) == 0x504E53u && (kMagic & 0xffu) >= '0' && (kMagic & 0xffu) <= '9',
+               "kMagic must be 'PNS' followed by one digit");
 static_assert (kSegmentName[sizeof (kSegmentName) - 2] == (char) (kMagic & 0xffu),
-               "the segment name must end in kMagic's last byte: bump both together");
+               "the segment name must end in kMagic's digit: bump both together");
+
+// A Pre or Post whose heartbeat is older than this has stopped.
+inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
@@ -229,7 +235,44 @@ public:
     void* data()    const { return m_ptr; }
     bool  created() const { return m_created; }
 
+    // Reads the first `n` words of an existing segment, read-only, without
+    // creating it. False if no such segment exists.
+    static bool peek (const char* segmentName, uint32_t* out, int n)
+    {
+        const size_t bytes = (size_t) n * sizeof (uint32_t);
+       #if JUCE_WINDOWS
+        const juce::String name = "Local\\" + juce::String (segmentName);
+        HANDLE h = OpenFileMappingA (FILE_MAP_READ, FALSE, name.toRawUTF8());
+        if (h == nullptr) return false;
+        void* p = MapViewOfFile (h, FILE_MAP_READ, 0, 0, bytes);
+        CloseHandle (h);
+        if (p == nullptr) return false;
+        readWords (p, out, n);
+        UnmapViewOfFile (p);
+        return true;
+       #else
+        const juce::String name = "/" + juce::String (segmentName);
+        const int fd = ::shm_open (name.toRawUTF8(), O_RDONLY, 0);
+        if (fd < 0) return false;
+        struct stat st {};
+        void* p = MAP_FAILED;
+        if (::fstat (fd, &st) == 0 && (size_t) st.st_size >= bytes)
+            p = ::mmap (nullptr, bytes, PROT_READ, MAP_SHARED, fd, 0);
+        ::close (fd);
+        if (p == MAP_FAILED) return false;
+        readWords (p, out, n);
+        ::munmap (p, bytes);
+        return true;
+       #endif
+    }
+
 private:
+    static void readWords (const void* p, uint32_t* out, int n)
+    {
+        const auto* w = static_cast<const std::atomic<uint32_t>*> (p);
+        for (int i = 0; i < n; ++i) out[i] = w[i].load (std::memory_order_relaxed);
+    }
+
     void*  m_ptr     = nullptr;
     size_t m_bytes   = 0;
     bool   m_created = false;
@@ -421,6 +464,33 @@ private:
     SharedHeader* m_hdr = nullptr;
     bool m_ok = false;
 };
+
+//==============================================================================
+// Pre and Post of different versions use different names, so they never
+// meet. This says why: is a Pre or Post of another version running? It looks,
+// read-only, for a live heartbeat under the unversioned 1.x name and under
+// every other digit. Every layout so far starts with magic, Pre's heartbeat
+// and Post's heartbeat, and that is all it reads. A segment an update left
+// behind has old heartbeats, so it doesn't count. Off the audio thread.
+inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
+{
+    const juce::String own (kSegmentName);
+    const juce::String base = own.dropLastCharacters (1);
+    juce::StringArray names { base };
+    for (juce::juce_wchar d = '0'; d <= '9'; ++d)
+        if (base + juce::String::charToString (d) != own)
+            names.add (base + juce::String::charToString (d));
+
+    const uint32_t now = juce::Time::getMillisecondCounter();
+    for (const auto& n : names)
+    {
+        uint32_t w[3] = {};   // magic, Pre's heartbeat, Post's heartbeat
+        if (SharedRegion::peek (n.toRawUTF8(), w, 3) && w[0] != 0u
+            && (now - w[1] < timeoutMs || now - w[2] < timeoutMs))
+            return true;
+    }
+    return false;
+}
 
 } // namespace pns
 

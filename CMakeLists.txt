@@ -122,8 +122,7 @@ biltroy_theme_tokens(BiltroyScope)
 
 target_compile_definitions(BiltroyScope PRIVATE
     PNS_NO_PLUGIN_ENTRY=1                     # the wrapped Pre and Post leave createPluginFilter to Scope
-    PNS_SEGMENT_NAME="BiltroyScopeIPC6"       # its own pair, apart from PlugNspectr 1.x pairs; the digit follows kMagic ('PNS6'), see SharedMemoryBlock.h
-    PNS_SCOPE_BUILD=1                         # Scope's names in Post's interface (PnsNames.h)
+    PNS_SCOPE_BUILD=1                         # Scope's names in Post's interface (PnsNames.h) and its own IPC segment (SharedMemoryBlock.h)
     PNS_SHM_KEEP_NAME=1                       # macOS: never unlink the shared names (see SharedMemoryBlock.h)
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

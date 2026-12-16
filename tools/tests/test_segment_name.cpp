@@ -3,45 +3,49 @@
 // A segment left behind by an older build keeps its old magic. On macOS a
 // POSIX segment outlives the host, so if a new build used the same name it
 // would open that leftover, reject its magic and never connect until a
-// reboot. Versioning the name sidesteps it: the new pair never opens the old
-// segment. These tests leave an old-format segment in place, as an update
-// would, and check that a new Pre and Post still open and connect.
+// reboot. Versioning the name sidesteps it. The static_asserts in
+// SharedMemoryBlock.h tie the name to kMagic at build time; these tests leave
+// old-format segments in place, as an update would.
+//
+// Each test writes only to segments it created itself, under names a current
+// build never opens, so a DAW running PlugNspectr meanwhile is not disturbed.
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
 
 #include <cstring>
-#include <vector>
 
 namespace
 {
-// The name a build with the previous layout used: the same name, one digit
-// lower. The 1.x releases used the bare "PlugNspectrIPC".
-juce::String previousLayoutName()
+// Another version's name: this build's name with the digit before its own.
+juce::String otherVersionName()
 {
     const juce::String name (pns::kSegmentName);
-    return name.dropLastCharacters (1) + juce::String::charToString ((juce::juce_wchar) (name.getLastCharacter() - 1));
+    const auto digit = name.getLastCharacter();
+    return name.dropLastCharacters (1)
+         + juce::String::charToString (digit == '0' ? (juce::juce_wchar) '9' : digit - 1);
 }
 
-// Holds a segment under `name` stamped with an older magic, the way an
-// update leaves it, until destroyed. Writes only a segment it created, so a
-// pair from an older build that is running right now is never touched.
-struct StaleSegment
+// A segment under `name`, stamped as another version's (`magic`, heartbeats),
+// held until destroyed. Writes only a segment it created, so a pair of
+// another version running right now is never touched (`planted` is false).
+struct OtherVersionSegment
 {
-    explicit StaleSegment (const juce::String& n) : name (n)
+    OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
         std::memset (static_cast<void*> (h), 0, sizeof (pns::SharedHeader));
-        h->magic.store (pns::kMagic - 1u, std::memory_order_release);
+        h->preHeartbeat .store (heartbeatMs);
+        h->postHeartbeat.store (heartbeatMs);
+        h->magic.store (magic, std::memory_order_release);
         planted = true;
     }
-    ~StaleSegment()
+    ~OtherVersionSegment()
     {
-        region.close();
-       #if ! JUCE_WINDOWS
-        // Scope builds keep names (PNS_SHM_KEEP_NAME); don't leave this one behind.
-        if (planted) ::shm_unlink (("/" + name).toRawUTF8());
+        region.close();   // the creator unlinks the name...
+       #if ! JUCE_WINDOWS && defined (PNS_SHM_KEEP_NAME)
+        if (planted) ::shm_unlink (("/" + name).toRawUTF8());   // ...except in builds that keep names
        #endif
     }
 
@@ -50,46 +54,45 @@ struct StaleSegment
     bool              planted = false;
 };
 
-// A Pre and a Post on the current name: both open, and a block Pre writes
-// reaches Post.
-void checkPairConnects()
+constexpr uint32_t kMagicPNS5 = 0x504E5335u;   // what 1.3.0 shipped under "PlugNspectrIPC"
+} // namespace
+
+TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 {
+    OtherVersionSegment old ("PlugNspectrIPC", kMagicPNS5, 0u);
+    if (! old.planted) MESSAGE ("PlugNspectrIPC is held by a running 1.x pair; opening anyway");
+
+    // Opening writes nothing a live pair of this version would notice.
     pns::Transport pre, post;
-    REQUIRE (pre.open());
-    REQUIRE (post.open());
-
-    std::vector<float> l (64, 0.25f), r (64, -0.25f);
-    const float* chans[] = { l.data(), r.data() };
-    pre.preHeartbeat();
-    pre.writeBlock (chans, 2, 64, 48000.0, 0, pns::StimOff);
-
-    pns::AudioPayload got;
-    REQUIRE (post.readBlock (got));
-    CHECK (got.numSamples == 64);
-    CHECK (got.preData[0][10] == doctest::Approx (0.25f));
-    CHECK (post.isPreAlive (500));
-
+    CHECK (pre.open());
+    CHECK (post.open());
     pre.close();
     post.close();
 }
-} // namespace
 
-TEST_CASE ("Segment name: ends in the layout digit")
+TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
 {
-    const juce::String name (pns::kSegmentName);
-    CHECK (name.getLastCharacter() == (juce::juce_wchar) (pns::kMagic & 0xffu));
-}
+    const bool before = pns::isOtherVersionAlive();
+    if (before) MESSAGE ("another version is running on this machine; skipping the absent case");
 
-TEST_CASE ("Segment name: a pair connects with the 1.x segment left in place")
-{
-    StaleSegment old ("PlugNspectrIPC");
-    if (! old.planted) MESSAGE ("PlugNspectrIPC is held by a running 1.x pair; checking the pair anyway");
-    checkPairConnects();
-}
-
-TEST_CASE ("Segment name: a pair connects with the previous layout's segment left in place")
-{
-    StaleSegment old (previousLayoutName());
-    if (! old.planted) MESSAGE (old.name << " is held by a running older pair; checking the pair anyway");
-    checkPairConnects();
+    SUBCASE ("a live heartbeat under another version's name is a clash")
+    {
+        OtherVersionSegment other (otherVersionName(), pns::kMagic - 1u, juce::Time::getMillisecondCounter());
+        REQUIRE (other.planted);
+        CHECK (pns::isOtherVersionAlive());
+    }
+    SUBCASE ("the unversioned 1.x name counts too")
+    {
+        OtherVersionSegment old ("PlugNspectrIPC", kMagicPNS5, juce::Time::getMillisecondCounter());
+        if (! old.planted) return;   // a real 1.x pair holds it: nothing to stage
+        if (juce::String (pns::kSegmentName).startsWith ("PlugNspectrIPC"))
+            CHECK (pns::isOtherVersionAlive());
+    }
+    SUBCASE ("a leftover whose heartbeats stopped is not")
+    {
+        OtherVersionSegment stale (otherVersionName(), pns::kMagic - 1u,
+                                   juce::Time::getMillisecondCounter() - 10u * pns::kHeartbeatTimeoutMs);
+        REQUIRE (stale.planted);
+        if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
+    }
 }

@@ -17,6 +17,10 @@ static_assert (std::is_trivially_copyable<pns::PNS_CmdBlock>::value, "PNS_CmdBlo
 static_assert (std::is_standard_layout<pns::SharedHeader>::value,    "SharedHeader must be standard-layout");
 static_assert (pns::kMaxChannels == 2,    "channel count changed");
 static_assert (pns::kMaxSamples  == 32768, "block size changed");
+// The whole layout. Any change to it must bump kMagic, and with it the
+// segment name (SharedMemoryBlock.h checks that pair), or a new build would
+// map an older build's leftover segment as its own. Bump all three together.
+static_assert (sizeof (pns::SharedHeader) == 262272, "shared layout changed: bump kMagic and the segment name");
 
 TEST_CASE ("Shared ABI: layout invariants are pinned")
 {
