@@ -4,11 +4,14 @@
 #include "doctest.h"
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
-#include "PluginEditor.h"   // Post's
+#include "Frame/ScopeFrame.h"
+#include "Theme/ScopeTheme.h"
+#include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
 
 #include <cstring>
 #include <memory>
+#include <vector>
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
@@ -47,19 +50,20 @@ bool rendersSomething (juce::Component& c)
 }
 } // namespace
 
-TEST_CASE ("Scope UI: the Post role shows Post's full interface, with the role switch")
+TEST_CASE ("Scope UI: the Post role shows the window frame, with the role switch in its title bar")
 {
     Rig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
     CHECK (e.shownRoleForTest() == Role::Post);
-    REQUIRE (e.postEditorForTest() != nullptr);
-    CHECK (e.postEditorForTest()->isVisible());
+    REQUIRE (e.frameForTest() != nullptr);
+    CHECK (e.frameForTest()->isVisible());
     CHECK (e.getWidth()  >= 960);
-    CHECK (e.getHeight() >= 600 + BiltroyScopeEditor::kStripHeight);
-    CHECK (e.postEditorForTest()->getHeight() == e.getHeight() - BiltroyScopeEditor::kStripHeight);
+    CHECK (e.getHeight() >= 600);
+    CHECK (e.frameForTest()->getBounds() == e.getLocalBounds());
     CHECK (e.roleBoxForTest().isVisible());
     CHECK (e.roleBoxForTest().getSelectedId() == 3);
+    CHECK (e.frameForTest()->layoutForTest().titleBar.contains (e.roleBoxForTest().getBounds()));
     CHECK (rendersSomething (e));
 }
 
@@ -69,7 +73,7 @@ TEST_CASE ("Scope UI: the Pre role shows the small 'Sending to Scope' panel")
     r.p.setRoleSetting (Setting::Pre);
     auto& e = r.open();
     CHECK (e.shownRoleForTest() == Role::Pre);
-    CHECK (e.postEditorForTest() == nullptr);
+    CHECK (e.frameForTest() == nullptr);
     CHECK (e.getWidth()  == BiltroyScopeEditor::kPanelW);
     CHECK (e.getHeight() == BiltroyScopeEditor::kPanelH);
     CHECK (e.panelText().title.startsWith ("Sending to Scope"));
@@ -82,7 +86,7 @@ TEST_CASE ("Scope UI: a lone instance says what to do")
     Rig r;
     auto& e = r.open();
     CHECK (e.shownRoleForTest() == Role::Unknown);
-    CHECK (e.postEditorForTest() == nullptr);
+    CHECK (e.frameForTest() == nullptr);
     CHECK (e.panelText().title.startsWith ("Finding its place"));
     CHECK (e.panelText().status == "Only this Scope is running.");
     CHECK (rendersSomething (e));
@@ -97,12 +101,12 @@ TEST_CASE ("Scope UI: the view follows the role switch, both ways")
     e.roleBoxForTest().setSelectedId (3, juce::sendNotificationSync);   // Post
     CHECK (r.p.roleSetting() == Setting::Post);
     CHECK (e.shownRoleForTest() == Role::Post);
-    CHECK (e.postEditorForTest() != nullptr);
+    CHECK (e.frameForTest() != nullptr);
 
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationSync);   // Pre
     CHECK (r.p.roleSetting() == Setting::Pre);
     CHECK (e.shownRoleForTest() == Role::Pre);
-    CHECK (e.postEditorForTest() == nullptr);
+    CHECK (e.frameForTest() == nullptr);
     CHECK (e.getWidth() == BiltroyScopeEditor::kPanelW);
 
     // A setting changed elsewhere (a project load) shows on the next refresh.
@@ -114,15 +118,15 @@ TEST_CASE ("Scope UI: the view follows the role switch, both ways")
 
 TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
 {
-    // Post's editor turns listening off when it goes away; leaving the Post
+    // The frame's tabs turn listening off when they go away; leaving the Post
     // view must take it away, not just hide it.
     Rig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
-    REQUIRE (e.postEditorForTest() != nullptr);
+    REQUIRE (e.frameForTest() != nullptr);
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
-    CHECK (e.postEditorForTest() == nullptr);
+    CHECK (e.frameForTest() == nullptr);
 }
 
 TEST_CASE ("Scope UI: Post's interface names Biltroy Scope, not PlugNspectr")
@@ -157,7 +161,7 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     CHECK (e->panelText().detail.contains ("Press play"));
 }
 
-TEST_CASE ("Scope UI: Scope's own panel and role strip wear the Biltroy theme (#92)")
+TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme (#92)")
 {
     namespace tk = biltroy::theme;
     {
@@ -183,4 +187,173 @@ TEST_CASE ("Scope UI: Scope's own panel and role strip wear the Biltroy theme (#
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
         CHECK (img.getPixelAt (2, e.getHeight() - 3).getARGB() == tk::colour::surface::bar);
     }
+}
+
+//==============================================================================
+// The window frame (kevin-jenkins/biltroy-bench-backlog#93)
+namespace
+{
+int textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+
+// Every control on show in the Post window, in the window's coordinates.
+std::vector<juce::Component*> shownControls (BiltroyScopeEditor& e)
+{
+    std::vector<juce::Component*> out { &e.roleBoxForTest() };
+    for (auto* c : e.frameForTest()->getChildren())
+        if (c->isVisible()) out.push_back (c);
+    return out;
+}
+} // namespace
+
+TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: nothing overlaps or clips (#93)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+
+    for (auto [w, h] : { std::pair { 960, 600 }, std::pair { 1280, 800 }, std::pair { 2560, 1600 } })
+    {
+        CAPTURE (w); CAPTURE (h);
+        e.setSize (w, h);
+        CHECK (f.getBounds() == e.getLocalBounds());
+        for (int tab = 0; tab < PostTabIds::TabCount; ++tab)
+        {
+            CAPTURE (tab);
+            f.contentForTest().switchTab (tab);
+
+            // Each tab lives in the plot area, and nothing of its own reaches out of it.
+            CHECK (f.contentForTest().getBounds() == f.layoutForTest().plot);
+            for (auto* v : f.contentForTest().getChildren())
+                if (v->isVisible())
+                    CHECK (f.contentForTest().getLocalBounds().contains (v->getBounds()));
+
+            const auto controls = shownControls (e);
+            for (size_t i = 0; i < controls.size(); ++i)
+            {
+                CAPTURE (controls[i]->getName());
+                CHECK (e.getLocalBounds().contains (controls[i]->getBounds()));
+                for (size_t j = i + 1; j < controls.size(); ++j)
+                    CHECK_FALSE (controls[i]->getBounds().intersects (controls[j]->getBounds()));
+            }
+
+            // Every tab's name fits its tab, selected (bold) or not.
+            for (int i = 0; i < PostTabIds::TabCount; ++i)
+            {
+                auto& ft = f.tabForTest (i);
+                CAPTURE (ft.getName());
+                CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * scope::FrameTab::kLabelPad);
+            }
+
+            // The question line is drawn unscaled: it must fit its row.
+            const auto t = f.headlineText();
+            CHECK (textWidth (scope::theme::font (tk::font::question), t.question) <= f.layoutForTest().question.getWidth());
+            CHECK (rendersSomething (e));
+        }
+    }
+}
+
+TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
+{
+    juce::MemoryBlock saved;
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        auto& e = r.open();
+        e.setSize (1100, 700);
+        r.e.reset();   // closing the window hands its size to the project
+        r.p.getStateInformation (saved);
+    }
+    Rig r;
+    r.p.setStateInformation (saved.getData(), (int) saved.getSize());
+    auto& e = r.open();
+    CHECK (e.shownRoleForTest() == Role::Post);
+    CHECK (e.getWidth()  == 1100);
+    CHECK (e.getHeight() == 700);
+    REQUIRE (e.frameForTest() != nullptr);
+    CHECK (e.frameForTest()->getBounds() == e.getLocalBounds());
+}
+
+TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and the question line (#93)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.contentForTest().switchTab (PostTabIds::TabHarmonics);
+
+    auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
+    CHECK (edge() != tk::colour::accent::warning);
+    CHECK_FALSE (f.headlineText().warn);
+
+    f.toneButtonForTest().triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    REQUIRE (f.contentForTest().isStimulusActive());
+    CHECK (f.toneButtonForTest().getToggleState());
+    CHECK (edge() == tk::colour::accent::warning);
+    CHECK (f.headlineText().warn);
+    CHECK (f.headlineText().question.contains ("TEST SIGNAL PLAYING"));
+
+    f.toneButtonForTest().triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK_FALSE (f.contentForTest().isStimulusActive());
+    CHECK (edge() != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears the top bar (#93)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+
+    f.tabForTest (PostTabIds::TabStereo).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (f.contentForTest().activeTab() == PostTabIds::TabStereo);
+    CHECK (f.headlineText().question.startsWith ("LISTEN"));
+    for (int i = 0; i < PostTabIds::TabCount; ++i)
+        CHECK (f.tabForTest (i).isActive() == (i == PostTabIds::TabStereo));
+
+    const auto img = e.createComponentSnapshot (e.getLocalBounds());
+    const auto tb  = f.tabForTest (PostTabIds::TabStereo).getBounds();
+    CHECK (img.getPixelAt (tb.getX() + 3, tb.getY()).getARGB() == tk::colour::accent::brand);       // the bar
+    CHECK (img.getPixelAt (tb.getX() + 3, tb.getBottom() - 2).getARGB() == tk::colour::selection::tab);   // the lift
+    const auto other = f.tabForTest (PostTabIds::TabSpectrum).getBounds();
+    CHECK (img.getPixelAt (other.getX() + 3, other.getY()).getARGB() == tk::colour::surface::bar);
+
+    // A TEST tab says so, and shows the tone knobs and Test Tone.
+    f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.toneFreqForTest().isVisible());
+    CHECK (f.toneButtonForTest().isVisible());
+
+    // A knob turn reaches the tabs' tone.
+    f.toneFreqForTest().setValue (2000.0, juce::sendNotificationSync);
+    CHECK (f.contentForTest().toneFreq() == doctest::Approx (2000.0));
+}
+
+TEST_CASE ("Scope UI: the channel buttons set Post's analysis channel (#93)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.channelButtonForTest (3).triggerClick();   // Side
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (r.p.postProcessor().getChannelMode() == PlugNspectrPostProcessor::ChanSide);
+    CHECK (f.channelButtonForTest (3).getToggleState());
+    CHECK_FALSE (f.channelButtonForTest (0).getToggleState());
 }

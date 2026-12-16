@@ -1,0 +1,141 @@
+// Scope's window frame (kevin-jenkins/biltroy-bench-backlog#93): where the
+// title bar, headline, toolbar, plot area and dock go, at every window size.
+
+#include "doctest.h"
+#include "Frame/FrameLayout.h"
+
+#include <vector>
+
+namespace
+{
+namespace tk = biltroy::theme;
+using scope::frame::Layout;
+using scope::frame::Rect;
+using scope::frame::layoutFor;
+
+const std::vector<std::pair<int, int>> kSizes = {
+    { tk::size::windowMinW, tk::size::windowMinH },
+    { tk::size::windowW,    tk::size::windowH },
+    { tk::size::windowMaxW, tk::size::windowMaxH },
+    { tk::size::windowMinW, tk::size::windowMaxH },   // tall and narrow
+    { tk::size::windowMaxW, tk::size::windowMinH },   // wide and short
+    { 1111, 707 } };
+
+struct Named { const char* name; Rect r; };
+
+// Every rectangle that holds something, grouped by what may not overlap.
+std::vector<std::vector<Named>> siblingGroups (const Layout& L)
+{
+    std::vector<Named> tabs;
+    for (const auto& t : L.tab) tabs.push_back ({ "tab", t });
+    tabs.push_back ({ "toneFreq", L.toneFreq });
+    tabs.push_back ({ "toneLevel", L.toneLevel });
+    tabs.push_back ({ "measure", L.measure });
+    return {
+        { { "titleBar", L.titleBar }, { "headline", L.headline }, { "toolbar", L.toolbar },
+          { "plot", L.plot }, { "dock", L.dock } },
+        { { "logo", L.logo }, { "channels", L.channels }, { "roleBox", L.roleBox }, { "about", L.about } },
+        { { "question", L.question }, { "finding", L.finding }, { "subline", L.subline }, { "hero", L.hero } },
+        { { "heroLabel", L.heroLabel }, { "heroValue", L.heroValue } },
+        { { "status", L.status }, { "toolbarControls", L.toolbarControls } },
+        tabs };
+}
+
+// The band each group must sit inside.
+std::vector<Rect> groupParents (const Layout& L, Rect window)
+{
+    return { window, L.titleBar, L.headline, L.hero, L.toolbar, L.dock };
+}
+} // namespace
+
+TEST_CASE ("Scope frame: nothing overlaps, nothing leaves its band, at every window size (#93)")
+{
+    for (const auto& [w, h] : kSizes)
+    {
+        CAPTURE (w); CAPTURE (h);
+        const auto L = layoutFor (w, h);
+        const Rect window (0, 0, w, h);
+        const auto groups  = siblingGroups (L);
+        const auto parents = groupParents (L, window);
+        REQUIRE (groups.size() == parents.size());
+        for (size_t g = 0; g < groups.size(); ++g)
+        {
+            for (size_t i = 0; i < groups[g].size(); ++i)
+            {
+                const auto& a = groups[g][i];
+                CAPTURE (a.name);
+                CHECK (! a.r.isEmpty());
+                CHECK (parents[g].contains (a.r));
+                for (size_t j = i + 1; j < groups[g].size(); ++j)
+                {
+                    CAPTURE (groups[g][j].name);
+                    CHECK_FALSE (a.r.intersects (groups[g][j].r));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE ("Scope frame: at the design size every band sits where the mockup puts it (#93)")
+{
+    const auto L = layoutFor (tk::size::windowW, tk::size::windowH);
+    CHECK (L.titleBar == Rect (0, 0, 1280, tk::size::titleBar));
+    CHECK (L.question.getY() == tk::size::headlineTop);
+    CHECK (L.toolbar.getY() == tk::size::toolbarTop);
+    CHECK (L.toolbar.getHeight() == tk::size::toolbarHeight);
+    CHECK (L.plot.getY() == tk::size::plotTop);
+    CHECK (L.dock == Rect (0, 800 - tk::size::dock, 1280, tk::size::dock));
+    CHECK (L.plot.getBottom() == L.dock.getY() - tk::size::plotGap);
+    CHECK (L.plot.getX() == tk::size::margin);
+    CHECK (L.plot.getRight() == 1280 - tk::size::margin);
+    for (const auto& t : L.tab)
+        CHECK (t.getWidth() == tk::size::tabW);
+    CHECK (L.measure.getRight() == 1280 - tk::size::margin);
+    CHECK (L.measure.getWidth() == tk::size::measureW);
+    CHECK (L.about.getRight() == 1280 - tk::size::margin);
+}
+
+TEST_CASE ("Scope frame: only the plot area takes the extra space (#93)")
+{
+    const auto base = layoutFor (tk::size::windowW, tk::size::windowH);
+    for (const auto& [w, h] : kSizes)
+    {
+        CAPTURE (w); CAPTURE (h);
+        const auto L = layoutFor (w, h);
+        CHECK (L.titleBar.getHeight() == base.titleBar.getHeight());
+        CHECK (L.headline.getHeight() == base.headline.getHeight());
+        CHECK (L.finding.getHeight()  == base.finding.getHeight());
+        CHECK (L.toolbar.getHeight()  == base.toolbar.getHeight());
+        CHECK (L.dock.getHeight()     == base.dock.getHeight());
+        CHECK (L.hero.getWidth()      == base.hero.getWidth());
+        CHECK (L.plot.getHeight() == h - tk::size::plotTop - tk::size::plotGap - tk::size::dock);
+        CHECK (L.plot.getWidth()  == w - 2 * tk::size::margin);
+        // Tabs never grow past their design width.
+        for (const auto& t : L.tab)
+            CHECK (t.getWidth() <= tk::size::tabW);
+    }
+}
+
+TEST_CASE ("Scope frame: at the smallest window, text still has room (#93)")
+{
+    const auto L = layoutFor (tk::size::windowMinW, tk::size::windowMinH);
+    CHECK (L.finding.getWidth() >= 560);          // a one-line finding at 30 px
+    CHECK (L.plot.getHeight()   >= 280);          // a plot you can still read
+    for (const auto& t : L.tab)
+        CHECK (t.getWidth() >= 52);               // "Compression" fits at 12 px, scaled at most to 75 %
+    CHECK (L.logo.getRight() < L.channels.getX());
+}
+
+TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs right of it (#93)")
+{
+    for (const auto& [w, h] : kSizes)
+    {
+        const auto L = layoutFor (w, h);
+        for (int i = 0; i < scope::frame::kTabCount; ++i)
+        {
+            CAPTURE (i);
+            if (i < scope::frame::kListenTabs) CHECK (L.tab[(size_t) i].getRight() <= L.dockDividerX);
+            else                                CHECK (L.tab[(size_t) i].getX()     >  L.dockDividerX);
+        }
+    }
+}

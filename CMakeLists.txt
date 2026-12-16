@@ -107,6 +107,7 @@ file(GLOB scope_post_views CONFIGURE_DEPENDS "${SCOPE_POST}/Views/*.cpp")
 target_sources(BiltroyScope PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeFrame.cpp"
     "${SCOPE_PRE}/PluginProcessor.cpp"
     "${SCOPE_PRE}/PluginEditor.cpp"
     "${SCOPE_POST}/PluginProcessor.cpp"

@@ -220,6 +220,7 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_role.cpp"
     "${TESTS_DIR}/test_scope_processor.cpp"
     "${TESTS_DIR}/test_scope_theme.cpp"
+    "${TESTS_DIR}/test_scope_frame.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp")
@@ -240,6 +241,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_scope_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
+    "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${PRE_DIR}/Source/PluginEditor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"

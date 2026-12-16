@@ -1,0 +1,107 @@
+/*
+  ==============================================================================
+    Biltroy Scope  -  Frame/ScopeFrame.h
+
+    Scope's window in the Post role (kevin-jenkins/biltroy-bench-backlog#93):
+    the title bar, headline, toolbar and dock around the tabs, which PostTabs
+    supplies. The frame only draws and forwards input; every measurement, test
+    signal and saved setting stays in PostTabs and the Post processor.
+
+    The dock's tabs, knobs and Test Tone, the channel choice and About are
+    plain working versions here; their own issues restyle them.
+  ==============================================================================
+*/
+
+#pragma once
+
+#include <JuceHeader.h>
+#include "FrameLayout.h"
+#include "../../../PlugNspectrPost/Source/PostTabs.h"
+
+class InfoButton;
+class AboutOverlay;
+
+namespace scope
+{
+// A dock tab: the selected one sits on a lift with a short bar along its top.
+class FrameTab : public juce::Button
+{
+public:
+    explicit FrameTab (const juce::String& label) : juce::Button (label) {}
+    void setActive (bool on) { if (on != m_active) { m_active = on; repaint(); } }
+    bool isActive() const noexcept { return m_active; }
+    // The label's font: the design size, or smaller when a narrow window
+    // leaves the tab too little room, so the label never clips.
+    juce::Font labelFont() const;
+    static constexpr int kLabelPad = 2;
+    static constexpr float kMinLabelHeight = 9.0f;
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    bool m_active = false;
+};
+
+class ScopeFrame : public juce::Component,
+                   public PostTabIds,
+                   private juce::Timer
+{
+public:
+    explicit ScopeFrame (PlugNspectrPostProcessor&);
+    ~ScopeFrame() override;
+
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
+
+    // Applies the project's saved tab, tone, view settings and, the first
+    // time only, its window size (through onSavedSize).
+    void applyHostState();
+    std::function<void (int w, int h)> onSavedSize;
+
+    // Where the editor puts its role switch, in this component's coordinates.
+    juce::Rectangle<int> roleSlot() const { return m_layout.roleBox; }
+
+    // What the headline says, for the tab on show (tests read it).
+    struct HeadlineText { juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status; bool warn = false; };
+    HeadlineText headlineText() const;
+
+    // Test seams.
+    PostTabs&                    contentForTest()            { return m_content; }
+    const frame::Layout&         layoutForTest() const       { return m_layout; }
+    FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
+    juce::Slider&                toneFreqForTest()           { return m_toneFreq; }
+    juce::Slider&                toneLevelForTest()          { return m_toneLevel; }
+    juce::TextButton&            toneButtonForTest()         { return m_toneBtn; }
+    juce::Button&                channelButtonForTest (int i);
+    juce::Component&             aboutButtonForTest();
+    void                         tickForTest()               { timerCallback(); }
+
+private:
+    void timerCallback() override;
+    void onTabChanged();
+    void onStimulusChanged();
+    void syncChannelButtons();
+    void updateChannelEnable();
+    void updateSetupWarning();
+    void paintHeadline (juce::Graphics&);
+    void paintToolbar (juce::Graphics&);
+    void paintDock (juce::Graphics&);
+
+    PlugNspectrPostProcessor& m_proc;
+    PostTabs                  m_content;
+    frame::Layout             m_layout;
+
+    juce::OwnedArray<FrameTab> m_tabs;
+    juce::Slider              m_toneFreq, m_toneLevel;
+    juce::TextButton          m_toneBtn { "Test Tone" };
+    juce::TextButton          m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
+    std::unique_ptr<InfoButton>   m_infoBtn;
+    std::unique_ptr<AboutOverlay> m_about;
+
+    juce::String m_setupWarning;   // a setup problem to fix, or empty
+    bool         m_sizeApplied = false;
+    int          m_tick = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
+};
+} // namespace scope

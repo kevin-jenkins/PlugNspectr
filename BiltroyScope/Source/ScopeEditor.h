@@ -3,7 +3,8 @@
     Biltroy Scope  -  ScopeEditor.h
 
     Shows what the instance's role calls for, and switches when the role does:
-      - Post: PlugNspectr Post's full interface, with a thin role strip below.
+      - Post: Scope's window frame around Post's tabs (ScopeFrame, #93), with
+        the role switch in its title bar.
       - Pre: a small "Sending to Scope" panel.
       - Not known yet, or a third instance: the same small panel, saying why.
     Every view has the role switch (Auto / Pre / Post), for routings the
@@ -16,7 +17,7 @@
 #include <JuceHeader.h>
 #include "ScopeProcessor.h"
 
-class PlugNspectrPostEditor;
+namespace scope { class ScopeFrame; }
 
 class BiltroyScopeEditor : public juce::AudioProcessorEditor,
                            private juce::Timer
@@ -28,7 +29,6 @@ public:
     void paint   (juce::Graphics&) override;
     void resized () override;
 
-    static constexpr int kStripHeight = 30;
     static constexpr int kPanelW = 440, kPanelH = 230;
 
     // What the small panel says, for the role on show (tests read it).
@@ -37,19 +37,19 @@ public:
 
     // Test seams.
     scope::Role shownRoleForTest() const       { return m_shown; }
-    PlugNspectrPostEditor* postEditorForTest()  { return m_postEd.get(); }
+    scope::ScopeFrame* frameForTest()           { return m_frame.get(); }
     juce::ComboBox& roleBoxForTest()            { return m_roleBox; }
     void refreshForTest()                       { timerCallback(); }
 
 private:
     void timerCallback() override;
     void show (scope::Role role);
-    juce::String roleStripText() const;
+    void applySavedSize (int w, int h);
 
     BiltroyScopeProcessor& m_proc;
     scope::Role m_shown = scope::Role::Unknown;
     bool        m_shownOnce = false;
-    std::unique_ptr<PlugNspectrPostEditor> m_postEd;
+    std::unique_ptr<scope::ScopeFrame> m_frame;
     juce::ComboBox m_roleBox;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BiltroyScopeEditor)
