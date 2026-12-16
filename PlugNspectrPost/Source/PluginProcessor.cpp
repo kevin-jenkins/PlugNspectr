@@ -741,6 +741,7 @@ void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
     const auto now   = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
     if (asked == now) return;
     m_stepAsked = c;
+    m_stepToneHz = asked.toneHz;
     ++m_stimulusId;
     resetEnvelope();
 }
@@ -749,7 +750,8 @@ void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const floa
                                                     int n, uint32_t envPosAtStart, uint32_t period)
 {
     const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true);
+    m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
+                     pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
 }
 
 //==============================================================================
@@ -1092,7 +1094,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const double   sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
         const uint32_t id = m_stimulusId.load();
         const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
-                                               in.alignLag + pns::EnvelopeEngine::kWin, measN,
+                                               in.alignLag + pns::EnvelopeEngine::kMaxWin, measN,
                                                id != m_stepSeen || ! m_stepPlaying);
         m_stepSeen    = id;
         m_stepPlaying = true;
@@ -1102,7 +1104,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
         m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
-                         asked && real);
+                         asked && real, pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
     }
 }
 

@@ -92,12 +92,13 @@ struct TestComp
     }
 };
 
-// A fast attack reads to within the level follower's window (128 samples).
-const double kWinMs = 128.0 / pnst::kSR * 1000.0;
+// A fast attack reads to within the level follower's window.
+const double kWinMs = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR) / pnst::kSR * 1000.0;
 
 // `cycles` cycles of the step `c` asks for, through `comp`, into Post
 // (which is told the step with postCommand, as the editor will).
-void playStep (P& proc, const pns::PNS_CmdBlock& c, TestComp& comp, int cycles)
+template <typename Plugin>
+void playStep (P& proc, const pns::PNS_CmdBlock& c, Plugin& comp, int cycles)
 {
     proc.postCommand (c);
     const auto shape = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, pnst::kSR);
@@ -136,7 +137,7 @@ TEST_CASE ("Envelope: release up to 5 s is timed within 5%")
         pns::PNS_CmdBlock c {};
         c.dynMeasureMode = pns::StimLevelStep;
         c.stepSeconds[0] = 1.0;
-        c.stepSeconds[1] = juce::jmin (10.0, release * 2.0 + 0.3);   // a reading needs a part twice as long
+        c.stepSeconds[1] = release * 1.4 + 0.3;
         TestComp comp (0.010, release);
         playStep (proc, c, comp, 3);
 
@@ -218,9 +219,9 @@ TEST_CASE ("Envelope: a part too short for the release is not reached")
     const auto fit = proc.getEnvelopeFit();
     INFO (fit.step[0].ms << " / " << fit.step[1].ms << " / " << fit.step[2].ms << " ms");
     REQUIRE (fit.steps == 3);
-    CHECK (fit.step[0].ms < 0.0);                                   // -16 -> -40 in 0.5 s: no
+    CHECK (fit.step[0].reading == pns::EnvelopeStep::TooShort);     // -16 -> -40 in 0.5 s: no
     CHECK (std::abs (fit.step[1].ms - 10.0) <= kWinMs); // the attack is
-    CHECK (fit.step[2].ms < 0.0);                                   // -10 -> -16 in 0.5 s: no
+    CHECK (fit.step[2].reading == pns::EnvelopeStep::TooShort);     // -10 -> -16 in 0.5 s: no
 }
 
 TEST_CASE ("Envelope: two parts at one level are one long part")
@@ -322,7 +323,7 @@ TEST_CASE ("Envelope: new step settings restart it, without the old step")
         for (int b = 0; b < c.bins; ++b) n += c.valid[(size_t) b] ? 1 : 0;
         return n;
     };
-    play (0, 10);
+    play (0, 20);                    // two cycles: the first isn't averaged
     REQUIRE (validBins() > 0);
 
     pns::PNS_CmdBlock c {};
@@ -330,8 +331,77 @@ TEST_CASE ("Envelope: new step settings restart it, without the old step")
     c.stepLevelDb[1] = -30.0;
     proc.postCommand (c);
     CHECK (validBins() == 0);
-    play (0, 10);                    // Pre hasn't taken it yet
+    play (0, 20);                    // Pre hasn't taken it yet
     CHECK (validBins() == 0);
-    play (1, 10);                    // now it has
+    play (1, 20);                    // now it has
     CHECK (validBins() > 0);
+}
+
+// The default step's 0.5 s parts time releases and attacks the curve
+// settles from inside them, as the view does.
+TEST_CASE ("Envelope: the default step times what settles in its parts")
+{
+    struct Case { double attack, release; };
+    for (const Case k : { Case { 0.010, 0.25 }, Case { 0.010, 0.3 }, Case { 0.010, 0.4 }, Case { 0.3, 0.1 } })
+    {
+        P proc;
+        proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+        TestComp comp (k.attack, k.release);
+        playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+        const auto fit = proc.getEnvelopeFit();
+        INFO ("attack " << k.attack << " release " << k.release << ": " << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+        REQUIRE (fit.steps == 2);
+        REQUIRE (fit.step[0].reading == pns::EnvelopeStep::Timed);
+        REQUIRE (fit.step[1].reading == pns::EnvelopeStep::Timed);
+        CHECK (std::abs (fit.step[0].ms - k.attack * 1000.0) <= juce::jmax (kWinMs, k.attack * 50.0));
+        CHECK (fit.step[1].ms == doctest::Approx (k.release * 1000.0).epsilon (0.05));
+    }
+}
+
+// Part lengths off the 4 ms bins, and the release first in the cycle (its
+// first cycle comes from no gain reduction), in a few cycles.
+TEST_CASE ("Envelope: lengths off the bins, release first, a few cycles")
+{
+    struct Case { double lv[3], secs[3], release; };
+    for (const Case k : { Case { { -40.0, -10.0, -40.0 }, { 0.333, 0.5, 0.0 }, 0.1 },
+                          Case { { -40.0, -10.0, -40.0 }, { 0.333, 0.517, 0.271 }, 0.2 },
+                          Case { { -40.0, -10.0, -40.0 }, { 0.5, 0.5, 0.0 }, 0.1 } })
+    {
+        P proc;
+        proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+        pns::PNS_CmdBlock c {};
+        c.dynMeasureMode = pns::StimLevelStep;
+        for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = k.lv[i]; c.stepSeconds[i] = k.secs[i]; }
+        TestComp comp (0.010, k.release);
+        playStep (proc, c, comp, 3);
+        const auto fit = proc.getEnvelopeFit();
+        INFO (k.secs[0] << "/" << k.secs[1] << "/" << k.secs[2] << " s, release " << k.release << ": "
+                        << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+        REQUIRE (fit.steps == 2);
+        const auto& rel = fit.step[0].up ? fit.step[1] : fit.step[0];
+        REQUIRE (rel.reading == pns::EnvelopeStep::Timed);
+        CHECK (rel.ms == doctest::Approx (k.release * 1000.0).epsilon (0.05));
+    }
+}
+
+// A plugin that only shifts the tone's phase (here 15 samples late: 11
+// degrees at a 100 Hz tone) reduces no gain: nothing to time.
+TEST_CASE ("Envelope: a phase shift at a low tone is no reaction")
+{
+    struct Late
+    {
+        std::vector<float> line = std::vector<float> (15, 0.0f);
+        size_t at = 0;
+        float operator() (double, float x) { const float y = line[at]; line[at] = x; at = (at + 1) % line.size(); return y; }
+    };
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelStep;
+    c.stepToneHz = 100.0;
+    Late late;
+    playStep (proc, c, late, 4);
+    const auto fit = proc.getEnvelopeFit();
+    INFO (fit.steps << " steps: " << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+    CHECK (! fit.reacted);
 }

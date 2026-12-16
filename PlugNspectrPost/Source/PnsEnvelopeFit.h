@@ -7,16 +7,18 @@
 
     Parts at the same level as the one before are one part (a long quiet
     stretch made of two). Each level change is timed from the step to where
-    the gain reduction has gone 90% of the way from where it had settled
-    before the step to where it settles in its own part: for today's two
-    levels, attack to 90% of the reduction and release back to 10% of it,
-    as the Attack/Release tab has always read them. The time is interpolated
+    the gain reduction has gone 90% of the way from where it settled in the
+    part before to where it settles in its own: for today's two levels,
+    attack to 90% of the reduction and release back to 10% of it, as the
+    Attack/Release tab has always read them. The time is interpolated
     between bins, and a bin's time is its windows' middle.
 
-    Where it settles is where it is at the end of the part, so a reading
-    needs the part to be at least twice as long: a later one is not reached
-    (the part is too short for it, and the plugin may still be moving). A
-    curve that moves less than kMinReactionDb has no reaction to time.
+    Where a part settles is read from its last 30% (only windows wholly in
+    it): three stretches' means, and where they head if they are still
+    closing in at a steady rate (an exponential's end). A part still moving
+    faster than that, or one whose reading the curve doesn't reach in it,
+    is too short. A curve that moves less than kMinReactionDb, or a change
+    that does, has no reaction to time.
 
     Message thread; pure.
   ==============================================================================
@@ -33,8 +35,10 @@ namespace pns
 
 struct EnvelopeStep
 {
-    bool   up = false;    // the level steps up (attack) or down (release)
-    double ms = -1.0;     // from the step to the reading; < 0: not reached in its part
+    enum Reading { Timed, TooShort, NoChange };
+    bool    up = false;        // the level steps up (attack) or down (release)
+    Reading reading = NoChange;
+    double  ms = -1.0;         // from the step to the reading (Timed only)
 };
 
 struct EnvelopeFit
@@ -52,16 +56,11 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
     EnvelopeFit fit;
     if (c.bins <= 0 || c.period == 0 || sampleRate <= 0.0) return fit;
     const double binMs = 1000.0 * c.period / (c.bins * sampleRate);
-    const double winMs = 1000.0 * EnvelopeEngine::kWin / sampleRate;
+    const double winMs = 1000.0 * juce::jmax (1, c.win) / sampleRate;
     auto valid = [&] (int b) { return c.valid[(size_t) b]; };
     auto gr    = [&] (int b) { return (double) c.grDb[(size_t) b]; };
     // A bin's time into the cycle: the middle of the windows ending in it.
     auto timeMs = [&] (int b) { return (b + 0.5) * binMs - 0.5 * winMs; };
-
-    double lo = 1.0e9, hi = -1.0e9;
-    for (int b = 0; b < c.bins; ++b) if (valid (b)) { lo = std::fmin (lo, gr (b)); hi = std::fmax (hi, gr (b)); }
-    fit.reacted = hi - lo >= kMinReactionDb;
-    if (! fit.reacted) return fit;
 
     // The parts, equal neighbours merged, around the cycle too: they start
     // at the first part whose level differs from the one before it, and the
@@ -88,11 +87,39 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
     // Bins count on past the cycle's end (k % bins) for a part that wraps.
     auto validK = [&] (int k) { return valid (k % c.bins); };
     auto grK    = [&] (int k) { return gr (k % c.bins); };
-    // The first bin whose time is at or past `ms`.
+    // The first bin whose time is at or past `ms`, and the bins whose
+    // windows all end by `ms` (bin k's windows end in [k, k+1) bins).
     auto firstBin = [&] (double ms) { return juce::jmax (0, (int) std::ceil ((ms + 0.5 * winMs) / binMs - 0.5)); };
-    auto lastValid = [&] (int i, double& g) {
-        for (int k = firstBin (startMs[i + 1]) - 1; k >= firstBin (startMs[i]); --k) if (validK (k)) { g = grK (k); return k; }
-        return -1; };
+    auto endBefore = [&] (double ms) { return juce::jmax (0, (int) std::floor (ms / binMs + 1.0e-9)); };
+
+    // A reaction: the bins whose windows lie wholly in one part (not across
+    // a step, where any phase shift reads as a level change) span at least
+    // kMinReactionDb.
+    double lo = 1.0e9, hi = -1.0e9;
+    for (int i = 0; i < n; ++i)
+        for (int k = (int) std::ceil ((startMs[i] + winMs) / binMs); k < endBefore (startMs[i + 1]); ++k)
+            if (validK (k)) { lo = std::fmin (lo, grK (k)); hi = std::fmax (hi, grK (k)); }
+    fit.reacted = hi - lo >= kMinReactionDb;
+    if (! fit.reacted) return fit;
+
+    // Where part i settles, from its last 30%; false: still moving.
+    auto settles = [&] (int i, double& at) {
+        const int k0 = firstBin (startMs[i]), k1 = endBefore (startMs[i + 1]);
+        const int len = (k1 - k0) * 3 / 10 / 3;          // a stretch
+        if (len < 1) return false;
+        double m[3];
+        for (int j = 0; j < 3; ++j)
+        {
+            double sum = 0.0; int nv = 0;
+            for (int k = k1 - (3 - j) * len; k < k1 - (2 - j) * len; ++k) if (validK (k)) { sum += grK (k); ++nv; }
+            if (nv == 0) return false;
+            m[j] = sum / nv;
+        }
+        const double d1 = m[1] - m[0], d2 = m[2] - m[1];
+        if (std::abs (d2) <= 0.02) { at = m[2]; return true; }          // settled
+        const double q = d2 / d1;
+        if (d1 * d2 > 0.0 && q < 0.8) { at = m[2] + d2 * q / (1.0 - q); return true; }   // closing in
+        return false; };
 
     for (int i = 0; i < n; ++i)
     {
@@ -100,10 +127,17 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
         EnvelopeStep st;
         st.up = levelOf[i] > levelOf[before];
         double from = 0.0, to = 0.0;
-        const int lastBefore = lastValid (before, from), last = lastValid (i, to);
+        // An attack from a part still on its way (a release too long for it)
+        // starts from where the curve is at the step.
+        auto atStep = [&] (int j, double& g) {
+            for (int k = endBefore (startMs[j + 1]) - 1; k >= firstBin (startMs[j]); --k) if (validK (k)) { g = grK (k); return true; }
+            return false; };
+        const bool known = (settles (before, from) || atStep (before, from)) && settles (i, to);
         const int first = firstBin (startMs[i]), end = firstBin (startMs[i + 1]);
-        if (lastBefore >= 0 && last >= 0 && std::abs (to - from) >= kMinReactionDb)
+        if (! known) st.reading = EnvelopeStep::TooShort;
+        else if (std::abs (to - from) >= kMinReactionDb)
         {
+            st.reading = EnvelopeStep::TooShort;                  // unless the curve gets there
             const double target = from + 0.9 * (to - from);
             const bool rises = to > from;
             auto past = [&] (double g) { return rises ? g >= target : g <= target; };
@@ -117,7 +151,7 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
                     if (prev >= 0)   // between the last bin short of it and this one
                         tk = timeMs (prev) + (timeMs (k) - timeMs (prev)) * (grK (prev) - target) / (grK (prev) - grK (k));
                     st.ms = std::fmax (0.0, tk - startMs[i]);
-                    if (st.ms > 0.5 * (startMs[i + 1] - startMs[i])) st.ms = -1.0;
+                    st.reading = EnvelopeStep::Timed;
                     break;
                 }
                 prev = k;

@@ -29,10 +29,13 @@ struct StepShape
     double toneHz = 1000.0;
 
     int segments() const { return seconds[2] > 0.0 ? 3 : 2; }
+    // Plays the same: a two-level step's third level is not played.
     bool operator== (const StepShape& o) const
     {
         for (int i = 0; i < 3; ++i)
-            if (levelDb[i] != o.levelDb[i] || seconds[i] != o.seconds[i]) return false;
+            if (seconds[i] != o.seconds[i]) return false;
+        for (int i = 0; i < segments(); ++i)
+            if (levelDb[i] != o.levelDb[i]) return false;
         return toneHz == o.toneHz;
     }
     bool operator!= (const StepShape& o) const { return ! (*this == o); }

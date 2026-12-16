@@ -9,6 +9,11 @@
     by the cycle position in 4 ms bins, so the cycles average synchronously.
     Today's 1 s cycle is 250 bins; a longer one (up to 30 s) has more.
 
+    The window is a whole number of the tone's periods (windowFor), so a
+    plugin that only shifts the tone's phase reads no gain reduction. After
+    a restart the first cycle is not averaged (the plugin under test comes
+    to it from whatever it did before).
+
     Audio thread: push(). No allocation, and the bins are written under a
     try-lock that never waits (a window the reader holds the lock for is
     dropped from the average). read() and reset() take the lock.
@@ -31,7 +36,18 @@ public:
     static constexpr int kBinsPerSecond = 250;                    // 4 ms bins
     static constexpr int kBins    = kBinsPerSecond;               // today's 1 s cycle
     static constexpr int kMaxBins = 30 * kBinsPerSecond;          // the longest cycle, 30 s
-    static constexpr int kWin     = 128;                          // level-follower window, samples
+    static constexpr int kWin     = 128;                          // level-follower window, about (samples)
+    static constexpr int kMaxWin  = 4096;
+
+    // The window for a tone of `toneHz`: the whole number of its periods
+    // (at least one) nearest kWin samples.
+    static int windowFor (double toneHz, double sampleRate)
+    {
+        if (! (toneHz > 0.0) || ! (sampleRate > 0.0)) return kWin;
+        const double periodSmp = sampleRate / toneHz;
+        const double periods   = juce::jmax (1.0, std::round (kWin / periodSmp));
+        return juce::jlimit (16, kMaxWin, (int) std::lround (periods * periodSmp));
+    }
 
     struct Curve
     {
@@ -39,6 +55,7 @@ public:
         std::array<bool,  kMaxBins> valid {};
         int      bins   = 0;                   // bins in use
         uint32_t period = 0;                   // the cycle they cover (samples)
+        int      win    = kWin;                // the window (samples)
     };
 
     // The bins a cycle of `period` samples at `sampleRate` has.
@@ -49,20 +66,23 @@ public:
     }
 
     // Audio thread: `n` samples, the first at `posAtStart` in a cycle of
-    // `period` samples. `usable`: all of them may be averaged. A new period
-    // empties the bins.
+    // `period` samples, windows of `win` samples (windowFor). `usable`: all
+    // of them may be averaged. A new period or window empties the bins.
     void push (const float* pre, const float* post, int n, uint32_t posAtStart, uint32_t period, double sampleRate,
-               bool usable)
+               bool usable, int win = kWin)
     {
         if (pre == nullptr || post == nullptr) return;
         if (sampleRate <= 0.0 || period == 0) return;
-        if (m_restart.exchange (false)) restartWindow();
-        if (period != m_period || sampleRate != m_sr)
+        win = juce::jlimit (16, kMaxWin, win);
+        if (m_restart.exchange (false)) { restartWindow(); m_warming = true; }
+        if (period != m_period || sampleRate != m_sr || win != m_win)
         {
             m_period = period;
             m_sr     = sampleRate;
+            m_win    = win;
             m_bins   = binsFor (period, sampleRate);
             m_newPeriod = true;                      // emptied with the next window stored
+            m_warming   = true;
             restartWindow();
         }
         if (! usable) m_winUnusable = true;
@@ -73,13 +93,13 @@ public:
         {
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
-            if (++m_pos >= period) m_pos = 0;
+            if (++m_pos >= period) { m_pos = 0; m_warming = false; }
 
-            if (++m_winCount < kWin) continue;
+            if (++m_winCount < m_win) continue;
 
-            const double preRms  = std::sqrt (m_sumSqPre  / kWin);
-            const double postRms = std::sqrt (m_sumSqPost / kWin);
-            const bool   keep = ! m_winUnusable;
+            const double preRms  = std::sqrt (m_sumSqPre  / m_win);
+            const double postRms = std::sqrt (m_sumSqPost / m_win);
+            const bool   keep = ! m_winUnusable && ! m_warming;
             m_sumSqPre = m_sumSqPost = 0.0;
             m_winCount = 0;
             m_winUnusable = ! usable;
@@ -102,6 +122,7 @@ public:
                 m_curve.valid.fill (false);
                 m_curve.bins   = m_bins;
                 m_curve.period = m_period;
+                m_curve.win    = m_win;
                 m_newPeriod = false;
             }
             auto& g = m_curve.grDb [(size_t) b];
@@ -151,6 +172,8 @@ private:
     double   m_sumSqPost = 0.0;
     int      m_winCount  = 0;
     bool     m_winUnusable = false, m_newPeriod = false;
+    bool     m_warming = true;                // until the cycle next starts
+    int      m_win = kWin;
     uint32_t m_pos = 0, m_period = 0;
     double   m_sr = 0.0;
     int      m_bins = kBins;

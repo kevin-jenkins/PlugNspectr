@@ -669,6 +669,11 @@ TEST_CASE ("Pre: the step is kept to what Pre can play")
     const double nan3[3] = { std::nan (""), 0.5, 0.0 };
     CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).seconds[0] == 0.5);
     CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).toneHz == 1000.0);
+    pns::StepShape two, hidden;                                   // a two-level step's third level isn't played
+    hidden.levelDb[2] = 0.0;
+    CHECK (two == hidden);
+    hidden.seconds[2] = 0.5;
+    CHECK (two != hidden);
 }
 
 TEST_CASE ("Pre: a new step starts its cycle again")

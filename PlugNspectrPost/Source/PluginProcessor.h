@@ -831,6 +831,7 @@ private:
     // Attack/release envelope engine (PnsEnvelope.h).
     pns::EnvelopeEngine                  m_envelope;
     pns::PNS_CmdBlock                    m_stepAsked;                // message thread
+    std::atomic<double>                  m_stepToneHz { pns::StepShape {}.toneHz };   // its tone, for the audio thread
     uint32_t                             m_stepSeen = 0;             // audio thread
     bool                                 m_stepPlaying = false;      // audio thread
     pns::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
