@@ -103,36 +103,80 @@ TEST_CASE ("Theme: Bebas Neue for the product name and big numbers, Inter for th
         CHECK (std::strcmp (tk::familyName (s.family), "Inter") == 0);
 }
 
-TEST_CASE ("Theme lint: finds each kind of colour literal")
+TEST_CASE ("Theme lint: finds each way of writing a colour")
 {
-    using themelint::colourLiterals;
-    CHECK (colourLiterals ("g.setColour (juce::Colour (0xff20272d));").size() == 1);
-    CHECK (colourLiterals ("juce::Colour c { 32, 39, 45 };").size() == 1);
-    CHECK (colourLiterals ("auto c = juce::Colour::fromRGB (1, 2, 3);").size() == 1);
-    CHECK (colourLiterals ("g.setColour (juce::Colours::white);").size() == 1);
-    CHECK (colourLiterals ("// background #20272D").size() == 1);
-    CHECK (colourLiterals ("\"#4CC9F01A\"").size() == 1);
-    CHECK (colourLiterals ("g.setColour (colour (0xFF20272Du));").size() == 1);
-    CHECK (colourLiterals ("constexpr std::uint32_t kBg = 0xff20272d;").size() == 1);
-    CHECK (colourLiterals ("juce::Colour c = { 0xff20272d };").size() == 1);
-    CHECK (colourLiterals ("juce::Colour c ((juce::uint8) 32, 39, 45);").size() == 1);
-    CHECK (colourLiterals ("auto c = juce::Colour::greyLevel (0.2f);").size() == 1);
-    CHECK (colourLiterals ("juce::PixelARGB p (255, 32, 39, 45);").size() == 1);
-    CHECK (colourLiterals ("colour (tk::colour::text::primary).brighter (0.4f)").size() == 1);
-    CHECK (colourLiterals ("g.setColour (PnsTheme::kBgDark);").size() == 1);
-    // Taken from the tokens, or not a colour at all: fine.
-    CHECK (colourLiterals ("g.setColour (colour (tk::colour::surface::window));").empty());
-    CHECK (colourLiterals ("juce::Colour (argb)").empty());
-    CHECK (colourLiterals ("constexpr uint32_t kRoleMagic = 0x42535233u;   // not a colour").empty());
-    CHECK (colourLiterals ("g.setColour (colour (tk::colour::surface::window).withAlpha (0.5f));").empty());
-    CHECK (colourLiterals ("#include \"ScopeEditor.h\"").empty());
+    const char* colours[] = {
+        "g.setColour (juce::Colour (0xff20272d));",
+        "juce::Colour c { 32, 39, 45 };",
+        "juce::Colour c =\n    { 32, 39, 45 };",
+        "juce::Colour c = { 0xff20272d };",
+        "juce::Colour c ((juce::uint8) 32, 39, 45);",
+        "juce::Colour c (juce::uint8 (32), juce::uint8 (39), juce::uint8 (45));",
+        "juce::Colour c (static_cast<juce::uint8> (32), 39, 45);",
+        "juce::Colour (0xff'20'27'2d)",
+        "juce::Colour (0xff20272dUL)",
+        "juce::Colour (0x0)",
+        "juce::Colour (argb)",
+        "g.setColour (colour (0xFF20272Du));",
+        "constexpr std::uint32_t kBg = 0xff20272d;",
+        "constexpr std::uint32_t kBg = 4280297261u;",
+        "auto c = juce::Colour::fromRGB (1, 2, 3);",
+        "auto c = juce::Colour::greyLevel (0.2f);",
+        "juce::Colour::contrasting (a, b)",
+        "colour (tk::colour::text::primary).brighter (0.4f)",
+        "c.withRotatedHue (0.1f)",
+        "c.withMultipliedSaturation (2.0f)",
+        "a.interpolatedWith (b, 0.5f)",
+        "juce::PixelARGB p (255, 32, 39, 45);",
+        "g.setColour (juce::Colours::white);",
+        "g.setColour (PnsTheme::kBgDark);",
+        "// background #20272D",
+        "\"#4CC9F01A\"",
+        "g.setColour (juce::Colour (0xff20272d));   // not a colour",
+    };
+    for (const char* c : colours)
+    {
+        CAPTURE (c);
+        CHECK (! themelint::colourLiterals (c).empty());
+    }
+
+    const char* fine[] = {
+        "g.setColour (colour (tk::colour::surface::window));",
+        "g.setColour (colour (tk::colour::surface::window).withAlpha (0.5f));",
+        "juce::Colour c = colour (tk::palette::standard.post);",
+        "inline juce::Colour colour (std::uint32_t argb) noexcept",
+        "juce::Colour seriesColour (Series s) const;",
+        "juce::Colour colour() const;",
+        "r.withTrimmedRight (260)",
+        "juce::FontOptions().withName (n).withPointHeight (s.size)",
+        "#include \"ScopeEditor.h\"",
+    };
+    for (const char* f : fine)
+    {
+        CAPTURE (f);
+        CHECK (themelint::colourLiterals (f).empty());
+    }
 }
 
 TEST_CASE ("Theme lint: Scope's source takes every colour from the theme tokens")
 {
-    const auto found = themelint::colourLiteralsUnder (std::filesystem::path (PNS_REPO_ROOT) / "BiltroyScope" / "Source");
+    // The only matches that are allowed, each as many times as listed.
+    const std::map<std::string, int> allowed {
+        { "ScopeTheme.h: Colour (", 1 },     // scope::theme::colour(), the one place a token becomes a juce::Colour
+        { "ScopeRole.h: 0x42535233u", 1 },   // kRoleMagic, 'BSR3'
+    };
+    const auto found = themelint::notAllowed (
+        themelint::colourLiteralsUnder (std::filesystem::path (PNS_REPO_ROOT) / "BiltroyScope" / "Source"), allowed);
     std::string all;
     for (const auto& f : found) all += f + "\n";
     CAPTURE (all);
     CHECK (found.empty());
+}
+
+TEST_CASE ("Theme lint: an allowed match is allowed only as often as listed")
+{
+    const std::map<std::string, int> allowed { { "a.h: 0x42535233u", 1 } };
+    CHECK (themelint::notAllowed ({ "a.h: 0x42535233u" }, allowed).empty());
+    CHECK (themelint::notAllowed ({ "a.h: 0x42535233u", "a.h: 0x42535233u" }, allowed).size() == 1);
+    CHECK (themelint::notAllowed ({ "b.h: 0x42535233u" }, allowed).size() == 1);
 }
