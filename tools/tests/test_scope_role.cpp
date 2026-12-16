@@ -237,6 +237,77 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK (b.isConflicted());
 }
 
+TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both lock")
+{
+    // Different tracks whose threads mostly overlap, now and then one
+    // finishing before the other starts, either way. A single stray vote
+    // used to satisfy the partner check and both locked Pre (PR #74
+    // review): a lock now needs the partner's full streak the other way.
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    uint32_t rng = 12345;
+    auto next = [&] { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % 100u; };
+    for (int i = 0; i < 60000; ++i)   // ~11 minutes at 512 / 48 kHz
+    {
+        const auto r = next();
+        if (r == 0)      h.cycle ({ &a, &b });
+        else if (r == 1) h.cycle ({ &b, &a });
+        else
+        {
+            auto& slotA = h.shared.slots[0];
+            const uint64_t before = slotA.stamp.load();
+            a.onBlock (h.nowMs, h.stamp());
+            const uint64_t after = slotA.stamp.exchange (before);
+            b.onBlock (h.nowMs, h.stamp());
+            slotA.stamp.store (after);
+            h.pos += h.block; h.nowMs += 11;
+        }
+        REQUIRE_FALSE ((a.lockedRole() != Role::Unknown && a.lockedRole() == b.lockedRole()));
+    }
+    CHECK (a.lockedRole() == Role::Unknown);
+    CHECK (b.lockedRole() == Role::Unknown);
+    CHECK (a.isConflicted());
+}
+
+TEST_CASE ("Scope role: a later insert one block ahead on the timeline doesn't lock inverted")
+{
+    // The downstream insert's timeline exactly one block ahead looks like
+    // the reverse order on the timeline alone. The host's time for the
+    // cycle, the same for both, says otherwise, so those blocks abstain
+    // (PR #74 review).
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    uint64_t ns = 9'000'000'000ull;
+    for (int i = 0; i < kLock * 5; ++i)
+    {
+        const uint64_t c = scope::checkStamp (true, true, ns);
+        a.onBlock (h.nowMs, scope::cycleStamp (true, true, h.pos, true, ns), c);
+        b.onBlock (h.nowMs, scope::cycleStamp (true, true, h.pos + h.block, true, ns), c);
+        h.pos += h.block; h.nowMs += 11; ns += 10'666'667ull;
+    }
+    CHECK (a.lockedRole() == Role::Unknown);
+    CHECK (b.lockedRole() == Role::Unknown);
+}
+
+TEST_CASE ("Scope role: the host-time witness agrees in a plain chain")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    uint64_t ns = 9'000'000'000ull;
+    for (int i = 0; i < kLock + 5; ++i)
+    {
+        const uint64_t c = scope::checkStamp (true, true, ns);
+        a.onBlock (h.nowMs, h.stamp(), c);
+        b.onBlock (h.nowMs, h.stamp(), c);
+        h.pos += h.block; h.nowMs += 11; ns += 10'666'667ull;
+    }
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+}
+
 TEST_CASE ("Scope role: a host that splits a cycle per plugin still decides")
 {
     // A(pos), A(pos + 256), B(pos), B(pos + 256): half the votes abstain,

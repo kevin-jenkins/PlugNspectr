@@ -20,11 +20,17 @@
       - anything else (the two see different times for one cycle, a host
         that shifts a later insert's timeline by the plugin's latency, a
         host time that differs per call, the first block): no vote.
-    Each instance publishes its lean (its latest vote). A role locks only
-    after kLockBlocks votes in a row agree AND the partner leans the other
-    way, so two instances can never both lock the same role: two Scopes the
-    host runs in parallel (both see the other's previous cycle, both lean
-    Pre) never lock, and say so.
+    While playing, the host's time for the cycle (when it gives one) is a
+    second witness: if it gives the opposite vote, the block abstains. That
+    stops a host whose later insert sees a timeline exactly one block ahead
+    from looking like the reverse order.
+
+    An instance publishes a role as "ready" only once kLockBlocks votes in a
+    row agree (or it holds a lock). It locks only when its own streak is
+    there AND the partner's published role is the opposite one: one stray
+    vote on either side can't satisfy that. Two Scopes the host runs in
+    parallel both build Pre streaks, see each other ready as Pre, and never
+    lock; the panel says they run side by side.
 
     Once locked, the role holds while there is no evidence against it (a
     partner that stops, a stopped transport, the odd reordered cycle). The
@@ -53,8 +59,11 @@ namespace scope
 
 enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 
-inline constexpr uint32_t kRoleMagic = 0x42535232u;   // 'BSR2'; bump if the layout changes
-inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole";
+// Bump both together when the layout changes: on macOS the name outlives the
+// host (PNS_SHM_KEEP_NAME), so a new layout needs a new name, not just a new
+// magic, or it would find the old segment and give up until a reboot.
+inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3'
+inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole3";
 
 // The shared part. Lock-free atomics only, so it can live in a mapped
 // segment shared by two processes.
@@ -65,8 +74,9 @@ struct RoleShared
         std::atomic<uint32_t> id;       // instance holding the slot (0 = free)
         std::atomic<uint32_t> beatMs;   // when it last processed a block
         std::atomic<uint64_t> stamp;    // the cycle it last processed (0 = none)
+        std::atomic<uint64_t> check;    // the host's time for that cycle while playing (0 = none)
         std::atomic<uint32_t> lean;     // its latest vote: a Role (Unknown = none yet)
-        uint32_t              pad;
+        std::atomic<uint32_t> ready;    // a role backed by a full streak or a lock (Unknown = none)
     };
     std::atomic<uint32_t> magic;
     uint32_t              pad;
@@ -85,6 +95,13 @@ inline uint64_t cycleStamp (bool playing, bool hasSamples, int64_t timeInSamples
     return 0;
 }
 
+// The second witness while playing: the host's time for the cycle. 0: none
+// (stopped, where it is already the stamp, or no host time).
+inline uint64_t checkStamp (bool playing, bool hasHostTime, uint64_t hostTimeNs)
+{
+    return (playing && hasHostTime && hostTimeNs != 0) ? (hostTimeNs << 1) & ~(uint64_t) 1 : 0;
+}
+
 class RoleDetector
 {
 public:
@@ -98,9 +115,10 @@ public:
     void attach (RoleShared* shared) { m_shared = shared; }
 
     // Audio thread: once per block the host processes, including blocks it
-    // processes bypassed. `stamp`: cycleStamp() for this block. Returns the
-    // locked role, Idle while a third instance, or Unknown while deciding.
-    Role onBlock (uint32_t nowMs, uint64_t stamp)
+    // processes bypassed. `stamp`: cycleStamp() for this block; `check`:
+    // checkStamp() (0: none). Returns the locked role, Idle while a third
+    // instance, or Unknown while deciding.
+    Role onBlock (uint32_t nowMs, uint64_t stamp, uint64_t check = 0)
     {
         if (m_shared == nullptr) return Role::Unknown;
 
@@ -120,17 +138,26 @@ public:
                           && (uint32_t) (nowMs - other.beatMs.load (std::memory_order_relaxed)) < kAliveMs;
         m_partner.store (partner, std::memory_order_relaxed);
 
-        // Read the partner's stamp before writing ours.
-        const uint64_t theirs   = other.stamp.load (std::memory_order_acquire);
-        const auto     theyLean = (Role) other.lean.load (std::memory_order_acquire);
+        // Read the partner's before writing ours.
+        const uint64_t theirs      = other.stamp.load (std::memory_order_acquire);
+        const uint64_t theirsCheck = other.check.load (std::memory_order_acquire);
+        const auto     theyLean    = (Role) other.lean.load (std::memory_order_acquire);
+        const auto     theyReady   = (Role) other.ready.load (std::memory_order_acquire);
         Role vote = Role::Unknown;
         if (partner && stamp != 0 && stamp != m_lastStamp)
         {
-            if (theirs == stamp)                              vote = Role::Post;
-            else if (m_lastStamp != 0 && theirs == m_lastStamp) vote = Role::Pre;
+            vote = voteFrom (theirs, stamp, m_lastStamp);
+            // The second witness, when it has something to say, must agree.
+            if (vote != Role::Unknown && check != 0 && check != m_lastCheck)
+            {
+                const Role w = voteFrom (theirsCheck, check, m_lastCheck);
+                if (w != Role::Unknown && w != vote) vote = Role::Unknown;
+            }
         }
         mine.stamp.store (stamp, std::memory_order_release);
+        mine.check.store (check, std::memory_order_release);
         if (stamp != 0) m_lastStamp = stamp;
+        if (check != 0) m_lastCheck = check;
 
         if (vote != Role::Unknown)
         {
@@ -138,12 +165,17 @@ public:
             mine.lean.store ((uint32_t) vote, std::memory_order_release);
             m_agree = (vote == m_vote) ? m_agree + 1 : 1;
             m_vote  = vote;
-            const Role opposite = vote == Role::Pre ? Role::Post : Role::Pre;
             // Both leaning the same way: one of them can't be right.
             m_conflict.store (theyLean == vote, std::memory_order_relaxed);
-            if (m_agree >= kLockBlocks && theyLean == opposite)
-                m_locked.store (vote, std::memory_order_release);
         }
+        // What this instance stands behind: a full streak, else its lock.
+        const Role ready = (m_agree >= kLockBlocks) ? m_vote : m_locked.load (std::memory_order_relaxed);
+        mine.ready.store ((uint32_t) ready, std::memory_order_release);
+        if (ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
+
+        if (vote != Role::Unknown && m_agree >= kLockBlocks
+            && theyReady == (vote == Role::Pre ? Role::Post : Role::Pre))
+            m_locked.store (vote, std::memory_order_release);
         return m_locked.load (std::memory_order_relaxed);
     }
 
@@ -151,7 +183,8 @@ public:
     void release()
     {
         if (m_shared == nullptr || m_slot < 0) return;
-        m_shared->slots[m_slot].lean.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+        m_shared->slots[m_slot].lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+        m_shared->slots[m_slot].ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
         uint32_t expected = m_id;
         m_shared->slots[m_slot].id.compare_exchange_strong (expected, 0u, std::memory_order_acq_rel);
         m_slot = -1;
@@ -169,6 +202,15 @@ public:
     uint32_t lastVoteMs()    const { return m_lastVoteMs.load (std::memory_order_relaxed); }
 
 private:
+    // The partner's stamp is this cycle: it ran first (Post). It is this
+    // instance's previous cycle: it hasn't run yet (Pre). Else nothing.
+    static Role voteFrom (uint64_t theirs, uint64_t mine, uint64_t myLast)
+    {
+        if (theirs == mine)                    return Role::Post;
+        if (myLast != 0 && theirs == myLast)   return Role::Pre;
+        return Role::Unknown;
+    }
+
     bool claim (uint32_t nowMs)
     {
         for (int k = 0; k < 2; ++k)
@@ -181,7 +223,9 @@ private:
             {
                 s.beatMs.store (nowMs, std::memory_order_relaxed);
                 s.stamp.store (0, std::memory_order_relaxed);
-                s.lean.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                s.check.store (0, std::memory_order_relaxed);
+                s.lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                s.ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
                 m_slot = k;
                 return true;
             }
@@ -193,6 +237,7 @@ private:
     const uint32_t        m_id;
     int                   m_slot = -1;
     uint64_t              m_lastStamp = 0;
+    uint64_t              m_lastCheck = 0;
     Role                  m_vote  = Role::Unknown;
     int                   m_agree = 0;
     std::atomic<Role>     m_locked   { Role::Unknown };

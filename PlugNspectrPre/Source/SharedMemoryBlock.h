@@ -53,6 +53,8 @@ inline constexpr int      kMaxChannels  = 2;
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
 inline constexpr uint32_t kMagic        = 0x504E5335u;   // 'PNS5' — bump if layout changes
+// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC5":
+// Scope keeps the name on macOS, so a new layout needs a new name)
 // Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
 // own name, so a Scope pair and a legacy PlugNspectr pair never share one.
 #ifdef PNS_SEGMENT_NAME

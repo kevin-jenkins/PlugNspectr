@@ -106,7 +106,7 @@ scope::Role BiltroyScopeProcessor::activeRole() const
 scope::Role BiltroyScopeProcessor::onBlock()
 {
     uint32_t nowMs = juce::Time::getMillisecondCounter();
-    uint64_t stamp = 0;
+    uint64_t stamp = 0, check = 0;
     if (m_testClock)
     {
         nowMs = m_testNowMs;
@@ -120,9 +120,10 @@ scope::Role BiltroyScopeProcessor::onBlock()
             const auto hostNs  = pos->getHostTimeNs();
             stamp = scope::cycleStamp (pos->getIsPlaying(), samples.hasValue(), samples.orFallback (0),
                                        hostNs.hasValue(), hostNs.orFallback (0));
+            check = scope::checkStamp (pos->getIsPlaying(), hostNs.hasValue(), hostNs.orFallback (0));
         }
     }
-    m_detect.onBlock (nowMs, stamp);   // every block, whatever the setting, so the partner can tell
+    m_detect.onBlock (nowMs, stamp, check);   // every block, whatever the setting, so the partner can tell
     return activeRole();
 }
 
