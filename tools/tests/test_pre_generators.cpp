@@ -148,51 +148,22 @@ TEST_CASE ("Pre: level step — high then low across the 1 s cycle")
     CHECK (highPk > lowPk * 10.0f);
 }
 
-TEST_CASE ("Pre: THD log sweep — frequency ascends across steps")
+TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
 {
+    // 1.3.0's stepped THD sweep (StimThdSweep) is gone: the Distortion tab
+    // plays the exponential sweep (#61). A command still asking for it (an
+    // old Post) must not make Pre play anything.
     Pre pre;
     preparePre (pre);
     pns::PNS_CmdBlock cmd {};
-    cmd.dynMeasureMode = 3;
+    cmd.dynMeasureMode = pns::StimThdSweep;
     pre.setTestCommand (cmd);
-
     juce::AudioBuffer<float> buf (1, pnst::kBlk);
-    pump (pre, buf);
-    const int zcStart = zeroCrossings (buf);     // step 0 → ~50 Hz (low)
-
-    for (int b = 0; b < 120; ++b) pump (pre, buf);
-    const int zcLater = zeroCrossings (buf);     // a much higher step
-
-    INFO ("zcStart=" << zcStart << " zcLater=" << zcLater);
-    CHECK (zcStart < 20);                        // ~50 Hz → ~10 crossings in 0.1 s
-    CHECK (zcLater > zcStart * 5);               // ascended to a far higher frequency
-}
-
-TEST_CASE ("Pre: THD sweep restarts from the beginning after a stop")
-{
-    Pre pre;
-    preparePre (pre);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
-
-    pns::PNS_CmdBlock run {};  run.dynMeasureMode = 3;
-    pns::PNS_CmdBlock stop {}; stop.dynMeasureMode = 0;
-
-    // Advance the sweep well up the spectrum...
-    pre.setTestCommand (run);
-    for (int b = 0; b < 60; ++b) pump (pre, buf);
-    const int zcMid = zeroCrossings (buf);       // a high step, far above 50 Hz
-    CHECK (zcMid > 50);
-
-    // ...stop the measurement for a block...
-    pre.setTestCommand (stop);
-    pump (pre, buf);
-
-    // ...and re-arm: the sweep must restart at ~50 Hz, not resume mid-spectrum.
-    pre.setTestCommand (run);
-    pump (pre, buf);
-    const int zcRestart = zeroCrossings (buf);
-    INFO ("zcMid=" << zcMid << " zcRestart=" << zcRestart);
-    CHECK (zcRestart < 20);                       // back to ~50 Hz
+    for (int b = 0; b < 4; ++b)
+    {
+        pump (pre, buf);                 // silence in: silence out, as with no stimulus
+        CHECK (buf.getMagnitude (0, 0, pnst::kBlk) == 0.0f);
+    }
 }
 
 //==============================================================================
@@ -324,7 +295,7 @@ void forEachStimulus (uint32_t routing, const std::function<void (const char*, c
 {
     struct Mode { const char* name; uint32_t tone, measure, dyn; };
     const Mode modes[] = { { "tone", 1, 0, 0 }, { "noise", 0, 1, 0 }, { "ramp", 0, 0, 1 },
-                           { "step", 0, 0, 2 }, { "sweep", 0, 0, 3 }, { "ess", 0, 0, pns::StimSweep } };
+                           { "step", 0, 0, 2 }, { "ess", 0, 0, pns::StimSweep } };
     for (const auto& m : modes)
     {
         Pre pre;

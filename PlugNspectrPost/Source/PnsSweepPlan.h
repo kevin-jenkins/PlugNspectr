@@ -50,6 +50,7 @@ namespace sweep
         { "4s", "4 s", 4.0 },
     };
     inline constexpr int kNumLengths = (int) (sizeof (kLengths) / sizeof (kLengths[0]));
+    inline constexpr int kDefaultLength = 1;   // 2 s
 
     // Everything Pre and Post must agree on, for one sample rate and length.
     struct Plan
@@ -110,8 +111,11 @@ namespace sweep
     // Where the n-th harmonic's impulse response lands, in samples (< 0).
     inline double harmonicDelaySamples (const Plan& p, int n) { return -p.L * std::log ((double) n) * p.sampleRate; }
 
+    // The highest frequency a harmonic is read at: kEdgeOctaves under f2,
+    // where the inverse's top fade begins.
+    inline double harmonicTopHz (const Plan& p) { return p.f2 * std::pow (2.0, -kEdgeOctaves); }
     // The result's frequencies: kGridLoHz up to kGridHiHz, or below the
     // inverse's fade at f2 if that is lower.
-    inline double gridHiHz (const Plan& p) { return std::min (kGridHiHz, p.f2 * std::pow (2.0, -kEdgeOctaves)); }
+    inline double gridHiHz (const Plan& p) { return std::min (kGridHiHz, harmonicTopHz (p)); }
 }
 } // namespace pns

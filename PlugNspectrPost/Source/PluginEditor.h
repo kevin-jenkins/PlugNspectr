@@ -358,6 +358,8 @@ public:
     bool transferFrozenForTest() const    { return m_transferView.hasFrozen(); }
     bool thdFrozenForTest() const         { return m_thdView.hasFrozen(); }
     void setToneFreqForTest (double hz)   { m_toneFreqSlider.setValue (hz, juce::sendNotificationSync); }
+    void setToneLevelForTest (double db)  { m_toneLevelSlider.setValue (db, juce::sendNotificationSync); }
+    ThdSweepView& thdViewForTest()        { return m_thdView; }
     void pushStateForTest()               { pushState(); }
     double toneFreqForTest() const        { return m_toneFreq; }
     void openDynamicsOptionsForTest()     { m_dynView.openOptionsForTest(); }

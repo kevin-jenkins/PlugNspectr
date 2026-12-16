@@ -1,21 +1,27 @@
-// The exponential sine sweep in Post's editor (kevin-jenkins/biltroy-bench-backlog#60).
-// It has no tab of its own yet (#61), but the editor sends Pre its command
-// and owns every way the stimuli stop: those must stop the sweep too.
+// The Distortion tab on the exponential sweep (kevin-jenkins/biltroy-bench-backlog#60, #61),
+// through the real editor: what Measure sends Pre, every way it stops, the
+// result drawn from a capture, and what survives save and reopen, 1.3.0's
+// frozen curve included.
 #include "doctest.h"
 #include "helpers.h"
+#include "sweep_helpers.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
 using E = PlugNspectrPostEditor;
+namespace sw = pns::sweep;
 
 namespace
 {
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
+    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
     p->prepareToPlay (pnst::kSR, pnst::kBlk);
     return p;
 }
@@ -26,56 +32,306 @@ std::unique_ptr<E> openEditor (P& p)
     return e;
 }
 void runTimer (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
-} // namespace
+juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
 
-TEST_CASE ("Sweep UI: while measuring, the editor's command plays the sweep, and the border shows it")
+// The Distortion tab showing, Measure on.
+void measureDistortion (E& e)
 {
-    auto p = prepared();
-    auto e = openEditor (*p);
-    p->setSweepLength (2);
-    p->setSweepMeasuring (true);
-    e->selectTabForTest (E::TabDynamics);           // the editor sends its command
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
-    CHECK (p->lastCommandForTest().sweepLength == 2u);
-    CHECK (e->isStimulusActiveForTest());
+    e.selectTabForTest (E::TabThd);
+    if (! e.thdViewForTest().isMeasureActive()) e.thdViewForTest().clickMeasureForTest();
 }
 
-TEST_CASE ("Sweep UI: a host load stops the sweep")
+// A project saved by 1.3.0 with a frozen stepped-THD curve: its 120 bins
+// (50 Hz..5 kHz), the first `validBins` measured, as "frozenCurve" and
+// "frozenValid"; and no sweep length (1.3.0 had none).
+juce::MemoryBlock project130 (P& p, int validBins, int curveFloats = 120)
+{
+    juce::MemoryBlock blob = stateOf (p);
+    auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
+    root.removeProperty ("sweepLength", nullptr);
+    auto ui = root.getOrCreateChildWithName ("UI", nullptr);
+    ui.setProperty ("tab", "distortion", nullptr);
+    auto dist = ui.getOrCreateChildWithName ("Distortion", nullptr);
+    std::vector<float> curve ((size_t) curveFloats);
+    for (int b = 0; b < curveFloats; ++b) curve[(size_t) b] = 0.1f + 0.01f * (float) b;
+    juce::String valid;
+    for (int b = 0; b < 120; ++b) valid << (b < validBins ? '1' : '0');
+    dist.setProperty ("frozen", true, nullptr);
+    dist.setProperty ("frozenCurve", pns::state::encodeFloats (curve), nullptr);
+    dist.setProperty ("frozenValid", valid, nullptr);
+    juce::MemoryBlock out;
+    P::copyXmlToBinary (*root.createXml(), out);
+    return out;
+}
+
+// Pre plays one whole cycle of the sweep from its start, through a
+// waveshaper (y = x + 0.1 x², band-limited as an oversampled one).
+void captureOneCycle (P& p, int lengthIndex)
+{
+    auto feed = pnst::feedFor (lengthIndex);
+    feed.device = [&feed] (int at, double) { return pnst::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0); };
+    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+}
+
+// Waits (pumping the editor's timer) for the view to show a result.
+bool waitForResult (E& e)
+{
+    for (int i = 0; i < 100 && ! e.thdViewForTest().resultForTest().valid; ++i) runTimer (50);
+    return e.thdViewForTest().resultForTest().valid;
+}
+} // namespace
+
+TEST_CASE ("Distortion UI: Measure plays the sweep at the tone level, only while the tab shows")
 {
     auto p = prepared();
-    juce::MemoryBlock blob;
-    p->getStateInformation (blob);
     auto e = openEditor (*p);
-    p->setSweepMeasuring (true);
+    e->setToneLevelForTest (-18.0);
+    measureDistortion (*e);
+    CHECK (p->isSweepMeasuring());
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    CHECK (p->lastCommandForTest().sweepLength == (uint32_t) sw::kDefaultLength);
+    CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
+    CHECK (e->isStimulusActiveForTest());
+
+    e->selectTabForTest (E::TabSpectrum);            // another tab: Pre goes quiet, Measure stays armed
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->isSweepMeasuring());
+    CHECK_FALSE (e->isStimulusActiveForTest());
+    e->selectTabForTest (E::TabThd);
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+
+    e->thdViewForTest().clickMeasureForTest();       // off
+    CHECK_FALSE (p->isSweepMeasuring());
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+}
+
+TEST_CASE ("Distortion UI: a new length reaches Pre at once, and the level follows the tone slider")
+{
+    auto p = prepared();
+    auto e = openEditor (*p);
+    measureDistortion (*e);
+    e->thdViewForTest().clickLengthForTest (2);
+    CHECK (p->getSweepLength() == 2);
+    CHECK (p->lastCommandForTest().sweepLength == 2u);
+    e->setToneLevelForTest (-24.0);
+    CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-24.0));
+    CHECK (p->getSweepLevelDb() == doctest::Approx (-24.0f));
+}
+
+TEST_CASE ("Distortion UI: a host load stops the sweep")
+{
+    auto p = prepared();
+    const auto blob = stateOf (*p);
+    auto e = openEditor (*p);
+    measureDistortion (*e);
     p->setStateInformation (blob.getData(), (int) blob.getSize());
     for (int i = 0; i < 40 && p->isSweepMeasuring(); ++i) runTimer (50);
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
 
-TEST_CASE ("Sweep UI: the transport stopping stops the sweep")
+TEST_CASE ("Distortion UI: the transport stopping stops the sweep")
 {
     auto p = prepared();
     auto e = openEditor (*p);
     p->setTestTransportPlaying (true);
     runTimer (100);
-    p->setSweepMeasuring (true);
+    measureDistortion (*e);
     p->setTestTransportPlaying (false);
     for (int i = 0; i < 40 && p->isSweepMeasuring(); ++i) runTimer (50);
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK_FALSE (e->thdViewForTest().isMeasureActive());
 }
 
-TEST_CASE ("Sweep UI: closing the editor stops the sweep, and reopening doesn't start it")
+TEST_CASE ("Distortion UI: closing the editor stops the sweep, and reopening doesn't start it")
 {
     auto p = prepared();
     {
         auto e = openEditor (*p);
-        p->setSweepMeasuring (true);
+        measureDistortion (*e);
     }
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
     auto e = openEditor (*p);
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
     CHECK_FALSE (e->isStimulusActiveForTest());
+}
+
+TEST_CASE ("Distortion UI: a capture is analysed off the message thread and drawn")
+{
+    auto p = prepared();
+    auto e = openEditor (*p);
+    CHECK (p->sweepInBackground());                   // the view started the worker
+    e->thdViewForTest().clickLengthForTest (0);
+    measureDistortion (*e);
+    runTimer (100);
+    CHECK (e->thdViewForTest().statusForTest() == "Waiting for Pre to play the sweep");
+
+    captureOneCycle (*p, 0);
+    REQUIRE (waitForResult (*e));
+    const auto& d = e->thdViewForTest().resultForTest();
+    int read = 0;
+    for (int i = 0; i < d.size(); ++i)
+        if (d.thdOk[(size_t) i])
+        {
+            ++read;
+            CHECK (d.pct (2, i) == doctest::Approx (100.0 * 0.1 * 0.5 / 2.0).epsilon (0.03));   // a2 A / 2
+        }
+    CHECK (read > 100);
+    CHECK (e->summaryForTest().text.contains ("across the sweep"));
+    // Where the top harmonics are past the sweep, the readout says what THD covers.
+    auto at = [&d] (double hz) { int k = 0; while (k + 1 < d.size() && d.freqHz[(size_t) k] < hz) ++k; return k; };
+    CHECK (e->thdViewForTest().thdNameForTest (at (1000.0))  == "THD");
+    CHECK (e->thdViewForTest().thdNameForTest (at (6000.0))  == "THD (H2-H3)");
+    CHECK (e->thdViewForTest().thdNameForTest (at (10000.0)) == "THD (H2)");
+
+    // A capture that can't be read leaves the last curve up: Pre silent, or
+    // Post silent (the device muting); and an editor opened after it still
+    // finds that curve.
+    for (bool preSilent : { true, false })
+    {
+        CAPTURE (preSilent);
+        const auto before = p->sweepDistortionGeneration();
+        auto silent = pnst::feedFor (0);
+        if (preSilent) silent.amp = 0.0;
+        else           silent.plugin = [] (double) { return 0.0; };
+        silent.run (*p, silent.plan.cycleSamples + pnst::kBlk);
+        for (int i = 0; i < 100 && p->sweepDistortionGeneration() == before; ++i) runTimer (50);
+        REQUIRE (p->sweepDistortionGeneration() != before);
+        runTimer (100);
+        CHECK (e->thdViewForTest().resultForTest().valid);
+    }
+    e->setThdCursorForTest (400);                     // the readout draws
+    e->thdViewForTest().clickMeasureForTest();
+    CHECK (e->thdViewForTest().statusForTest().isEmpty());
+    e.reset();
+    auto reopened = openEditor (*p);                  // a later editor still finds the curve
+    runTimer (100);
+    CHECK (reopened->thdViewForTest().resultForTest().valid);
+}
+
+TEST_CASE ("Distortion UI: the frozen curve and the sweep length survive save and reopen")
+{
+    auto a = prepared();
+    juce::MemoryBlock blob;
+    std::vector<float> hz, thd;
+    {
+        auto e = openEditor (*a);
+        e->thdViewForTest().clickLengthForTest (0);
+        measureDistortion (*e);
+        captureOneCycle (*a, 0);
+        REQUIRE (waitForResult (*e));
+        e->freezeThdForTest();
+        REQUIRE (e->thdFrozenForTest());
+        hz  = e->thdViewForTest().frozenHzForTest();
+        thd = e->thdViewForTest().frozenThdForTest();
+    }
+    blob = stateOf (*a);
+
+    auto b = prepared();
+    b->setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (b->getSweepLength() == 0);
+    auto e2 = openEditor (*b);
+    CHECK (e2->thdFrozenForTest());
+    CHECK (e2->thdViewForTest().frozenHzForTest()  == hz);
+    CHECK (e2->thdViewForTest().frozenThdForTest() == thd);
+    CHECK (e2->thdViewForTest().frozenLabelForTest() == "Frozen");   // its own, not 1.3.0's
+}
+
+TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve frozen at a higher rate stops at it")
+{
+    // Frozen at 96 kHz (points to 20 kHz), reopened at 48 kHz (the axis
+    // stops at 12 kHz): the points above it are left off, not stacked on
+    // the edge as a spike.
+    auto src = prepared();
+    juce::MemoryBlock blob = stateOf (*src);
+    auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
+    auto dist = root.getOrCreateChildWithName ("UI", nullptr).getOrCreateChildWithName ("Distortion", nullptr);
+    std::vector<float> hz, thd;
+    for (int i = 0; i < 100; ++i) { hz.push_back ((float) (20.0 * std::pow (1000.0, i / 99.0))); thd.push_back (0.5f); }
+    dist.setProperty ("frozen", true, nullptr);
+    dist.setProperty ("frozenHz",  pns::state::encodeFloats (hz),  nullptr);
+    dist.setProperty ("frozenThd", pns::state::encodeFloats (thd), nullptr);
+    juce::MemoryBlock project;
+    P::copyXmlToBinary (*root.createXml(), project);
+
+    auto p = prepared();
+    p->setStateInformation (project.getData(), (int) project.getSize());
+    auto e = openEditor (*p);
+    REQUIRE (e->thdFrozenForTest());
+    CHECK (e->thdViewForTest().axisTopHzForTest() == doctest::Approx (12000.0));
+    const auto path = e->thdViewForTest().frozenPathForTest();
+    std::vector<float> xs;
+    for (juce::Path::Iterator it (path); it.next(); ) xs.push_back (it.x1);
+    REQUIRE (xs.size() > 10u);
+    const float right = *std::max_element (xs.begin(), xs.end());
+    CHECK (std::count_if (xs.begin(), xs.end(), [right] (float x) { return x > right - 0.5f; }) == 1);
+    CHECK (e->thdViewForTest().frozenLabelForTest() == "Frozen");
+
+    // At 192 kHz the axis stops where the grid does, 20 kHz, not at 48 kHz.
+    auto hi = std::make_unique<P>();
+    hi->setRateAndBufferSizeDetails (192000.0, pnst::kBlk);
+    hi->prepareToPlay (192000.0, pnst::kBlk);
+    auto eh = openEditor (*hi);
+    CHECK (eh->thdViewForTest().axisTopHzForTest() == doctest::Approx (sw::kGridHiHz));
+}
+
+TEST_CASE ("Distortion UI: a 1.3.0 project's frozen stepped-THD curve converts")
+{
+    auto src = prepared();
+    const auto blob = project130 (*src, 60);
+    auto p = prepared();
+    p->setSweepLength (0);                            // the instance's own: a load sets the default
+    p->setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (p->getSweepLength() == sw::kDefaultLength);
+    auto e = openEditor (*p);
+    CHECK (e->activeTabForTest() == E::TabThd);
+    REQUIRE (e->thdFrozenForTest());
+    const auto hz  = e->thdViewForTest().frozenHzForTest();   // copies: the editor closes below
+    const auto thd = e->thdViewForTest().frozenThdForTest();
+    REQUIRE (hz.size() == 60u);                       // the measured bins only
+    CHECK (hz.front() == doctest::Approx (50.0f));
+    CHECK (hz[59] == doctest::Approx (50.0 * std::pow (100.0, 59.0 / 119.0)).epsilon (1e-5));
+    CHECK (thd[10] == doctest::Approx (0.2f));
+    // It measured something else (H2..H8 from a stepped tone), and says so.
+    CHECK (e->thdViewForTest().frozenLabelForTest().contains ("1.3.0"));
+    CHECK_FALSE (e->isStimulusActiveForTest());       // a load never starts a test signal
+    measureDistortion (*e);                           // and the tab works
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+
+    // Saved again, it is in the new form and reads back the same.
+    { auto closing = std::move (e); }
+    const auto again = stateOf (*p);
+    auto p2 = prepared();
+    p2->setStateInformation (again.getData(), (int) again.getSize());
+    auto e2 = openEditor (*p2);
+    CHECK (e2->thdViewForTest().frozenHzForTest() == hz);
+    CHECK (e2->thdViewForTest().frozenLabelForTest().contains ("1.3.0"));   // still labelled
+    // A new freeze replaces it with this version's own curve.
+    e2->thdViewForTest().clickLengthForTest (0);
+    measureDistortion (*e2);
+    captureOneCycle (*p2, 0);
+    REQUIRE (waitForResult (*e2));
+    e2->freezeThdForTest();
+    CHECK (e2->thdViewForTest().frozenLabelForTest() == "Frozen");
+    const auto xml = P::getXmlFromBinary (again.getData(), (int) again.getSize());
+    CHECK_FALSE (xml->toString().contains ("frozenCurve"));
+}
+
+TEST_CASE ("Distortion UI: a damaged 1.3.0 frozen curve is dropped, and the tab still works")
+{
+    for (int floats : { 119, 0 })
+    {
+        CAPTURE (floats);
+        auto src = prepared();
+        const auto blob = project130 (*src, 60, floats);
+        auto p = prepared();
+        p->setStateInformation (blob.getData(), (int) blob.getSize());
+        auto e = openEditor (*p);
+        CHECK_FALSE (e->thdFrozenForTest());
+        CHECK (e->thdViewForTest().frozenHzForTest().empty());
+        measureDistortion (*e);
+        CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    }
 }

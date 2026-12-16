@@ -66,10 +66,6 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     resetStereoMeasurement();
     resetDynamics();
     resetEnvelope();
-    {   // full wipe on (re)prepare — no ghost carried across a sample-rate change
-        juce::ScopedLock sl (m_thdLock);
-        m_thdPct.fill (0.0f); m_thdValid.fill (0); m_thdFresh.fill (0); m_thdPos = 0;
-    }
     resetStereo();
     m_harm.prepare (sampleRate);
     m_stPrePos = m_stPostPos = 0;
@@ -775,111 +771,6 @@ void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const floa
 }
 
 //==============================================================================
-// THD vs frequency: frame the Post signal, FFT, pick the fundamental + harmonic
-// peaks, and bin %THD by the (swept) fundamental's log-frequency.
-void PlugNspectrPostProcessor::pushThdSweepSamples (const float* post, int n, double fundamentalHz)
-{
-    if (post == nullptr) return;
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    if (sr <= 0.0) return;
-
-    // The sweep holds each frequency for ~0.15 s but the FFT frame is shorter, so
-    // unless we realign, a frame can straddle a step boundary and mix two tones —
-    // smearing the harmonic search and reading garbage (near-zero at high freq,
-    // which slams the curve into the grid floor). Drop the partial frame whenever
-    // the swept fundamental changes, so every frame holds a single pure tone.
-    if (fundamentalHz != m_thdLastFundHz)
-    {
-        m_thdPos = 0;
-        m_thdLastFundHz = fundamentalHz;
-    }
-
-    for (int i = 0; i < n; ++i)
-    {
-        m_thdAccum[m_thdPos++] = post[i];
-        if (m_thdPos < kThdFftSize) continue;
-        m_thdPos = 0;
-
-        const double f0 = m_thdLastFundHz;
-        if (f0 < (double) kThdLoHz * 0.9 || f0 > (double) kThdHiHz * 1.1) continue;
-
-        std::copy (m_thdAccum.begin(), m_thdAccum.end(), m_thdWork.begin());
-        std::fill (m_thdWork.begin() + kThdFftSize, m_thdWork.end(), 0.0f);
-        m_thdWindow.multiplyWithWindowingTable (m_thdWork.data(), kThdFftSize);
-        m_thdFft.performRealOnlyForwardTransform (m_thdWork.data(), true);
-
-        const double binW = sr / kThdFftSize;
-        // Search radius must stay below half the harmonic spacing (f0 in bins),
-        // or at low frequencies H2's window would grab the fundamental.
-        const int rad = juce::jlimit (0, 6, (int) (f0 / binW / 2.0) - 1);   // 0: never reach into the fundamental's lobe
-        auto peak = [&] (double freq) -> double
-        {
-            const int b  = (int) std::lround (freq / binW);
-            const int lo = juce::jmax (1, b - rad);
-            const int hi = juce::jmin (kThdFftBins - 1, b + rad);
-            double pk = 0.0;
-            for (int k = lo; k <= hi; ++k)
-            {
-                const double re = m_thdWork[k * 2], im = m_thdWork[k * 2 + 1];
-                pk = juce::jmax (pk, std::sqrt (re * re + im * im));
-            }
-            return pk;
-        };
-
-        const double h1 = peak (f0);
-        if (h1 < 1.0e-6) continue;
-        double sumSq = 0.0;
-        for (int h = 2; h <= 8; ++h)
-        {
-            const double fh = f0 * h;
-            if (fh > sr * 0.5) break;
-            const double hh = peak (fh);
-            sumSq += hh * hh;
-        }
-        const double thd = 100.0 * std::sqrt (sumSq) / h1;
-
-        const double t = std::log (f0 / kThdLoHz) / std::log ((double) kThdHiHz / kThdLoHz);
-        const int tb = juce::jlimit (0, kThdBins - 1, (int) std::lround (t * (kThdBins - 1)));
-
-        juce::ScopedLock sl (m_thdLock);
-        if (m_thdFresh[tb]) m_thdPct[tb] = (float) (m_thdPct[tb] * 0.8 + thd * 0.2);  // smooth within cycle
-        else                m_thdPct[tb] = (float) thd;   // first hit this cycle: overwrite the ghost raw
-        m_thdFresh[tb] = 1;
-        m_thdValid[tb] = 1;
-    }
-}
-
-void PlugNspectrPostProcessor::getThdSweep (ThdResult& out) const
-{
-    juce::ScopedLock sl (m_thdLock);
-    out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    for (int b = 0; b < kThdBins; ++b)
-    {
-        out.thdPct[b] = m_thdPct[b];
-        out.valid[b]  = (m_thdValid[b] != 0);
-        out.fresh[b]  = (m_thdFresh[b] != 0);
-    }
-}
-
-void PlugNspectrPostProcessor::startThdSweepCycle()
-{
-    // Begin a new sweep cycle: clear only the "fresh" flags so the bright curve
-    // rebuilds from scratch, while m_thdPct/m_thdValid stay as the dimmed ghost
-    // (the previous sweep) that the new sweep overwrites bin-by-bin, low→high.
-    // m_thdPos is owned solely by the audio thread (pushThdSweepSamples) — its
-    // realign-on-fundamental-change zeroes it, and the sweep restarts at 50 Hz on
-    // re-arm, so the first injected block resets it there. Don't race it from here.
-    juce::ScopedLock sl (m_thdLock);
-    m_thdFresh.fill (0);
-}
-
-void PlugNspectrPostProcessor::injectThdSweepBlock (const float* post, int n, double fundamentalHz)
-{
-    pushThdSweepSamples (post, n, fundamentalHz);
-}
-
-
-//==============================================================================
 void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                              juce::MidiBuffer& /*midiMessages*/)
 {
@@ -1182,8 +1073,6 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
                              (pos + period - (uint32_t) in.alignLag % period) % period);
     }
-    else if (dynMode == pns::StimThdSweep)
-        pushThdSweepSamples (m_anaPost.data(), measN, (double) m_preIn.dynEnvPos);
 }
 
 // The sweep, every block: aligned Pre and Post, with where they fall in
@@ -1351,7 +1240,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.numSamples    = len;
         m_preIn.sampleRate    = getSampleRate();
         m_preIn.dynModeActive = stim.mode;
-        m_preIn.dynEnvPos     = stim.mode == pns::StimThdSweep ? stim.position : stim.position + (uint32_t) block;
+        m_preIn.dynEnvPos     = stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
@@ -1696,6 +1585,7 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("channelMode", getChannelMode(),  nullptr);
     root.setProperty ("eqFftSize",   getEqFftSize(),    nullptr);
     root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
+    root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
     root.appendChild (getUiState(), nullptr);
     if (auto xml = root.createXml())
         copyXmlToBinary (*xml, dest);
@@ -1719,6 +1609,13 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
             if (root["thdnBand"].toString() == pns::analysis::kThdnBands[b].key) band = b;
         setThdnBand (band);
+    }
+    {
+        // The same for the sweep's length (saved from #61 on).
+        int length = pns::sweep::kDefaultLength;
+        for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+            if (root["sweepLength"].toString() == pns::sweep::kLengths[i].key) length = i;
+        setSweepLength (length);
     }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();

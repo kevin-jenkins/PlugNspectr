@@ -102,7 +102,6 @@ private:
     double commandLevelDb() const;
     uint32_t publishedSweepLength() const;
     void   playSweep     (juce::AudioBuffer<float>& buffer);
-    void   playThdSweep  (juce::AudioBuffer<float>& buffer);
     void   playLevelStep (juce::AudioBuffer<float>& buffer);
     void   playLevelRamp (juce::AudioBuffer<float>& buffer);
     void   playNoise     (juce::AudioBuffer<float>& buffer);

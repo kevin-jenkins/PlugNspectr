@@ -102,7 +102,6 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_linear.cpp"
     "${TESTS_DIR}/test_dynamics.cpp"
     "${TESTS_DIR}/test_envelope.cpp"
-    "${TESTS_DIR}/test_thd.cpp"
     "${TESTS_DIR}/test_channel_rms.cpp"
     "${TESTS_DIR}/test_shared_abi.cpp"
     "${TESTS_DIR}/test_seqlock.cpp"
@@ -119,6 +118,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_null.cpp"
     "${TESTS_DIR}/test_sweep.cpp"
+    "${TESTS_DIR}/test_sweep_distortion.cpp"
 )
 target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_main.cpp"
