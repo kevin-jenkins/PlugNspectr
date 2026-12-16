@@ -100,20 +100,18 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     const bool measureActive = (m_cmd.measureActive  != 0);
     const bool dynRamp       = (m_cmd.dynMeasureMode == pns::StimLevelRamp);
     const bool dynStep       = (m_cmd.dynMeasureMode == pns::StimLevelStep);
-    const bool thdSweep      = (m_cmd.dynMeasureMode == pns::StimThdSweep);
     const bool sweep         = (m_cmd.dynMeasureMode == pns::StimSweep);
 
-    // Park the shared sweep/ramp counter at the start whenever no dynamic stimulus
-    // is generating, so each (re)arm begins from the beginning (Distortion 50 Hz,
-    // Compression -60 dB, Attack/Release cycle start) instead of resuming mid-sweep.
-    if (! ((thdSweep || dynStep || dynRamp) && ! toneActive))
+    // Park the shared ramp counter at the start whenever no dynamic stimulus
+    // is generating, so each (re)arm begins from the beginning (Compression
+    // -60 dB, Attack/Release cycle start) instead of resuming mid-cycle.
+    if (! ((dynStep || dynRamp) && ! toneActive))
         m_dynRampPhase = 0.0;
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
 
     if (toneActive)         playTone (buffer);
     else if (sweep)         playSweep (buffer);
-    else if (thdSweep)      playThdSweep (buffer);
     else if (dynStep)       playLevelStep (buffer);
     else if (dynRamp)       playLevelRamp (buffer);
     else if (measureActive) playNoise (buffer);
@@ -158,37 +156,6 @@ void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
     {
         ch0[i] = (float) (amp * pns::sweep::sample (plan, m_sweepPos));
         if (++m_sweepPos == plan.cycleSamples) m_sweepPos = 0;
-    }
-    routeStimulus (buffer);
-}
-
-void PlugNspectrPreProcessor::playThdSweep (juce::AudioBuffer<float>& buffer)
-{
-    // STEPPED log sweep 50 Hz → 5 kHz: hold each of 100 frequencies for
-    // ~0.15 s (long enough for a clean measurement FFT frame), so Post gets
-    // an accurate THD per frequency. The held fundamental is published (Hz).
-    const double sr      = getSampleRate();
-    const double loHz = 50.0, hiHz = 5000.0;
-    constexpr int kSteps = 100;
-    const double holdLen = 0.15 * sr;
-    const double sweepLen = holdLen * kSteps;
-    const float  amp  = (float) std::pow (10.0, commandLevelDb() / 20.0);
-    const int    numSmp = buffer.getNumSamples();
-
-    const int    step0 = (int) (m_dynRampPhase / holdLen) % kSteps;
-    const double fHz   = loHz * std::pow (hiHz / loHz, (double) step0 / (kSteps - 1));
-    m_dynEnvBlockStart = (uint32_t) fHz;                       // held fundamental Hz
-    const double phaseInc = (2.0 * juce::MathConstants<double>::pi * fHz) / sr;
-
-    float* ch0 = buffer.getWritePointer (0);
-    for (int i = 0; i < numSmp; ++i)
-    {
-        m_tonePhase += phaseInc;
-        if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
-        ch0[i] = amp * (float) std::sin (m_tonePhase);
-
-        m_dynRampPhase += 1.0;
-        if (m_dynRampPhase >= sweepLen) m_dynRampPhase = 0.0;
     }
     routeStimulus (buffer);
 }

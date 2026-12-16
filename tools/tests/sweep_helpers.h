@@ -1,9 +1,13 @@
 // Test helpers for the exponential sine sweep (PnsSweepPlan.h).
 #pragma once
 
+#include "helpers.h"
 #include "PnsSweepPlan.h"
+#include "PluginProcessor.h"
 
 #include <cmath>
+#include <functional>
+#include <memory>
 
 namespace pnst
 {
@@ -27,5 +31,57 @@ inline double bandLimitedShaper (const pns::sweep::Plan& p, int i, double A, dou
     const double x = A * w * std::sin (ph);
     return x + a2 * A * A * w * w * 0.5 * (1.0 - mute (2) * std::cos (2.0 * ph))
              + a3 * A * A * A * w * w * w * 0.25 * (3.0 * std::sin (ph) - mute (3) * std::sin (3.0 * ph));
+}
+
+// Post's processor measuring the sweep at `lengthIndex`, and Pre feeding it.
+inline std::unique_ptr<PlugNspectrPostProcessor> sweepPost (int lengthIndex, double sr = pnst::kSR)
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    proc->setRateAndBufferSizeDetails (sr, pnst::kBlk);
+    proc->prepareToPlay (sr, pnst::kBlk);
+    proc->setSweepLength (lengthIndex);
+    proc->setSweepMeasuring (true);
+    return proc;
+}
+
+// Pre plays `samples` of the sweep from cycle position `pos` (moved on) at
+// `amp`; Post gets it through `plugin`, with Pre's report `stim`.
+struct SweepFeed
+{
+    pns::sweep::Plan plan;
+    double amp = 0.5;
+    int pos = 0;
+    PlugNspectrPostProcessor::PreStimulus stim { pns::StimSweep, 0, 0 };
+    std::function<double (double)> plugin = [] (double x) { return x; };
+    // Or a device that needs the sample's place in the cycle (the
+    // band-limited shaper): used instead of `plugin` when set.
+    std::function<double (int index, double x)> device;
+
+    void run (PlugNspectrPostProcessor& proc, int samples, int block = pnst::kBlk)
+    {
+        for (int done = 0; done < samples; done += block)
+        {
+            const int n = std::min (block, samples - done);
+            juce::AudioBuffer<float> pre (1, n), post (1, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = amp * pns::sweep::sample (plan, (pos + i) % plan.cycleSamples);
+                pre.setSample (0, i, (float) x);
+                const int at = (pos + i) % plan.cycleSamples;
+                post.setSample (0, i, (float) (device ? device (at, x) : plugin (x)));
+            }
+            stim.position = (uint32_t) pos;
+            proc.injectProgramBlock (pre, post, stim);
+            pos = (pos + n) % plan.cycleSamples;
+        }
+    }
+};
+
+inline SweepFeed feedFor (int lengthIndex)
+{
+    SweepFeed f;
+    f.plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[lengthIndex].seconds);
+    f.stim.sweepLength = (uint32_t) lengthIndex;
+    return f;
 }
 } // namespace pnst

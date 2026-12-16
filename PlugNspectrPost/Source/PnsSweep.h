@@ -390,7 +390,7 @@ private:
     }
 
     double            m_sampleRate = 0.0;
-    std::atomic<int>  m_length { 1 };          // index into sweep::kLengths (default 2 s)
+    std::atomic<int>  m_length { sweep::kDefaultLength };   // index into sweep::kLengths
     sweep::Plan       m_plan;                  // m_lock
     std::atomic<int>  m_cycle { 0 };           // m_plan.cycleSamples, for the audio thread
     std::atomic<bool> m_restart { false };

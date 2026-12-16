@@ -88,7 +88,7 @@ enum StimMode : uint32_t
     StimOff       = 0,
     StimLevelRamp = 1,   // 1 kHz, -60 -> 0 dBFS over 6 s (Transfer)
     StimLevelStep = 2,   // 1 kHz, -10 / -40 dBFS steps (Envelope)
-    StimThdSweep  = 3,   // stepped sine, 50 Hz -> 5 kHz (Distortion)
+    StimThdSweep  = 3,   // reserved: 1.3.0's stepped sine (Distortion); Pre plays nothing for it
     StimSweep     = 4    // exponential sine sweep (PnsSweepPlan.h), back to back
 };
 

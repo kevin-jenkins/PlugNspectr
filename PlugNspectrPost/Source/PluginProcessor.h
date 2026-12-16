@@ -24,11 +24,6 @@ public:
     static constexpr int kFftSize     = 1 << kFftOrder;   // 2048
     static constexpr int kNumSpecBins = kFftSize / 2 + 1; // 1025
 
-    // THD-sweep FFT (the Distortion tab), short so each held sweep step fits.
-    static constexpr int kThdFftOrder = 12;
-    static constexpr int kThdFftSize  = 1 << kThdFftOrder;  // 4096
-    static constexpr int kThdFftBins  = kThdFftSize / 2 + 1; // 2049
-
     // EQ Curve FFT (transfer function H = Post/Pre): selectable, 16k by default
     // (2.9 Hz bins at 48 kHz). Frames overlap by half. Sizes from 4096 are
     // accepted (the tests use them); the editor offers kEqFftSizes.
@@ -45,11 +40,6 @@ public:
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
     static constexpr int   kEnvBins  = 250;
-
-    // THD-vs-frequency sweep: %THD measured per log-frequency bin (50 Hz..5 kHz).
-    static constexpr int   kThdBins = 120;
-    static constexpr float kThdLoHz = 50.0f;
-    static constexpr float kThdHiHz = 5000.0f;
 
     //==========================================================================
     // Thread-safe snapshot of the most recent pre + post audio block.
@@ -357,20 +347,6 @@ public:
     void injectEnvelopeBlock (const float* pre, const float* post, int n, uint32_t envPosAtStart);
 
     //==========================================================================
-    // THD vs frequency — total harmonic distortion of the Post signal measured
-    // per log-frequency bin as Pre sweeps a tone across the spectrum.
-    struct ThdResult
-    {
-        std::array<float, kThdBins> thdPct {};   // %THD per frequency bin
-        std::array<bool,  kThdBins> valid  {};   // has any value (ever measured)
-        std::array<bool,  kThdBins> fresh  {};   // measured in the current sweep cycle
-        double sampleRate = 0.0;
-    };
-    void getThdSweep (ThdResult& out) const;
-    void startThdSweepCycle ();
-    void injectThdSweepBlock (const float* post, int n, double fundamentalHz);
-
-    //==========================================================================
     // Harmonics: the test tone's spectrum, harmonics and THD+N
     // (pns::HarmonicsEngine, PnsHarmonics.h). The processor feeds it the
     // analysis channel while the tone is on, and passes the sample rate.
@@ -467,8 +443,8 @@ public:
     // from PlugNspectrPre, `post` as this plugin's input. Any length.
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
     // The same with a stimulus Pre reports playing: its mode, its cycle
-    // position at pre's first sample (counted on through the call; for
-    // StimThdSweep the fundamental, as is), and the sweep's length.
+    // position at pre's first sample (counted on through the call), and the
+    // sweep's length.
     struct PreStimulus { uint32_t mode = pns::StimOff, position = 0, sweepLength = 0; };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
@@ -664,10 +640,6 @@ private:
 
     //==========================================================================
     // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
-    // THD sweep FFT (fixed 4096).
-    juce::dsp::FFT                       m_thdFft    { kThdFftOrder };
-    juce::dsp::WindowingFunction<float>  m_thdWindow { (size_t) kThdFftSize,
-                                         juce::dsp::WindowingFunction<float>::hann };
 
     // EQ Curve FFT, sized by setEqFftSize; everything below sized to match.
     // Resizing holds m_eqResizeLock; the audio thread only try-locks it and
@@ -798,19 +770,6 @@ private:
     mutable juce::CriticalSection        m_envLock;
 
     void pushEnvelopeSamples (const float* pre, const float* post, int n, uint32_t envPosAtStart);
-
-    //==========================================================================
-    // THD-vs-frequency engine — frame the Post signal, FFT, pick harmonic peaks.
-    std::array<float, kThdFftSize>      m_thdAccum {};
-    int                                  m_thdPos = 0;
-    std::array<float, 2 * kThdFftSize>  m_thdWork {};
-    double                               m_thdLastFundHz = 0.0;
-    std::array<float,   kThdBins>        m_thdPct {};
-    std::array<uint8_t, kThdBins>        m_thdValid {};   // has any value (ever measured)
-    std::array<uint8_t, kThdBins>        m_thdFresh {};   // measured in the current cycle
-    mutable juce::CriticalSection        m_thdLock;
-
-    void pushThdSweepSamples (const float* post, int n, double fundamentalHz);
 
     //==========================================================================
     pns::HarmonicsEngine                 m_harm;

@@ -282,3 +282,68 @@ TEST_CASE ("Sweep analyser: Post's processor analyses its captures once the edit
     proc.getSweepDistortion (d);
     CHECK_FALSE (d.valid);
 }
+
+TEST_CASE ("Sweep distortion: agrees with 1.3.0's stepped THD sweep, and with the closed form")
+{
+    // The stepped sweep's readings, recorded from its engine before it was
+    // removed (#61), for the waveshaper then a 2 kHz low-pass at half gain,
+    // at 48 kHz: what mixers read on 1.3.0's Distortion tab.
+    struct Ref { double hz, steppedPct; };
+    const Ref refs[] = { { 100.0, 2.85889 }, { 1000.0, 1.80957 }, { 5000.0, 0.490265 } };
+    const double sr = 48000.0;
+    const Shaper s;
+    auto lpRef = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+    for (int len = 0; len < sw::kNumLengths; ++len)
+    {
+        CAPTURE (len);
+        const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
+        auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+        const auto d = sweepDistortion (p, s, [&] (double x) { return 0.5 * lp.process (x); });
+        for (const auto& ref : refs)
+        {
+            CAPTURE (ref.hz);
+            int j = 0;
+            for (int i = 0; i < d.size(); ++i)
+                if (std::abs (std::log (d.freqHz[(size_t) i] / ref.hz)) < std::abs (std::log (d.freqHz[(size_t) j] / ref.hz))) j = i;
+            REQUIRE (d.thdOk[(size_t) j] != 0);
+            const double f = d.freqHz[(size_t) j];
+            const double g1 = std::abs (lpRef.response (f, sr));
+            const double want = std::hypot (100.0 * s.a2 * s.A / 2.0 * std::abs (lpRef.response (2.0 * f, sr)),
+                                            100.0 * s.a3 * s.A * s.A / 4.0 * std::abs (lpRef.response (3.0 * f, sr)))
+                              / (s.h1() * g1);
+            CHECK (std::abs (db (d.thdPct[(size_t) j]) - db (want)) < 0.05);
+            // Within 1 dB of the stepped sweep at 1 kHz and 5 kHz. At 100 Hz
+            // the stepped sweep read 1.2 dB high (its 4096-point frame is
+            // short there; its own test allowed 50% at 100 Hz): the sweep
+            // reads the closed form there, checked above.
+            if (ref.hz >= 1000.0)
+                CHECK (std::abs (db (d.thdPct[(size_t) j]) - db (ref.steppedPct)) < 1.0);
+            else
+                CHECK (db (ref.steppedPct) - db (d.thdPct[(size_t) j]) == doctest::Approx (1.18).epsilon (0.05));
+        }
+    }
+}
+
+TEST_CASE ("Sweep distortion: at the default length a result is in well before the stepped sweep finished")
+{
+    // 1.3.0's stepped sweep held 100 frequencies for 0.15 s each: 15 s to
+    // cover its range once. The sweep at the default length takes one cycle
+    // from Measure (Pre starts it at its beginning), then one analysis.
+    constexpr double kSteppedSeconds = 100 * 0.15;
+    for (double sr : { 48000.0, 96000.0, 192000.0 })
+    {
+        CAPTURE (sr);
+        const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
+        pns::SweepEngine e;
+        e.prepare (sr);
+        pushCycle (e, Shaper {});
+        pns::SweepAnalyser a (e);
+        const auto t0 = std::chrono::steady_clock::now();
+        REQUIRE (a.analysePending());
+        const double analyse = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        const double total = (double) p.cycleSamples / sr + analyse;
+        MESSAGE ("sweep at " << sr << " Hz: cycle " << (double) p.cycleSamples / sr << " s + analysis " << analyse
+                 << " s = " << total << " s; stepped: " << kSteppedSeconds << " s");
+        CHECK (total < kSteppedSeconds / 2.0);
+    }
+}

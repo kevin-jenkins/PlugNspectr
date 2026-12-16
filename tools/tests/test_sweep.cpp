@@ -22,6 +22,9 @@ const double kPi = 3.14159265358979323846;
 
 using pnst::Biquad;
 using pnst::bandLimitedShaper;
+using pnst::sweepPost;
+using pnst::feedFor;
+using pnst::SweepFeed;
 
 // One cycle of the sweep at `amp` (Pre), and what `system` makes of it (Post).
 struct Cycle { std::vector<float> pre, post; };
@@ -447,53 +450,6 @@ TEST_CASE ("Sweep: a length change drops the capture under way and plans the new
 namespace
 {
 using P = PlugNspectrPostProcessor;
-
-std::unique_ptr<P> sweepPost (int lengthIndex, double sr = pnst::kSR)
-{
-    auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (sr, pnst::kBlk);
-    proc->prepareToPlay (sr, pnst::kBlk);
-    proc->setSweepLength (lengthIndex);
-    proc->setSweepMeasuring (true);
-    return proc;
-}
-
-// Pre plays `samples` of the sweep from cycle position `pos` (moved on) at
-// `amp`; Post gets it through `plugin`, with Pre's report `stim`.
-struct SweepFeed
-{
-    sw::Plan plan;
-    double amp = 0.5;
-    int pos = 0;
-    P::PreStimulus stim { pns::StimSweep, 0, 0 };
-    std::function<double (double)> plugin = [] (double x) { return x; };
-
-    void run (P& proc, int samples, int block = pnst::kBlk)
-    {
-        for (int done = 0; done < samples; done += block)
-        {
-            const int n = std::min (block, samples - done);
-            juce::AudioBuffer<float> pre (1, n), post (1, n);
-            for (int i = 0; i < n; ++i)
-            {
-                const double x = amp * sw::sample (plan, (pos + i) % plan.cycleSamples);
-                pre.setSample (0, i, (float) x);
-                post.setSample (0, i, (float) plugin (x));
-            }
-            stim.position = (uint32_t) pos;
-            proc.injectProgramBlock (pre, post, stim);
-            pos = (pos + n) % plan.cycleSamples;
-        }
-    }
-};
-
-SweepFeed feedFor (int lengthIndex)
-{
-    SweepFeed f;
-    f.plan = sw::planFor (pnst::kSR, sw::kLengths[lengthIndex].seconds);
-    f.stim.sweepLength = (uint32_t) lengthIndex;
-    return f;
-}
 
 // White noise through `eq` into the EQ engine (64k frames: fine at 20 Hz).
 P::MeasResult noiseMeasured (std::function<float (float)> eq)
