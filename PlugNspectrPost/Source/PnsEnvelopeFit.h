@@ -17,8 +17,12 @@
     it): three stretches' means, and where they head if they are still
     closing in at a steady rate (an exponential's end). A part still moving
     faster than that, or one whose reading the curve doesn't reach in it,
-    is too short. A curve that moves less than kMinReactionDb, or a change
-    that does, has no reaction to time.
+    is too short: about once its 90% time passes 0.75 of the part (where
+    noise can tip it either way). A curve that
+    moves less than kMinReactionDb has no reaction to time, unless it holds
+    at least that much gain reduction all through (held: a release or hold
+    longer than the cycle, or a plain gain); a change that moves less is no
+    change.
 
     Message thread; pure.
   ==============================================================================
@@ -44,6 +48,8 @@ struct EnvelopeStep
 struct EnvelopeFit
 {
     bool reacted = false;                  // the gain reduction moved at all
+    bool held    = false;                  // it didn't, but sat at heldDb all through
+    double heldDb = 0.0;
     int  steps = 0;                        // one per level change, in the cycle's order
     std::array<EnvelopeStep, 3> step {};
     std::array<int, 3> part {};            // the shape's part each step starts
@@ -95,12 +101,27 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
     // A reaction: the bins whose windows lie wholly in one part (not across
     // a step, where any phase shift reads as a level change) span at least
     // kMinReactionDb.
-    double lo = 1.0e9, hi = -1.0e9;
+    double lo = 1.0e9, hi = -1.0e9, sum = 0.0;
+    int    nClean = 0;
     for (int i = 0; i < n; ++i)
         for (int k = (int) std::ceil ((startMs[i] + winMs) / binMs); k < endBefore (startMs[i + 1]); ++k)
-            if (validK (k)) { lo = std::fmin (lo, grK (k)); hi = std::fmax (hi, grK (k)); }
+            if (validK (k)) { lo = std::fmin (lo, grK (k)); hi = std::fmax (hi, grK (k)); sum += grK (k); ++nClean; }
     fit.reacted = hi - lo >= kMinReactionDb;
-    if (! fit.reacted) return fit;
+    if (! fit.reacted)
+    {
+        fit.heldDb = nClean > 0 ? sum / nClean : 0.0;
+        fit.held   = std::abs (fit.heldDb) >= kMinReactionDb;
+        if (fit.held)   // each change: longer than its part
+            for (int i = 0; i < n; ++i)
+            {
+                EnvelopeStep st;
+                st.up = levelOf[i] > levelOf[(i + n - 1) % n];
+                st.reading = EnvelopeStep::TooShort;
+                fit.part[(size_t) fit.steps] = partOf[i];
+                fit.step[(size_t) fit.steps++] = st;
+            }
+        return fit;
+    }
 
     // Where part i settles, from its last 30%; false: still moving.
     auto settles = [&] (int i, double& at) {
@@ -110,15 +131,15 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
         double m[3];
         for (int j = 0; j < 3; ++j)
         {
-            double sum = 0.0; int nv = 0;
-            for (int k = k1 - (3 - j) * len; k < k1 - (2 - j) * len; ++k) if (validK (k)) { sum += grK (k); ++nv; }
+            double s1 = 0.0; int nv = 0;
+            for (int k = k1 - (3 - j) * len; k < k1 - (2 - j) * len; ++k) if (validK (k)) { s1 += grK (k); ++nv; }
             if (nv == 0) return false;
-            m[j] = sum / nv;
+            m[j] = s1 / nv;
         }
         const double d1 = m[1] - m[0], d2 = m[2] - m[1];
-        if (std::abs (d2) <= 0.02) { at = m[2]; return true; }          // settled
+        if (std::abs (d2) <= 0.02) { at = m[2]; return true; }                         // settled
         const double q = d2 / d1;
-        if (d1 * d2 > 0.0 && q < 0.8) { at = m[2] + d2 * q / (1.0 - q); return true; }   // closing in
+        if (d1 * d2 > 0.0 && q < 0.8) { at = m[2] + d2 * q / (1.0 - q); return true; }  // closing in
         return false; };
 
     for (int i = 0; i < n; ++i)

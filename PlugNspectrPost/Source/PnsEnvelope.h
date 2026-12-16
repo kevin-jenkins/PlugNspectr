@@ -12,7 +12,8 @@
     The window is a whole number of the tone's periods (windowFor), so a
     plugin that only shifts the tone's phase reads no gain reduction. After
     a restart the first cycle is not averaged (the plugin under test comes
-    to it from whatever it did before).
+    to it from whatever it did before): nothing is, until a whole cycle of
+    usable samples has gone by.
 
     Audio thread: push(). No allocation, and the bins are written under a
     try-lock that never waits (a window the reader holds the lock for is
@@ -74,7 +75,7 @@ public:
         if (pre == nullptr || post == nullptr) return;
         if (sampleRate <= 0.0 || period == 0) return;
         win = juce::jlimit (16, kMaxWin, win);
-        if (m_restart.exchange (false)) { restartWindow(); m_warming = true; }
+        if (m_restart.exchange (false)) { restartWindow(); m_warming = true; m_warmed = 0; }
         if (period != m_period || sampleRate != m_sr || win != m_win)
         {
             m_period = period;
@@ -83,6 +84,7 @@ public:
             m_bins   = binsFor (period, sampleRate);
             m_newPeriod = true;                      // emptied with the next window stored
             m_warming   = true;
+            m_warmed    = 0;
             restartWindow();
         }
         if (! usable) m_winUnusable = true;
@@ -93,7 +95,12 @@ public:
         {
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
-            if (++m_pos >= period) { m_pos = 0; m_warming = false; }
+            if (++m_pos >= period) m_pos = 0;
+            if (m_warming)
+            {
+                if (! usable)                      m_warmed = 0;   // a whole cycle of usable samples
+                else if (++m_warmed >= m_period)   m_warming = false;
+            }
 
             if (++m_winCount < m_win) continue;
 
@@ -172,7 +179,8 @@ private:
     double   m_sumSqPost = 0.0;
     int      m_winCount  = 0;
     bool     m_winUnusable = false, m_newPeriod = false;
-    bool     m_warming = true;                // until the cycle next starts
+    bool     m_warming = true;                // until a cycle of usable samples has gone by
+    uint32_t m_warmed  = 0;
     int      m_win = kWin;
     uint32_t m_pos = 0, m_period = 0;
     double   m_sr = 0.0;

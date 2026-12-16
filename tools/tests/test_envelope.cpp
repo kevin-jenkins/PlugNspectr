@@ -81,6 +81,8 @@ struct TestComp
 {
     double atk, rel, gr = 0.0;
     double makeupDb = 0.0;   // gain after the reduction
+    double noiseDb  = 0.0;   // +- this much (uniform) on each sample's gain
+    uint32_t seed   = 1;
     TestComp (double attack, double release)
         : atk (1.0 - std::exp (-std::log (10.0) / (attack  * pnst::kSR))),
           rel (1.0 - std::exp (-std::log (10.0) / (release * pnst::kSR))) {}
@@ -88,7 +90,9 @@ struct TestComp
     {
         const double target = levelDb > -20.0 ? (levelDb + 20.0) * 0.5 : 0.0;
         gr += (target - gr) * (target > gr ? atk : rel);
-        return (float) (s * std::pow (10.0, (makeupDb - gr) / 20.0));
+        double wobble = 0.0;
+        if (noiseDb > 0.0) { seed = seed * 1664525u + 1013904223u; wobble = noiseDb * ((seed >> 8) / 8388608.0 - 1.0); }
+        return (float) (s * std::pow (10.0, (makeupDb - gr - wobble) / 20.0));
     }
 };
 
@@ -404,4 +408,97 @@ TEST_CASE ("Envelope: a phase shift at a low tone is no reaction")
     const auto fit = proc.getEnvelopeFit();
     INFO (fit.steps << " steps: " << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
     CHECK (! fit.reacted);
+}
+
+// The first cycle after a restart comes from a cold plugin and isn't
+// averaged: also when the aligned stream reaches the cycle's start soon
+// after the restart (a plugin with latency), or Pre plays older settings
+// through a wrap first.
+TEST_CASE ("Envelope: a cold first cycle isn't averaged, whatever comes before it")
+{
+    const double levels[2] = { -40.0, -10.0 };
+    const uint32_t period = (uint32_t) pnst::kSR, half = period / 2;
+    struct Lead { uint32_t silence, unusable; };
+    for (const Lead lead : { Lead { 6000, 0 }, Lead { 0, 60000 } })
+    {
+        pns::EnvelopeEngine e;
+        const int win = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR);
+        std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+        e.reset();
+        // Older settings, not usable, through a wrap (new settings reset
+        // first; Pre takes them a little later).
+        for (uint32_t t = 0; t < lead.unusable; t += (uint32_t) pnst::kBlk)
+        {
+            for (auto& x : pre) x = 0.1f;
+            e.push (pre.data(), pre.data(), pnst::kBlk, (t + 30000) % period, period, pnst::kSR, false, win);
+        }
+        TestComp comp (0.010, 0.1);
+        double phase = 0.0;
+        int64_t t = -(int64_t) lead.silence;   // the step's position; before 0: silence
+        for (int b = 0; b < 3 * (int) period / pnst::kBlk + 2; ++b)
+        {
+            const uint32_t at = (uint32_t) (((t % period) + period) % period);
+            for (int k = 0; k < pnst::kBlk; ++k, ++t)
+            {
+                float x = 0.0f, y = 0.0f;
+                if (t >= 0)
+                {
+                    const double lv = levels[(t % period) < half ? 0 : 1];
+                    phase += 2.0 * 3.14159265358979323846 * 1000.0 / pnst::kSR;
+                    x = (float) (std::pow (10.0, lv / 20.0) * std::sqrt (2.0) * std::sin (phase));
+                    y = comp (lv, x);
+                }
+                pre[(size_t) k] = x; post[(size_t) k] = y;
+            }
+            e.push (pre.data(), post.data(), pnst::kBlk, at, period, pnst::kSR, true, win);
+        }
+        auto curve = std::make_unique<pns::EnvelopeEngine::Curve>();
+        e.read (*curve);
+        pns::StepShape shape;
+        shape.levelDb[0] = -40.0; shape.levelDb[1] = -10.0;
+        const auto fit = pns::fitEnvelope (*curve, shape, pnst::kSR);
+        INFO ("silence " << lead.silence << ", unusable " << lead.unusable << ": " << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
+        REQUIRE (fit.steps == 2);
+        REQUIRE (fit.step[0].reading == pns::EnvelopeStep::Timed);
+        CHECK (fit.step[0].ms == doctest::Approx (100.0).epsilon (0.05));   // the release
+    }
+}
+
+// A plugin that never lets go in the cycle holds its reduction: that is
+// not "no reaction".
+TEST_CASE ("Envelope: a reduction held all through is held, not none")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    TestComp comp (0.010, 20.0);
+    playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+    const auto fit = proc.getEnvelopeFit();
+    INFO ("held " << fit.heldDb << " dB");
+    CHECK (! fit.reacted);
+    CHECK (fit.held);
+    CHECK (fit.heldDb > 4.0);
+    REQUIRE (fit.steps == 2);
+    CHECK (fit.step[0].reading == pns::EnvelopeStep::TooShort);
+    CHECK (fit.step[1].reading == pns::EnvelopeStep::TooShort);
+}
+
+// Noise on the gain reduction doesn't flip a reading well inside its part
+// to too short, and moves it within 10% (6% the most seen here).
+TEST_CASE ("Envelope: a noisy reduction still times its release")
+{
+    for (const uint32_t seed : { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u })
+        for (const double release : { 0.2, 0.3 })
+        {
+            P proc;
+            proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+            TestComp comp (0.010, release);
+            comp.noiseDb = 0.35;   // about 0.2 dB rms a sample
+            comp.seed = seed;
+            playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+            const auto fit = proc.getEnvelopeFit();
+            INFO ("seed " << seed << ", release " << release << ": " << fit.step[1].ms << " ms");
+            REQUIRE (fit.steps == 2);
+            REQUIRE (fit.step[1].reading == pns::EnvelopeStep::Timed);
+            CHECK (fit.step[1].ms == doctest::Approx (release * 1000.0).epsilon (0.1));
+        }
 }
