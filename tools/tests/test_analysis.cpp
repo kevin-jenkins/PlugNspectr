@@ -100,51 +100,58 @@ TEST_CASE ("Analysis: LagHold takes the first estimate and holds it through an E
     CHECK (feedAll (h, { 143, 137, 135, 142, 128, 135, 138, 132, 137, 128, 136, 141, 133, 139, 128, 134 }) == 128);
 }
 
-TEST_CASE ("Analysis: LagHold follows a real jump once two estimates agree on it")
+TEST_CASE ("Analysis: LagHold follows a real jump once three estimates agree on it")
 {
     an::LagHold h (kSR);
     CHECK (h.jumpSamples() == 48);   // 1 ms
     h.offer (128);
-    // One stray estimate is not enough...
+    // One or two stray estimates are not enough...
     CHECK (h.offer (600) == 128);
+    CHECK (h.offer (604) == 128);
     CHECK (h.offer (128) == 128);
-    // ...nor two far ones that disagree (a window straddling the change)...
+    // ...nor far ones that disagree (a window straddling the change)...
     CHECK (h.offer (52) == 128);
-    // ...but two in a row within 1 ms of each other are: it moves to the latest.
     CHECK (h.offer (608) == 128);
-    CHECK (h.offer (606) == 606);
-    // Then the most common value takes over: 608 four times, 606 once.
-    CHECK (feedAll (h, { 608, 608 }) == 606);
-    CHECK (h.offer (608) == 608);
+    CHECK (h.offer (606) == 128);
+    // ...but three in a row within 1 ms of each other are: their median.
+    CHECK (h.offer (612) == 608);
 }
 
 TEST_CASE ("Analysis: LagHold moves to a value seen four times, three more than the held lag")
 {
-    SUBCASE ("a first estimate that landed off the true delay")
+    SUBCASE ("a first estimate that landed well off the true delay")
     {
         an::LagHold h (kSR);
-        h.offer (134);
-        CHECK (feedAll (h, { 128, 131, 128, 129, 128 }) == 134);   // 128 three times: not yet
+        h.offer (143);
+        CHECK (feedAll (h, { 128, 131, 128, 129, 128 }) == 143);   // 128 three times: not yet
         CHECK (h.offer (128) == 128);
+    }
+    SUBCASE ("within 0.3 ms it takes ten: a high-pass's even scatter doesn't move it")
+    {
+        an::LagHold h (kSR);
+        CHECK (h.nearSamples() == 14);
+        h.offer (128);
+        CHECK (feedAll (h, { 124, 120, 124, 117, 124, 119, 124, 122, 124, 126, 124 }) == 128);   // 6 vs 1
     }
     SUBCASE ("a small real change on a plugin that doesn't shift phase")
     {
         an::LagHold h (kSR);
-        CHECK (feedAll (h, { 128, 128, 128, 131, 131, 131, 131, 131 }) == 128);   // 5 vs 3: not yet
-        CHECK (h.offer (131) == 131);   // 6 vs 3
+        CHECK (feedAll (h, { 128, 128, 128, 131, 131, 131, 131, 131, 131, 131, 131, 131 }) == 128);   // 9 vs 3
+        CHECK (h.offer (131) == 131);   // 10 vs 3
     }
 }
 
-TEST_CASE ("Analysis: LagHold's jump band is a time, so an EQ's scatter at 96 kHz doesn't jump")
+TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz doesn't jump")
 {
     an::LagHold h (2.0 * kSR);
     CHECK (h.jumpSamples() == 96);
+    CHECK (h.nearSamples() == 29);
     h.offer (128);
-    // 74 samples late twice: a jump at 48 kHz, inside the band at 96 kHz.
-    CHECK (feedAll (h, { 202, 202 }) == 128);
+    // 74 samples late three times: a jump at 48 kHz, inside the band at 96 kHz.
+    CHECK (feedAll (h, { 202, 202, 202 }) == 128);
     an::LagHold h48 (kSR);
     h48.offer (128);
-    CHECK (feedAll (h48, { 202, 202 }) == 202);
+    CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")

@@ -113,32 +113,38 @@ namespace pns::analysis
     // average on any change), needs one steady lag there. So the held lag is
     // the most common of the last kWindowEstimates estimates, and it moves only:
     //   - on a jump: kConfirmEstimates estimates in a row more than kJumpMs
-    //     from the held lag, and within kJumpMs of each other. One stray
-    //     estimate, e.g. from a window straddling a plugin swap, is not
-    //     enough. The window restarts from those estimates, so a plugin
-    //     swapped, or its latency changed, is followed in about a second.
+    //     from the held lag, and within kJumpMs of each other. A stray
+    //     estimate or two, e.g. from a window straddling a plugin swap, is
+    //     not enough. It moves to their median and the window restarts from
+    //     them, so a plugin swapped, or its latency changed, is followed in
+    //     under two seconds.
     //   - to a new most common value: one seen at least kModeMinCount times
     //     in the window and kModeMargin times more often than the held lag.
-    //     A small real change, or a first estimate that landed off the true
-    //     delay, moves within a few seconds; a scatter of one-off values never
-    //     does.
+    //     Within kNearMs of the held lag it must also be seen kNearCount
+    //     times: some filters (a high-pass) scatter the estimates evenly over
+    //     a fraction of a millisecond, and no one value there should move it.
+    //     A first estimate that landed well off the true delay moves within a
+    //     few seconds, a small real change within about eight.
     // The first estimate is held as it is until the window says otherwise.
-    // kJumpMs is a time, not a count of samples: a filter's phase spreads the
-    // estimates over the same fraction of a millisecond at any sample rate.
+    // The bands are times, not counts of samples: a filter's phase spreads
+    // the estimates over the same fraction of a millisecond at any rate.
     //==========================================================================
     class LagHold
     {
     public:
-        static constexpr double kJumpMs           = 1.0;   // 48 samples at 48 kHz; wider than any EQ's scatter
-        static constexpr int    kConfirmEstimates = 2;     // a jump in ~1 s (kLagEstimateIntervalMs each)
+        static constexpr double kJumpMs           = 1.0;   // 48 samples at 48 kHz; wider than an EQ's scatter
+        static constexpr int    kConfirmEstimates = 3;     // a jump in ~1.5 s (kLagEstimateIntervalMs each)
         static constexpr int    kWindowEstimates  = 16;    // ~8 s
         static constexpr int    kModeMinCount     = 4;
         static constexpr int    kModeMargin       = 3;
+        static constexpr double kNearMs           = 0.3;   // 14 samples at 48 kHz; a high-pass scatters about this far
+        static constexpr int    kNearCount        = 10;
 
         explicit LagHold (double sampleRate)
-            : m_jump (std::max (1, (int) std::lround (kJumpMs * 1.0e-3 * sampleRate))) {}
+            : m_jump (toSamples (kJumpMs, sampleRate)), m_near (toSamples (kNearMs, sampleRate)) {}
 
         int jumpSamples() const { return m_jump; }
+        int nearSamples() const { return m_near; }
 
         // Feed one estimate (>= 0); returns the held lag.
         int offer (int estimate)
@@ -148,7 +154,9 @@ namespace pns::analysis
             {
                 m_count = 0;
                 for (int i = 0; i < m_runLen; ++i) remember (m_run[(size_t) i]);
-                m_held   = estimate;
+                auto run = m_run;
+                std::nth_element (run.begin(), run.begin() + m_runLen / 2, run.begin() + m_runLen);
+                m_held   = run[(size_t) m_runLen / 2];
                 m_runLen = 0;
                 return m_held;
             }
@@ -158,6 +166,11 @@ namespace pns::analysis
         }
 
     private:
+        static int toSamples (double ms, double sampleRate)
+        {
+            return std::max (1, (int) std::lround (ms * 1.0e-3 * sampleRate));
+        }
+
         // Tracks the run of estimates outside the jump band; true once it confirms.
         bool confirmsJump (int estimate)
         {
@@ -188,10 +201,13 @@ namespace pns::analysis
                 const int c = occurrences (m_window[(size_t) i]);
                 if (c > bestCount) { best = m_window[(size_t) i]; bestCount = c; }
             }
-            if (bestCount >= kModeMinCount && bestCount >= heldCount + kModeMargin) m_held = best;
+            const bool smallMove = std::abs (best - m_held) <= m_near;
+            if (bestCount >= kModeMinCount && bestCount >= heldCount + kModeMargin
+                && (! smallMove || bestCount >= kNearCount))
+                m_held = best;
         }
 
-        int m_jump;
+        int m_jump, m_near;
         int m_held = -1;
         std::array<int, kWindowEstimates>  m_window {};
         int m_count = 0;

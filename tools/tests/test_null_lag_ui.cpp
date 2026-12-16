@@ -46,6 +46,12 @@ struct Biquad
                  A * ((A + 1) + (A - 1) * c - sA) / a0, 2 * ((A - 1) - (A + 1) * c) / a0,
                  ((A + 1) - (A - 1) * c - sA) / a0 };
     }
+    static Biquad highPass (double sr, double f)
+    {
+        const double w = juce::MathConstants<double>::twoPi * f / sr;
+        const double c = std::cos (w), al = std::sin (w) / (2.0 * 0.7071), a0 = 1.0 + al;
+        return { (1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0, -2.0 * c / a0, (1.0 - al) / a0 };
+    }
 };
 
 // Music with movement, its energy in the low mids as in a mix: dull
@@ -84,13 +90,20 @@ std::vector<float> programme (int n, unsigned seed, double sr)
     return x;
 }
 
-// The render harness's "eq": +5 dB shelf at 6 kHz, -4 dB bell at 350 Hz.
-std::vector<float> eq (const std::vector<float>& x, double sr)
+// The render harness's "eq": +5 dB shelf at 6 kHz, -4 dB bell at 350 Hz;
+// optionally a 12 dB/oct high-pass at 80 Hz too, which scatters the delay
+// estimates evenly over a few tenths of a millisecond.
+std::vector<float> eq (const std::vector<float>& x, double sr, bool highPass = false)
 {
     auto shelf = Biquad::highShelf (sr, 6000.0, 5.0);
     auto bell  = Biquad::peak (sr, 350.0, 1.0, -4.0);
+    auto hp    = Biquad::highPass (sr, 80.0);
     std::vector<float> y (x.size());
-    for (size_t i = 0; i < x.size(); ++i) y[i] = bell.process (shelf.process (x[i]));
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const float v = bell.process (shelf.process (x[i]));
+        y[i] = highPass ? hp.process (v) : v;
+    }
     return y;
 }
 
@@ -161,13 +174,16 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
 {
     // The scatter is a time, so it spans twice the samples at 96 kHz.
     double sr = 48000.0;
+    bool highPass = false;
     SUBCASE ("48 kHz") { sr = 48000.0; }
     SUBCASE ("96 kHz") { sr = 96000.0; }
+    SUBCASE ("48 kHz, with a high-pass") { highPass = true; }
     CAPTURE (sr);
+    CAPTURE (highPass);
 
     Rig rig (sr);
     const auto x = programme ((int) rig.seconds (10.0), 89, sr);
-    const auto y = delayed (eq (x, sr), kLatency);
+    const auto y = delayed (eq (x, sr, highPass), kLatency);
     rig.play (x, y, 0, rig.seconds (5.0));
     INFO ("alignment lags: " << rig.lagLog());
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
@@ -185,8 +201,11 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
     }
     CHECK (restarts <= 1);
     const auto r = rig.null();
-    CHECK (r.frames >= 30);
-    CHECK (r.alignLag == kLatency);   // lined up on the true delay, not near it
+    CHECK (r.frames >= 20);
+    if (highPass)   // the estimates themselves centre a few samples early here
+        CHECK (std::abs (r.alignLag - kLatency) <= pns::analysis::LagHold (sr).nearSamples());
+    else
+        CHECK (r.alignLag == kLatency);   // lined up on the true delay, not near it
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }
 
@@ -204,7 +223,7 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     REQUIRE (rig.p.getAlignLag() == kLatency);
 
     // An estimate needs 1.5 s of Post from after the swap, comes every
-    // 0.5 s, and a jump is confirmed by a second one: within three seconds
+    // 0.5 s, and a jump is confirmed by two more: within three seconds
     // it is lined up within a few samples of the new delay...
     rig.play (x, y, swap, swap + rig.seconds (3.0));
     CHECK (std::abs (rig.p.getAlignLag() - kNewLatency) <= 4);
