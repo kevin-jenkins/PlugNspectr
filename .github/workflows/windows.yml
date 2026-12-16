@@ -79,11 +79,22 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-release.ps1 -Version $env:VERSION -OutDir "$env:GITHUB_WORKSPACE\dist"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # Unzipping is PowerShell's: the runner's Git Bash has no unzip.
       - name: Install pluginval
-        shell: bash
+        shell: powershell
         run: |
-          curl -fsSL "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_REF/pluginval_Windows.zip" -o pluginval.zip
-          unzip -q pluginval.zip
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'   # PS 5.1's progress bar slows downloads to a crawl
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/$env:PLUGINVAL_REF/pluginval_Windows.zip" -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath . -Force
+          if (-not (Test-Path pluginval.exe)) { throw "pluginval.zip has no pluginval.exe at its top" }
+
+      - name: Unzip the release as shipped
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path unzipped) { Remove-Item unzipped -Recurse -Force }
+          Expand-Archive "dist/PlugNspectr-$env:VERSION-Windows-x64.zip" -DestinationPath unzipped
 
       - name: Validate each VST3 from the zip with pluginval
         # The bundles as shipped: unzipped from the artifact, not the build
@@ -91,8 +102,6 @@ jobs:
         # which PowerShell doesn't wait for, so its exit code would be lost.
         shell: bash
         run: |
-          rm -rf unzipped && mkdir unzipped
-          unzip -q "dist/PlugNspectr-$VERSION-Windows-x64.zip" -d unzipped
           for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
             b="unzipped/PlugNspectr-$VERSION-Windows-x64/$p.vst3"
             echo "== pluginval $b =="
