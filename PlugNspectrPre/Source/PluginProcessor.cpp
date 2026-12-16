@@ -219,25 +219,14 @@ void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
 {
-    // White-noise stimulus for the Linear (magnitude/phase/group-delay)
-    // measurement. Generated here so it passes through the plugin under
-    // analysis before Post measures the transfer function.
-    constexpr float kNoiseAmp = 0.25f;   // ~-12 dBFS
-    const int numCh  = buffer.getNumChannels();
-    const int numSmp = buffer.getNumSamples();
-
-    float* ch0 = buffer.getWritePointer (0);
-    for (int i = 0; i < numSmp; ++i)
-        ch0[i] = kNoiseAmp * (m_noiseRng.nextFloat() * 2.0f - 1.0f);
-    if (m_cmd.stimRouting == pns::StimStereo && numCh > 1)
-    {
-        // Independent noise per channel: Post solves the full 2x2 response
-        // (L, R, and the crosstalk between them) from one measurement.
-        float* ch1 = buffer.getWritePointer (1);
-        for (int i = 0; i < numSmp; ++i)
-            ch1[i] = kNoiseAmp * (m_noiseRngR.nextFloat() * 2.0f - 1.0f);
-    }
-    else
+    // White-noise stimulus for the EQ Curve (linear) measurement. Generated
+    // here so it passes through the plugin under analysis before Post
+    // measures the transfer function. Independent noise per channel when the
+    // routing asks for it (StimStereo); otherwise routed like the others.
+    const bool stereo = m_cmd.stimRouting == pns::StimStereo && buffer.getNumChannels() > 1;
+    m_noise.render (buffer.getWritePointer (0), stereo ? buffer.getWritePointer (1) : nullptr,
+                    buffer.getNumSamples(), pns::NoiseGenerator::kDefaultAmp);
+    if (! stereo)
         routeStimulus (buffer);
 }
 
