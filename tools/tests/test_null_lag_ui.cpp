@@ -220,6 +220,59 @@ TEST_CASE ("Null tab: a delay changed while the window was closed is found again
     }
 }
 
+// Biltroy Scope rebuilds Post's window on every role change, so a window can
+// close again before its lag is confirmed. The audio it heard is from the old
+// chain, and must not confirm the old lag after the chain changes.
+TEST_CASE ("Null tab: two reopens before a confirmation still never show the old lag")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (14.0), 89, sr);
+    const auto ex = pnst::eq (x, sr);
+    rig.play (x, delayed (ex, kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.reopenEditor();
+    rig.play (x, delayed (ex, kLatency), rig.seconds (6.0), rig.seconds (7.5));   // not enough to confirm
+    REQUIRE (rig.e->summaryForTest().heroLabel != "Null depth");
+
+    rig.reopenEditor();
+    constexpr int kNew = 2000;
+    int shownAtOldLag = 0;
+    rig.onTick = [&]
+    {
+        if (rig.e->summaryForTest().heroLabel == "Null depth" && rig.p.getAlignLag() != kNew)
+            ++shownAtOldLag;
+    };
+    rig.lagChanges.clear();
+    rig.play (x, delayed (ex, kNew), rig.seconds (7.5), rig.seconds (10.0));
+    INFO ("alignment lags after the second reopening: " << rig.lagLog());
+    CHECK (shownAtOldLag == 0);
+    CHECK (rig.p.getAlignLag() == kNew);
+}
+
+// On a sound that gives no estimate (a steady tone), a reopened window keeps
+// the old lag in force, and says so rather than "assuming none".
+TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, sr);
+    rig.play (x, delayed (pnst::eq (x, sr), kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.reopenEditor();
+    rig.e->selectTabForTest (E::TabTransfer);
+    std::vector<float> tone (rig.seconds (6.0));
+    for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (pnst::kTwoPi * 1000.0 * (double) i / sr);
+    rig.play (tone, delayed (tone, kLatency), 0, tone.size());
+    const auto note = rig.e->delayNoteForTest();
+    INFO ("note: " << note);
+    CHECK (rig.p.getAlignLag() == kLatency);
+    CHECK (note.contains (juce::String (kLatency) + " samples"));
+    CHECK (! note.contains ("assuming none"));
+}
+
 // The window opens before any audio has arrived: nothing to read yet.
 TEST_CASE ("Null tab: a window open before any audio waits for it")
 {

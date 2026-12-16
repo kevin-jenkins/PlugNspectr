@@ -642,12 +642,14 @@ juce::String PlugNspectrPostEditor::delayNote() const
     const double sr = audioProcessor.getSampleRate();
     if (! usesAlignment || ! audioProcessor.isPreActive() || sr <= 0.0) return {};
 
-    if (m_lagTracker.locked())
+    if (m_lagTracker.aligning())
     {
         const int lag = m_lagTracker.lagSamples();
         if (lag == 0) return {};
-        return "lined up for " + juce::String (lag) + " samples ("
-             + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
+        const juce::String lined = "lined up for " + juce::String (lag) + " samples ("
+                                 + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
+        // A lag kept from before the window opened, not yet measured again.
+        return m_lagTracker.locked() ? lined : lined + ", as last measured";
     }
     return m_lagTracker.settled() ? "plugin delay not measurable on this sound, assuming none"
                                   : "measuring plugin delay...";

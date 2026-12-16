@@ -70,10 +70,11 @@ namespace pns
         // kept lag stays in force for alignment, but is not locked again
         // until an estimate from audio heard from now on agrees with it
         // exactly. One that differs starts the tracking over, as a new
-        // tracker would.
+        // tracker would. Called again before that estimate, it drops what
+        // the last window heard too: that may be the old chain's audio.
         void reconfirm()
         {
-            if (! m_locked) return;
+            if (! m_locked && ! m_confirming) return;   // nothing kept to confirm
             m_locked = false;
             m_confirming = true;
             m_write = m_filled = m_sinceEstimate = 0;   // only audio from now on
