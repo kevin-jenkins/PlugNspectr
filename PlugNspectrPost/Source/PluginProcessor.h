@@ -203,7 +203,10 @@ public:
     // sweep (withSweepCommand puts it in the command) and the engine records
     // aligned Pre and Post cycle by cycle; analyseSweep reads the latest
     // whole one: the linear response and H2..H7 (pns::SweepResult).
-    void  setSweepMeasuring (bool b) { m_sweepMeasuring.store (b); }
+    void  setSweepMeasuring (bool b)   // a new measurement forgets why the last capture gave nothing
+    {
+        if (! m_sweepMeasuring.exchange (b) && b) m_sweepAnalyser.clearStatus();
+    }
     bool  isSweepMeasuring () const  { return m_sweepMeasuring.load(); }
     void  setSweepLength (int index) { m_sweep.setLength (index); }   // into pns::sweep::kLengths
     int   getSweepLength () const    { return m_sweep.length(); }

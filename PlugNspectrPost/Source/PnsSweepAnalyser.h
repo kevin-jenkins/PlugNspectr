@@ -78,8 +78,10 @@ public:
 
     // Moves whenever a capture is analysed.
     uint32_t generation() const { return m_gen.load(); }
-    // What the last capture analysed gave (a reading, or why none).
+    // What the last capture analysed gave (a reading, or why none); None
+    // again after clearStatus() (a new measurement, a new rate).
     SweepStatus status() const { return (SweepStatus) m_status.load(); }
+    void clearStatus() { m_status.store ((int) SweepStatus::None); }
     void read (SweepDistortion& out) const
     {
         const juce::ScopedLock sl (m_resultLock);

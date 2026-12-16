@@ -378,6 +378,29 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     CHECK (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK (e->summaryForTest().text.contains ("check the routing"));
     CHECK (e->thdViewForTest().resultForTest().valid);    // the last good curve stays up
+    REQUIRE (p->isSweepRunning());                        // a sweep in progress still shows, with the hint
+    CHECK (e->thdViewForTest().statusForTest().startsWith ("Sweeping"));
+
+    // A new rate forgets it (those captures are gone).
+    p->prepareToPlay (2.0 * pnst::kSR, pnst::kBlk);
+    CHECK (p->sweepStatus() == pns::SweepStatus::None);
+    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    const auto onceMore = p->sweepDistortionGeneration();
+    captureWith (*p, 0, noise (0.05, 5));
+    REQUIRE (waitForCapture (*p, onceMore));
+    REQUIRE (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+
+    // A new measurement forgets it: no stale hint before its first capture.
+    e->thdViewForTest().clickMeasureForTest();            // stop
+    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    measureDistortion (*e);                               // start again
+    CHECK (p->sweepStatus() == pns::SweepStatus::None);
+    CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
+    CHECK_FALSE (e->summaryForTest().text.contains ("check the routing"));
+    const auto again = p->sweepDistortionGeneration();
+    captureWith (*p, 0, noise (0.05, 4));
+    REQUIRE (waitForCapture (*p, again));
+    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
 
     // Routed right again, the hint goes.
     const auto before = p->sweepDistortionGeneration();

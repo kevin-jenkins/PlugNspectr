@@ -96,8 +96,10 @@ namespace sweepdist
     constexpr double kClearOfFloor = 3.1623;
     // A capture where fewer than this share of points have a fundamental
     // clear of the floor: Post isn't hearing Pre's sweep. Noise alone
-    // clears 10 dB at almost no point; a filter, however steep, passes far
-    // more of the range than this (an octave is 13% of 20 Hz to 12 kHz).
+    // clears 10 dB at almost no point; most filters pass far more of the
+    // range than this (an octave is 13% of 20 Hz to 12 kHz). One that
+    // passes less (a brickwall sub feed, a third-octave band) reads as not
+    // hearing Pre: the sweep can't tell it from noise.
     constexpr double kHeardShare = 0.1;
 
     inline double floorOf (const std::vector<double>& v, int i) { return i < (int) v.size() ? v[(size_t) i] : 0.0; }

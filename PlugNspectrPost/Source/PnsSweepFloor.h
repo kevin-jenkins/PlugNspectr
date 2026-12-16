@@ -27,7 +27,7 @@
       outlasts the gap (a reverb's) weighs little; between band centres it
       runs straight in log density against log frequency (deconvolved
       noise rises about 3 dB an octave);
-    - tones: the bins well over it in every piece's median (hum), kept as
+    - tones: the bins well over it in the median piece (hum), kept as
       they are.
     A response cut with a window w reads noise of power
         smooth (f) sum w² + sum over tone bins of p |W (f - f_k)|²,
@@ -215,12 +215,22 @@ namespace sweepfloor
         return std::clamp (sweep::nextPow2 (want), kMinPiece, longest);
     }
 
-    // The q-quantile of v (reordered).
-    inline double quantile (std::vector<double>& v, double q)
+    // The median of v (reordered); of an even count the upper middle one
+    // (of two pieces, the larger: the floor errs high, toward "<fl").
+    inline double median (std::vector<double>& v)
     {
-        const auto at = v.begin() + (long) std::min (v.size() - 1, (size_t) (q * (double) v.size()));
-        std::nth_element (v.begin(), at, v.end());
-        return *at;
+        const auto mid = v.begin() + (long) (v.size() / 2);
+        std::nth_element (v.begin(), mid, v.end());
+        return *mid;
+    }
+
+    // Bins over kToneOverFloor times `typical`. A tone's skirt under that
+    // stays in the smooth floor (it reads 1-2 dB high next to strong hum).
+    inline std::vector<uint8_t> toneBins (const std::vector<double>& spectrum, double typical)
+    {
+        std::vector<uint8_t> tone (spectrum.size(), 0);
+        for (size_t k = 0; k < spectrum.size(); ++k) tone[k] = spectrum[k] > kToneOverFloor * typical ? 1 : 0;
+        return tone;
     }
 
     // How long after a linear response (the cycle repeats: the last one's
@@ -248,8 +258,8 @@ namespace sweepfloor
     }
 
     // One band: its smooth density (the median of its pieces' mean over
-    // bins that are not tones) and its tone bins (median over pieces
-    // over kToneOverFloor times that), with their power over it.
+    // bins that are not tones) and its tone bins (the median piece's over
+    // kToneOverFloor times the band's), with their power over it.
     inline void measureBand (const sweep::Plan& p, const std::vector<double>& h, int delay, int minLen,
                              Band& b, std::vector<ToneBin>& tones)
     {
@@ -261,17 +271,15 @@ namespace sweepfloor
         if (pieces.empty()) return;
 
         const size_t bins = (size_t) (k1 - k0 + 1);
-        std::vector<double> median (bins), across;
+        std::vector<double> spectrum (bins), across;
         for (size_t k = 0; k < bins; ++k)
         {
             across.clear();
             for (const auto& pc : pieces) across.push_back (pc[k]);
-            median[k] = quantile (across, 0.5);
+            spectrum[k] = median (across);
         }
-        std::vector<double> sorted = median;
-        const double typical = quantile (sorted, 0.5);
-        std::vector<uint8_t> tone (bins, 0);
-        for (size_t k = 0; k < bins; ++k) tone[k] = median[k] > kToneOverFloor * typical ? 1 : 0;
+        std::vector<double> sorted = spectrum;
+        const auto tone = toneBins (spectrum, median (sorted));
 
         std::vector<double> means;
         for (const auto& pc : pieces)
@@ -283,10 +291,10 @@ namespace sweepfloor
             if (used > 0) means.push_back (sum / used);
         }
         if (means.empty()) return;
-        b.psd = quantile (means, 0.5);
+        b.psd = median (means);
         for (size_t k = 0; k < bins; ++k)
             if (tone[k])
-                tones.push_back ({ (k0 + (double) k) * p.sampleRate / n, (median[k] - b.psd) / n });
+                tones.push_back ({ (k0 + (double) k) * p.sampleRate / n, std::max (0.0, spectrum[k] - b.psd) / n });
     }
 
     // The floor of `h` (the deconvolved sweep, plan.fftSize samples), its

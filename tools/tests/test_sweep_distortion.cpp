@@ -773,6 +773,41 @@ TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide 
     CHECK (h2 > 0.85 * read);
 }
 
+TEST_CASE ("Sweep floor: hum doesn't raise the floor beside it")
+{
+    // Post holds noise and 50 or 60 Hz hum, up to 0 dBFS: away from the
+    // hum, H2 over its floor still has an rms of 1, within 3 dB (its skirt
+    // lifts the floor about 1-2 dB next to the strongest).
+    for (double sr : { 44100.0, 48000.0 })
+        for (double mains : { 50.0, 60.0 })
+            for (double level : { 1.0e-3, 3.0e-2, 0.3, 1.0 })
+            {
+                CAPTURE (sr);
+                CAPTURE (mains);
+                CAPTURE (level);
+                const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
+                double s = 0.0;
+                int n = 0;
+                for (int seed = 0; seed < 3; ++seed)
+                {
+                    auto noise = noiseOnly (0.05, 41 + seed);
+                    const auto r = analysedWith (p, [&] (int i, double x)
+                    {
+                        return noise (i, x) + level * std::sin (2.0 * kPi * mains * i / sr + seed);
+                    });
+                    for (int i = 0; i < (int) r.freqHz.size(); ++i)
+                    {
+                        const double f2 = 2.0 * r.freqHz[(size_t) i];
+                        if (f2 < 30.0 || f2 > 160.0 || std::abs (f2 - mains) < 8.0 || ! r.harmonicOk (2, i)) continue;
+                        s += std::norm (r.harmonic[0][(size_t) i]) / std::pow (r.harmonicFloor[0][(size_t) i], 2);
+                        ++n;
+                    }
+                }
+                REQUIRE (n > 30);
+                CHECK (std::abs (10.0 * std::log10 (s / n)) < 3.0);
+            }
+}
+
 TEST_CASE ("Sweep floor: a device that blows up is not taken for a routing mistake")
 {
     const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);

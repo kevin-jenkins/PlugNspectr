@@ -331,10 +331,13 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const Axes& a) const
 // What the tab is doing, in words: empty when there is a curve and nothing new.
 juce::String ThdSweepView::statusText() const
 {
+    // A sweep in progress always shows; the routing hint, from the last
+    // capture, goes with it.
+    if (m_proc.isSweepMeasuring() && m_running)
+        return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
+             + (notHearingPre() ? juce::String ("  -  ") + kNotHearingPre : juce::String());
     if (notHearingPre()) return kNotHearingPre;
-    if (m_proc.isSweepMeasuring())
-        return m_running ? "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-                         : juce::String ("Waiting for Pre to play the sweep");
+    if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
         return "Press Measure (top right) - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
     return {};
