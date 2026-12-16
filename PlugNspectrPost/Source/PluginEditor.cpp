@@ -159,6 +159,7 @@ PlugNspectrPostEditor::~PlugNspectrPostEditor()
 {
     pushState();   // the processor keeps it for the project and the next editor
     // Stop any stimulus so Pre goes quiet immediately on editor close.
+    audioProcessor.setSweepMeasuring (false);
     audioProcessor.postCommand (pns::PNS_CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
     // silence (or programme) into the held result.
@@ -294,7 +295,7 @@ void PlugNspectrPostEditor::writeCmdBlock()
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
                         : (m_activeTab == TabThd      && m_thdView.isMeasureActive())      ? 3u
                                                                                           : 0u;
-    audioProcessor.postCommand (c);
+    audioProcessor.postCommand (audioProcessor.withSweepCommand (c));
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so
     // pausing/leaving the tab/stopping transport all hold the curve.
@@ -322,6 +323,7 @@ bool PlugNspectrPostEditor::isStimulusActive() const
     if (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) return true;
     if (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) return true;
     if (m_activeTab == TabThd      && m_thdView     .isMeasureActive()) return true;
+    if (audioProcessor.isSweepMeasuring()) return true;   // no tab of its own yet (#61)
     return false;
 }
 
@@ -339,6 +341,11 @@ bool PlugNspectrPostEditor::disarmAllStimuli()
     changed |= m_transferView.disarm();
     changed |= m_envelopeView.disarm();
     changed |= m_thdView     .disarm();
+    if (audioProcessor.isSweepMeasuring())
+    {
+        audioProcessor.setSweepMeasuring (false);
+        changed = true;
+    }
     if (changed) { writeCmdBlock(); repaint(); }
     return changed;
 }

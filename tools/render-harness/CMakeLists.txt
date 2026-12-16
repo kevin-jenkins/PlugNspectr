@@ -118,6 +118,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_null.cpp"
+    "${TESTS_DIR}/test_sweep.cpp"
 )
 target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_main.cpp"
@@ -166,6 +167,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
+    "${TESTS_DIR}/test_sweep_ui.cpp"
 )
 target_sources(PnsTestsUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
@@ -194,7 +196,7 @@ set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
     PNS_NO_PLUGIN_ENTRY=1
-    PNS_SEGMENT_NAME="BiltroyScopeIPC5"
+    PNS_SEGMENT_NAME="BiltroyScopeIPC6"
     PNS_SCOPE_BUILD=1
     PNS_SHM_KEEP_NAME=1
     PNS_REPO_ROOT="${REPO_ROOT}"

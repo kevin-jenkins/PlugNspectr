@@ -40,6 +40,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_measSampleRate = sampleRate;
     m_null.prepare (sampleRate);
+    m_sweep.prepare (sampleRate);
     if (m_eqWorker == nullptr)
     {
         m_eqWorker = std::make_unique<EqWorker> (*this);
@@ -928,328 +929,396 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 // RMS. Split out so the render harness can drive it with recorded audio.
 void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
-    const int numCh  = juce::jmin (buffer.getNumChannels(), pns::kMaxChannels);
-    const int numSmp = juce::jmin (buffer.getNumSamples(),  kAnaBlock);
-    preReady = preReady && preOffset < m_preIn.numSamples;
-    const int  preCh    = preReady ? juce::jmin (m_preIn.numChannels, pns::kMaxChannels) : 0;
-    const int  preSmp   = preReady ? juce::jlimit (0, kAnaBlock, m_preIn.numSamples - preOffset) : 0;
-    const float* preRaw0 = preReady ? m_preIn.preData[0] + preOffset : nullptr;
-    const float* preRaw1 = (preReady && preCh > 1) ? m_preIn.preData[1] + preOffset : preRaw0;
+    const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
+    dropSpectraOnChannelChange (in.mode);
+    deriveAnalysisChannel (buffer, in);
+    writeCaptureBlock (buffer, in);
+    pushSamplesToAccum (m_anaPost.data(), in.numSmp, m_postAccum, m_postAccumPos, m_postSpectrum);
+    pushHarmonicsBlock (in);
+    alignPreBlock (in);
+    runNullBlock (in);
+    pushSweepBlock (in);
+    if (in.preReady)
+        pushPreMeasurements (buffer, in);
+    updateBlockRms (in);
+    updatePostInputLevel (buffer, in);
+    playDifference (buffer, in);   // last: everything above has read Post's own audio
+}
 
-    // The analysis channel and the alignment lag, read once per block: every
-    // use below must agree. While Post is playing the difference (#53), a
-    // change to either is held until the difference has faded out: it
-    // replaces the difference from the first sample of a block, too late for
-    // a fade that starts there to hide.
+PlugNspectrPostProcessor::AnaBlock PlugNspectrPostProcessor::anaBlockInputs (const juce::AudioBuffer<float>& buffer,
+                                                                             bool preReady, int preOffset)
+{
+    AnaBlock in;
+    in.numCh     = juce::jmin (buffer.getNumChannels(), pns::kMaxChannels);
+    in.numSmp    = juce::jmin (buffer.getNumSamples(),  kAnaBlock);
+    in.preReady  = preReady && preOffset < m_preIn.numSamples;
+    in.preOffset = preOffset;
+    in.preCh     = in.preReady ? juce::jmin (m_preIn.numChannels, pns::kMaxChannels) : 0;
+    in.preSmp    = in.preReady ? juce::jlimit (0, kAnaBlock, m_preIn.numSamples - preOffset) : 0;
+    in.preRaw0   = in.preReady ? m_preIn.preData[0] + preOffset : nullptr;
+    in.preRaw1   = (in.preReady && in.preCh > 1) ? m_preIn.preData[1] + preOffset : in.preRaw0;
+    holdModeWhileListening (in);
+    return in;
+}
+
+// The analysis channel and the alignment lag, read once per block: every use
+// must agree. While Post is playing the difference (#53), a change to either
+// is held until the difference has faded out: it replaces the difference from
+// the first sample of a block, too late for a fade that starts there to hide.
+void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
+{
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
     m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag) && m_listenMix > 0.0f && m_listenGate > 0.0f;
     if (m_listenHold) { mode = m_appliedMode; alignLag = m_appliedLag; }
     else              { m_appliedMode = mode; m_appliedLag = alignLag; }
+    in.mode = mode;
+    in.alignLag = alignLag;
+}
 
-    // A new channel is a new signal: drop the spectra and part-filled frames
-    // of the old one, so the Tone view's averages restart from this channel
-    // only (#29). Audio thread owns the accumulators; spectra under the lock.
-    if (mode != m_specMode)
+// A new channel is a new signal: drop the spectra and part-filled frames of
+// the old one, so the Tone view's averages restart from this channel only
+// (#29). Audio thread owns the accumulators; spectra under the lock.
+void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
+{
+    if (mode == m_specMode) return;
+    m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+    juce::ScopedLock sl (m_specLock);
+    m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
+    m_preSpectrum.fill (0.0f);
+    m_postSpectrum.fill (0.0f);
+    m_preRefSpectrum.fill (0.0f);
+}
+
+// The analysis channel (L / R / Mid / Side), derived once and fed to every
+// downstream measurement; and the stereo image analysis on the raw pairs.
+void PlugNspectrPostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const int mode = in.mode;
+    auto derive = [mode] (float l, float r) -> float
     {
-        m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
-        juce::ScopedLock sl (m_specLock);
-        m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
-        m_preSpectrum.fill (0.0f);
-        m_postSpectrum.fill (0.0f);
-        m_preRefSpectrum.fill (0.0f);
-    }
+        return (mode == ChanSide) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
+             : (mode == ChanL)    ? l                  // L only
+             : (mode == ChanR)    ? r                  // R only
+                                  : 0.5f * (l + r);    // L+R  — both channels combined (L+R)/2 [default]
+    };
 
-    // ── Derive the analysis channel (L / R / Mid / Side) once, then feed it
-    //    to every downstream measurement and the capture display ───────────
+    const float* post0 = (in.numCh > 0) ? buffer.getReadPointer (0) : nullptr;
+    const float* post1 = (in.numCh > 1) ? buffer.getReadPointer (1) : post0;
+    for (int i = 0; i < in.numSmp; ++i)
+        m_anaPost[i] = (post0 != nullptr) ? derive (post0[i], post1[i]) : 0.0f;
+
+    const float* pre0 = in.preRaw0;
+    const float* pre1 = in.preRaw1;
+    for (int i = 0; i < in.preSmp; ++i)
+        m_anaPre[i] = (pre0 != nullptr) ? derive (pre0[i], pre1[i]) : 0.0f;
+    if (mode != ChanLR)
+        for (int i = 0; i < in.preSmp; ++i)
+            m_anaPreRef[i] = (pre0 != nullptr) ? 0.5f * (pre0[i] + pre1[i]) : 0.0f;
+
+    // Stereo image: four extra FFTs per frame, so only while the Stereo tab
+    // is showing (set from switchTab).
+    m_stereoSource.store (in.numCh > 1 && in.preCh > 1);
+    if (m_stereoActive.load())
     {
-        auto derive = [mode] (float l, float r) -> float
-        {
-            return (mode == ChanSide) ? 0.5f * (l - r)     // Side — stereo difference (L-R)/2
-                 : (mode == ChanL)    ? l                  // L only
-                 : (mode == ChanR)    ? r                  // R only
-                                      : 0.5f * (l + r);    // L+R  — both channels combined (L+R)/2 [default]
-        };
-
-        const float* post0 = (numCh > 0) ? buffer.getReadPointer (0) : nullptr;
-        const float* post1 = (numCh > 1) ? buffer.getReadPointer (1) : post0;
-        for (int i = 0; i < numSmp; ++i)
-            m_anaPost[i] = (post0 != nullptr) ? derive (post0[i], post1[i]) : 0.0f;
-
-        const float* pre0 = preRaw0;
-        const float* pre1 = preRaw1;
-        for (int i = 0; i < preSmp; ++i)
-            m_anaPre[i] = (pre0 != nullptr) ? derive (pre0[i], pre1[i]) : 0.0f;
-        if (mode != ChanLR)
-            for (int i = 0; i < preSmp; ++i)
-                m_anaPreRef[i] = (pre0 != nullptr) ? 0.5f * (pre0[i] + pre1[i]) : 0.0f;
-
-        // ── Stereo image analysis ─────────────────────────────────────────────
-        // Reuses the raw L/R pointers above. Costs four extra FFTs per frame, so
-        // it only runs while the Stereo tab is showing (set from switchTab).
-        m_stereoSource.store (numCh > 1 && preCh > 1);
-        if (m_stereoActive.load())
-        {
-            if (post0 != nullptr)
-                pushStereoSamples (post0, post1, numSmp, m_stPostL, m_stPostR,
-                                   m_stPostPos, m_stPostAcc, m_stBbPostLive, m_stBbPost);
-            if (pre0 != nullptr)
-                pushStereoSamples (pre0, pre1, preSmp, m_stPreL, m_stPreR,
-                                   m_stPrePos, m_stPreAcc, m_stBbPreLive, m_stBbPre);
-        }
+        if (post0 != nullptr)
+            pushStereoSamples (post0, post1, in.numSmp, m_stPostL, m_stPostR,
+                               m_stPostPos, m_stPostAcc, m_stBbPostLive, m_stBbPost);
+        if (pre0 != nullptr)
+            pushStereoSamples (pre0, pre1, in.preSmp, m_stPreL, m_stPreR,
+                               m_stPrePos, m_stPreAcc, m_stBbPreLive, m_stBbPre);
     }
+}
 
-    // ── Append pre/post to the capture ring ───────────────────────────────
-    // Channel 0 holds the derived analysis signal so the waveform / oscilloscope
-    // views follow the L+R/Side selection; channels 1/2 carry raw L/R for the
-    // Stereo goniometer, which needs the untouched pair. The ring advances by the
-    // Post count, and Pre is zero-filled past preSmp so the two stay aligned.
-    {
-        const float* post0 = (numCh > 0) ? buffer.getReadPointer (0) : nullptr;
-        const float* post1 = (numCh > 1) ? buffer.getReadPointer (1) : post0;
-        const float* pre0  = (preSmp > 0) ? preRaw0 : nullptr;
-        const float* pre1  = (preSmp > 0) ? preRaw1 : nullptr;
+// The capture ring: channel 0 holds the derived analysis signal so the
+// waveform / oscilloscope views follow the L+R/Side selection; channels 1/2
+// carry raw L/R for the Stereo goniometer, which needs the untouched pair.
+// The ring advances by the Post count, and Pre is zero-filled past preSmp so
+// the two stay aligned.
+void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const float* post0 = (in.numCh > 0) ? buffer.getReadPointer (0) : nullptr;
+    const float* post1 = (in.numCh > 1) ? buffer.getReadPointer (1) : post0;
+    const float* pre0  = (in.preSmp > 0) ? in.preRaw0 : nullptr;
+    const float* pre1  = (in.preSmp > 0) ? in.preRaw1 : nullptr;
+    writeCaptureRing (m_anaPost.data(), post0, post1,
+                      (in.preSmp > 0) ? m_anaPre.data() : nullptr, pre0, pre1,
+                      in.numSmp, in.preSmp);
+}
 
-        writeCaptureRing (m_anaPost.data(), post0, post1,
-                          (preSmp > 0) ? m_anaPre.data() : nullptr, pre0, pre1,
-                          numSmp, preSmp);
-    }
-
-    // ── FFT accumulation (on the derived analysis channel) ────────────────
-    pushSamplesToAccum (m_anaPost.data(), numSmp,
-                        m_postAccum, m_postAccumPos, m_postSpectrum);
-
-    // ── Harmonics: coherent averaging, only while the test tone is on ─────
+// Harmonics: coherent averaging, only while the test tone is on.
+void PlugNspectrPostProcessor::pushHarmonicsBlock (const AnaBlock& in)
+{
     // Pre's block missed or short: its frame grid keeps Post's clock.
     if (m_harm.measuring())
-        m_harm.pushBlock (m_anaPost.data(), numSmp, m_anaPre.data(), preSmp);
+        m_harm.pushBlock (m_anaPost.data(), in.numSmp, m_anaPre.data(), in.preSmp);
+}
 
-    // ── Pre aligned to Post for the measurement engines ──────────────────
-    // Written every block, Pre or not, so the ring stays on Post's clock.
+// Pre aligned to Post for the measurement engines. Written every block, Pre
+// or not, so the ring stays on Post's clock.
+void PlugNspectrPostProcessor::alignPreBlock (const AnaBlock& in)
+{
+    const int numSmp = in.numSmp, preSmp = in.preSmp, alignLag = in.alignLag;
+    // Track which ring samples are not real, current Pre, for the null.
+    const int64_t w = (int64_t) m_alignWrite;
+    if (in.mode != m_nullMode)
     {
-        // Track which ring samples are not real, current Pre, for the null.
-        const int64_t w = (int64_t) m_alignWrite;
-        if (mode != m_nullMode)
-        {
-            markStale (w - kAlignRingLen, w - 1);   // everything already in the ring
-            m_nullMode = mode;
-        }
-        if (std::exchange (m_preSeqGap, false))
-            markStale (w, w + numSmp - 1);          // Pre lost blocks: this one follows a gap
-        else if (preSmp < numSmp)
-            markStale (w + preSmp, w + numSmp - 1); // only the missing tail
-        constexpr int mask = kAlignRingLen - 1;
-        for (int i = 0; i < numSmp; ++i)
-            m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i) & mask)] = (i < preSmp) ? m_anaPre[(size_t) i] : 0.0f;
-        for (int i = 0; i < numSmp; ++i)
-            m_anaPreAligned[(size_t) i] = m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask)];
-        // Raw L and R too, for the two-curve EQ measurement.
-        for (int i = 0; i < numSmp; ++i)
-        {
-            const size_t w = (size_t) ((m_alignWrite + (uint64_t) i) & mask);
-            m_alignRingL[w] = (i < preSmp) ? preRaw0[i] : 0.0f;
-            m_alignRingR[w] = (i < preSmp) ? preRaw1[i] : 0.0f;
-        }
-        for (int i = 0; i < numSmp; ++i)
-        {
-            const size_t r = (size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask);
-            m_anaPreAlignedL[(size_t) i] = m_alignRingL[r];
-            m_anaPreAlignedR[(size_t) i] = m_alignRingR[r];
-        }
-        m_alignWrite += (uint64_t) numSmp;
+        markStale (w - kAlignRingLen, w - 1);   // everything already in the ring
+        m_nullMode = in.mode;
     }
-
-    // ── Null: Post minus aligned, gain-matched Pre ───────────────────────
-    // Every block while active, Pre or not, so the engine stays on Post's
-    // clock; a block whose aligned Pre isn't all real, current Pre is pushed
-    // as invalid and keeps its frames out of the average. Each activation is
-    // a new session (the gain is forgotten). While listening fades out after
-    // the tab closes, the engine keeps running so the fade has a real
-    // difference to fade.
+    if (std::exchange (m_preSeqGap, false))
+        markStale (w, w + numSmp - 1);          // Pre lost blocks: this one follows a gap
+    else if (preSmp < numSmp)
+        markStale (w + preSmp, w + numSmp - 1); // only the missing tail
+    constexpr int mask = kAlignRingLen - 1;
+    for (int i = 0; i < numSmp; ++i)
+        m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i) & mask)] = (i < preSmp) ? m_anaPre[(size_t) i] : 0.0f;
+    for (int i = 0; i < numSmp; ++i)
+        m_anaPreAligned[(size_t) i] = m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask)];
+    // Raw L and R too, for the two-curve EQ measurement.
+    for (int i = 0; i < numSmp; ++i)
     {
-        const bool active = m_nullActive.load();
-        if (active && ! m_nullWasActive) m_null.startSession();
-        m_nullWasActive = active;
-        if (active || m_listenMix > 0.0f)
-        {
-            // Per sample: is the aligned Pre real, and is there stale Pre
-            // within one fade ahead (as far as the ring has been written:
-            // `alignLag` samples past the read position)?
-            const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-            // A range goes only once no allowed lag can read it: a later,
-            // larger lag reads back over positions the current one has passed.
-            dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
-            const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-            const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
-            bool allReal = true;
-            for (int i = 0; i < numSmp; ++i)
-            {
-                const int64_t p = firstAligned + i;
-                m_anaReal[(size_t) i]   = isStale (p) ? 0 : 1;
-                m_anaGateOk[(size_t) i] = staleWithin (p, p + fade) ? 0 : 1;
-                allReal &= m_anaReal[(size_t) i] != 0;
-            }
-            m_nullLive = m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
-                                      allReal, m_anaNull.data(), m_anaReal.data());
-        }
-        else
-        {
-            std::fill_n (m_anaNull.begin(), numSmp, 0.0f);
-            std::fill_n (m_anaGateOk.begin(), numSmp, (uint8_t) 0);
-            std::fill_n (m_anaReal.begin(),   numSmp, (uint8_t) 0);
-            m_nullLive = false;
-        }
+        const size_t wi = (size_t) ((m_alignWrite + (uint64_t) i) & mask);
+        m_alignRingL[wi] = (i < preSmp) ? in.preRaw0[i] : 0.0f;
+        m_alignRingR[wi] = (i < preSmp) ? in.preRaw1[i] : 0.0f;
     }
-
-    if (preReady)
+    for (int i = 0; i < numSmp; ++i)
     {
-        pushSamplesToAccum (m_anaPre.data(), preSmp,
-                            m_preAccum, m_preAccumPos, m_preSpectrum);
-        if (mode != ChanLR)
-            pushSamplesToAccum (m_anaPreRef.data(), preSmp,
-                                m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
-
-        // ── Linear transfer-function measurement (Pre → Post) ─────────────
-        // Only while the noise stimulus is armed, so pausing Measure holds the
-        // last curve instead of drifting onto program material.
-        const int measN = juce::jmin (preSmp, numSmp);
-        if (m_linearMeasuring.load())
-        {
-            juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
-            if (resize.isLocked())
-                pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN, false);
-        }
-        // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
-        if (m_stereoMeasuring.load() && measN > 0)
-            m_stereoMeasBlocked.store (numCh < 2 || preCh < 2);
-        else if (! m_stereoMeasuring.load())
-            m_stereoMeasBlocked.store (false);
-        if (m_stereoMeasuring.load() && numCh > 1 && preCh > 1)
-        {
-            juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
-            if (resize.isLocked())
-                pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
-                                              buffer.getReadPointer (0), buffer.getReadPointer (1), measN, false);
-        }
-
-        // ── Dynamics engines — gated by Pre's active stimulus mode so each
-        //    only runs (and interprets dynEnvPos) when its stimulus is live ──
-        const uint32_t dynMode = m_preIn.dynModeActive;
-        if (dynMode == 1)
-            pushDynamicsSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
-        else if (dynMode == 2)
-        {
-            // The aligned Pre is alignLag samples older, so it sits that much
-            // earlier in the 1 s step cycle.
-            const double   sr     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-            const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as pushEnvelopeSamples
-            const uint32_t pos = (m_preIn.dynEnvPos + (uint32_t) preOffset) % period;
-            pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
-                                 (pos + period - (uint32_t) alignLag % period) % period);
-        }
-        else if (dynMode == 3)
-            pushThdSweepSamples (m_anaPost.data(), measN, (double) m_preIn.dynEnvPos);
+        const size_t r = (size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask);
+        m_anaPreAlignedL[(size_t) i] = m_alignRingL[r];
+        m_anaPreAlignedR[(size_t) i] = m_alignRingR[r];
     }
+    m_alignWrite += (uint64_t) numSmp;
+    // A stale range goes only once no allowed lag can read it: a later, larger
+    // lag reads back over positions the current one has passed. Every block,
+    // so the list never fills (a full list stretches its last range over
+    // everything since: real Pre read as stale).
+    dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
+}
 
-    // ── RMS for dynamics display (on the derived analysis channel) ─────────
+// Null: Post minus aligned, gain-matched Pre. Every block while active, Pre
+// or not, so the engine stays on Post's clock; a block whose aligned Pre isn't
+// all real, current Pre is pushed as invalid and keeps its frames out of the
+// average. Each activation is a new session (the gain is forgotten). While
+// listening fades out after the tab closes, the engine keeps running so the
+// fade has a real difference to fade.
+void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
+{
+    const int numSmp = in.numSmp, alignLag = in.alignLag;
+    const bool active = m_nullActive.load();
+    if (active && ! m_nullWasActive) m_null.startSession();
+    m_nullWasActive = active;
+    if (! active && m_listenMix <= 0.0f)
     {
-        float postSumSq = 0.0f;
-        for (int i = 0; i < numSmp; ++i)
-            postSumSq += m_anaPost[i] * m_anaPost[i];
-        const float postRms = std::sqrt (postSumSq / (float) juce::jmax (numSmp, 1));
-        const float postDb  = 20.0f * std::log10 (juce::jmax (postRms, 1.0e-6f));
-
-        float preDb    = -90.0f;
-        bool  preValid = false;
-
-        if (preSmp > 0)
-        {
-            float preSumSq = 0.0f;
-            for (int i = 0; i < preSmp; ++i)
-                preSumSq += m_anaPre[i] * m_anaPre[i];
-            const float preRms = std::sqrt (preSumSq / (float) preSmp);
-            preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
-            preValid = true;
-        }
-
-        juce::ScopedLock sl (m_rmsLock);
-        m_lastRms = { preDb, postDb, preValid };
+        std::fill_n (m_anaNull.begin(), numSmp, 0.0f);
+        std::fill_n (m_anaGateOk.begin(), numSmp, (uint8_t) 0);
+        std::fill_n (m_anaReal.begin(),   numSmp, (uint8_t) 0);
+        m_nullLive = false;
+        return;
     }
-
-    // ── Post's level before the channel is derived: the loudest of its raw
-    //    channels. Lets the Tone view tell "Side is empty" from "no audio" ──
+    // Per sample: is the aligned Pre real, and is there stale Pre within one
+    // fade ahead (as far as the ring has been written: `alignLag` samples
+    // past the read position)?
+    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
+    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
+    bool allReal = true;
+    for (int i = 0; i < numSmp; ++i)
     {
-        float most = 0.0f;
-        for (int c = 0; c < numCh; ++c)
-        {
-            const float* x = buffer.getReadPointer (c);
-            float sumSq = 0.0f;
-            for (int i = 0; i < numSmp; ++i) sumSq += x[i] * x[i];
-            most = juce::jmax (most, sumSq / (float) juce::jmax (numSmp, 1));
-        }
-        m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
+        const int64_t p = firstAligned + i;
+        m_anaReal[(size_t) i]   = isStale (p) ? 0 : 1;
+        m_anaGateOk[(size_t) i] = staleWithin (p, p + fade) ? 0 : 1;
+        allReal &= m_anaReal[(size_t) i] != 0;
     }
+    m_nullLive = m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
+                              allReal, m_anaNull.data(), m_anaReal.data());
+}
 
-    // ── Listen to the difference (backlog #53). Last: everything above has
-    //    read Post's own audio. Every edge we can see coming goes through one
-    //    of two gains smoothed over kListenFadeMs: the mix (Post ->
-    //    difference: the Listen switch, the tab, the window) and the gate on
-    //    the difference (open only while the engine's gain is real: a fit
-    //    this session; and held at 0 while a channel or lag change waits,
-    //    see the top of analyseBlock). Stale Pre (a missed block) is seen in
-    //    the ring `alignLag` samples before it plays, so the gate closes a
-    //    fade ahead of it and opens again after; the engine plays silence,
-    //    never Post, on the stale samples themselves. Only a chain with less
-    //    latency than the fade gets a shorter fade (none at zero latency).
-    //    Then a safety cap: the difference
-    //    is never louder than Post's own recent peak, whatever the plugin
-    //    under test just did (a polarity flip plays 2x Post until the gain
-    //    re-fits). Never in an offline render: a bounce must be the track ─
+// With a Pre block: Pre's spectra, then the Pre -> Post measurements.
+void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    pushSamplesToAccum (m_anaPre.data(), in.preSmp, m_preAccum, m_preAccumPos, m_preSpectrum);
+    if (in.mode != ChanLR)
+        pushSamplesToAccum (m_anaPreRef.data(), in.preSmp, m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
+
+    // Linear transfer function: only while the noise stimulus is armed, so
+    // pausing Measure holds the last curve instead of drifting onto program.
+    const int measN = juce::jmin (in.preSmp, in.numSmp);
+    if (m_linearMeasuring.load())
     {
-        const bool  listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
-        const float mixTo  = listen ? 1.0f : 0.0f;
-        const float gateTo = (listen && m_nullLive && ! m_listenHold) ? 1.0f : 0.0f;
-        if (mixTo > 0.0f || m_listenMix > 0.0f)
-        {
-            const double sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-            const float  step = (float) (1000.0 / (kListenFadeMs * sr));
-            const float  rel  = (float) std::exp (-1.0 / (kListenCapReleaseMs * 1.0e-3 * sr));
-            const float  rise = (float) (1000.0 / (kListenCapReleaseMs * sr));
-            auto toward = [step] (float v, float to) { return v + juce::jlimit (-step, step, to - v); };
-            const int outCh = buffer.getNumChannels();
-            for (int i = 0; i < numSmp; ++i)
-            {
-                m_listenMix  = toward (m_listenMix,  mixTo);
-                // On stale Pre the difference is silence anyway: shut the
-                // gate there, so the way back always fades in from 0.
-                m_listenGate = m_anaReal[(size_t) i] ? toward (m_listenGate, m_anaGateOk[(size_t) i] ? gateTo : 0.0f)
-                                                     : 0.0f;
-                float d = m_listenGate * m_anaNull[(size_t) i];
+        juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
+        if (resize.isLocked())
+            pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN, false);
+    }
+    // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
+    if (m_stereoMeasuring.load() && measN > 0)
+        m_stereoMeasBlocked.store (in.numCh < 2 || in.preCh < 2);
+    else if (! m_stereoMeasuring.load())
+        m_stereoMeasBlocked.store (false);
+    if (m_stereoMeasuring.load() && in.numCh > 1 && in.preCh > 1)
+    {
+        juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
+        if (resize.isLocked())
+            pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
+                                          buffer.getReadPointer (0), buffer.getReadPointer (1), measN, false);
+    }
+    pushDynamicsBlock (in, measN);
+}
 
-                // Peak envelopes, instant attack: Post's loudest channel, and
-                // the difference. The cap drops at once, recovers slowly.
-                float pk = 0.0f;
-                for (int c = 0; c < outCh; ++c) pk = juce::jmax (pk, std::abs (buffer.getReadPointer (c)[i]));
-                m_listenEnvPost = juce::jmax (pk, m_listenEnvPost * rel);
-                m_listenEnvDiff = juce::jmax (std::abs (d), m_listenEnvDiff * rel);
-                const float capTo = m_listenEnvDiff > m_listenEnvPost ? m_listenEnvPost / m_listenEnvDiff : 1.0f;
-                m_listenCap = juce::jmin (capTo, m_listenCap + rise);
-                d = juce::jlimit (-1.0f, 1.0f, d * m_listenCap);
+// The dynamics engines, gated by Pre's active stimulus mode so each only runs
+// (and interprets dynEnvPos) while its stimulus is live.
+void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
+{
+    const uint32_t dynMode = m_preIn.dynModeActive;
+    if (dynMode == pns::StimLevelRamp)
+        pushDynamicsSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
+    else if (dynMode == pns::StimLevelStep)
+    {
+        // The aligned Pre is alignLag samples older, so it sits that much
+        // earlier in the 1 s step cycle.
+        const double   sr     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as pushEnvelopeSamples
+        const uint32_t pos = (m_preIn.dynEnvPos + (uint32_t) in.preOffset) % period;
+        pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
+                             (pos + period - (uint32_t) in.alignLag % period) % period);
+    }
+    else if (dynMode == pns::StimThdSweep)
+        pushThdSweepSamples (m_anaPost.data(), measN, (double) m_preIn.dynEnvPos);
+}
 
-                for (int c = 0; c < outCh; ++c)
-                {
-                    float* x = buffer.getWritePointer (c);
-                    x[i] += m_listenMix * (d - x[i]);
-                }
-            }
-        }
-        else
+// The sweep, every block: aligned Pre and Post, with where they fall in
+// Pre's cycle (the aligned Pre is alignLag samples older, so that much
+// earlier in it). Only while measuring and while Pre plays the sweep the
+// engine records (its length, at the engine's rate); otherwise the capture
+// under way is dropped. A block whose aligned Pre isn't all real, current
+// Pre goes in as invalid, and the cycle it is in is dropped.
+void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
+{
+    const int measN = juce::jmin (in.preSmp, in.numSmp);
+    const int cycle = m_sweep.cycleSamples();
+    const bool running = in.preReady && measN > 0 && cycle > 0
+                      && m_preIn.dynModeActive == pns::StimSweep
+                      && (int) m_preIn.sweepLength == m_sweep.length()
+                      && std::abs (m_preIn.sampleRate - m_measSampleRate) <= 0.5;
+    m_sweepRunning.store (running);
+    if (! running || ! m_sweepMeasuring.load()) { m_sweep.idle(); return; }
+    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+    const bool    real = ! staleWithin (firstAligned, firstAligned + measN - 1);
+    const int64_t pos  = ((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle;
+    m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
+}
+
+pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock c) const
+{
+    const bool other = c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != pns::StimOff;
+    if (! m_sweepMeasuring.load() || other) return c;
+    c.dynMeasureMode  = pns::StimSweep;
+    c.sweepLength     = (uint32_t) m_sweep.length();
+    c.testToneLevelDb = m_sweepLevelDb.load();
+    return c;
+}
+
+// RMS for the dynamics display, on the derived analysis channel.
+void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
+{
+    float postSumSq = 0.0f;
+    for (int i = 0; i < in.numSmp; ++i)
+        postSumSq += m_anaPost[i] * m_anaPost[i];
+    const float postRms = std::sqrt (postSumSq / (float) juce::jmax (in.numSmp, 1));
+    const float postDb  = 20.0f * std::log10 (juce::jmax (postRms, 1.0e-6f));
+
+    float preDb    = -90.0f;
+    bool  preValid = false;
+    if (in.preSmp > 0)
+    {
+        float preSumSq = 0.0f;
+        for (int i = 0; i < in.preSmp; ++i)
+            preSumSq += m_anaPre[i] * m_anaPre[i];
+        const float preRms = std::sqrt (preSumSq / (float) in.preSmp);
+        preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
+        preValid = true;
+    }
+    juce::ScopedLock sl (m_rmsLock);
+    m_lastRms = { preDb, postDb, preValid };
+}
+
+// Post's level before the channel is derived: the loudest of its raw
+// channels. Lets the Tone view tell "Side is empty" from "no audio".
+void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    float most = 0.0f;
+    for (int c = 0; c < in.numCh; ++c)
+    {
+        const float* x = buffer.getReadPointer (c);
+        float sumSq = 0.0f;
+        for (int i = 0; i < in.numSmp; ++i) sumSq += x[i] * x[i];
+        most = juce::jmax (most, sumSq / (float) juce::jmax (in.numSmp, 1));
+    }
+    m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
+}
+
+// Listen to the difference (backlog #53). Every edge we can see coming goes
+// through one of two gains smoothed over kListenFadeMs: the mix (Post ->
+// difference: the Listen switch, the tab, the window) and the gate on the
+// difference (open only while the engine's gain is real: a fit this session;
+// and held at 0 while a channel or lag change waits, see
+// holdModeWhileListening). Stale Pre (a missed block) is seen in the ring
+// `alignLag` samples before it plays, so the gate closes a fade ahead of it
+// and opens again after; the engine plays silence, never Post, on the stale
+// samples themselves. Only a chain with less latency than the fade gets a
+// shorter fade (none at zero latency). Then a safety cap: the difference is
+// never louder than Post's own recent peak, whatever the plugin under test
+// just did (a polarity flip plays 2x Post until the gain re-fits). Never in
+// an offline render: a bounce must be the track.
+void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const bool  listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
+    const float mixTo  = listen ? 1.0f : 0.0f;
+    const float gateTo = (listen && m_nullLive && ! m_listenHold) ? 1.0f : 0.0f;
+    if (mixTo <= 0.0f && m_listenMix <= 0.0f)
+    {
+        m_listenGate = 0.0f;
+        m_listenCap  = 1.0f;
+        m_listenEnvPost = m_listenEnvDiff = 0.0f;
+        return;
+    }
+    const double sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const float  step = (float) (1000.0 / (kListenFadeMs * sr));
+    const float  rel  = (float) std::exp (-1.0 / (kListenCapReleaseMs * 1.0e-3 * sr));
+    const float  rise = (float) (1000.0 / (kListenCapReleaseMs * sr));
+    const int outCh = buffer.getNumChannels();
+    for (int i = 0; i < in.numSmp; ++i)
+    {
+        const float d = listenSample (buffer, i, mixTo, gateTo, step, rel, rise);
+        for (int c = 0; c < outCh; ++c)
         {
-            m_listenGate = 0.0f;
-            m_listenCap  = 1.0f;
-            m_listenEnvPost = m_listenEnvDiff = 0.0f;
+            float* x = buffer.getWritePointer (c);
+            x[i] += m_listenMix * (d - x[i]);
         }
     }
+}
+
+// One sample of the difference to play: the mix and gate moved one step, the
+// capped difference returned.
+float PlugNspectrPostProcessor::listenSample (const juce::AudioBuffer<float>& buffer, int i, float mixTo,
+                                              float gateTo, float step, float rel, float rise)
+{
+    auto toward = [step] (float v, float to) { return v + juce::jlimit (-step, step, to - v); };
+    m_listenMix  = toward (m_listenMix,  mixTo);
+    // On stale Pre the difference is silence anyway: shut the gate there, so
+    // the way back always fades in from 0.
+    m_listenGate = m_anaReal[(size_t) i] ? toward (m_listenGate, m_anaGateOk[(size_t) i] ? gateTo : 0.0f)
+                                         : 0.0f;
+    float d = m_listenGate * m_anaNull[(size_t) i];
+    // Peak envelopes, instant attack: Post's loudest channel, and the
+    // difference. The cap drops at once, recovers slowly.
+    float pk = 0.0f;
+    for (int c = 0; c < buffer.getNumChannels(); ++c) pk = juce::jmax (pk, std::abs (buffer.getReadPointer (c)[i]));
+    m_listenEnvPost = juce::jmax (pk, m_listenEnvPost * rel);
+    m_listenEnvDiff = juce::jmax (std::abs (d), m_listenEnvDiff * rel);
+    const float capTo = m_listenEnvDiff > m_listenEnvPost ? m_listenEnvPost / m_listenEnvDiff : 1.0f;
+    m_listenCap = juce::jmin (capTo, m_listenCap + rise);
+    return juce::jlimit (-1.0f, 1.0f, d * m_listenCap);
 }
 
 void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -1265,19 +1334,33 @@ void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& b
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
                                                    juce::AudioBuffer<float>& post)
 {
+    injectProgramBlock (pre, post, {});   // programme material, no stimulus
+}
+
+void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
+                                                   juce::AudioBuffer<float>& post, const PreStimulus& stim)
+{
+    // As processBlock: one Pre block per host block (at most a payload's
+    // worth), analysed in kAnaBlock pieces at their offset into it.
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
     const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
-    for (int start = 0; start < n; start += kAnaBlock)
+    for (int block = 0; block < n; block += pns::kMaxSamples)
     {
-        const int len = juce::jmin (kAnaBlock, n - start);
+        const int len = juce::jmin (pns::kMaxSamples, n - block);
         m_preIn.numChannels   = ch;
         m_preIn.numSamples    = len;
         m_preIn.sampleRate    = getSampleRate();
-        m_preIn.dynModeActive = 0;   // programme material, no stimulus
+        m_preIn.dynModeActive = stim.mode;
+        m_preIn.dynEnvPos     = stim.mode == pns::StimThdSweep ? stim.position : stim.position + (uint32_t) block;
+        m_preIn.sweepLength   = stim.sweepLength;
         for (int c = 0; c < ch; ++c)
-            std::copy_n (pre.getReadPointer (c, start), len, m_preIn.preData[c]);
-        juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(), start, len);
-        analyseBlock (view, true, 0);
+            std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
+        for (int start = 0; start < len; start += kAnaBlock)
+        {
+            juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(),
+                                           block + start, juce::jmin (kAnaBlock, len - start));
+            analyseBlock (view, true, start);
+        }
     }
 }
 
