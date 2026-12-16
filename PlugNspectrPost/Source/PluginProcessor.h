@@ -11,6 +11,7 @@
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
 #include "PnsNull.h"
+#include "PnsHarmonics.h"
 
 class PlugNspectrPostProcessor  : public juce::AudioProcessor
 {
@@ -332,57 +333,35 @@ public:
     void injectThdSweepBlock (const float* post, int n, double fundamentalHz);
 
     //==========================================================================
-    // Harmonics — measurement-grade spectrum of the test tone. The audio thread
-    // averages Pre and Post frames coherently (the tone is snapped to an odd
-    // FFT bin, so it repeats exactly once per frame); getHarmonics runs the
-    // 7-term Blackman-Harris FFT and harmonic search on the caller's thread.
-    // See pns::analysis::measureHarmonics for the method.
-    static constexpr int kHarmAvg = 16;     // frames in the running coherent average
-    static constexpr int kHarmWarmup = 2;   // frames dropped after a (re)start
-    struct HarmResult
-    {
-        std::vector<float>       specPreDb, specPostDb;   // fftSize/2+1 bins, dBFS (peak-scaled)
-        pns::analysis::Harmonics pre, post;
-        double toneHz     = 0.0;
-        double sampleRate = 0.0;
-        int    fftSize    = 0;
-        int    frames     = 0;     // Post frames in the average (0 = nothing yet)
-        int    preFrames  = 0;
-        // THD+N over the latest kThdnFrames frames, power-averaged, in every
-        // band (backlog #64), so a band change needs no re-read. Pre's is
-        // the floor: the tone and the measurement with nothing in between
-        // (pns::analysis::thdnAtFloor).
-        std::array<pns::analysis::Thdn, pns::analysis::kNumThdnBands> thdnPreBand {}, thdnPostBand {};
-        int thdnBand = 0;   // the band set when it was read
-        const pns::analysis::Thdn& thdnPre()  const { return thdnPreBand [(size_t) thdnBand]; }
-        const pns::analysis::Thdn& thdnPost() const { return thdnPostBand[(size_t) thdnBand]; }
-    };
+    // Harmonics: the test tone's spectrum, harmonics and THD+N
+    // (pns::HarmonicsEngine, PnsHarmonics.h). The processor feeds it the
+    // analysis channel while the tone is on, and passes the sample rate.
+    static constexpr int kHarmAvg    = pns::HarmonicsEngine::kAvg;
+    static constexpr int kHarmWarmup = pns::HarmonicsEngine::kWarmup;
+    using HarmResult = pns::HarmonicsEngine::Result;
     // THD+N band: an index into pns::analysis::kThdnBands. Any thread.
     // Saved with the project (by key).
-    void setThdnBand (int index) { m_thdnBand.store (juce::jlimit (0, pns::analysis::kNumThdnBands - 1, index)); }
-    int  thdnBand() const        { return m_thdnBand.load(); }
+    void setThdnBand (int index) { m_harm.setBand (index); }
+    int  thdnBand() const        { return m_harm.band(); }
     // The tone frequency Pre should play for a requested one: the nearest odd
     // bin of the Harmonics FFT at the current sample rate.
-    double harmonicsToneHz (double requestedHz) const;
+    double harmonicsToneHz (double requestedHz) const { return pns::HarmonicsEngine::toneHz (requestedHz, harmSampleRate()); }
     // Editor: what the tone is doing. A change of frequency or level, or the
     // tone starting, restarts the average. Off = hold the last result.
     // Returns the snapped frequency Pre must play (harmonicsToneHz).
-    double setHarmonicsTone (double requestedHz, double levelDb, bool measuring);
-    // Bumped whenever a new averaged frame is published (or on reset), so the
-    // view only redoes the FFT when there is something new.
-    uint32_t harmonicsGeneration() const { return m_harmGen.load(); }
-    // Moves when the processor re-snapped the tone by itself (a sample-rate
-    // change): the editor then sends Pre the new frequency.
-    uint32_t harmonicsToneRevision() const { return m_harmToneRev.load(); }
-    void getHarmonics (HarmResult& out) const;
-    void readThdn (HarmResult& out, int n) const;   // getHarmonics' THD+N part
-    // Test seam: frames whose THD+N has been analysed (each FFT'd once).
-    uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed; }
-    void resetHarmonics ();
-    // Test seam: feed Pre/Post straight into the averager (ignores the gate).
-    void injectHarmonicsBlock (const float* pre, const float* post, int n);
-    // Test seam: n samples of Pre that never arrived (as analyseBlock on a miss).
-    void injectHarmonicsPreGap (int n) { pushHarmonicsGap (m_harmPre, n); }
+    double setHarmonicsTone (double requestedHz, double levelDb, bool measuring)
+    {
+        return m_harm.setTone (requestedHz, levelDb, measuring, harmSampleRate());
+    }
+    uint32_t harmonicsGeneration() const   { return m_harm.generation(); }
+    uint32_t harmonicsToneRevision() const { return m_harm.toneRevision(); }
+    void getHarmonics (HarmResult& out) const { m_harm.read (out, harmSampleRate()); }
+    uint64_t thdnAnalysedForTest() const { return m_harm.thdnAnalysedForTest(); }
+    void resetHarmonics () { m_harm.reset(); }
+    // Test seams: feed Pre/Post straight into the averager (ignores the
+    // gate); n samples of Pre that never arrived (as analyseBlock on a miss).
+    void injectHarmonicsBlock (const float* pre, const float* post, int n) { m_harm.inject (pre, post, n); }
+    void injectHarmonicsPreGap (int n) { m_harm.injectPreGap (n); }
 
     // Returns true if PlugNspectrPre has set a heartbeat within the last 500ms.
     bool isPreActive() const
@@ -745,56 +724,8 @@ private:
     void pushThdSweepSamples (const float* post, int n, double fundamentalHz);
 
     //==========================================================================
-    // Harmonics engine — coherent (time-domain) averaging of fftSize frames.
-    // Buffers are sized in prepareToPlay; the frame being filled and its
-    // position belong to the audio thread, the averages to m_harmLock.
-    struct HarmChannel
-    {
-        std::vector<float>  frame;        // filling (audio thread only), max size
-        int                 n   = 0;      // frame length in use (written under m_harmLock)
-        int                 pos = 0;
-        std::vector<double> avg;          // published average (m_harmLock)
-        // The latest kThdnFrames whole frames, for THD+N (m_harmLock); newest
-        // at lastHead. frames (below) says how many are from this run. Each
-        // carries a sequence number (for the reader's cache) and the tone of
-        // the run it belongs to.
-        std::array<std::vector<float>, pns::analysis::kThdnFrames> last;
-        std::array<uint64_t, pns::analysis::kThdnFrames>           lastSeq {};
-        std::array<double,   pns::analysis::kThdnFrames>           lastTone {};
-        int                 lastHead = 0;
-        int                 frames = 0;   // frames averaged so far
-        int                 skip   = 1;   // warm-up frames still to drop
-        bool                dirty  = false;   // the frame filling has a gap in it
-    };
-    HarmChannel                          m_harmPre, m_harmPost;
-    std::atomic<int>                     m_thdnBand { 0 };
-    double                               m_harmRunToneHz = 0.0;   // the tone of the frames being taken (m_harmLock)
-    uint64_t                             m_harmFrameSeq  = 0;     // frames taken, ever (m_harmLock)
-    // THD+N powers of frames already analysed, by sequence number: each
-    // frame's FFT runs once, not on every read (getHarmonics only).
-    struct ThdnCached
-    {
-        uint64_t seq = 0;
-        std::array<pns::analysis::ThdnPower, pns::analysis::kNumThdnBands> p {};
-    };
-    mutable std::array<std::array<ThdnCached, pns::analysis::kThdnFrames>, 2> m_thdnCache {};   // Pre, Post
-    mutable juce::CriticalSection        m_thdnCacheLock;   // taken before m_harmLock
-    mutable uint64_t                     m_thdnAnalysed = 0;
-    std::atomic<int>                     m_harmPendingN { 0 };   // frame length for the next restart
-    double                               m_harmToneHz = 0.0, m_harmLevelDb = 0.0;
-    double                               m_harmRequestedHz = 0.0;   // before snapping
-    std::atomic<uint32_t>                m_harmToneRev { 0 };
-    std::atomic<bool>                    m_harmMeasuring { false };
-    std::atomic<bool>                    m_harmResetReq  { false };
-    std::atomic<uint32_t>                m_harmGen { 0 };
-    mutable std::vector<double>          m_harmSnapPre, m_harmSnapPost;   // getHarmonics scratch
-
-    mutable juce::CriticalSection        m_harmLock;
-
-    void pushHarmonicsSamples (HarmChannel& ch, const float* x, int n);
-    void pushHarmonicsGap     (HarmChannel& ch, int n);
-    void prepareHarmonics (double sampleRate);
-    void takeHarmonicsReset();   // audio thread: honour a resetHarmonics request
+    pns::HarmonicsEngine                 m_harm;
+    double harmSampleRate() const { return (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate(); }
 
     void pushSamplesToAccum (const float* src, int count,
                              std::array<float, kFftSize>& accum,
