@@ -424,9 +424,27 @@ namespace pns::analysis
     // given a dB figure: it is content added if Post rose to within that
     // margin, too quiet to compare if Post did not rise, and left out if it
     // rose but stayed faint (kevin-jenkins/biltroy-bench-backlog#29).
-    // The margin is a hard edge: a band near it reads either way.
+    //
+    // Both 30 dB edges have hysteresis when the caller keeps a ToneEdgeState
+    // (cleared whenever the averages restart), so a band near one doesn't
+    // flip as the long average drifts (backlog #52):
+    // - Pre empty: entered below kContentAddedMarginDb, left only once Pre is
+    //   back within kContentAddedLeaveDb (a dB figure vs "added").
+    // - Post risen enough to name: entered within kContentAddedMarginDb, left
+    //   only once Post falls kContentAddedMarginDb + 6 dB under ("added" vs
+    //   left out).
+    // Without a state both edges are the hard 30 dB ones.
     //==========================================================================
-    static constexpr float kContentAddedMarginDb = 30.0f;
+    static constexpr float kContentAddedMarginDb = 30.0f;   // Pre this far under its L+R: empty
+    static constexpr float kContentAddedLeaveDb  = 24.0f;   // ...until it comes back within this
+    static constexpr float kEdgeHysteresisDb     = kContentAddedMarginDb - kContentAddedLeaveDb;
+
+    struct ToneEdgeState
+    {
+        std::array<bool, 3> preEmpty {};   // per band: Pre's channel counts as empty
+        std::array<bool, 3> added    {};   // per band: reported as content added
+        bool operator== (const ToneEdgeState& o) const { return preEmpty == o.preEmpty && added == o.added; }
+    };
 
     struct ToneBand
     {
@@ -439,14 +457,17 @@ namespace pns::analysis
     };
 
     inline std::array<ToneBand, 3> toneBands (const float* pre, const float* post, const float* preRef,
-                                              int numBins, double binW)
+                                              int numBins, double binW, ToneEdgeState* edge = nullptr)
     {
         std::array<ToneBand, 3> bands {{ { "Lows",    20.0,   250.0 },
                                           { "Mids",   250.0,  4000.0 },
                                           { "Highs", 4000.0, 20000.0 } }};
         const double margin = std::pow (10.0, -kContentAddedMarginDb / 10.0);
-        for (auto& b : bands)
+        const double leave  = std::pow (10.0, -kContentAddedLeaveDb  / 10.0);
+        const double fade   = std::pow (10.0, -(kContentAddedMarginDb + kEdgeHysteresisDb) / 10.0);
+        for (size_t i = 0; i < bands.size(); ++i)
         {
+            auto& b = bands[i];
             double ePre = 0.0, ePost = 0.0, eRef = 0.0;
             for (int k = 1; k < numBins; ++k)
             {
@@ -461,15 +482,25 @@ namespace pns::analysis
             // there at all; with no reference (L+R) or no Pre (no energy in it
             // either), an empty Pre means there is nothing to compare.
             const bool preThere = preRef != nullptr && eRef > 1.0e-12;
+            bool preEmpty = preThere && ePre < eRef * margin;
+            if (edge != nullptr)
+            {
+                bool& low = edge->preEmpty[i];
+                low = preThere && ePre < eRef * (low ? leave : margin);
+                preEmpty = low;
+                if (! low) edge->added[i] = false;
+            }
             if (! preThere && ePre < 1.0e-12) continue;
-            if (preThere && ePre < eRef * margin)
+            if (preEmpty)
             {
                 // Content the plugin added: Post rose out of the negligible
                 // zone (a faint spill, like a shelf's tail on one side, is
                 // not worth naming). Not rising at all: too little to put a
                 // number on. Rising but still faint: neither.
                 const bool rose = ePre < 1.0e-12 || 10.0 * std::log10 (ePost / ePre) >= 1.0;
-                b.contentAdded = rose && ePost >= eRef * margin;
+                const bool wasAdded = edge != nullptr && edge->added[i];
+                b.contentAdded = rose && ePost >= eRef * (wasAdded ? fade : margin);
+                if (edge != nullptr) edge->added[i] = b.contentAdded;
                 b.tooQuiet     = ! rose;
                 continue;
             }

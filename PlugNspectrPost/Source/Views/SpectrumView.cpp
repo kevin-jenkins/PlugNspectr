@@ -32,6 +32,7 @@ void SpectrumView::reset()
     m_peakPre  = m_rawPre;   m_peakPost  = m_rawPost;
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
     m_avgPreRef = m_rawPreRef;
+    m_toneEdge = {};
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_warmupN  = 0;
@@ -126,6 +127,7 @@ void SpectrumView::update()
             m_avgPre.fill (0.0f);
             m_avgPost.fill (0.0f);
             m_avgPreRef.fill (0.0f);
+            m_toneEdge = {};
         }
         m_lastChannelMode = mode;
     }
@@ -955,7 +957,7 @@ PnsTheme::Summary SpectrumView::summary() const
 
     const auto bands = pns::analysis::toneBands (m_avgPre.data(), m_avgPost.data(),
                                                  m_hasPreRef ? m_avgPreRef.data() : nullptr,
-                                                 PlugNspectrPostProcessor::kNumSpecBins, binW);
+                                                 PlugNspectrPostProcessor::kNumSpecBins, binW, &m_toneEdge);
     juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
     bool  anyValid = false;
