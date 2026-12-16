@@ -126,18 +126,39 @@ TEST_CASE ("Analysis: LagHold moves to a value seen four times, three more than 
         CHECK (feedAll (h, { 128, 131, 128, 129, 128 }) == 143);   // 128 three times: not yet
         CHECK (h.offer (128) == 128);
     }
-    SUBCASE ("within 0.3 ms it takes ten: a high-pass's even scatter doesn't move it")
+    SUBCASE ("within 0.3 ms, not while the held lag is still a common answer")
     {
         an::LagHold h (kSR);
         CHECK (h.nearSamples() == 14);
+        // A high-pass's even scatter: 124 six times, but 128 twice too.
+        CHECK (feedAll (h, { 128, 124, 120, 124, 117, 124, 128, 119, 124, 122, 124, 126, 124 }) == 128);
+    }
+    SUBCASE ("within 0.3 ms, once the held lag has become rare: a low bell's off-centre first lock")
+    {
+        // The true delay (128) is the most common answer but only a third of
+        // them; the first estimate (131) never comes back.
+        an::LagHold h (kSR);
+        h.offer (131);
+        CHECK (feedAll (h, { 128, 135, 141, 128, 133, 138 }) == 131);   // 128 twice
+        CHECK (feedAll (h, { 128, 143, 136 }) == 131);                   // three times
+        CHECK (h.offer (128) == 128);                                     // four, against one
+    }
+    SUBCASE ("a jump's median that landed off the true delay")
+    {
+        an::LagHold h (kSR);
         h.offer (128);
-        CHECK (feedAll (h, { 124, 120, 124, 117, 124, 119, 124, 122, 124, 126, 124 }) == 128);   // 6 vs 1
+        CHECK (feedAll (h, { 612, 615, 608 }) == 612);
+        CHECK (feedAll (h, { 608, 619, 608, 622, 616 }) == 612);   // 608 three times, 612 once
+        CHECK (h.offer (608) == 608);
     }
     SUBCASE ("a small real change on a plugin that doesn't shift phase")
     {
         an::LagHold h (kSR);
-        CHECK (feedAll (h, { 128, 128, 128, 131, 131, 131, 131, 131, 131, 131, 131, 131 }) == 128);   // 9 vs 3
-        CHECK (h.offer (131) == 131);   // 10 vs 3
+        CHECK (feedAll (h, { 128, 128, 128 }) == 128);
+        int held = 0;
+        for (int i = 0; i < 14; ++i) held = h.offer (131);
+        CHECK (held == 128);            // 128 still in the window twice...
+        CHECK (h.offer (131) == 131);   // ...until it has aged out to once
     }
 }
 

@@ -120,11 +120,14 @@ namespace pns::analysis
     //     under two seconds.
     //   - to a new most common value: one seen at least kModeMinCount times
     //     in the window and kModeMargin times more often than the held lag.
-    //     Within kNearMs of the held lag it must also be seen kNearCount
-    //     times: some filters (a high-pass) scatter the estimates evenly over
-    //     a fraction of a millisecond, and no one value there should move it.
-    //     A first estimate that landed well off the true delay moves within a
-    //     few seconds, a small real change within about eight.
+    //     Within kNearMs of the held lag, only once the held lag itself has
+    //     become rare (seen at most kNearHeldMax times in the window): a
+    //     filter that scatters the estimates evenly over a fraction of a
+    //     millisecond (a high-pass) mustn't move it from one common value to
+    //     the next, but a held lag the estimates no longer give (a first
+    //     estimate, or a jump's median, that landed off the true delay) must
+    //     move. Off-centre locks correct within seconds, a small real change
+    //     within about eight.
     // The first estimate is held as it is until the window says otherwise.
     // The bands are times, not counts of samples: a filter's phase spreads
     // the estimates over the same fraction of a millisecond at any rate.
@@ -138,7 +141,7 @@ namespace pns::analysis
         static constexpr int    kModeMinCount     = 4;
         static constexpr int    kModeMargin       = 3;
         static constexpr double kNearMs           = 0.3;   // 14 samples at 48 kHz; a high-pass scatters about this far
-        static constexpr int    kNearCount        = 10;
+        static constexpr int    kNearHeldMax      = 1;
 
         explicit LagHold (double sampleRate)
             : m_jump (toSamples (kJumpMs, sampleRate)), m_near (toSamples (kNearMs, sampleRate)) {}
@@ -203,7 +206,7 @@ namespace pns::analysis
             }
             const bool smallMove = std::abs (best - m_held) <= m_near;
             if (bestCount >= kModeMinCount && bestCount >= heldCount + kModeMargin
-                && (! smallMove || bestCount >= kNearCount))
+                && (! smallMove || heldCount <= kNearHeldMax))
                 m_held = best;
         }
 
