@@ -206,3 +206,45 @@ TEST_CASE ("Scope: a bypassed upstream Scope still counts as upstream")
     CHECK (a->activeRole() == Role::Pre);
     CHECK (b->activeRole() == Role::Post);
 }
+
+TEST_CASE ("Scope: a third instance stays idle even when set by hand")
+{
+    // Forcing it would make a second Post beside the pair's (PR #74 review).
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh), c = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ a.get(), b.get(), c.get() }, 5, block, ms);
+    c->setRoleSetting (Setting::Post);
+    runChain ({ a.get(), b.get(), c.get() }, 1, block, ms);
+    CHECK (c->activeRole() == Role::Idle);
+}
+
+TEST_CASE ("Scope: leaving the Post role resets Post's listen fades")
+{
+    // Post stops being called when the role moves; coming back must start
+    // from Post's own audio again, not from where the fade was frozen.
+    Shared sh;
+    auto a = scopeOn (sh);
+    a->setRoleSetting (Setting::Post);
+    a->postProcessor().setNullActive (true);
+    a->postProcessor().setNullListen (true);
+    juce::MidiBuffer midi;
+    int k = 0;
+    auto run = [&] (int n) { for (int i = 0; i < n; ++i, ++k) { a->setBlockClockForTest (5000u + (uint32_t) k * 11u, 0); auto b = sineBlock (k); a->processBlock (b, midi); } };
+    run (40);                               // listening: no Pre, so the difference is silence
+    a->setRoleSetting (Setting::Pre);
+    run (1);
+    a->setRoleSetting (Setting::Post);
+    k = 7;                                  // a block that doesn't start on a zero crossing
+    auto in = sineBlock (k), out = sineBlock (k);
+    a->setBlockClockForTest (9000u, 0);
+    a->processBlock (out, midi);
+    float inPeak = 0.0f, diff = 0.0f;
+    for (int i = 0; i < 16; ++i)
+    {
+        inPeak = juce::jmax (inPeak, std::abs (in.getSample (0, i)));
+        diff   = juce::jmax (diff,   std::abs (out.getSample (0, i) - in.getSample (0, i)));
+    }
+    REQUIRE (inPeak > 0.1f);
+    CHECK (diff < 0.03f);                   // Post's audio, fading toward the difference
+}

@@ -150,7 +150,7 @@ TEST_CASE ("Scope role: a bypassed upstream instance")
     }
 }
 
-TEST_CASE ("Scope role: once locked, the role stays")
+TEST_CASE ("Scope role: once locked, a glitch doesn't move it, but moving a Scope does")
 {
     Host h;
     RoleDetector a (11), b (22);
@@ -158,10 +158,121 @@ TEST_CASE ("Scope role: once locked, the role stays")
     h.cycles (kLock + 5, { &a, &b });
     REQUIRE (a.lockedRole() == Role::Pre);
     REQUIRE (b.lockedRole() == Role::Post);
-    // A glitch in the order (a host that once reorders, a moved insert) doesn't flip it.
-    h.cycles (kLock * 3, { &b, &a });
+    // A run of reordered cycles shorter than the lock: nothing moves.
+    h.cycles (kLock / 2, { &b, &a });
+    h.cycles (10, { &a, &b });
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
+    // The user drags A below the plugin: the roles follow (PR #74 review),
+    // instead of every measurement coming out inverted.
+    h.cycles (kLock + 5, { &b, &a });
+    CHECK (b.lockedRole() == Role::Pre);
+    CHECK (a.lockedRole() == Role::Post);
+}
+
+TEST_CASE ("Scope role: when the two see different times for one cycle, nothing locks")
+{
+    // A host that shifts a later insert's timeline by the latency of the
+    // plugin between them: B's stamp for a cycle is A's minus L. Neither
+    // "same cycle" nor "previous cycle" holds, so nobody votes, rather than
+    // both voting Pre (PR #74 review).
+    for (int lat : { 64, 1024 })
+    {
+        CAPTURE (lat);
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        for (int i = 0; i < kLock * 5; ++i)
+        {
+            a.onBlock (h.nowMs, scope::cycleStamp (true, true, h.pos, false, 0));
+            b.onBlock (h.nowMs, scope::cycleStamp (true, true, h.pos - lat, false, 0));
+            h.pos += h.block; h.nowMs += 11;
+        }
+        CHECK (a.lockedRole() == Role::Unknown);
+        CHECK (b.lockedRole() == Role::Unknown);
+        CHECK (a.lastVoteMs() == 0u);
+        CHECK (b.lastVoteMs() == 0u);
+    }
+}
+
+TEST_CASE ("Scope role: a host time that differs per call (stopped transport) doesn't lock")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    uint64_t ns = 7'000'000'000ull;
+    for (int i = 0; i < kLock * 5; ++i)
+    {
+        a.onBlock (h.nowMs, scope::cycleStamp (false, true, 0, true, ns));
+        b.onBlock (h.nowMs, scope::cycleStamp (false, true, 0, true, ns + 20'000));   // a little later
+        h.nowMs += 11;
+        ns += 10'666'667ull;
+    }
+    CHECK (a.lockedRole() == Role::Unknown);
+    CHECK (b.lockedRole() == Role::Unknown);
+}
+
+TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neither locks")
+{
+    // Different tracks on different cores: each reads the other's stamp
+    // before the other writes this cycle's, so both see "the previous
+    // cycle" and lean Pre. The cross-check on the partner's lean stops
+    // either from locking, and the conflict shows (PR #74 review).
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    for (int i = 0; i < kLock * 5; ++i)
+    {
+        auto& slotA = h.shared.slots[0];   // A claimed first
+        const uint64_t before = slotA.stamp.load();
+        a.onBlock (h.nowMs, h.stamp());
+        const uint64_t after = slotA.stamp.exchange (before);   // B reads before A's write lands
+        b.onBlock (h.nowMs, h.stamp());
+        slotA.stamp.store (after);
+        h.pos += h.block; h.nowMs += 11;
+    }
+    CHECK (a.lockedRole() == Role::Unknown);
+    CHECK (b.lockedRole() == Role::Unknown);
+    CHECK (a.isConflicted());
+    CHECK (b.isConflicted());
+}
+
+TEST_CASE ("Scope role: a host that splits a cycle per plugin still decides")
+{
+    // A(pos), A(pos + 256), B(pos), B(pos + 256): half the votes abstain,
+    // the other half are right.
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    for (int i = 0; i < kLock * 3; ++i)
+    {
+        const int64_t p = h.pos;
+        a.onBlock (h.nowMs, scope::cycleStamp (true, true, p, false, 0));
+        a.onBlock (h.nowMs, scope::cycleStamp (true, true, p + 256, false, 0));
+        b.onBlock (h.nowMs, scope::cycleStamp (true, true, p, false, 0));
+        b.onBlock (h.nowMs, scope::cycleStamp (true, true, p + 256, false, 0));
+        h.pos += 512; h.nowMs += 11;
+    }
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+}
+
+TEST_CASE ("Scope role: a pair the host pauses keeps its slots from a third instance")
+{
+    Host h;
+    RoleDetector a (11), b (22), c (33);
+    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
+    h.cycles (kLock + 5, { &a, &b, &c });
+    REQUIRE (c.isIdle());
+    // The host stops calling the pair for a second (a stopped track, an
+    // auto-suspend) while the third one keeps running.
+    h.cycles (1000 / 11, { &c });
+    CHECK (c.isIdle());
+    h.cycles (5, { &a, &b, &c });
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+    CHECK_FALSE (a.isIdle());
+    CHECK (c.isIdle());
 }
 
 TEST_CASE ("Scope role: a stopped transport with no host time doesn't vote")
@@ -225,14 +336,14 @@ TEST_CASE ("Scope role: a removed instance's slot frees at once, or after it goe
     h.cycles (1, { &b, &c });
     CHECK_FALSE (c.isIdle());
 
-    // An instance that just stops (crashed, or a host that skips it) gives
-    // its slot up after kAliveMs.
+    // An instance that just stops (a crashed host) gives its slot up after
+    // kSlotStaleMs.
     Host h2;
     RoleDetector d (44), e (55), f (66);
     d.attach (&h2.shared); e.attach (&h2.shared); f.attach (&h2.shared);
     h2.cycles (5, { &d, &e, &f });
     REQUIRE (f.isIdle());
-    h2.cycles ((int) (RoleDetector::kAliveMs / 11) + 2, { &e, &f });
+    h2.cycles ((int) (RoleDetector::kSlotStaleMs / 11) + 2, { &e, &f });
     CHECK_FALSE (f.isIdle());
 }
 

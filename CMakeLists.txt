@@ -114,6 +114,8 @@ target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Bil
 target_compile_definitions(BiltroyScope PRIVATE
     PNS_NO_PLUGIN_ENTRY=1                     # the wrapped Pre and Post leave createPluginFilter to Scope
     PNS_SEGMENT_NAME="BiltroyScopeIPC"        # its own pair, apart from PlugNspectr 1.x pairs
+    PNS_SCOPE_BUILD=1                         # Scope's names in Post's interface (PnsNames.h)
+    PNS_SHM_KEEP_NAME=1                       # macOS: never unlink the shared names (see SharedMemoryBlock.h)
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0              # never shipped as VST2: a plain VST3 class ID

@@ -91,13 +91,15 @@ void BiltroyScopeProcessor::releaseResources()
 
 scope::Role BiltroyScopeProcessor::activeRole() const
 {
+    // A third instance stays out, whatever it is set to: forcing it would
+    // make a second Post (or Pre) beside the working pair.
+    if (m_detect.isIdle()) return scope::Role::Idle;
     switch (roleSetting())
     {
         case RoleSetting::Pre:  return scope::Role::Pre;
         case RoleSetting::Post: return scope::Role::Post;
         case RoleSetting::Auto: break;
     }
-    if (m_detect.isIdle()) return scope::Role::Idle;
     return m_detect.lockedRole();
 }
 
@@ -133,9 +135,21 @@ void BiltroyScopeProcessor::forwardContext (juce::AudioProcessor& inner)
         inner.setNonRealtime (isNonRealtime());
 }
 
+void BiltroyScopeProcessor::leaveRole (scope::Role now, juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    // Leaving Post: Post stops being called, so its listen fades would freeze
+    // where they are and resume from there later. Its bypass path resets them
+    // (and passes the block through untouched).
+    if (m_lastRole == scope::Role::Post && now != scope::Role::Post)
+        m_post->processBlockBypassed (buffer, midi);
+    m_lastRole = now;
+}
+
 void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    switch (onBlock())
+    const auto role = onBlock();
+    leaveRole (role, buffer, midi);
+    switch (role)
     {
         case scope::Role::Pre:
             forwardContext (*m_pre);
@@ -154,7 +168,9 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     // Bypassed blocks still stamp: a bypassed upstream Scope keeps its place.
-    if (onBlock() == scope::Role::Post)
+    const auto role = onBlock();
+    leaveRole (role, buffer, midi);
+    if (role == scope::Role::Post)
     {
         forwardContext (*m_post);
         m_post->processBlockBypassed (buffer, midi);   // Post resets its listen fades here

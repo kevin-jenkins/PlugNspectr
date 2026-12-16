@@ -13,7 +13,7 @@ using scope::Role;
 namespace
 {
 constexpr int kPostMinW = 960, kPostMinH = 600, kPostMaxW = 2560, kPostMaxH = 1600;
-constexpr juce::uint32 kCantTellAfterMs = 8000;   // a partner, and still no role after this
+constexpr juce::uint32 kNoVotesMs = 2000;   // a partner, but no evidence of the order for this long
 }
 
 BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
@@ -49,17 +49,6 @@ void BiltroyScopeEditor::timerCallback()
     const Role r = m_proc.activeRole();
     if (r != m_shown || ! m_shownOnce)
         show (r);
-
-    // Two instances that never settle on an order: say so after a while.
-    const auto now = juce::Time::getMillisecondCounter();
-    if (r == Role::Unknown && m_proc.partnerAlive())
-    {
-        if (m_partnerSinceMs == 0) m_partnerSinceMs = juce::jmax (1u, now);
-    }
-    else
-    {
-        m_partnerSinceMs = 0;
-    }
 
     const int sel = (int) m_proc.roleSetting() + 1;
     if (m_roleBox.getSelectedId() != sel)
@@ -136,7 +125,7 @@ BiltroyScopeEditor::PanelText BiltroyScopeEditor::panelText() const
         case Role::Idle:
             t.title  = "Not in use";
             t.detail = "Another Biltroy Scope pair is already running: only one pair per project. This one passes audio through.";
-            t.status = "Remove it, or set its role by hand to replace one of the pair.";
+            t.status = "Remove it. Its role switch has no effect while the pair runs.";
             break;
         case Role::Post:
         case Role::Unknown:
@@ -146,14 +135,19 @@ BiltroyScopeEditor::PanelText BiltroyScopeEditor::panelText() const
                 t.detail = "Put one Biltroy Scope before the plugin you're testing and one after it, and play.";
                 t.status = "Only this Scope is running.";
             }
-            else if (m_partnerSinceMs != 0 && juce::Time::getMillisecondCounter() - m_partnerSinceMs > kCantTellAfterMs)
+            else if (m_proc.rolesConflict())
             {
-                t.detail = "Can't tell which Scope comes first (are they on different tracks?).";
-                t.status = "Set the role by hand below.";
+                t.detail = "Both Scopes look first in the chain: they seem to run side by side (different tracks?), not one after the other.";
+                t.status = "Put both on the same track around the plugin, or set the roles by hand below.";
+            }
+            else if (m_proc.lastVoteMs() == 0 || juce::Time::getMillisecondCounter() - m_proc.lastVoteMs() > kNoVotesMs)
+            {
+                t.detail = "Found the other Scope. Press play: the order the host runs them in decides which is which.";
+                t.status = "If this stays while playing, this host doesn't show the order: set the roles by hand below.";
             }
             else
             {
-                t.detail = "Found the other Scope. Play audio: the order the host runs them in decides which is which.";
+                t.detail = "Found the other Scope, and the host is playing.";
                 t.status = "Listening for the order...";
             }
             break;

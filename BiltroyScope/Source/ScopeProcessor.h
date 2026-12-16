@@ -65,12 +65,15 @@ public:
     // Role. Any thread.
     void        setRoleSetting (RoleSetting s) { m_setting.store ((int) s); }
     RoleSetting roleSetting() const            { return (RoleSetting) m_setting.load(); }
-    // What this instance does now: the setting if it isn't Auto, else what
-    // detection found (Unknown while deciding, Idle while a third instance).
+    // What this instance does now: Idle while a third instance (whatever its
+    // setting), else the setting if it isn't Auto, else what detection found
+    // (Unknown while deciding).
     scope::Role activeRole() const;
     scope::Role detectedRole() const   { return m_detect.lockedRole(); }
     bool        partnerAlive() const   { return m_detect.partnerAlive(); }
     bool        isThirdInstance() const { return m_detect.isIdle(); }
+    bool        rolesConflict() const   { return m_detect.isConflicted(); }
+    uint32_t    lastVoteMs() const      { return m_detect.lastVoteMs(); }
 
     PlugNspectrPreProcessor&  preProcessor()  { return *m_pre; }
     PlugNspectrPostProcessor& postProcessor() { return *m_post; }
@@ -82,6 +85,7 @@ public:
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
+    void        leaveRole (scope::Role now, juce::AudioBuffer<float>&, juce::MidiBuffer&);
     void        forwardContext (juce::AudioProcessor& inner);
 
     std::unique_ptr<PlugNspectrPreProcessor>  m_pre;
@@ -90,6 +94,7 @@ private:
     pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
     scope::RoleDetector m_detect;
     std::atomic<int>    m_setting { (int) RoleSetting::Auto };
+    scope::Role         m_lastRole = scope::Role::Unknown;   // audio thread
     bool                m_roleAttachedForTest = false;
 
     bool     m_testClock = false;

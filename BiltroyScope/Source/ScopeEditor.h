@@ -51,7 +51,6 @@ private:
     bool        m_shownOnce = false;
     std::unique_ptr<PlugNspectrPostEditor> m_postEd;
     juce::ComboBox m_roleBox;
-    juce::uint32   m_partnerSinceMs = 0;   // when a partner appeared without a role found
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BiltroyScopeEditor)
 };

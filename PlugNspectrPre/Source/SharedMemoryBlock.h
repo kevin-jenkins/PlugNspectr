@@ -188,7 +188,14 @@ public:
        #else
         ::munmap (m_ptr, m_bytes);
         if (m_fd >= 0) ::close (m_fd);
+       #ifndef PNS_SHM_KEEP_NAME
         if (m_created) ::shm_unlink (m_name.toRawUTF8());   // only the creator unlinks
+       #endif
+        // Biltroy Scope keeps the name: each Scope opens it twice over (its
+        // Pre and its Post side) and instances come and go in any order, so
+        // the creator going away would leave the others on an unlinked
+        // segment a new instance can't find. Contents are only ever a
+        // handful of KB and hold nothing that outlives its heartbeat.
         m_fd = -1;
        #endif
         m_ptr = nullptr;

@@ -123,3 +123,35 @@ TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
     e.refreshForTest();
     CHECK (e.postEditorForTest() == nullptr);
 }
+
+TEST_CASE ("Scope UI: Post's interface names Biltroy Scope, not PlugNspectr")
+{
+    CHECK (juce::String (PnsNames::kProduct) == "Biltroy Scope");
+    CHECK (juce::String (PnsNames::kSearching).contains ("Scope"));
+    CHECK_FALSE (juce::String (PnsNames::kNeedsBoth).contains ("PlugNspectr"));
+}
+
+TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press play")
+{
+    // Two instances, the host calling both with a stamp that never moves
+    // (stopped, no host time): no votes, so the panel asks for play rather
+    // than claiming the order can't be told.
+    scope::RoleShared shared;
+    std::memset ((void*) &shared, 0, sizeof (shared));
+    BiltroyScopeProcessor a, b;
+    a.attachRoleForTest (&shared); b.attachRoleForTest (&shared);
+    a.prepareToPlay (48000.0, 512); b.prepareToPlay (48000.0, 512);
+    juce::MidiBuffer midi;
+    const auto now = juce::Time::getMillisecondCounter();
+    for (int i = 0; i < 20; ++i)
+        for (auto* p : { &a, &b })
+        {
+            p->setBlockClockForTest (now, 0);
+            juce::AudioBuffer<float> buf (2, 512);
+            buf.clear();
+            p->processBlock (buf, midi);
+        }
+    std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
+    REQUIRE (e != nullptr);
+    CHECK (e->panelText().detail.contains ("Press play"));
+}
