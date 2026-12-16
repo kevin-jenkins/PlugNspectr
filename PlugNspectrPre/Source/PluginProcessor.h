@@ -3,7 +3,7 @@
     PlugNspectrPre  –  PluginProcessor.h
 
     Pass-through VST3 plugin inserted *before* the plugin under analysis.
-    On every processBlock it publishes the audio to the "PlugNspectrIPC"
+    On every processBlock it publishes the audio to the "PlugNspectrIPC7"
     shared-memory segment (pns::Transport, SharedMemoryBlock.h) so
     PlugNspectrPost can compare the pre-signal against the post-signal, and
     plays any test stimulus Post requests over the same segment.

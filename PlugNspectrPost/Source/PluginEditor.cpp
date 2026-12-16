@@ -231,7 +231,7 @@ void PlugNspectrPostEditor::updateSetupWarning()
 
     // Setup problems that make every reading unreliable.
     const juce::String warning =
-        (audioProcessor.getSampleRate() > 0.0 && ! audioProcessor.isIpcOpen())
+        (audioProcessor.getSampleRate() > 0.0 && audioProcessor.isVersionClash())
             ? juce::String (PnsNames::kVersionClash)
       : audioProcessor.isSecondPreActive()
             ? juce::String (PnsNames::kTwoPres)

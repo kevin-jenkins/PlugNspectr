@@ -395,7 +395,7 @@ public:
     bool isPreActive() const
     {
         if (m_testPreActive) return true;   // forced on by the offline render harness
-        return m_ipc.isPreAlive (500u);
+        return m_ipc.isPreAlive (pns::kHeartbeatTimeoutMs);
     }
 
     // Plugin-chain delay (samples) measured by lagTracker(). The
@@ -415,9 +415,14 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
-    // False when the shared-memory link could not be opened, which in practice
-    // means a Pre (or Post) of another version holds it.
-    bool isIpcOpen() const { return m_ipc.isOpen(); }
+    // True when Pre can't be reached because of versions: the link could not
+    // be opened, or no Pre is connected while a Pre or Post of another version
+    // is running (each version has its own segment name). Probes shared
+    // memory: call it from the message thread, not the audio thread.
+    bool isVersionClash() const
+    {
+        return ! m_ipc.isOpen() || (! isPreActive() && pns::isOtherVersionAlive());
+    }
     // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
     // so there is no L/R pair to measure.
     bool isStereoMeasureBlocked() const { return m_stereoMeasBlocked.load(); }
