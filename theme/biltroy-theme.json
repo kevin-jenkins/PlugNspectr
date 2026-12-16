@@ -1,0 +1,139 @@
+{
+  "about": "Biltroy theme tokens, direction A on charcoal. The one source of truth for Scope's colours, type, sizes and strokes: theme/generate-theme.cmake turns this file into the C++ header Scope builds against (BiltroyThemeTokens.h, in the build folder). Colours are #RRGGBB or #RRGGBBAA. A value that starts with '=' names another token in the same group (=text.primary).",
+
+  "colour": {
+    "surface": {
+      "window":    "#20272D",
+      "plotWell":  "#171C21",
+      "grid":      "#283037",
+      "bar":       "#1A2025",
+      "control":   "#2A3239",
+      "hairline":  "#38424B",
+      "zeroLine":  "#4A555E",
+      "tooltip":   "#14191D",
+      "markLabel": "#171C21E6"
+    },
+    "text": {
+      "primary":   "#F5F1E9",
+      "secondary": "#A7AEAB",
+      "axis":      "#8F9896",
+      "cursor":    "#CFC8BB",
+      "onWarning": "=surface.window"
+    },
+    "accent": {
+      "warning": "#FFB347",
+      "brand":   "#FF713C"
+    },
+    "control": {
+      "knobArc":   "=text.primary",
+      "knobTrack": "=surface.hairline",
+      "knobBody":  "=surface.control"
+    },
+    "selection": {
+      "segment": "#3B4650",
+      "tab":     "#2C353D"
+    }
+  },
+
+  "dataPalettes": {
+    "standard": {
+      "pre":       "#8A919C",
+      "post":      "#4CC9F0",
+      "postFill":  "#4CC9F01A",
+      "reference": "#B7BEC6"
+    }
+  },
+
+  "font": {
+    "families": {
+      "display": "Bebas Neue",
+      "ui":      "Inter"
+    },
+    "styles": {
+      "productName":   { "family": "display", "size": 24, "weight": 400 },
+      "hero":          { "family": "display", "size": 64, "weight": 400 },
+      "headline":      { "family": "ui", "size": 30, "weight": 700 },
+      "question":      { "family": "ui", "size": 13, "weight": 600 },
+      "subline":       { "family": "ui", "size": 15, "weight": 400 },
+      "heroLabel":     { "family": "ui", "size": 12, "weight": 600 },
+      "heroUnit":      { "family": "ui", "size": 17, "weight": 400 },
+      "body":          { "family": "ui", "size": 13, "weight": 400 },
+      "control":       { "family": "ui", "size": 13, "weight": 600 },
+      "plotTitle":     { "family": "ui", "size": 12, "weight": 700 },
+      "legend":        { "family": "ui", "size": 12, "weight": 400 },
+      "axis":          { "family": "ui", "size": 11, "weight": 400 },
+      "tab":           { "family": "ui", "size": 12, "weight": 500 },
+      "tabSelected":   { "family": "ui", "size": 12, "weight": 700 },
+      "groupLabel":    { "family": "ui", "size": 10, "weight": 700 },
+      "knobLabel":     { "family": "ui", "size": 10, "weight": 700 },
+      "knobValue":     { "family": "ui", "size": 13, "weight": 600 },
+      "measure":       { "family": "ui", "size": 14, "weight": 700 },
+      "measureSignal": { "family": "ui", "size": 10, "weight": 600 },
+      "panelTitle":    { "family": "ui", "size": 22, "weight": 700 }
+    }
+  },
+
+  "size": {
+    "windowW": 1280, "windowH": 800,
+    "windowMinW": 960, "windowMinH": 600,
+    "windowMaxW": 2560, "windowMaxH": 1600,
+    "titleBar": 44,
+    "dock": 76,
+    "margin": 24,
+    "panelPadding": 20,
+    "gap": 12,
+    "gapSmall": 6,
+    "headlineTop": 64,
+    "toolbarTop": 164,
+    "toolbarHeight": 36,
+    "plotTop": 212,
+    "plotGap": 14,
+    "plotHeader": 18,
+    "axisGutter": 44,
+    "controlHeight": 32,
+    "segmentHeight": 28,
+    "radiusControl": 8,
+    "radiusSegment": 6,
+    "radiusWell": 6,
+    "radiusLabel": 4,
+    "tabW": 74, "tabH": 60,
+    "knob": 34,
+    "measureW": 112, "measureH": 48,
+    "logoMark": 20,
+    "logoGap": 6,
+    "warningFrame": 3,
+    "tabBar": 2,
+    "hairline": 1
+  },
+
+  "stroke": {
+    "pre": 1.6,
+    "post": 2.4,
+    "reference": 1.6,
+    "knob": 3.5,
+    "referenceDash": [6, 4],
+    "cursorDash": [3, 3]
+  },
+
+  "contrast": [
+    { "text": "text.primary",   "on": "surface.window",   "min": 4.5 },
+    { "text": "text.primary",   "on": "surface.bar",      "min": 4.5 },
+    { "text": "text.primary",   "on": "surface.control",  "min": 4.5 },
+    { "text": "text.primary",   "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "text.primary",   "on": "selection.segment","min": 4.5 },
+    { "text": "text.primary",   "on": "selection.tab",    "min": 4.5 },
+    { "text": "text.secondary", "on": "surface.window",   "min": 4.5 },
+    { "text": "text.secondary", "on": "surface.bar",      "min": 4.5 },
+    { "text": "text.secondary", "on": "surface.control",  "min": 4.5 },
+    { "text": "text.axis",      "on": "surface.window",   "min": 4.5 },
+    { "text": "text.axis",      "on": "surface.plotWell", "min": 4.5 },
+    { "text": "text.axis",      "on": "surface.bar",      "min": 4.5 },
+    { "text": "text.cursor",    "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "text.cursor",    "on": "surface.plotWell", "min": 4.5 },
+    { "text": "accent.warning", "on": "surface.window",   "min": 4.5 },
+    { "text": "text.onWarning", "on": "accent.warning",   "min": 4.5 },
+    { "text": "palette.standard.pre",       "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.post",      "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.reference", "on": "surface.plotWell", "min": 3.0 }
+  ]
+}

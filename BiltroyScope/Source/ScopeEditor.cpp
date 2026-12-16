@@ -6,13 +6,17 @@
 
 #include "ScopeEditor.h"
 #include "../../PlugNspectrPost/Source/PluginEditor.h"
-#include "../../PlugNspectrPost/Source/PlugNspectrTheme.h"
+#include "Theme/ScopeTheme.h"
 
 using scope::Role;
+namespace tk = biltroy::theme;
+using scope::theme::colour;
+using scope::theme::font;
 
 namespace
 {
-constexpr int kPostMinW = 960, kPostMinH = 600, kPostMaxW = 2560, kPostMaxH = 1600;
+constexpr int kPostMinW = tk::size::windowMinW, kPostMinH = tk::size::windowMinH;
+constexpr int kPostMaxW = tk::size::windowMaxW, kPostMaxH = tk::size::windowMaxH;
 constexpr juce::uint32 kNoVotesMs = 2000;   // a partner, but no evidence of the order for this long
 }
 
@@ -28,10 +32,10 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
         m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (m_roleBox.getSelectedId() - 1));
         timerCallback();
     };
-    m_roleBox.setColour (juce::ComboBox::backgroundColourId, PnsTheme::kBgWidget);
-    m_roleBox.setColour (juce::ComboBox::outlineColourId,    PnsTheme::kBorderActive);
-    m_roleBox.setColour (juce::ComboBox::textColourId,       PnsTheme::kTextPrimary);
-    m_roleBox.setColour (juce::ComboBox::arrowColourId,      PnsTheme::kTextSecondary);
+    m_roleBox.setColour (juce::ComboBox::backgroundColourId, colour (tk::colour::surface::control));
+    m_roleBox.setColour (juce::ComboBox::outlineColourId,    colour (tk::colour::surface::hairline));
+    m_roleBox.setColour (juce::ComboBox::textColourId,       colour (tk::colour::text::primary));
+    m_roleBox.setColour (juce::ComboBox::arrowColourId,      colour (tk::colour::text::secondary));
     addAndMakeVisible (m_roleBox);
 
     show (m_proc.activeRole());
@@ -90,13 +94,13 @@ void BiltroyScopeEditor::resized()
     if (m_postEd != nullptr)
     {
         m_postEd->setBounds (0, 0, getWidth(), getHeight() - kStripHeight);
-        m_roleBox.setBounds (getWidth() - 250 - PnsTheme::kPaddingSmall,
+        m_roleBox.setBounds (getWidth() - 250 - tk::size::gapSmall,
                              getHeight() - kStripHeight + 4, 250, kStripHeight - 8);
     }
     else
     {
-        m_roleBox.setBounds (PnsTheme::kPaddingLarge, getHeight() - 24 - PnsTheme::kPaddingLarge + 4,
-                             getWidth() - 2 * PnsTheme::kPaddingLarge, 24);
+        constexpr int pad = tk::size::panelPadding;
+        m_roleBox.setBounds (pad, getHeight() - 24 - pad + 4, getWidth() - 2 * pad, 24);
     }
 }
 
@@ -160,32 +164,32 @@ void BiltroyScopeEditor::paint (juce::Graphics& g)
     if (m_postEd != nullptr)
     {
         const auto strip = getLocalBounds().removeFromBottom (kStripHeight);
-        g.setColour (PnsTheme::kBgPanel);
+        g.setColour (colour (tk::colour::surface::bar));
         g.fillRect (strip);
-        g.setColour (PnsTheme::kBorderSubtle);
+        g.setColour (colour (tk::colour::surface::hairline));
         g.drawHorizontalLine (strip.getY(), 0.0f, (float) getWidth());
-        g.setColour (PnsTheme::kTextSecondary);
-        g.setFont (PnsTheme::fontLabel());
-        g.drawText (roleStripText(), strip.reduced (PnsTheme::kPaddingMid, 0).withTrimmedRight (260),
+        g.setColour (colour (tk::colour::text::secondary));
+        g.setFont (font (tk::font::legend));
+        g.drawText (roleStripText(), strip.reduced (tk::size::gap, 0).withTrimmedRight (260),
                     juce::Justification::centredLeft, true);
         return;
     }
 
-    g.fillAll (PnsTheme::kBgDark);
+    g.fillAll (colour (tk::colour::surface::window));
     const auto t = panelText();
-    auto r = getLocalBounds().reduced (PnsTheme::kPaddingLarge);
-    r.removeFromBottom (24 + PnsTheme::kPaddingMid);   // the role switch
+    auto r = getLocalBounds().reduced (tk::size::panelPadding);
+    r.removeFromBottom (24 + tk::size::gap);   // the role switch
 
-    g.setColour (m_shown == Role::Pre ? PnsTheme::kColorPost : PnsTheme::kTextPrimary);
-    g.setFont (PnsTheme::fontSized (22.0f, true));
+    g.setColour (colour (tk::colour::text::primary));
+    g.setFont (font (tk::font::panelTitle));
     g.drawText (t.title, r.removeFromTop (34), juce::Justification::centredLeft, true);
-    r.removeFromTop (PnsTheme::kPaddingSmall);
+    r.removeFromTop (tk::size::gapSmall);
 
-    g.setColour (PnsTheme::kTextPrimary);
-    g.setFont (PnsTheme::fontPrimary());
+    g.setColour (colour (tk::colour::text::primary));
+    g.setFont (font (tk::font::body));
     g.drawFittedText (t.detail, r.removeFromTop (48), juce::Justification::topLeft, 3);
 
-    g.setColour (PnsTheme::kTextSecondary);
-    g.setFont (PnsTheme::fontLabel());
+    g.setColour (colour (tk::colour::text::secondary));
+    g.setFont (font (tk::font::legend));
     g.drawFittedText (t.status, r.removeFromTop (40), juce::Justification::topLeft, 2);
 }

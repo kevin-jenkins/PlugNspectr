@@ -5,6 +5,7 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "PluginEditor.h"   // Post's
+#include "BiltroyThemeTokens.h"
 
 #include <cstring>
 #include <memory>
@@ -154,4 +155,25 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
     REQUIRE (e != nullptr);
     CHECK (e->panelText().detail.contains ("Press play"));
+}
+
+TEST_CASE ("Scope UI: Scope's own panel and role strip wear the Biltroy theme (#92)")
+{
+    namespace tk = biltroy::theme;
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Pre);
+        auto& e = r.open();
+        const auto img = e.createComponentSnapshot (e.getLocalBounds());
+        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+        CHECK (e.roleBoxForTest().findColour (juce::ComboBox::backgroundColourId).getARGB() == tk::colour::surface::control);
+        CHECK (e.roleBoxForTest().findColour (juce::ComboBox::textColourId).getARGB() == tk::colour::text::primary);
+    }
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        auto& e = r.open();
+        const auto img = e.createComponentSnapshot (e.getLocalBounds());
+        CHECK (img.getPixelAt (2, e.getHeight() - 3).getARGB() == tk::colour::surface::bar);
+    }
 }
