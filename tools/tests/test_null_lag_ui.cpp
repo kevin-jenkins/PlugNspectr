@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <random>
 
@@ -40,6 +41,7 @@ struct Rig
     P p;
     std::unique_ptr<E> e;
     std::vector<int> lagChanges;   // every alignment lag the editor handed down, in order
+    std::function<void()> onTick;  // called after every editor tick, if set
 
     explicit Rig (double sampleRate) : sr (sampleRate)
     {
@@ -67,7 +69,17 @@ struct Rig
             e->tickForTest();
             const int lag = p.getAlignLag();
             if (lagChanges.empty() || lagChanges.back() != lag) lagChanges.push_back (lag);
+            if (onTick) onTick();
         }
+    }
+
+    // The host closes the plugin window and opens it again.
+    void reopenEditor()
+    {
+        e.reset();
+        e.reset (dynamic_cast<E*> (p.createEditor()));
+        REQUIRE (e != nullptr);
+        e->selectTabForTest (E::TabNull);
     }
 
     pns::NullEngine::Result null() const { pns::NullEngine::Result r; p.getNull (r); return r; }
@@ -148,4 +160,142 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     CHECK (r.frames >= 10);
     CHECK (r.alignLag == kNewLatency);
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
+}
+
+// kevin-jenkins/biltroy-bench-backlog#91: the delay doesn't change when a
+// window opens, so the held lag carries across editor sessions.
+TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
+    const auto y = delayed (pnst::eq (x, sr), kLatency);
+    rig.play (x, y, 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+    const int framesBefore = rig.null().frames;
+    REQUIRE (framesBefore > 0);
+
+    rig.reopenEditor();
+    rig.lagChanges.clear();
+    rig.play (x, y, rig.seconds (6.0), rig.seconds (6.5));
+    INFO ("alignment lags after reopening: " << rig.lagLog());
+    CHECK (rig.lagChanges == std::vector<int> { kLatency });   // was 0, then a new lock ~2 s later
+    CHECK (rig.null().frames > framesBefore);                    // the average carries on
+
+    // Shown again (and Listen allowed) once an estimate from new audio
+    // agrees: one estimate window, under 2 s at 48 kHz.
+    rig.play (x, y, rig.seconds (6.5), rig.seconds (8.5));
+    CHECK (rig.lagChanges == std::vector<int> { kLatency });
+    CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
+}
+
+// The chain can change while the window is closed (a plugin swapped, a
+// lookahead changed, or Biltroy Scope moved to another insert). The lag kept
+// from before is then only a guess: the null is shown, and Listen allowed,
+// only at a lag a fresh estimate has confirmed.
+TEST_CASE ("Null tab: a delay changed while the window was closed is found again, never shown at the old one")
+{
+    for (const int newDelay : { 2000, 140 })   // a new plugin; a small lookahead change
+    {
+        constexpr double sr = 48000.0;
+        Rig rig (sr);
+        const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
+        const auto ex = pnst::eq (x, sr);
+        rig.play (x, delayed (ex, kLatency), 0, rig.seconds (6.0));
+        REQUIRE (rig.p.getAlignLag() == kLatency);
+
+        rig.reopenEditor();
+        int shownAtOldLag = 0;
+        rig.onTick = [&]
+        {
+            if (rig.e->summaryForTest().heroLabel == "Null depth" && rig.p.getAlignLag() != newDelay)
+                ++shownAtOldLag;
+        };
+        rig.lagChanges.clear();
+        rig.play (x, delayed (ex, newDelay), rig.seconds (6.0), rig.seconds (8.5));
+        INFO ("new delay " << newDelay << ", alignment lags after reopening: " << rig.lagLog());
+        CHECK (shownAtOldLag == 0);
+        CHECK (rig.p.getAlignLag() == newDelay);
+        CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
+    }
+}
+
+// Biltroy Scope rebuilds Post's window on every role change, so a window can
+// close again before its lag is confirmed. The audio it heard is from the old
+// chain, and must not confirm the old lag after the chain changes.
+TEST_CASE ("Null tab: two reopens before a confirmation still never show the old lag")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (14.0), 89, sr);
+    const auto ex = pnst::eq (x, sr);
+    rig.play (x, delayed (ex, kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.reopenEditor();
+    rig.play (x, delayed (ex, kLatency), rig.seconds (6.0), rig.seconds (7.5));   // not enough to confirm
+    REQUIRE (rig.e->summaryForTest().heroLabel != "Null depth");
+
+    rig.reopenEditor();
+    constexpr int kNew = 2000;
+    int shownAtOldLag = 0;
+    rig.onTick = [&]
+    {
+        if (rig.e->summaryForTest().heroLabel == "Null depth" && rig.p.getAlignLag() != kNew)
+            ++shownAtOldLag;
+    };
+    rig.lagChanges.clear();
+    rig.play (x, delayed (ex, kNew), rig.seconds (7.5), rig.seconds (10.0));
+    INFO ("alignment lags after the second reopening: " << rig.lagLog());
+    CHECK (shownAtOldLag == 0);
+    CHECK (rig.p.getAlignLag() == kNew);
+}
+
+// On a sound that gives no estimate (a steady tone), a reopened window keeps
+// the old lag in force, and says so rather than "assuming none".
+TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
+{
+    constexpr double sr = 48000.0;
+    Rig rig (sr);
+    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, sr);
+    rig.play (x, delayed (pnst::eq (x, sr), kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.reopenEditor();
+    rig.e->selectTabForTest (E::TabTransfer);
+    std::vector<float> tone (rig.seconds (6.0));
+    for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (pnst::kTwoPi * 1000.0 * (double) i / sr);
+    rig.play (tone, delayed (tone, kLatency), 0, tone.size());
+    const auto note = rig.e->delayNoteForTest();
+    INFO ("note: " << note);
+    CHECK (rig.p.getAlignLag() == kLatency);
+    CHECK (note.contains (juce::String (kLatency) + " samples"));
+    CHECK (! note.contains ("assuming none"));
+}
+
+// The window opens before any audio has arrived: nothing to read yet.
+TEST_CASE ("Null tab: a window open before any audio waits for it")
+{
+    Rig rig (48000.0);
+    for (int i = 0; i < 10; ++i) rig.e->tickForTest();
+    CHECK (rig.p.getAlignLag() == 0);
+    CHECK (rig.e->summaryForTest().heroLabel != "Null depth");
+}
+
+TEST_CASE ("Null tab: a new sample rate while the window is closed starts the lag over")
+{
+    Rig rig (48000.0);
+    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, 48000.0);
+    rig.play (x, delayed (pnst::eq (x, 48000.0), kLatency), 0, rig.seconds (6.0));
+    REQUIRE (rig.p.getAlignLag() == kLatency);
+
+    rig.e.reset();
+    rig.sr = 96000.0;
+    rig.p.setRateAndBufferSizeDetails (rig.sr, pnst::kBlk);
+    rig.p.prepareToPlay (rig.sr, pnst::kBlk);
+    rig.reopenEditor();
+    const auto x96 = pnst::programme ((int) rig.seconds (1.0), 89, rig.sr);
+    rig.lagChanges.clear();
+    rig.play (x96, delayed (x96, 2 * kLatency), 0, rig.seconds (0.5));
+    CHECK (rig.p.getAlignLag() == 0);   // no lock yet at the new rate: 128 samples is no longer the delay
 }

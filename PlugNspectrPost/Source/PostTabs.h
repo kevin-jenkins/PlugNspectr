@@ -17,7 +17,7 @@
 #include "PlugNspectrTheme.h"
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
-#include "LagTracker.h"
+#include "PnsLagTracker.h"
 #include "Views/ViewOptions.h"
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
@@ -135,7 +135,7 @@ private:
 
     CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader
     uint64_t          m_capReadPos = 0;
-    LagTracker        m_lagTracker;   // Post-vs-Pre latency, shared by Dynamics + Waveform
+    pns::LagTracker&  m_lagTracker;   // owned by the processor (outlives the window); Post-vs-Pre latency, shared by Dynamics + Waveform
     SpectrumView      m_specView;
     DynamicsView      m_dynView;
     OscilloscopeView  m_oscView;
