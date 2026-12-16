@@ -436,6 +436,33 @@ private:
     void analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset);
     static constexpr int kAnaBlock = 4096;
 
+    // One analysis block's inputs, read once: every stage below must agree.
+    struct AnaBlock
+    {
+        int numCh = 0, numSmp = 0;        // Post
+        bool preReady = false;
+        int preCh = 0, preSmp = 0, preOffset = 0;
+        const float* preRaw0 = nullptr;   // Pre's raw L/R from preOffset (R = L if mono)
+        const float* preRaw1 = nullptr;
+        int mode = 0, alignLag = 0;       // the analysis channel and lag in force
+    };
+    // analyseBlock's stages, in order (audio thread).
+    AnaBlock anaBlockInputs (const juce::AudioBuffer<float>&, bool preReady, int preOffset);
+    void holdModeWhileListening (AnaBlock&);
+    void dropSpectraOnChannelChange (int mode);
+    void deriveAnalysisChannel (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void writeCaptureBlock (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void pushHarmonicsBlock (const AnaBlock&);
+    void alignPreBlock (const AnaBlock&);
+    void runNullBlock (const AnaBlock&);
+    void pushPreMeasurements (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void pushDynamicsBlock (const AnaBlock&, int measN);
+    void updateBlockRms (const AnaBlock&);
+    void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
+    float listenSample (const juce::AudioBuffer<float>&, int i, float mixTo, float gateTo,
+                        float step, float rel, float rise);
+
     //==========================================================================
     pns::Transport     m_ipc;      // single cross-platform IPC segment
     pns::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
