@@ -1,0 +1,31 @@
+// Test helpers for the exponential sine sweep (PnsSweepPlan.h).
+#pragma once
+
+#include "PnsSweepPlan.h"
+
+#include <cmath>
+
+namespace pnst
+{
+// y = x + a2 x² + a3 x³ for x = A w sin phi, written as its harmonics
+//   x² = A² w² (1 - cos 2 phi) / 2,   x³ = A³ w³ (3 sin phi - sin 3 phi) / 4
+// with each harmonic muted as it nears Nyquist: an oversampled waveshaper.
+// Computed sample by sample, a memoryless one at the plain rate folds its
+// harmonics above Nyquist back down; a folded harmonic is off the sweep's
+// time map and lands anywhere, in the linear window too, whatever the engine.
+inline double bandLimitedShaper (const pns::sweep::Plan& p, int i, double A, double a2, double a3)
+{
+    const double w = pns::sweep::envelope (p, i);
+    if (w == 0.0) return 0.0;
+    const double ph = pns::sweep::phase (p, i);
+    const double f  = p.f1 * std::exp (i / p.sampleRate / p.L);   // instantaneous frequency
+    auto mute = [&] (int n)
+    {
+        const double ny = 0.5 * p.sampleRate, from = 0.95 * ny;
+        return n * f <= from ? 1.0 : n * f >= ny ? 0.0 : 0.5 * (1.0 + std::cos (3.14159265358979323846 * (n * f - from) / (ny - from)));
+    };
+    const double x = A * w * std::sin (ph);
+    return x + a2 * A * A * w * w * 0.5 * (1.0 - mute (2) * std::cos (2.0 * ph))
+             + a3 * A * A * A * w * w * w * 0.25 * (3.0 * std::sin (ph) - mute (3) * std::sin (3.0 * ph));
+}
+} // namespace pnst

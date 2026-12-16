@@ -5,6 +5,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "PnsSweep.h"
+#include "sweep_helpers.h"
 #include "PluginProcessor.h"
 
 #include <cmath>
@@ -20,6 +21,7 @@ namespace
 const double kPi = 3.14159265358979323846;
 
 using pnst::Biquad;
+using pnst::bandLimitedShaper;
 
 // One cycle of the sweep at `amp` (Pre), and what `system` makes of it (Post).
 struct Cycle { std::vector<float> pre, post; };
@@ -149,28 +151,6 @@ TEST_CASE ("Sweep: an EQ reads within 0.2 dB of its exact response, 20 Hz to 20 
             CHECK (worst < 0.2);
             CHECK (worstPh < 2.0);
         }
-}
-
-// y = x + a2 x² + a3 x³ for x = A w sin phi, written as its harmonics
-//   x² = A² w² (1 - cos 2 phi) / 2,   x³ = A³ w³ (3 sin phi - sin 3 phi) / 4
-// with each harmonic muted as it nears Nyquist: an oversampled waveshaper.
-// Computed sample by sample, a memoryless one at the plain rate folds its
-// harmonics above Nyquist back down; a folded harmonic is off the sweep's
-// time map and lands anywhere, in the linear window too, whatever the engine.
-double bandLimitedShaper (const sw::Plan& p, int i, double A, double a2, double a3)
-{
-    const double w = sw::envelope (p, i);
-    if (w == 0.0) return 0.0;
-    const double ph = sw::phase (p, i);
-    const double f  = p.f1 * std::exp (i / p.sampleRate / p.L);   // instantaneous frequency
-    auto mute = [&] (int n)
-    {
-        const double ny = 0.5 * p.sampleRate, from = 0.95 * ny;
-        return n * f <= from ? 1.0 : n * f >= ny ? 0.0 : 0.5 * (1.0 + std::cos (kPi * (n * f - from) / (ny - from)));
-    };
-    const double x = A * w * std::sin (ph);
-    return x + a2 * A * A * w * w * 0.5 * (1.0 - mute (2) * std::cos (2.0 * ph))
-             + a3 * A * A * A * w * w * w * 0.25 * (3.0 * std::sin (ph) - mute (3) * std::sin (3.0 * ph));
 }
 
 TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
