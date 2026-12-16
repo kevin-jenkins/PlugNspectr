@@ -347,3 +347,50 @@ TEST_CASE ("Sweep distortion: at the default length a result is in well before t
         CHECK (total < kSteppedSeconds / 2.0);
     }
 }
+
+TEST_CASE ("Sweep distortion: the closed form at the ends of the new range, 30 Hz and near fs/4")
+{
+    // The stepped sweep stopped at 50 Hz and 5 kHz; the sweep reads from
+    // 20 Hz to where H2 is still read, just under fs/4. At both ends, within
+    // 0.05 dB of the closed form for the waveshaper then a 2 kHz low-pass.
+    const Shaper s;
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int len = sw::kDefaultLength; len < sw::kNumLengths; ++len)   // 2 s and 4 s read 30 Hz
+        {
+            CAPTURE (sr);
+            CAPTURE (len);
+            const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
+            auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+            const auto d = sweepDistortion (p, s, [&] (double x) { return 0.5 * lp.process (x); });
+            auto closed = [&] (double f)
+            {
+                auto ref = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+                const auto top = sw::harmonicTopHz (p);
+                const double h2 = 100.0 * s.a2 * s.A / 2.0 * std::abs (ref.response (2.0 * f, sr));
+                const double h3 = 3.0 * f <= top ? 100.0 * s.a3 * s.A * s.A / 4.0 * std::abs (ref.response (3.0 * f, sr)) : 0.0;
+                return std::hypot (h2, h3) / (s.h1() * std::abs (ref.response (f, sr)));
+            };
+            // 30 Hz: the grid point next to it.
+            int lo = 0;
+            for (int i = 0; i < d.size(); ++i)
+                if (std::abs (std::log (d.freqHz[(size_t) i] / 30.0)) < std::abs (std::log (d.freqHz[(size_t) lo] / 30.0))) lo = i;
+            REQUIRE (d.thdOk[(size_t) lo] != 0);
+            // At 96 kHz the 2 s sweep's windows are shorter in time (f2, and
+            // so ln (f2 / f1), is larger): 30 Hz is the first point it reads,
+            // at its resolution edge, where it holds 0.1 dB; one step up,
+            // 0.01 dB. Everywhere else 30 Hz is well inside.
+            const bool edge = sr > 48000.0 && len == sw::kDefaultLength;
+            CHECK (std::abs (db (d.thdPct[(size_t) lo]) - db (closed (d.freqHz[(size_t) lo]))) < (edge ? 0.1 : 0.05));
+            // The top: the highest point THD is read at, within a grid step
+            // of half the harmonic top (just under fs/4), or of the grid's
+            // 20 kHz top at 96 kHz.
+            int hi = -1;
+            for (int i = 0; i < d.size(); ++i) if (d.thdOk[(size_t) i]) hi = i;
+            REQUIRE (hi >= 0);
+            const double fTop = d.freqHz[(size_t) hi];
+            const double reach = std::min (sw::harmonicTopHz (p) / 2.0, sw::gridHiHz (p));
+            CHECK (fTop > reach / 1.02);
+            CHECK (fTop > std::min (0.22 * sr, 0.98 * sw::kGridHiHz));
+            CHECK (std::abs (db (d.thdPct[(size_t) hi]) - db (closed (fTop))) < 0.05);
+        }
+}
