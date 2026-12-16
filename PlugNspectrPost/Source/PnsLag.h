@@ -37,8 +37,12 @@ namespace pns::analysis
     // an edge of the search range (other than lag 0) means the true peak lies
     // outside it: no answer; so does a weak one. Then a plain correlation
     // decides (Post's own noise can drown the few bins a bass-only mix
-    // fills), and if that peak is on an edge too, there is no fine answer. A minimum-phase filter's
-    // group delay where most of the spectrum is (a high cut) still moves it.
+    // fills), and if that peak is on an edge too, there is no fine answer.
+    // Near-equal peaks, a sustained note's periods, go to the one nearest the
+    // coarse answer. A minimum-phase filter's group delay where most of the
+    // spectrum is (a high cut) still moves the estimate, and so does a low cut
+    // on a mix with nothing above the band it shifts: there the filter delays
+    // all there is.
     //
     // Returns the lag in samples, or -1 when the audio gives no confident
     // answer (too short, too steady, silent, or no convincing match).
@@ -52,6 +56,7 @@ namespace pns::analysis
         static constexpr int    kFineSpanBins     = 2;      // ± envelope bins around the coarse answer
         static constexpr double kPhatMinPeakShare = 0.15;   // of the PHAT correlation's energy over the range
         static constexpr double kPlainMinMatch    = 0.5;    // plain peak / the segments' energies (1: a pure delay)
+        static constexpr double kNearTie          = 0.9;    // a local peak this close to the highest one ties with it
 
         // What a correlation peak must show to be an answer.
         struct PeakTest
@@ -65,11 +70,11 @@ namespace pns::analysis
         // back to lag lo before them.
         struct FineSpectra
         {
-            int lo = 0, hi = 0;
+            int lo = 0, hi = 0, coarse = 0;   // the search range and the coarse answer it's centred on
             std::vector<double> preRe, preIm, postRe, postIm;
         };
 
-        inline FineSpectra fineSpectra (const float* pre, const float* post, int n, int W, int lo, int hi)
+        inline FineSpectra fineSpectra (const float* pre, const float* post, int n, int W, int lo, int hi, int coarse)
         {
             const int span = hi - lo;
             int N = 1;
@@ -77,6 +82,7 @@ namespace pns::analysis
             FineSpectra s;
             s.lo = lo;
             s.hi = hi;
+            s.coarse = coarse;
             for (auto* v : { &s.preRe, &s.preIm, &s.postRe, &s.postIm }) v->assign ((size_t) N, 0.0);
             for (int i = 0; i < W + span; ++i) s.preRe [(size_t) i] = pre [n - W - hi + i];
             for (int i = 0; i < W; ++i)        s.postRe[(size_t) i] = post[n - W + i];
@@ -89,7 +95,9 @@ namespace pns::analysis
 
         // The lag in [lo, hi] with the largest |correlation|, through
         // c[k] = sum_i pre[n - W - hi + i + k] · post[n - W + i], the
-        // correlation at lag hi - k. -1 if the segments share nothing
+        // correlation at lag hi - k. Local peaks that nearly tie with it (a
+        // note's periods) go to the one nearest the coarse answer, which saw
+        // the note's onset. -1 if the segments share nothing
         // (silence), the peak sits on an edge of the range other than lag 0,
         // or it fails `test`.
         inline int correlationPeak (const FineSpectra& s, Weighting weighting, PeakTest test)
@@ -124,6 +132,14 @@ namespace pns::analysis
                 energy += c * c;
                 if (c > peak) { peak = c; best = s.hi - k; }
             }
+            for (int k = 1; k < s.hi - s.lo && peak > 0.0; ++k)
+            {
+                const double c = std::abs (xr[(size_t) k]);
+                const bool localPeak = c >= std::abs (xr[(size_t) k - 1]) && c >= std::abs (xr[(size_t) k + 1]);
+                const int  lag = s.hi - k;
+                if (localPeak && c >= kNearTie * peak && std::abs (lag - s.coarse) < std::abs (best - s.coarse))
+                    best = lag;
+            }
             const bool onEdge = best == s.hi || (best == s.lo && s.lo > 0);
             // For the plain weighting the peak is N·c, so peak / sqrt (ePre·ePost)
             // is the correlation normalised by the segments' energies.
@@ -138,7 +154,7 @@ namespace pns::analysis
             const int W  = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
             const int lo = std::max (0, coarse - kFineSpanBins * B);
             const int hi = std::min (coarse + kFineSpanBins * B, n - W);
-            const auto spectra = fineSpectra (pre, post, n, W, lo, hi);
+            const auto spectra = fineSpectra (pre, post, n, W, lo, hi, coarse);
             const int phat = correlationPeak (spectra, Weighting::Phat, { kPhatMinPeakShare, 0.0 });
             return phat >= 0 ? phat : correlationPeak (spectra, Weighting::Plain, { 0.0, kPlainMinMatch });
         }

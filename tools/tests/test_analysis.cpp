@@ -259,9 +259,9 @@ TEST_CASE ("Analysis: a high-pass leaves the held delay on the true delay, at 48
 TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by whole periods")
 {
     // A decaying six-harmonic note every other second over the mix: within
-    // the fine pass's search, an E6 repeats twice, and a decaying note's
-    // earlier, louder periods outweigh the true lag unless every frequency
-    // gets the same vote.
+    // the fine pass's search an E6 repeats twice, a decaying note's earlier,
+    // louder periods outweigh the true lag unless every frequency gets the
+    // same vote, and in a window of the note alone its periods tie.
     for (double f0 : { 880.0, 1318.5 })
     {
         CAPTURE (f0);
@@ -277,8 +277,15 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
             x[i] = (float) (0.25 * std::exp (-(t - 1.0) / 1.5) * s);
         }
         const auto run = estimateOverTime (x, delayed (pnst::eq (x, kSR, true), kTrueDelay), kSR);
+        int total = 0, near = 0;
+        for (auto [e, count] : run.estimates)
+        {
+            total += count;
+            if (std::abs (e - kTrueDelay) <= 2) near += count;
+        }
+        CHECK (near >= total * 95 / 100);   // a quarter of them whole periods off without the near-tie rule
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
-        CHECK (run.heldChanges <= 1);   // 9 a minute with a plain in-band correlation
+        CHECK (run.heldChanges <= 1);       // 9 a minute with a plain in-band correlation
     }
 }
 
