@@ -5,6 +5,8 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
+#include "Frame/ScopeAbout.h"
+#include "Frame/ScopeBrand.h"
 #include "Theme/ScopeTheme.h"
 #include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
@@ -965,4 +967,147 @@ TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is 
     CHECK_FALSE (f.replacingAudio());
     CHECK_FALSE (f.headlineText().warn);
     CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the monogram is drawn from its SVG, in the theme's colours (#98)")
+{
+    const auto& m = scope::brand::mark();
+    REQUIRE (m.isValid());
+    CHECK (m.viewBox == juce::Rectangle<float> (0.0f, 0.0f, 204.0f, 152.0f));
+    CHECK (m.viewBox.contains (m.letter.getBounds()));
+    CHECK (m.viewBox.contains (m.wave.getBounds()));
+    CHECK (m.letter.getBounds().getRight() < m.wave.getBounds().getX());   // the B, then the waveform
+    CHECK (m.widthFor (20.0f) == doctest::Approx (20.0f * 204.0f / 152.0f));
+
+    // At any size it's paths, not a picture: twice as tall, twice as wide.
+    CHECK (m.widthFor (40.0f) == doctest::Approx (2.0f * m.widthFor (20.0f)));
+
+    // Large, the fills are exactly the theme's: letter cream, waveform orange.
+    namespace tk = biltroy::theme;
+    juce::Image img (juce::Image::ARGB, 204, 152, true);
+    {
+        juce::Graphics g (img);
+        scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    }
+    CHECK (img.getPixelAt (30, 75).getARGB()  == tk::colour::text::primary);   // the B's stem
+    CHECK (img.getPixelAt (154, 70).getARGB() == tk::colour::accent::brand);   // the tallest bar
+    CHECK (img.getPixelAt (125, 10).getAlpha() == 0);                          // nothing above the bars
+}
+
+TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    const auto logo = f.layoutForTest().logo;
+    const auto img = f.createComponentSnapshot (f.getLocalBounds(), true, 1.0f);
+
+    // Where the mark's waveform is brand orange and its letter cream, and
+    // the mark's height is the token's.
+    int top = img.getHeight(), bottom = -1, brandPx = 0, letterPx = 0;
+    const int markW = juce::roundToInt (scope::brand::mark().widthFor ((float) tk::size::logoMark));
+    for (int y = logo.getY(); y < logo.getBottom() - tk::size::hairline; ++y)
+        for (int x = logo.getX(); x < logo.getX() + markW; ++x)
+        {
+            const auto px = img.getPixelAt (x, y).getARGB();
+            const auto c = img.getPixelAt (x, y);
+            // At 20 px the edges are blended with the bar, so count by hue.
+            if (c.getRed() > c.getGreen() + 60 && c.getRed() > c.getBlue() + 60)              ++brandPx;
+            if (c.getBrightness() > 0.7f && std::abs (c.getRed() - c.getBlue()) < 40)         ++letterPx;
+            if (px != tk::colour::surface::bar) { top = juce::jmin (top, y); bottom = juce::jmax (bottom, y); }
+        }
+    CHECK (brandPx > 20);
+    CHECK (letterPx > 20);
+    CHECK (bottom - top + 1 >= tk::size::logoMark - 1);
+    CHECK (bottom - top + 1 <= tk::size::logoMark + 1);
+
+    // "Scope" starts after the mark and its gap: nothing but bar in the gap.
+    for (int y = logo.getY() + 2; y < logo.getBottom() - 2; ++y)
+        for (int x = logo.getX() + markW + 1; x < logo.getX() + markW + tk::size::logoGap - 1; ++x)
+            CHECK (img.getPixelAt (x, y).getARGB() == tk::colour::surface::bar);
+}
+
+TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its links (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    CHECK (about.isVisible());
+#ifdef JucePlugin_VersionString
+    CHECK (about.info().version == JucePlugin_VersionString);
+#else
+    CHECK (about.info().version == "dev");
+#endif
+    CHECK (about.info().format.isNotEmpty());
+    CHECK (about.info().os.isNotEmpty());
+
+    REQUIRE (about.linkCountForTest() == 2);
+    CHECK (about.linkButtonForTest (0).getName() == "Manual");
+    CHECK (about.linkButtonForTest (1).getName() == "biltroyaudio.com");
+    for (const auto& l : scope::ScopeAbout::links())
+        CHECK (l.url.toString (false).startsWith ("https://"));
+
+    // The close button, Escape and a click outside the card each close it.
+    about.closeButtonForTest().onClick();
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    CHECK (about.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    const auto outside = about.cardBounds().getTopLeft() - juce::Point<int> (10, 10);
+    about.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), outside.toFloat(),
+                                       {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &about, &about, juce::Time::getCurrentTime(),
+                                       outside.toFloat(), juce::Time::getCurrentTime(), 1, false));
+    CHECK_FALSE (about.isVisible());
+
+    // A click on the card leaves it open.
+    f.aboutButtonForTest().onClick();
+    const auto inside = about.cardBounds().getCentre();
+    about.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), inside.toFloat(),
+                                       {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &about, &about, juce::Time::getCurrentTime(),
+                                       inside.toFloat(), juce::Time::getCurrentTime(), 1, false));
+    CHECK (about.isVisible());
+}
+
+TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+
+    CHECK (about.isKeyboardFocusContainer());
+    auto traverser = about.closeButtonForTest().createKeyboardFocusTraverser();
+    REQUIRE (traverser != nullptr);
+    const auto all = traverser->getAllComponents (&about);
+    CHECK (all.size() == 1 + (size_t) about.linkCountForTest());
+    for (auto* c : all)
+        CHECK (about.isParentOf (c));
+    // Tab and Shift-Tab from inside About stay inside it: the walk from its
+    // first control meets only its own, and stops at its last.
+    auto* first = traverser->getDefaultComponent (&about);
+    REQUIRE (first != nullptr);
+    CHECK (traverser->getPreviousComponent (first) == nullptr);
+    int seen = 1;
+    for (auto* at = traverser->getNextComponent (first); at != nullptr; at = traverser->getNextComponent (at))
+    {
+        CHECK (about.isParentOf (at));
+        REQUIRE (++seen <= 8);
+    }
+    CHECK (seen == 1 + about.linkCountForTest());
 }
