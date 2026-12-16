@@ -187,11 +187,11 @@ struct LevelRig
     int64_t written = 0;
     int channels;
 
-    explicit LevelRig (int ch) : channels (ch)
+    explicit LevelRig (int ch, int alignLag = kDelay) : channels (ch)
     {
         proc->prepareToPlay (pnst::kSR, blk);
         proc->setTestPreActive (true);
-        proc->setAlignLag (kDelay);
+        proc->setAlignLag (alignLag);
         proc->setNoiseLevelDb (pns::kNoiseLevelDefaultDb);
         if (ch == 1) proc->setLinearMeasuring (true);
         else         proc->setStereoMeasuring (true);
@@ -283,4 +283,66 @@ TEST_CASE ("Linear: a level outside -48..0 dBFS is clamped as Pre clamps it")
     rig.proc->setNoiseLevelDb (-100.0);
     rig.play (20, -48.0, 0.5f);   // what Pre plays for -100
     CHECK (rig.mono().first > 0);
+}
+
+// Alignment may not remove all of the chain's delay (the lag not locked yet,
+// or held while it moves); the EQ measures what is left, up to a frame. So the
+// wait after a level change is the alignment lag plus a frame.
+TEST_CASE ("Linear: after a new noise level, a frame more passes before averaging")
+{
+    LevelRig rig (1, 0);
+    rig.play (60, pns::kNoiseLevelDefaultDb, 0.5f);
+    rig.proc->setNoiseLevelDb (-30.0);
+    rig.play (5, -30.0, 0.5f);          // 24000 samples: under two 16k frames
+    CHECK (rig.mono().first == 0);
+    rig.play (10, -30.0, 0.5f);
+    CHECK (rig.mono().first > 0);
+}
+
+// The window closing (or Measure pausing) stops the noise with a default
+// command; the curve measured at the level asked for stays.
+TEST_CASE ("Linear: stopping the noise keeps the curve and its level")
+{
+    LevelRig rig (1);
+    rig.proc->setNoiseLevelDb (-30.0);
+    rig.play (60, -30.0, 0.5f);
+    const int frames = rig.mono().first;
+    REQUIRE (frames > 0);
+    rig.proc->postCommand (pns::PNS_CmdBlock {});   // everything off, default level
+    CHECK (rig.mono().first == frames);
+    rig.play (20, -30.0, 0.5f);                     // the noise back at the same level: no restart
+    CHECK (rig.mono().first > frames);
+}
+
+TEST_CASE ("Noise level match: what waits and what doesn't")
+{
+    constexpr double kAsked = -30.0;
+    SUBCASE ("at the start nothing waits: there was no other level")
+    {
+        pns::NoiseLevelMatch m;
+        CHECK (m.accept (true, kAsked, kAsked, 10000, 100));
+    }
+    SUBCASE ("a pause in the noise doesn't wait again")
+    {
+        pns::NoiseLevelMatch m;
+        CHECK (m.accept (false, pns::kNoNoiseDb, kAsked, 10000, 100));
+        CHECK (m.accept (true, kAsked, kAsked, 10000, 100));
+    }
+    SUBCASE ("another level waits the settle, read again every block")
+    {
+        pns::NoiseLevelMatch m;
+        CHECK (! m.accept (true, -12.0, kAsked, 300, 100));
+        CHECK (! m.accept (true, kAsked, kAsked, 300, 100));   // 0 heard
+        CHECK (! m.accept (true, kAsked, kAsked, 300, 100));   // 100
+        CHECK (! m.accept (true, kAsked, kAsked, 300, 100));   // 200
+        CHECK (! m.accept (true, kAsked, kAsked, 500, 100));   // 300, but the settle grew
+        CHECK (! m.accept (true, kAsked, kAsked, 500, 100));   // 400
+        CHECK (m.accept (true, kAsked, kAsked, 500, 100));     // 500
+    }
+    SUBCASE ("a new level asked for waits even if Pre already plays it")
+    {
+        pns::NoiseLevelMatch m;
+        CHECK (! m.accept (true, kAsked, kAsked, 100, 100, true));
+        CHECK (m.accept (true, kAsked, kAsked, 100, 100));
+    }
 }

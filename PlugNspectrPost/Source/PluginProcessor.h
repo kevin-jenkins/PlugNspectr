@@ -421,10 +421,17 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c) { setNoiseLevelDb (c.noiseLevelDb); m_lastCommand = c; m_ipc.writeCommand (c); }
+    void postCommand (const pns::PNS_CmdBlock& c)
+    {
+        if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
+        m_lastCommand = c;
+        m_ipc.writeCommand (c);
+    }
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
-    // not averaged (pns::NoiseLevelMatch). Message thread (postCommand).
+    // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
+    // noise on, so pausing or closing the window keeps the curve. Message
+    // thread.
     void setNoiseLevelDb (double db);
     const pns::PNS_CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
@@ -553,6 +560,8 @@ private:
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
     std::atomic<double>                    m_noiseLevelDb { pns::kNoiseLevelDefaultDb };   // asked for
+    std::atomic<uint32_t>                  m_noiseLevelGen { 0 };      // bumped on a new level
+    uint32_t                               m_noiseLevelSeen = 0;       // audio thread
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
@@ -717,7 +726,7 @@ private:
     // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
     // accumulating the cross-spectrum once per full frame.
     // inlineFft: do the FFTs here (test seams) instead of on the EQ worker.
-    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft);
+    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft, uint32_t gen);
     void processMeasurementFrame (const float* pre, const float* post, uint32_t gen);
 
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
@@ -758,7 +767,7 @@ private:
     mutable juce::CriticalSection        m_mimoLock;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
-                                       const float* postL, const float* postR, int n, bool inlineFft);
+                                       const float* postL, const float* postR, int n, bool inlineFft, uint32_t gen);
     void processStereoFrame (const float* const* frame, uint32_t gen);
 
     //==========================================================================

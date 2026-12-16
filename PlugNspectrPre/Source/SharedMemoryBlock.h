@@ -72,6 +72,7 @@ inline constexpr double kNoiseLevelMaxDb     =   0.0;
 inline constexpr double kNoiseLevelDefaultDb = -12.041199826559248;   // 20·log10 (0.25)
 // AudioPayload::noiseLevelDb while Pre plays no noise (outside the range).
 inline constexpr double kNoNoiseDb           = 1.0;
+static_assert (kNoNoiseDb > kNoiseLevelMaxDb, "kNoNoiseDb must be no level Pre can play");
 
 inline double clampNoiseLevelDb (double db)
 {
