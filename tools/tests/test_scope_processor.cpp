@@ -4,6 +4,7 @@
 
 #include "doctest.h"
 #include "ScopeProcessor.h"
+#include "helpers.h"
 
 #include <cstring>
 #include <memory>
@@ -285,4 +286,48 @@ TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
     const auto out2 = run();
     for (int i = 0; i < kBlk; ++i)
         REQUIRE (out2.getSample (1, i) == in2.getSample (1, i));
+}
+
+// Backlog #60 end to end: the Pre role plays the sweep Post's command asks
+// for, over the real shared-memory segment, through an EQ, and the Post role
+// records and analyses it.
+TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Post role")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    a->setRoleSetting (Setting::Pre);
+    b->setRoleSetting (Setting::Post);
+    auto& post = b->postProcessor();
+    post.setSweepLength (0);
+    post.setSweepMeasuring (true);
+    post.postCommand (post.withSweepCommand (pns::PNS_CmdBlock {}));   // as the editor sends it
+
+    const auto bell = pnst::Biquad::peak (kSr, 1000.0, 1.0, 6.0);
+    pnst::Biquad eq[2] = { bell, bell };
+    const auto plan = pns::sweep::planFor (kSr, pns::sweep::kLengths[0].seconds);
+    juce::MidiBuffer midi;
+    float progressSeen = 0.0f;
+    for (int k = 0; k < 3 * plan.cycleSamples / kBlk && post.sweepCaptures() == 0u; ++k)
+    {
+        const uint32_t ms = 5000u + (uint32_t) k * 11u;
+        juce::AudioBuffer<float> buf (2, kBlk);
+        buf.clear();
+        a->setBlockClockForTest (ms, 0);
+        a->processBlock (buf, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < kBlk; ++i)
+                buf.setSample (c, i, eq[c].process (buf.getSample (c, i)));
+        b->setBlockClockForTest (ms, 0);
+        b->processBlock (buf, midi);
+        progressSeen = std::max (progressSeen, post.getSweepProgress());
+    }
+    REQUIRE (post.sweepCaptures() >= 1u);
+    CHECK (progressSeen > 0.9f);
+    pns::SweepResult r;
+    REQUIRE (post.analyseSweep (r));
+    double worst = 0.0;
+    for (size_t i = 0; i < r.freqHz.size(); ++i)
+        worst = std::max (worst, std::abs (r.linearDb ((int) i) - bell.magDb (r.freqHz[i], kSr)));
+    INFO ("worst " << worst << " dB");
+    CHECK (worst < 0.2);
 }

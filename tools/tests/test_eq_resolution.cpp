@@ -13,49 +13,7 @@ using P = PlugNspectrPostProcessor;
 
 namespace
 {
-constexpr double kPi = 3.14159265358979323846;
-
-// RBJ cookbook biquad (peaking or high shelf), double precision.
-struct Biquad
-{
-    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-
-    static Biquad peak (double sr, double f0, double q, double gainDb)
-    {
-        const double A = std::pow (10.0, gainDb / 40.0), w = 2.0 * kPi * f0 / sr;
-        const double al = std::sin (w) / (2.0 * q), a0 = 1.0 + al / A;
-        Biquad b;
-        b.b0 = (1.0 + al * A) / a0; b.b1 = -2.0 * std::cos (w) / a0; b.b2 = (1.0 - al * A) / a0;
-        b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al / A) / a0;
-        return b;
-    }
-    static Biquad highShelf (double sr, double f0, double gainDb)   // shelf slope S = 1
-    {
-        const double A = std::pow (10.0, gainDb / 40.0), w = 2.0 * kPi * f0 / sr;
-        const double cw = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0);
-        const double sA = 2.0 * std::sqrt (A) * al;
-        const double a0 = (A + 1) - (A - 1) * cw + sA;
-        Biquad b;
-        b.b0 =  A * ((A + 1) + (A - 1) * cw + sA) / a0;
-        b.b1 = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
-        b.b2 =  A * ((A + 1) + (A - 1) * cw - sA) / a0;
-        b.a1 =  2 * ((A - 1) - (A + 1) * cw) / a0;
-        b.a2 =  ((A + 1) - (A - 1) * cw - sA) / a0;
-        return b;
-    }
-    float process (float xf)
-    {
-        const double x = xf, y = b0 * x + z1;
-        z1 = b1 * x - a1 * y + z2;
-        z2 = b2 * x - a2 * y;
-        return (float) y;
-    }
-    double magDb (double f, double sr) const
-    {
-        const auto z = std::polar (1.0, -2.0 * kPi * f / sr);
-        return 20.0 * std::log10 (std::abs ((b0 + b1 * z + b2 * z * z) / (1.0 + a1 * z + a2 * z * z)));
-    }
-};
+using pnst::Biquad;
 
 // White noise through `eq` into the mono EQ engine at the given FFT size.
 P::MeasResult measure (Biquad eq, int fftSize, int seconds = 40)
