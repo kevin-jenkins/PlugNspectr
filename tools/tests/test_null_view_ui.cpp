@@ -32,19 +32,24 @@ TEST_CASE ("Null tab: active only while showing; Listen needs the delay locked")
     e->selectTabForTest (E::TabNull);
     CHECK (p.isNullActive());
 
-    // Listen with the delay not yet known: held off, and the headline says why.
+    // Before the delay is known Listen can't be turned on, and the headline says why.
     e->setNullLagLockedForTest (false);
     e->setNullListenForTest (true);
     CHECK_FALSE (p.isNullListening());
     CHECK (e->summaryForTest().text.startsWith ("Finding the plugin's delay"));
-
-    // Once locked, it plays.
+    // ...and it doesn't start by itself when the delay locks.
     e->setNullLagLockedForTest (true);
+    CHECK_FALSE (p.isNullListening());
+
+    // Once locked, pressing it plays.
+    e->setNullListenForTest (true);
     CHECK (p.isNullListening());
-    // Losing the lock again stops it.
+    // Losing the lock stops it, and it stays off when the lock comes back.
     e->setNullLagLockedForTest (false);
     CHECK_FALSE (p.isNullListening());
     e->setNullLagLockedForTest (true);
+    CHECK_FALSE (p.isNullListening());
+    e->setNullListenForTest (true);
     CHECK (p.isNullListening());
 
     // Leaving the tab stops listening and the null; coming back doesn't
@@ -91,6 +96,12 @@ TEST_CASE ("Null tab: ten dock tabs still fit beside the tone controls at the mi
     for (int i = 1; i < E::TabCount; ++i)
         CHECK (e->dockTabBoundsForTest (i).getX() >= e->dockTabBoundsForTest (i - 1).getRight());
     CHECK (e->dockTabBoundsForTest (E::TabCount - 1).getRight() <= e->toneControlsLeftForTest());
+    // And the longest label fits its tab within the label's allowed squeeze
+    // (DockTab draws it fitted, inset 2 px each side).
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (PnsTheme::fontLabel(), "Compression", 0.0f, 0.0f);
+    const float w = ga.getBoundingBox (0, -1, true).getWidth();
+    CHECK (w * DockTab::kLabelMinScale <= (float) e->dockTabBoundsForTest (E::TabTransfer).getWidth() - 4.0f);
 }
 
 TEST_CASE ("Null tab: saved and restored by name")

@@ -79,6 +79,7 @@ public:
    #endif
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
     bool                        hasEditor()    const override { return true; }
@@ -196,8 +197,8 @@ public:
     // scaled by a fitted gain. Averages while active; the S2 null view gates
     // it on tab visibility, like setStereoActive; turning it on restarts the
     // average. nullDifference() holds the difference for the last analysed
-    // block (up to kAnaBlock samples; silence where Pre wasn't valid or the
-    // null is off). Audio thread only.
+    // block (up to kAnaBlock samples; post - g * pre as it stands, even where
+    // Pre wasn't valid; silence while the null is off). Audio thread only.
     void setNullActive (bool b) { m_nullActive.store (b); }
     bool isNullActive () const  { return m_nullActive.load(); }
     void resetNull ()           { m_null.reset(); }
@@ -205,13 +206,15 @@ public:
     const float* nullDifference () const { return m_anaNull.data(); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
-    // channel), crossfaded in and out over kListenFadeMs. Level-safe: silent
-    // until the null has a fit and wherever Pre isn't real, current Pre, and
-    // clamped to full scale. Only while the null is active; the editor also
-    // holds it off until the plugin's delay is known.
+    // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
+    // edge fades (Listen, tab, window, the first fit, invalid Pre, a lag
+    // change, host bypass), the difference is capped at Post's own recent
+    // peak, and an offline render never plays it. Only while the null is
+    // active; the editor also holds it off until the plugin's delay is known.
     void setNullListen (bool b) { m_nullListen.store (b); }
     bool isNullListening () const { return m_nullListen.load(); }
     static constexpr double kListenFadeMs = 10.0;
+    static constexpr double kListenCapReleaseMs = 50.0;   // the "never louder than Post" cap
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -477,7 +480,13 @@ private:
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
-    float                                  m_listenGate = 0.0f;       // audio thread: difference usable (has a fit)
+    float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
+    float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
+    float                                  m_listenEnvPost = 0.0f, m_listenEnvDiff = 0.0f;
+    bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
+    int                                    m_appliedMode = -1;        // audio thread: channel mode in use
+    int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
+    bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
     // Ring position (m_alignWrite timeline) of the last sample in the align
     // ring that is not real, current Pre: zero-filled for a missed Pre block,
     // or written under another channel mode. -1: none. Audio thread.

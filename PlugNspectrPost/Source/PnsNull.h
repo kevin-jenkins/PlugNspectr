@@ -28,11 +28,15 @@
       average with that length (about 5.5 s at 48 kHz), so a change to the
       plugin under test shows within seconds.
 
-    The time-domain difference (for listening, backlog #53) uses the fitted
-    gain, ramped across each block so a new fit doesn't click. It is silence
-    until the first fit after a reset(): a reset forgets the gain, so a new
-    session never starts on the previous chain's gain. A change of alignment
-    lag restarts the average but keeps the gain, so listening doesn't jump.
+    The time-domain difference (for listening, backlog #53) uses its own,
+    fast gain fit (a few frames, about 0.35 s at 48 kHz), so it follows a
+    change to the plugin within a fraction of a second while the measured
+    null keeps its longer average. It is ramped across each block so a new
+    fit doesn't click. push() reports whether the block's difference is real
+    ("live": valid Pre, a fit since the session started, no lag change in
+    the block); the caller fades it in and out on that. startSession()
+    forgets the gain, so a new session never plays the previous chain's
+    gain; reset() and a lag change restart the average but keep it.
 
     Threads: push() on the audio thread (owns the frame buffers, m_pos and
     every reset); getResult() and reset() from any thread. The audio thread
@@ -60,6 +64,7 @@ public:
     static constexpr int    kMaxAvgFrames = 64;
     static constexpr double kFloorDb      = -200.0;          // reported when nothing is left
     static constexpr double kSilence      = 1e-14;           // frame mean square below this is silence (-140 dBFS)
+    static constexpr int    kListenFitFrames = 4;            // the listening gain's average (~0.35 s at 48 kHz)
 
     struct Result
     {
@@ -116,36 +121,46 @@ public:
             const juce::SpinLock::ScopedLockType sl (m_lock);
             m_sr = sampleRate > 0.0 ? sampleRate : 48000.0;
         }
-        reset();
+        startSession();
     }
 
-    // Any thread. Taken by the next push; getResult reads as empty meanwhile,
-    // and the difference is silent until the first fit after it.
-    void reset() { m_forgetGain.store (true); m_resetPending.store (true); }
+    // Any thread. Taken by the next push; getResult reads as empty meanwhile.
+    // The listening gain is kept (Start over, a channel switch).
+    void reset() { m_resetPending.store (true); }
 
-    // Any thread: a gain has been fitted since the last reset, so the
-    // difference push() writes is real (not silence).
+    // Any thread: reset() and forget the gain too, so the difference isn't
+    // live until the first fit of the new session.
+    void startSession() { m_forgetGain.store (true); m_resetPending.store (true); }
+
+    // Any thread: a gain has been fitted since the session started.
     bool hasFit() const { return m_fitted.load(); }
 
     // Audio thread. `preAligned` is Pre already delayed to line up with
     // `post`, by `alignLag` samples (a change restarts the average).
     // `valid` is false when any of these aligned Pre samples is not real,
-    // current Pre. `diffOut` (may be null) gets post - g * preAligned, or
-    // silence where Pre is not valid.
-    void push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut)
+    // current Pre. `diffOut` (may be null) gets post - g * preAligned (also
+    // before a fit), or silence where Pre isn't valid; the return value says
+    // whether it is real (see the header comment).
+    bool push (const float* preAligned, const float* post, int n, int alignLag, bool valid, float* diffOut)
     {
+        // Forgetting the gain needs no lock: the audio thread owns it. Taken
+        // here, not with the clear below, so a lost try-lock can't play the
+        // old gain for a block.
+        if (m_forgetGain.exchange (false))
+        {
+            m_fitted.store (false);
+            m_gainLive.store (1.0);
+            m_gainOut = 1.0f;
+            m_fastXY = 0.0; m_fastXX = 0.0; m_fastFrames = 0;
+        }
+        // A new lag jumps the aligned Pre: this block's difference isn't real.
+        if (alignLag != m_lag) valid = false;
         if (m_resetPending.load() || alignLag != m_lag)
         {
             const juce::SpinLock::ScopedTryLockType sl (m_lock);
             if (sl.isLocked())
             {
                 clearLocked();
-                if (m_forgetGain.exchange (false))
-                {
-                    m_fitted.store (false);
-                    m_gainLive.store (1.0);
-                    m_gainOut = 1.0f;
-                }
                 m_lag = alignLag;
                 m_pos = 0;
                 m_dirty = 0;
@@ -170,7 +185,8 @@ public:
         for (int i = 0; i < n; ++i)
         {
             if (diffOut != nullptr)
-                diffOut[i] = live ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i] : 0.0f;
+                diffOut[i] = valid ? post[i] - (g0 + (g1 - g0) * (float) (i + 1) / (float) n) * preAligned[i]
+                                   : 0.0f;   // never Post itself where Pre is missing
 
             m_pre[(size_t) m_pos]  = preAligned[i];
             m_post[(size_t) m_pos] = post[i];
@@ -184,6 +200,7 @@ public:
             }
         }
         m_gainOut = g1;
+        return live;
     }
 
     // Any thread.
@@ -282,8 +299,8 @@ private:
         return sxx > 0.0 ? sxy / sxx : 1.0;
     }
 
-    // Under m_lock. The live gain is kept, so the difference doesn't jump
-    // (a polarity flip would otherwise play at +6 dB until the next frame).
+    // Under m_lock. The listening gain is kept, so the difference doesn't
+    // jump on a Start over or a channel switch.
     void clearLocked()
     {
         std::fill (m_pxx.begin(), m_pxx.end(), 0.0);
@@ -309,6 +326,29 @@ private:
         m_fft.performRealOnlyForwardTransform (m_work.data(), true);
         m_fft.performRealOnlyForwardTransform (m_workPost.data(), true);
 
+        // The listening gain: this frame's band sums, averaged over only a
+        // few frames, so it re-fits quickly when the plugin changes.
+        // Before the try-lock: a frame the reader makes us skip must still
+        // update it. (m_sr only changes in prepare, with audio stopped.)
+        const auto [k0, k1] = bandBins (m_sr);
+        double fxy = 0.0, fxx = 0.0;
+        for (int k = k0; k <= k1; ++k)
+        {
+            const double xr = m_work[(size_t) (2 * k)],     xi = m_work[(size_t) (2 * k + 1)];
+            const double yr = m_workPost[(size_t) (2 * k)], yi = m_workPost[(size_t) (2 * k + 1)];
+            fxy += xr * yr + xi * yi;
+            fxx += xr * xr + xi * xi;
+        }
+        ++m_fastFrames;
+        const double af = 1.0 / juce::jmin (m_fastFrames, kListenFitFrames);
+        m_fastXY += af * (fxy - m_fastXY);
+        m_fastXX += af * (fxx - m_fastXX);
+        if (m_fastXX > 0.0)
+        {
+            m_gainLive.store (m_fastXY / m_fastXX);
+            m_fitted.store (true);
+        }
+
         // The reader holds the lock only to copy; skip the frame rather than wait.
         const juce::SpinLock::ScopedTryLockType sl (m_lock);
         if (! sl.isLocked()) return;
@@ -322,9 +362,6 @@ private:
             m_pyy[(size_t) k] += a * (yr * yr + yi * yi - m_pyy[(size_t) k]);
             m_rxy[(size_t) k] += a * (xr * yr + xi * yi - m_rxy[(size_t) k]);
         }
-        const auto [k0, k1] = bandBins (m_sr);
-        m_gainLive.store (fittedGain (m_pxx, m_rxy, k0, k1));
-        m_fitted.store (true);
     }
 
     juce::dsp::FFT      m_fft { kFftOrder };
@@ -334,6 +371,8 @@ private:
     int                 m_dirty = 0;           // samples until a frame may be used again
     float               m_gainOut = 1.0f;      // gain at the end of the last block's difference
     bool                m_liveLast = false;    // the last block's difference was real
+    double              m_fastXY = 0.0, m_fastXX = 0.0;   // the listening gain's band sums
+    int                 m_fastFrames = 0;
     double              m_sineRef = 1.0, m_winPow = 1.0;
 
     mutable juce::SpinLock m_lock;

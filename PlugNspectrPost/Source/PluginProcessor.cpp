@@ -1054,8 +1054,16 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     const float* preRaw0 = preReady ? m_preIn.preData[0] + preOffset : nullptr;
     const float* preRaw1 = (preReady && preCh > 1) ? m_preIn.preData[1] + preOffset : preRaw0;
 
-    // The analysis channel, read once per block: every use below must agree.
-    const int mode = m_channelMode.load();
+    // The analysis channel and the alignment lag, read once per block: every
+    // use below must agree. While Post is playing the difference (#53), a
+    // change to either is held until the difference has faded out: it
+    // replaces the difference from the first sample of a block, too late for
+    // a fade that starts there to hide.
+    int mode = m_channelMode.load();
+    int alignLag = m_alignLag.load();
+    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag) && m_listenMix > 0.0f && m_listenGate > 0.0f;
+    if (m_listenHold) { mode = m_appliedMode; alignLag = m_appliedLag; }
+    else              { m_appliedMode = mode; m_appliedLag = alignLag; }
 
     // A new channel is a new signal: drop the spectra and part-filled frames
     // of the old one, so the Tone view's averages restart from this channel
@@ -1142,7 +1150,6 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
 
     // ── Pre aligned to Post for the measurement engines ──────────────────
     // Written every block, Pre or not, so the ring stays on Post's clock.
-    const int alignLag = m_alignLag.load();
     {
         // Track which ring samples are not real, current Pre, for the null.
         if (mode != m_nullMode)
@@ -1176,20 +1183,24 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     // ── Null: Post minus aligned, gain-matched Pre ───────────────────────
     // Every block while active, Pre or not, so the engine stays on Post's
     // clock; a block whose aligned Pre isn't all real, current Pre is pushed
-    // as invalid and keeps its frames out of the average.
+    // as invalid and keeps its frames out of the average. Each activation is
+    // a new session (the gain is forgotten). While listening fades out after
+    // the tab closes, the engine keeps running so the fade has a real
+    // difference to fade.
     {
         const bool active = m_nullActive.load();
-        if (active && ! m_nullWasActive) m_null.reset();
+        if (active && ! m_nullWasActive) m_null.startSession();
         m_nullWasActive = active;
-        if (active)
+        if (active || m_listenMix > 0.0f)
         {
             const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-            m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
-                         firstAligned > m_alignStaleUntil, m_anaNull.data());
+            m_nullLive = m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
+                                      firstAligned > m_alignStaleUntil, m_anaNull.data());
         }
         else
         {
             std::fill_n (m_anaNull.begin(), numSmp, 0.0f);
+            m_nullLive = false;
         }
     }
 
@@ -1283,24 +1294,45 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     }
 
     // ── Listen to the difference (backlog #53). Last: everything above has
-    //    read Post's own audio. Two smoothed gains, so neither switching
-    //    the monitor nor the first fit clicks: the mix (Post -> difference)
-    //    and the gate on the difference (silent until it is real) ─────────
+    //    read Post's own audio. Every edge we can see coming goes through one
+    //    of two gains smoothed over kListenFadeMs: the mix (Post ->
+    //    difference: the Listen switch, the tab, the window) and the gate on
+    //    the difference (real only while the engine says so: a fit this
+    //    session, valid Pre; and held at 0 while a channel or lag change
+    //    waits, see the top of analyseBlock). Pre that never arrived can't be
+    //    seen coming: the engine cuts to silence there, never to Post, and
+    //    the gate fades back in after. Then a safety cap: the difference
+    //    is never louder than Post's own recent peak, whatever the plugin
+    //    under test just did (a polarity flip plays 2x Post until the gain
+    //    re-fits). Never in an offline render: a bounce must be the track ─
     {
-        const bool  listen = m_nullListen.load() && m_nullActive.load();
+        const bool  listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
         const float mixTo  = listen ? 1.0f : 0.0f;
-        const float gateTo = (listen && m_null.hasFit()) ? 1.0f : 0.0f;
+        const float gateTo = (listen && m_nullLive && ! m_listenHold) ? 1.0f : 0.0f;
         if (mixTo > 0.0f || m_listenMix > 0.0f)
         {
             const double sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
             const float  step = (float) (1000.0 / (kListenFadeMs * sr));
+            const float  rel  = (float) std::exp (-1.0 / (kListenCapReleaseMs * 1.0e-3 * sr));
+            const float  rise = (float) (1000.0 / (kListenCapReleaseMs * sr));
             auto toward = [step] (float v, float to) { return v + juce::jlimit (-step, step, to - v); };
             const int outCh = buffer.getNumChannels();
             for (int i = 0; i < numSmp; ++i)
             {
                 m_listenMix  = toward (m_listenMix,  mixTo);
                 m_listenGate = toward (m_listenGate, gateTo);
-                const float d = m_listenGate * juce::jlimit (-1.0f, 1.0f, m_anaNull[(size_t) i]);
+                float d = m_listenGate * m_anaNull[(size_t) i];
+
+                // Peak envelopes, instant attack: Post's loudest channel, and
+                // the difference. The cap drops at once, recovers slowly.
+                float pk = 0.0f;
+                for (int c = 0; c < outCh; ++c) pk = juce::jmax (pk, std::abs (buffer.getReadPointer (c)[i]));
+                m_listenEnvPost = juce::jmax (pk, m_listenEnvPost * rel);
+                m_listenEnvDiff = juce::jmax (std::abs (d), m_listenEnvDiff * rel);
+                const float capTo = m_listenEnvDiff > m_listenEnvPost ? m_listenEnvPost / m_listenEnvDiff : 1.0f;
+                m_listenCap = juce::jmin (capTo, m_listenCap + rise);
+                d = juce::jlimit (-1.0f, 1.0f, d * m_listenCap);
+
                 for (int c = 0; c < outCh; ++c)
                 {
                     float* x = buffer.getWritePointer (c);
@@ -1311,8 +1343,20 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         else
         {
             m_listenGate = 0.0f;
+            m_listenCap  = 1.0f;
+            m_listenEnvPost = m_listenEnvDiff = 0.0f;
         }
     }
+}
+
+void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    // Host bypass passes Post's input through. Listening starts over from
+    // Post when it comes back, faded, instead of jumping to the difference.
+    m_listenMix = m_listenGate = 0.0f;
+    m_listenCap = 1.0f;
+    m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    juce::AudioProcessor::processBlockBypassed (buffer, midi);
 }
 
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,

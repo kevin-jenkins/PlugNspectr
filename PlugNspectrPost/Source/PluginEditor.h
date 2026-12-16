@@ -239,6 +239,7 @@ public:
     DockTab (const juce::String& label, Icon icon) : juce::Button (label), m_icon (icon) {}
 
     void setActive (bool a) { if (m_active != a) { m_active = a; repaint(); } }
+    static constexpr float kLabelMinScale = 0.7f;   // how far a label may squeeze to fit
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
@@ -265,7 +266,7 @@ public:
         // Fitted: at the minimum window width the longest labels squeeze a
         // little rather than clip.
         g.drawFittedText (getButtonText(), b.withTrimmedTop (iconSz + 12.0f).withHeight (16.0f).toNearestInt(),
-                          juce::Justification::centred, 1, 0.8f);
+                          juce::Justification::centred, 1, kLabelMinScale);
     }
 
 private:

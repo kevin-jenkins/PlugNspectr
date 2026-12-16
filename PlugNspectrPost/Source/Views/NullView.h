@@ -26,8 +26,16 @@ public:
     void update  ();
     PnsTheme::Summary summary() const;
 
-    // From the editor's LagTracker, every tick.
-    void setLagState (bool locked) { m_lagLocked = locked; }
+    // From the editor's LagTracker, every tick. Listen can only be pressed
+    // once the delay is known, and turns off if it isn't any more, so it
+    // never starts playing by itself later.
+    void setLagState (bool locked)
+    {
+        m_lagLocked = locked;
+        // Untoggle first: a disabled JUCE button ignores setToggleState.
+        if (! locked) m_listenBtn.setToggleState (false, juce::dontSendNotification);
+        m_listenBtn.setEnabled (locked);
+    }
     // The Listen button's state: the editor gates it on the lag and the tab.
     bool listenRequested() const { return m_listenBtn.getToggleState(); }
     void stopListening()  { m_listenBtn.setToggleState (false, juce::dontSendNotification); }
