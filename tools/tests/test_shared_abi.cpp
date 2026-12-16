@@ -10,6 +10,7 @@
 
 // Cross-process sharing requires lock-free atomics and POD payloads; the magic
 // is version-stamped so a stale segment from an older build is rejected.
+static_assert (pns::kLayoutVersion == 6, "shared layout version changed: update the pins below with it");
 static_assert (pns::kMagic == 0x504E5336u, "shared-memory magic/version changed");
 static_assert (std::atomic<uint32_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
 static_assert (std::is_trivially_copyable<pns::AudioPayload>::value, "AudioPayload must be POD");
@@ -17,6 +18,50 @@ static_assert (std::is_trivially_copyable<pns::PNS_CmdBlock>::value, "PNS_CmdBlo
 static_assert (std::is_standard_layout<pns::SharedHeader>::value,    "SharedHeader must be standard-layout");
 static_assert (pns::kMaxChannels == 2,    "channel count changed");
 static_assert (pns::kMaxSamples  == 32768, "block size changed");
+// The whole layout: its size and every field's offset. Any change to it must
+// bump pns::kLayoutVersion (which renames the segment and changes kMagic), or
+// a new build would map an older build's leftover segment as its own. Bump
+// the version and these pins together.
+#define PNS_PIN(expr, value) static_assert ((expr) == (value), "shared layout changed: bump pns::kLayoutVersion")
+PNS_PIN (sizeof (pns::SharedHeader), 262272);
+PNS_PIN (offsetof (pns::SharedHeader, magic),         0);
+PNS_PIN (offsetof (pns::SharedHeader, preHeartbeat),  4);
+PNS_PIN (offsetof (pns::SharedHeader, postHeartbeat), 8);
+PNS_PIN (offsetof (pns::SharedHeader, audioSeq),      12);
+PNS_PIN (offsetof (pns::SharedHeader, cmdSeq),        16);
+PNS_PIN (offsetof (pns::SharedHeader, preOwner),      20);
+PNS_PIN (offsetof (pns::SharedHeader, preConflict),   24);
+PNS_PIN (offsetof (pns::SharedHeader, audio),         32);
+PNS_PIN (offsetof (pns::SharedHeader, cmd),           262208);
+PNS_PIN (sizeof (pns::AudioPayload), 262176);
+PNS_PIN (offsetof (pns::AudioPayload, numChannels),   0);
+PNS_PIN (offsetof (pns::AudioPayload, numSamples),    4);
+PNS_PIN (offsetof (pns::AudioPayload, sampleRate),    8);
+PNS_PIN (offsetof (pns::AudioPayload, dynEnvPos),     16);
+PNS_PIN (offsetof (pns::AudioPayload, dynModeActive), 20);
+PNS_PIN (offsetof (pns::AudioPayload, sweepLength),   24);
+PNS_PIN (offsetof (pns::AudioPayload, preData),       28);
+PNS_PIN (sizeof (pns::PNS_CmdBlock), 40);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneActive),    0);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneFrequency), 8);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, measureActive),     16);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, dynMeasureMode),    20);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneLevelDb),   24);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, stimRouting),       32);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, sweepLength),       36);
+// Renaming a reserved field below to use it is a layout change too (an older
+// peer writes 0 there): bump pns::kLayoutVersion with it.
+// No padding anywhere: each struct ends where its last member does, and the
+// reserved fields fill what would be holes. So a new field can't hide in a
+// hole; it moves an offset or a size above.
+PNS_PIN (offsetof (pns::PNS_CmdBlock, reserved0),     4);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, sweepLength) + sizeof (pns::PNS_CmdBlock::sweepLength), sizeof (pns::PNS_CmdBlock));
+PNS_PIN (offsetof (pns::AudioPayload, reserved0),     262172);
+PNS_PIN (offsetof (pns::AudioPayload, reserved0) + sizeof (pns::AudioPayload::reserved0), sizeof (pns::AudioPayload));
+PNS_PIN (offsetof (pns::SharedHeader, reserved0),     28);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262248);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail) + sizeof (pns::SharedHeader::reservedTail), sizeof (pns::SharedHeader));
+#undef PNS_PIN
 
 TEST_CASE ("Shared ABI: layout invariants are pinned")
 {

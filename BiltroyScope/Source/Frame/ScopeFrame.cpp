@@ -229,7 +229,7 @@ void ScopeFrame::timerCallback()
 void ScopeFrame::updateSetupWarning()
 {
     const juce::String warning =
-        (m_proc.getSampleRate() > 0.0 && ! m_proc.isIpcOpen())
+        (m_proc.getSampleRate() > 0.0 && m_proc.isVersionClash())
             ? juce::String (PnsNames::kVersionClash)
       : m_proc.isSecondPreActive()
             ? juce::String (PnsNames::kTwoPres)

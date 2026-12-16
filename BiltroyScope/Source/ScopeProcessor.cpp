@@ -11,14 +11,6 @@
 
 #include <cstring>
 
-#ifdef PNS_SEGMENT_NAME
-// Scope keeps the IPC name on macOS (PNS_SHM_KEEP_NAME), so a new layout
-// needs a new name: the name set in CMake ends in kMagic's digit.
-namespace { constexpr char kIpcName[] = PNS_SEGMENT_NAME; }
-static_assert (kIpcName[sizeof (kIpcName) - 2] == (char) (pns::kMagic & 0xffu),
-               "PNS_SEGMENT_NAME must end in pns::kMagic's last byte: bump both together");
-#endif
-
 namespace
 {
 uint32_t randomId() { return (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u; }
