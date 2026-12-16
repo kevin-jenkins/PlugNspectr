@@ -3,7 +3,7 @@
     SharedMemoryBlock.h
     PlugNspectr cross-platform inter-plugin IPC.
 
-    One named shared segment ("PlugNspectrIPC") carries both directions:
+    One named shared segment ("PlugNspectrIPC6") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -53,15 +53,21 @@ inline constexpr int      kMaxChannels  = 2;
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
 inline constexpr uint32_t kMagic        = 0x504E5336u;   // 'PNS6' — bump if layout changes
-// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC6":
-// Scope keeps the name on macOS, so a new layout needs a new name)
+// The segment's name ends in kMagic's digit: bump both together (the
+// static_assert below checks it). On macOS a POSIX segment outlives the host,
+// so a new layout under an old name would open the old build's leftover,
+// reject its magic and not connect until a reboot.
 // Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
-// own name, so a Scope pair and a legacy PlugNspectr pair never share one.
+// own name (PNS_SEGMENT_NAME, "BiltroyScopeIPC6"), so a Scope pair and a
+// legacy PlugNspectr pair never share one. The 1.x releases used the
+// unversioned "PlugNspectrIPC".
 #ifdef PNS_SEGMENT_NAME
 inline constexpr char     kSegmentName[] = PNS_SEGMENT_NAME;
 #else
-inline constexpr char     kSegmentName[] = "PlugNspectrIPC";
+inline constexpr char     kSegmentName[] = "PlugNspectrIPC6";
 #endif
+static_assert (kSegmentName[sizeof (kSegmentName) - 2] == (char) (kMagic & 0xffu),
+               "the segment name must end in kMagic's last byte: bump both together");
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
