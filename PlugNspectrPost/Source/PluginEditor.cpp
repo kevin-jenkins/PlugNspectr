@@ -375,9 +375,9 @@ void PlugNspectrPostEditor::timerCallback()
         // Setup problems that make every reading unreliable.
         const juce::String warning =
             (audioProcessor.getSampleRate() > 0.0 && ! audioProcessor.isIpcOpen())
-                ? "Can't reach PlugNspectr Pre: a different version of PlugNspectr is loaded somewhere. Update Pre and Post together, then restart the host."
+                ? juce::String (PnsNames::kVersionClash)
           : audioProcessor.isSecondPreActive()
-                ? "Two PlugNspectr Pre plugins are active. Only the first one is used: remove the other."
+                ? juce::String (PnsNames::kTwoPres)
           : audioProcessor.isHostBlockTooLarge()
                 ? "The host buffer is over " + juce::String (pns::kMaxSamples)
                   + " samples, so part of each block isn't analysed. Use a smaller buffer."
@@ -520,7 +520,7 @@ void PlugNspectrPostEditor::paintOverChildren (juce::Graphics& g)
     // ── Subtitle ───────────────────────────────────────────────────────────
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary.withAlpha (alpha));
-    g.drawText ("PlugNspectr requires both Pre and Post plugins to be active.",
+    g.drawText (PnsNames::kNeedsBoth,
                 (int) boxX, (int) cy, (int) boxW, 11, juce::Justification::centred);
     cy += 15.0f;
 
@@ -570,11 +570,11 @@ void PlugNspectrPostEditor::paintOverChildren (juce::Graphics& g)
         g.fillPath (head);
     };
 
-    drawBlock (chainX,                              bW1, PnsTheme::kColorPre,     "PlugNspectr Pre");
+    drawBlock (chainX,                              bW1, PnsTheme::kColorPre,     PnsNames::kPreBlock);
     drawArrow (chainX + bW1);
     drawBlock (chainX + bW1 + arrW,                 bW2, PnsTheme::kBorderActive, "Plugin to Analyze");
     drawArrow (chainX + bW1 + arrW + bW2);
-    drawBlock (chainX + bW1 + arrW + bW2 + arrW,    bW3, PnsTheme::kColorPost,    "PlugNspectr Post");
+    drawBlock (chainX + bW1 + arrW + bW2 + arrW,    bW3, PnsTheme::kColorPost,    PnsNames::kPostBlock);
     cy += bH + 10.0f;
 
     // ── Note ───────────────────────────────────────────────────────────────
@@ -583,7 +583,7 @@ void PlugNspectrPostEditor::paintOverChildren (juce::Graphics& g)
     g.drawText ("Both plugins must be on the same audio track and",
                 (int) boxX + 10, (int) cy, (int) boxW - 20, 11, juce::Justification::centred);
     cy += 12.0f;
-    g.drawText ("PlugNspectr Pre must come before the plugin you want to analyze.",
+    g.drawText (PnsNames::kPreFirst,
                 (int) boxX + 10, (int) cy, (int) boxW - 20, 11, juce::Justification::centred);
     cy += 16.0f;
 
@@ -599,7 +599,7 @@ void PlugNspectrPostEditor::paintOverChildren (juce::Graphics& g)
 
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary.withAlpha (alpha));
-    g.drawText ("Searching for PlugNspectr Pre...",
+    g.drawText (PnsNames::kSearching,
                 (int) (dotX + 11.0f), (int) (dotCY - 5.5f),
                 (int) (statusContentW - 11.0f), 11,
                 juce::Justification::centredLeft);

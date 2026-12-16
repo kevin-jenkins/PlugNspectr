@@ -37,6 +37,7 @@ jobs:
             BIN="build/PlugNspectr${p}_artefacts/Release/VST3/PlugNspectr${p}.vst3/Contents/MacOS/PlugNspectr${p}"
             echo "== PlugNspectr${p} =="; lipo -info "$BIN"
           done
+          lipo -info "build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3/Contents/MacOS/Biltroy Scope"
 
       - name: Check VST3 class IDs match the released ones
         # Same guard as packaging/make-release.ps1: a different class ID makes
@@ -50,6 +51,11 @@ jobs:
           }
           check Pre  565354424E5350706C75676E73706563
           check Post 565354424E5351706C75676E73706563
+          # Biltroy Scope (backlog #77): a new ID (Bilt + BScp), pinned from its first build.
+          INFO="build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3/Contents/Resources/moduleinfo.json"
+          CID=$(grep -o '"CID": *"[0-9A-F]*"' "$INFO" | head -1 | grep -o '[0-9A-F]\{32\}')
+          echo "Biltroy Scope CID $CID (expected ABCDEF019182FAEB42696C7442536370)"
+          [ "$CID" = "ABCDEF019182FAEB42696C7442536370" ] || { echo "::error::Biltroy Scope class ID $CID changed"; exit 1; }
 
       - name: Install pluginval
         run: |
@@ -66,6 +72,8 @@ jobs:
             echo "== pluginval PlugNspectr${p} =="
             "$PV" --strictness-level 7 --validate "$VST3"
           done
+          echo "== pluginval Biltroy Scope =="
+          "$PV" --strictness-level 7 --validate "build/BiltroyScope_artefacts/Release/VST3/Biltroy Scope.vst3"
 
       - name: Upload built plugins
         if: always()

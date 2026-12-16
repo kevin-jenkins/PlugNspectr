@@ -73,3 +73,57 @@ endfunction()
 
 pns_add_plugin(PlugNspectrPre  "PlugNspectrPre"  BNSP "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPre")
 pns_add_plugin(PlugNspectrPost "PlugNspectrPost" BNSQ "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPost")
+
+# ---------------------------------------------------------------------------
+# Biltroy Scope (backlog #77): one plugin that takes the Pre or Post role from
+# its place in the chain. It compiles PlugNspectr Pre's and Post's own
+# processor and editor sources (not copies) with their entry points off, plus
+# a thin wrapper that picks the role. New name, new plugin code (BScp), so a
+# new VST3 class ID; the PlugNspectr 1.x targets above are unchanged.
+# ---------------------------------------------------------------------------
+juce_add_plugin(BiltroyScope
+    PRODUCT_NAME           "Biltroy Scope"
+    COMPANY_NAME           "Biltroy Audio"
+    COMPANY_WEBSITE        "www.BiltroyAudio.com"
+    BUNDLE_ID              "com.biltroyaudio.BiltroyScope"
+    PLUGIN_MANUFACTURER_CODE Bilt
+    PLUGIN_CODE            BScp
+    FORMATS                ${PNS_FORMATS}
+    IS_SYNTH               FALSE
+    NEEDS_MIDI_INPUT       FALSE
+    NEEDS_MIDI_OUTPUT      FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES        Analyzer
+    AU_MAIN_TYPE           kAudioUnitType_Effect)
+
+juce_generate_juce_header(BiltroyScope)
+
+set(SCOPE_PRE  "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPre/Source")
+set(SCOPE_POST "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPost/Source")
+file(GLOB scope_post_views CONFIGURE_DEPENDS "${SCOPE_POST}/Views/*.cpp")
+target_sources(BiltroyScope PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeProcessor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeEditor.cpp"
+    "${SCOPE_PRE}/PluginProcessor.cpp"
+    "${SCOPE_PRE}/PluginEditor.cpp"
+    "${SCOPE_POST}/PluginProcessor.cpp"
+    "${SCOPE_POST}/PluginEditor.cpp"
+    ${scope_post_views})
+target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
+
+target_compile_definitions(BiltroyScope PRIVATE
+    PNS_NO_PLUGIN_ENTRY=1                     # the wrapped Pre and Post leave createPluginFilter to Scope
+    PNS_SEGMENT_NAME="BiltroyScopeIPC5"       # its own pair, apart from PlugNspectr 1.x pairs; the digit follows kMagic ('PNS5'), see SharedMemoryBlock.h
+    PNS_SCOPE_BUILD=1                         # Scope's names in Post's interface (PnsNames.h)
+    PNS_SHM_KEEP_NAME=1                       # macOS: never unlink the shared names (see SharedMemoryBlock.h)
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0              # never shipped as VST2: a plain VST3 class ID
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+target_link_libraries(BiltroyScope PRIVATE
+    juce::juce_audio_utils
+    juce::juce_dsp
+    juce::juce_gui_extra
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)

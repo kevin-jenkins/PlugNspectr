@@ -297,7 +297,9 @@ juce::AudioProcessorEditor* PlugNspectrPreProcessor::createEditor()
 
 //==============================================================================
 // Entry point called by the host to create the plugin instance.
+#ifndef PNS_NO_PLUGIN_ENTRY   // Biltroy Scope wraps this processor and has its own entry point
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PlugNspectrPreProcessor();
 }
+#endif

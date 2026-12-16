@@ -13,6 +13,7 @@
 
 #include <JuceHeader.h>
 #include "PlugNspectrTheme.h"
+#include "PnsNames.h"
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
 #include "Views/ViewOptions.h"
@@ -35,7 +36,7 @@
 class InfoButton : public juce::Button
 {
 public:
-    InfoButton() : juce::Button ("About") { setTooltip ("About PlugNspectr"); }
+    InfoButton() : juce::Button ("About") { setTooltip (juce::String ("About ") + PnsNames::kProduct); }
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const auto b = getLocalBounds().toFloat();
@@ -102,7 +103,7 @@ public:
 
         g.setColour (PnsTheme::kTextPrimary);
         g.setFont (juce::Font (juce::FontOptions().withHeight (26.0f)).boldened());
-        g.drawText ("PlugNspectr", c.getX(), c.getY() + 66, c.getWidth(), 32, juce::Justification::centred);
+        g.drawText (PnsNames::kProduct, c.getX(), c.getY() + 66, c.getWidth(), 32, juce::Justification::centred);
 
         struct Row { const char* k; const juce::String& v; };
         const Row rows[] = { { "Version", m_version }, { "Format", m_format }, { "OS", m_os } };
