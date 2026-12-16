@@ -113,6 +113,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_tone_bands.cpp"
     "${TESTS_DIR}/test_null_listen.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
+    "${TESTS_DIR}/test_thdn.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_state.cpp"
@@ -164,6 +165,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_state_ui.cpp"
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
+    "${TESTS_DIR}/test_thdn_ui.cpp"
 )
 target_sources(PnsTestsUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"

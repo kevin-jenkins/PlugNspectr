@@ -71,7 +71,7 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     m_toneFreqSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     m_toneFreqSlider.setRange (20.0, 20000.0, 1.0);   // full audio band
     m_toneFreqSlider.setSkewFactorFromMidPoint (1000.0);
-    m_toneFreqSlider.setValue (1000.0, juce::dontSendNotification);
+    m_toneFreqSlider.setValue (pns::analysis::kDefaultToneHz, juce::dontSendNotification);
     m_toneFreqSlider.onValueChange = [this]
     {
         m_toneFreq = m_toneFreqSlider.getValue();
