@@ -42,7 +42,9 @@ namespace pns::analysis
     // coarse answer. A minimum-phase filter's group delay where most of the
     // spectrum is (a high cut) still moves the estimate, and so does a low cut
     // on a mix with nothing above the band it shifts: there the filter delays
-    // all there is.
+    // all there is. A window holding only a pure tone can land half a period
+    // off when its inverted peak is the higher one: a tone alone doesn't say
+    // which way round the plugin is.
     //
     // Returns the lag in samples, or -1 when the audio gives no confident
     // answer (too short, too steady, silent, or no convincing match).
@@ -95,9 +97,10 @@ namespace pns::analysis
 
         // The lag in [lo, hi] with the largest |correlation|, through
         // c[k] = sum_i pre[n - W - hi + i + k] · post[n - W + i], the
-        // correlation at lag hi - k. Local peaks that nearly tie with it (a
-        // note's periods) go to the one nearest the coarse answer, which saw
-        // the note's onset. -1 if the segments share nothing
+        // correlation at lag hi - k. Local peaks of the same sign that nearly
+        // tie with it (a note's periods) go to the one nearest the coarse
+        // answer, which saw the note's onset. Opposite signs don't tie: on a
+        // sine, half a period off matches as well, inverted. -1 if the segments share nothing
         // (silence), the peak sits on an edge of the range other than lag 0,
         // or it fails `test`.
         inline int correlationPeak (const FineSpectra& s, Weighting weighting, PeakTest test)
@@ -124,20 +127,22 @@ namespace pns::analysis
             }
             fftInPlace (xr, xi);
 
-            double peak = 0.0, energy = 0.0;
+            double peak = 0.0, energy = 0.0, peakSigned = 0.0;
             int best = -1;
             for (int k = 0; k <= s.hi - s.lo; ++k)
             {
                 const double c = std::abs (xr[(size_t) k]);
                 energy += c * c;
-                if (c > peak) { peak = c; best = s.hi - k; }
+                if (c > peak) { peak = c; peakSigned = xr[(size_t) k]; best = s.hi - k; }
             }
             for (int k = 1; k < s.hi - s.lo && peak > 0.0; ++k)
             {
                 const double c = std::abs (xr[(size_t) k]);
                 const bool localPeak = c >= std::abs (xr[(size_t) k - 1]) && c >= std::abs (xr[(size_t) k + 1]);
                 const int  lag = s.hi - k;
-                if (localPeak && c >= kNearTie * peak && std::abs (lag - s.coarse) < std::abs (best - s.coarse))
+                const bool samePolarity = (xr[(size_t) k] > 0.0) == (peakSigned > 0.0);   // not a sine's half period
+                if (localPeak && samePolarity && c >= kNearTie * peak
+                    && std::abs (lag - s.coarse) < std::abs (best - s.coarse))
                     best = lag;
             }
             const bool onEdge = best == s.hi || (best == s.lo && s.lo > 0);

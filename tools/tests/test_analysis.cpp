@@ -258,13 +258,19 @@ TEST_CASE ("Analysis: a high-pass leaves the held delay on the true delay, at 48
 
 TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by whole periods")
 {
-    // A decaying six-harmonic note every other second over the mix: within
+    // A decaying note (six harmonics, or a pure tone) every other second over the mix: within
     // the fine pass's search an E6 repeats twice, a decaying note's earlier,
     // louder periods outweigh the true lag unless every frequency gets the
-    // same vote, and in a window of the note alone its periods tie.
-    for (double f0 : { 880.0, 1318.5 })
+    // same vote, and in a window of the note alone its periods tie. On a
+    // pure tone half a period ties too, inverted: at 1 kHz (48 samples) it
+    // ties exactly, and must not win. (Where a pure tone's inverted peak is
+    // the higher one, as at 1318 Hz, nothing in the tone alone says which
+    // way round the plugin is; the hold rides through.)
+    struct Note { double f0; int harmonics; };
+    for (auto [f0, harmonics] : { Note { 880.0, 6 }, Note { 1318.5, 6 }, Note { 1000.0, 1 } })
     {
         CAPTURE (f0);
+        CAPTURE (harmonics);
         auto x = pnst::programme ((int) (60.0 * kSR), 91, kSR);
         double ph = 0.0;
         for (size_t i = 0; i < x.size(); ++i)
@@ -273,10 +279,14 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
             if (t < 1.0) continue;
             ph += 2.0 * kPi * f0 / kSR;
             double s = 0.0;
-            for (int h = 1; h <= 6; ++h) s += std::sin (h * ph) / h;
+            for (int h = 1; h <= harmonics; ++h) s += std::sin (h * ph) / h;
             x[i] = (float) (0.25 * std::exp (-(t - 1.0) / 1.5) * s);
         }
-        const auto run = estimateOverTime (x, delayed (pnst::eq (x, kSR, true), kTrueDelay), kSR);
+        // A pure tone through an EQ moves by the EQ's phase at its pitch, which
+        // nothing in a single tone tells apart from delay: that one goes
+        // through a plain delay.
+        const auto post = harmonics > 1 ? pnst::eq (x, kSR, true) : x;
+        const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
         int total = 0, near = 0;
         for (auto [e, count] : run.estimates)
         {
