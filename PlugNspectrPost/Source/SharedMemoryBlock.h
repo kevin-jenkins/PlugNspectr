@@ -3,7 +3,7 @@
     SharedMemoryBlock.h
     PlugNspectr cross-platform inter-plugin IPC.
 
-    One named shared segment ("PlugNspectrIPC6") carries both directions:
+    One named shared segment ("PlugNspectrIPC" + layout version, e.g. "PlugNspectrIPC6") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -52,25 +52,36 @@ inline constexpr int      kMaxChannels  = 2;
 // FL, offline renders) used to lose everything past 4096; Post analyses the
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
-inline constexpr uint32_t kMagic        = 0x504E5336u;   // 'PNS6' — bump if layout changes
-// The segment's name ends in kMagic's digit: bump both together (the
-// static_assert below checks it). On macOS a POSIX segment outlives the host,
-// so a new layout under an old name would open the old build's leftover,
-// reject its magic and not connect until a reboot.
+// The shared layout's version: bump it for any change to SharedHeader or to
+// what it holds. kMagic and the segment name both derive from it, so they
+// can't drift apart. On macOS a POSIX segment outlives the host, so a new
+// layout under an old name would open the old build's leftover, reject its
+// magic and not connect until a reboot: each version gets its own name.
+#define PNS_LAYOUT_VERSION 6
+inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
+// 'PNS' then '0' + version: 'PNS6' for 6. Past 9 the last byte stops being a
+// digit, which nothing relies on; it only has to differ per version.
+static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
+inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
 // Bare; the wrapper adds the platform prefix. Biltroy Scope has its own
 // name, so a Scope pair and a legacy PlugNspectr pair never share one. The
-// 1.x releases used the unversioned "PlugNspectrIPC".
+// 1.x releases used the base name alone, unversioned ("PlugNspectrIPC").
+#define PNS_STRINGIFY_(x) #x
+#define PNS_STRINGIFY(x) PNS_STRINGIFY_(x)
 #ifdef PNS_SCOPE_BUILD
-inline constexpr char     kSegmentName[] = "BiltroyScopeIPC6";
+ #define PNS_SEGMENT_BASE "BiltroyScopeIPC"
 #else
-inline constexpr char     kSegmentName[] = "PlugNspectrIPC6";
+ #define PNS_SEGMENT_BASE "PlugNspectrIPC"
 #endif
-// 'PNS' and one digit, so the name's last character is the whole version.
-// Past '9' this fires: pick a new naming scheme then, don't wrap round.
-static_assert ((kMagic >> 8) == 0x504E53u && (kMagic & 0xffu) >= '0' && (kMagic & 0xffu) <= '9',
-               "kMagic must be 'PNS' followed by one digit");
-static_assert (kSegmentName[sizeof (kSegmentName) - 2] == (char) (kMagic & 0xffu),
-               "the segment name must end in kMagic's digit: bump both together");
+inline constexpr char     kSegmentBase[] = PNS_SEGMENT_BASE;
+inline constexpr char     kSegmentName[] = PNS_SEGMENT_BASE PNS_STRINGIFY (PNS_LAYOUT_VERSION);
+
+// Another version's segment name; version 0 gives the unversioned 1.x name.
+inline juce::String segmentNameFor (uint32_t layoutVersion)
+{
+    return layoutVersion == 0 ? juce::String (kSegmentBase)
+                              : juce::String (kSegmentBase) + juce::String (layoutVersion);
+}
 
 // A Pre or Post whose heartbeat is older than this has stopped.
 inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
@@ -468,18 +479,20 @@ private:
 //==============================================================================
 // Pre and Post of different versions use different names, so they never
 // meet. This says why: is a Pre or Post of another version running? It looks,
-// read-only, for a live heartbeat under the unversioned 1.x name and under
-// every other digit. Every layout so far starts with magic, Pre's heartbeat
+// read-only, for a live heartbeat under the unversioned 1.x name, under
+// every older layout version, and under the next kNewerVersionsProbed. Every layout so far starts with magic, Pre's heartbeat
 // and Post's heartbeat, and that is all it reads. A segment an update left
 // behind has old heartbeats, so it doesn't count. Off the audio thread.
+inline constexpr uint32_t kNewerVersionsProbed = 8;
+
 inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
 {
-    const juce::String own (kSegmentName);
-    const juce::String base = own.dropLastCharacters (1);
-    juce::StringArray names { base };
-    for (juce::juce_wchar d = '0'; d <= '9'; ++d)
-        if (base + juce::String::charToString (d) != own)
-            names.add (base + juce::String::charToString (d));
+    // The 1.x name, every older version, and a few newer ones (a newer
+    // build installed beside this one).
+    juce::StringArray names;
+    for (uint32_t v = 0; v <= kLayoutVersion + kNewerVersionsProbed; ++v)
+        if (v != kLayoutVersion)
+            names.add (segmentNameFor (v));
 
     const uint32_t now = juce::Time::getMillisecondCounter();
     for (const auto& n : names)

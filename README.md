@@ -530,7 +530,7 @@ The same five suites also run on Apple Silicon (`macOS unit tests`, on `macos-15
 
 | Detail | Value |
 |---|---|
-| Shared segment | `PlugNspectrIPC6` (the digit is the layout version; 1.x used `PlugNspectrIPC`) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
+| Shared segment | `PlugNspectrIPC6` (`PlugNspectrIPC` + `pns::kLayoutVersion`; 1.x used `PlugNspectrIPC` alone) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
 | Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
 | Spectrum FFT | 2048-point, Hann window (order 11) |

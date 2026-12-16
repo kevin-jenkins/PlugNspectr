@@ -3,8 +3,8 @@
 // A segment left behind by an older build keeps its old magic. On macOS a
 // POSIX segment outlives the host, so if a new build used the same name it
 // would open that leftover, reject its magic and never connect until a
-// reboot. Versioning the name sidesteps it. The static_asserts in
-// SharedMemoryBlock.h tie the name to kMagic at build time; these tests leave
+// reboot. Versioning the name sidesteps it. Both the name and kMagic
+// derive from pns::kLayoutVersion; these tests leave
 // old-format segments in place, as an update would.
 //
 // Each test writes only to segments it created itself, under names a current
@@ -18,18 +18,15 @@
 
 namespace
 {
-// Another version's name: this build's name with the digit before its own.
+// Another version's name: the layout version before this build's.
 juce::String otherVersionName()
 {
-    const juce::String name (pns::kSegmentName);
-    const auto digit = name.getLastCharacter();
-    return name.dropLastCharacters (1)
-         + juce::String::charToString (digit == '0' ? (juce::juce_wchar) '9' : digit - 1);
+    return pns::segmentNameFor (pns::kLayoutVersion - 1);
 }
 
 // On POSIX a name outlives its process, so a test run killed mid-case leaves
 // its staged segment behind. Clear it if nothing beats in it. Only for the
-// test's own staging name (otherVersionName), which no build has shipped.
+// test's staging names; never the 1.x name, which shipped.
 void clearDeadLeftover (const juce::String& name)
 {
    #if ! JUCE_WINDOWS
@@ -50,7 +47,7 @@ struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
-        if (name == otherVersionName()) clearDeadLeftover (name);
+        if (name != pns::segmentNameFor (0)) clearDeadLeftover (name);   // never 1.x's
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
@@ -79,6 +76,18 @@ constexpr uint32_t kOldMagic = 0x504E5334u;   // 'PNS4'
 
 } // namespace
 
+TEST_CASE ("Segment name: the name and the magic both come from the layout version")
+{
+    CHECK (juce::String (pns::kSegmentName) == juce::String (pns::kSegmentBase) + juce::String (pns::kLayoutVersion));
+    CHECK (pns::segmentNameFor (pns::kLayoutVersion) == juce::String (pns::kSegmentName));
+    CHECK (pns::segmentNameFor (0) == juce::String (pns::kSegmentBase));
+    CHECK ((pns::kMagic >> 8) == 0x504E53u);
+    CHECK ((pns::kMagic & 0xffu) == '0' + pns::kLayoutVersion);
+    // Past 9 the names stay distinct: no single-digit cap.
+    CHECK (pns::segmentNameFor (12) == juce::String (pns::kSegmentBase) + "12");
+    CHECK (pns::segmentNameFor (12) != pns::segmentNameFor (1));
+}
+
 TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 {
     OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, 0u);
@@ -101,6 +110,13 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
     {
         OtherVersionSegment other (otherVersionName(), pns::kMagic - 1u, juce::Time::getMillisecondCounter());
         REQUIRE (other.planted);
+        CHECK (pns::isOtherVersionAlive());
+    }
+    SUBCASE ("a newer version, two digits past this one, counts too")
+    {
+        OtherVersionSegment newer (pns::segmentNameFor (pns::kLayoutVersion + pns::kNewerVersionsProbed),
+                                   pns::kMagic + pns::kNewerVersionsProbed, juce::Time::getMillisecondCounter());
+        REQUIRE (newer.planted);
         CHECK (pns::isOtherVersionAlive());
     }
     SUBCASE ("the unversioned 1.x name counts too")
