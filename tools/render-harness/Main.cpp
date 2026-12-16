@@ -438,6 +438,7 @@ int runDistortionRender (PlugNspectrPostProcessor& proc, const juce::File& out)
     proc.setTestPreActive (true);
     std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
     auto* editor = dynamic_cast<PlugNspectrPostEditor*> (base.get());
+    if (editor == nullptr) { std::cerr << "Failed to create editor\n"; return 1; }
     editor->setSize (1280, 800);
     editor->selectTabForTest (PlugNspectrPostEditor::TabThd);
     editor->thdViewForTest().clickMeasureForTest();

@@ -23,7 +23,7 @@ if ($JuceDir) {
 $log = & $cmake @cfgArgs 2>&1
 if ($LASTEXITCODE -ne 0) { $log | Write-Host; Write-Host "CMake configure failed" -ForegroundColor Red; exit 1 }
 
-$log = & $cmake --build $bld --config Release --parallel --target PnsTests PnsTestsPre PnsTestsUi PnsTestsScope PnsTestsScopeUi 2>&1
+$log = & $cmake --build $bld --config Release --parallel --target PnsTests PnsTestsPre PnsTestsUi PnsTestsScope PnsTestsScopeUi RenderHarness 2>&1
 if ($LASTEXITCODE -ne 0) { $log | Write-Host; Write-Host "Build failed" -ForegroundColor Red; exit 1 }
 
 $fail = 0
