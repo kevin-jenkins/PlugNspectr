@@ -8,14 +8,16 @@ name: Unit tests
 # ready for review runs the suite. Later pushes to a ready PR run it again.
 # A PR that changes only docs (*.md, docs/, LICENSE) skips the suite.
 #
-# The `windows` job is the check main's ruleset requires, and GitHub reports a
-# skipped job as passing. So:
-#   - docs-only: `windows` is skipped and passes, and the PR can merge. (A
+# The `windows` job is the check main's ruleset requires.
+#   - Draft: `windows` is skipped. GitHub does not evaluate a skipped job's
+#     `name:` expression, so the skipped job is reported under the
+#     expression's text, not as `windows`. No `windows` check exists for the
+#     commit, so it stays pending: neither a draft run nor a re-run of one can
+#     turn the required check green. (A plain `name: windows` would be reported
+#     as skipped, and GitHub counts a skipped check as passing.)
+#   - Docs-only: `windows` runs, on a Linux runner, one step that passes. A
 #     workflow filtered out by `paths-ignore` would leave the check pending
-#     forever.)
-#   - draft: the job is renamed, so no `windows` check is reported for the
-#     commit at all. It stays pending until the ready run reports, and a
-#     draft run, or a re-run of one, can never turn it green.
+#     forever.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -63,23 +65,30 @@ jobs:
           echo "code=$code"
 
   windows:
-    # On a draft this job is skipped under another name: see the top.
+    # Always 'windows' when the job runs; see the top for drafts.
     name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'windows (draft, not run)' || 'windows' }}
     needs: changes
-    # Runs unless the PR is a draft (changes skipped) or docs-only. If the
-    # changes job itself fails, its output is empty and the suite still runs:
-    # a broken docs check must never skip the required one.
-    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.code != 'false' }}
-    runs-on: windows-latest
+    # Skipped on drafts (changes skipped). If the changes job itself fails,
+    # its output is empty and the suite still runs: a broken docs check must
+    # never pass the required one.
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
+    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 30
     env:
       # Same JUCE as the release builds (C:\Program Files\JUCE on Kevin's machine).
       JUCE_REF: "8.0.12"
+      SUITE: ${{ needs.changes.outputs.code != 'false' }}
     steps:
+      - name: Docs-only change, suite not needed
+        if: env.SUITE != 'true'
+        run: echo "Only *.md, docs/ or LICENSE changed."
+
       - name: Checkout repo
+        if: env.SUITE == 'true'
         uses: actions/checkout@v4
 
       - name: Cache JUCE
+        if: env.SUITE == 'true'
         id: juce-cache
         uses: actions/cache@v4
         with:
@@ -87,7 +96,7 @@ jobs:
           key: juce-${{ env.JUCE_REF }}
 
       - name: Checkout JUCE (pinned)
-        if: steps.juce-cache.outputs.cache-hit != 'true'
+        if: env.SUITE == 'true' && steps.juce-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: juce-framework/JUCE
@@ -95,5 +104,6 @@ jobs:
           path: JUCE
 
       - name: Build and run tests
+        if: env.SUITE == 'true'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"

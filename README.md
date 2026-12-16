@@ -520,7 +520,7 @@ CI runs the suites once per reviewed pull request, not on every push:
 2. Review it and push the fixes while it is still a draft.
 3. Mark it **ready for review**. That runs the Windows suite (`Unit tests` / `windows`, the check `main` requires). Pushes to a ready PR run it again, cancelling the older run.
 
-A PR that changes only docs (`*.md`, `docs/`, `LICENSE`) skips the suite. The required check reports as skipped, which GitHub counts as passing, so it can merge.
+A PR that changes only docs (`*.md`, `docs/`, `LICENSE`) skips the suite: the required check passes in a few seconds on a Linux runner, so it can merge. Keep build inputs out of `docs/`.
 
 ### Key technical details
 
