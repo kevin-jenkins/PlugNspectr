@@ -135,10 +135,18 @@ struct PNS_CmdBlock
     double   rampToneHz        = 1000.0;
     double   rampSeconds       = 6.0;
     uint32_t rampBack          = 0;
-    // Post's count of the stimulus settings it has asked for (the ramp's):
-    // Pre echoes it with every block, so Post can tell blocks played with
-    // the settings it asked for from older ones.
+    // Post's count of the stimulus settings it has asked for (the ramp's
+    // and the step's): Pre echoes it with every block, so Post can tell
+    // blocks played with the settings it asked for from older ones.
     uint32_t stimulusId        = 0;
+    // The Attack/Release step (StimLevelStep): a tone at stepLevelDb[0]
+    // (peak dBFS) for stepSeconds[0], then [1] for [1], then [2] for [2]
+    // (0 s: two levels), over and over. Pre keeps each to what it can play
+    // (pns::StepShape, PnsStepShape.h); the defaults are the step it has
+    // always played.
+    double   stepLevelDb[3]    = { -10.0, -40.0, -40.0 };
+    double   stepSeconds[3]    = { 0.5, 0.5, 0.0 };
+    double   stepToneHz        = 1000.0;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing
@@ -173,8 +181,9 @@ struct AudioPayload
     uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
     double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
     uint32_t stimulusId    = 0;           // the command's stimulusId Pre played this block with
-    // With StimLevelRamp: the cycle's length and the rising part's (samples);
-    // dynEnvPos is where the block starts in it. 0 otherwise.
+    // With StimLevelRamp or StimLevelStep: the cycle's length (samples),
+    // and the ramp's rising part's; dynEnvPos is where the block starts in
+    // the cycle. 0 otherwise.
     uint32_t cycleLength   = 0;
     uint32_t riseLength    = 0;
     uint32_t reserved1     = 0;           // no padding (see PNS_CmdBlock)
@@ -201,7 +210,7 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    uint8_t               reservedTail[16];   // up to the 64-byte alignment
+    uint8_t               reservedTail[24];   // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)

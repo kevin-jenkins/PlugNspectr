@@ -89,12 +89,13 @@ public:
     void render (float* out, int n, double sampleRate, double& tonePhase, const Settings& asked)
     {
         const Settings s = sanitize (asked, sampleRate);
-        if (s != m_playing) { m_playing = s; m_pos = 0.0; }
-
         constexpr double kTwoPi   = 6.283185307179586476925286766559;
         const double     phaseInc = (kTwoPi * s.toneHz) / sampleRate;
         const double     rampLen  = s.seconds * sampleRate;           // samples one way
         const double     cycle    = s.back ? 2.0 * rampLen : rampLen;
+        // New settings, or a cycle shorter than where it was (a lower sample
+        // rate), start the ramp again.
+        if (s != m_playing || m_pos >= cycle) { m_playing = s; m_pos = 0.0; }
         // m_pos counts whole samples, so a part ends at the first whole
         // sample at or past its (fractional) end.
         m_blockStart  = (uint32_t) m_pos;

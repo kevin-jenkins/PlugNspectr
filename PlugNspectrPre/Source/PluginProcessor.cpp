@@ -85,12 +85,22 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
                           publishedSweepLength(), m_noiseLevelPlaying, m_cmd.stimulusId,
-                          m_rampCycle, m_rampRise);
+                          m_stimCycle, m_rampRise);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
     // which passes through to the plugin-under-analysis as intended.
 }
+
+// The command's defaults are the step's own: today's step.
+static_assert (pns::PNS_CmdBlock {}.stepLevelDb[0] == pns::StepShape {}.levelDb[0]
+            && pns::PNS_CmdBlock {}.stepLevelDb[1] == pns::StepShape {}.levelDb[1]
+            && pns::PNS_CmdBlock {}.stepLevelDb[2] == pns::StepShape {}.levelDb[2]
+            && pns::PNS_CmdBlock {}.stepSeconds[0] == pns::StepShape {}.seconds[0]
+            && pns::PNS_CmdBlock {}.stepSeconds[1] == pns::StepShape {}.seconds[1]
+            && pns::PNS_CmdBlock {}.stepSeconds[2] == pns::StepShape {}.seconds[2]
+            && pns::PNS_CmdBlock {}.stepToneHz     == pns::StepShape {}.toneHz,
+               "PNS_CmdBlock's step defaults must be StepShape's");
 
 // The command's defaults are the ramp's own: today's ramp.
 static_assert (pns::PNS_CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
@@ -115,13 +125,13 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     // so each (re)arm begins from the beginning (Compression -60 dB,
     // Attack/Release cycle start) instead of resuming mid-cycle.
     if (! (dynStep && ! toneActive))
-        m_dynRampPhase = 0.0;
+        m_step.park();
     if (! (dynRamp && ! toneActive))
         m_ramp.park();
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
     m_noiseLevelPlaying = pns::kNoNoiseDb;   // playNoise sets it when the noise plays
-    m_rampCycle = m_rampRise = 0;            // playLevelRamp sets them when the ramp plays
+    m_stimCycle = m_rampRise = 0;            // playLevelRamp / playLevelStep set them while playing
 
     if (toneActive)         playTone (buffer);
     else if (sweep)         playSweep (buffer);
@@ -175,31 +185,10 @@ void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 {
-    // Level-stepped 1 kHz sine for attack/release measurement: HIGH (-10 dBFS)
-    // for the first half-second of a 1 s cycle (step up → attack), LOW
-    // (-40 dBFS) for the second half (step down → release). The cycle position
-    // is published so Post can synchronously average GR vs time.
-    const double sr       = getSampleRate();
-    const double phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
-    const double period   = 1.0 * sr;
-    const double half     = period * 0.5;
-    const int    numSmp   = buffer.getNumSamples();
-
-    m_dynEnvBlockStart = (uint32_t) m_dynRampPhase;   // reuse ramp counter as cycle pos
-
-    float* ch0 = buffer.getWritePointer (0);
-    for (int i = 0; i < numSmp; ++i)
-    {
-        m_tonePhase += phaseInc;
-        if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
-
-        const double levelDb = (m_dynRampPhase < half) ? -10.0 : -40.0;
-        const double amp     = std::pow (10.0, levelDb / 20.0);
-        ch0[i] = (float) (amp * std::sin (m_tonePhase));
-
-        m_dynRampPhase += 1.0;
-        if (m_dynRampPhase >= period) m_dynRampPhase = 0.0;
-    }
+    const auto shape = pns::StepShape::of (m_cmd.stepLevelDb, m_cmd.stepSeconds, m_cmd.stepToneHz, getSampleRate());
+    m_step.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, shape);
+    m_dynEnvBlockStart = m_step.blockStart();
+    m_stimCycle        = m_step.cycleLength();
     routeStimulus (buffer);
 }
 
@@ -209,7 +198,7 @@ void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
                                            m_cmd.rampSeconds, m_cmd.rampBack != 0 };
     m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, asked);
     m_dynEnvBlockStart = m_ramp.blockStart();
-    m_rampCycle        = m_ramp.cycleLength();
+    m_stimCycle        = m_ramp.cycleLength();
     m_rampRise         = m_ramp.riseLength();
     routeStimulus (buffer);
 }
