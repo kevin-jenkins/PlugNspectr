@@ -356,11 +356,10 @@ PnsTheme::Summary ThdSweepView::summary() const
 //==============================================================================
 // Saved: the frozen THD curve as its frequencies and values. A 1.3.0 project
 // saved the stepped sweep's 120 bins instead; those convert to the same form
-// (each bin's frequency and value, where it was measured).
+// (each bin's frequency and value, where it was measured). The editor saves
+// into a fresh tree, so the old keys don't come along.
 void ThdSweepView::saveState (juce::ValueTree& v) const
 {
-    v.removeProperty ("frozenCurve", nullptr);
-    v.removeProperty ("frozenValid", nullptr);
     v.setProperty ("frozen", m_hasFrozen, nullptr);
     if (! m_hasFrozen) { v.removeProperty ("frozenHz", nullptr); v.removeProperty ("frozenThd", nullptr); return; }
     v.setProperty ("frozenHz",  pns::state::encodeFloats (m_frozenHz),  nullptr);

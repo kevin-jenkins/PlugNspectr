@@ -178,6 +178,16 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
         }
     CHECK (read > 100);
     CHECK (e->summaryForTest().text.contains ("across the sweep"));
+
+    // A capture that can't be read (Pre silent) leaves the last curve up.
+    const auto before = p->sweepDistortionGeneration();
+    auto silent = pnst::feedFor (0);
+    silent.amp = 0.0;
+    silent.run (*p, silent.plan.cycleSamples + pnst::kBlk);
+    for (int i = 0; i < 100 && p->sweepDistortionGeneration() == before; ++i) runTimer (50);
+    REQUIRE (p->sweepDistortionGeneration() != before);
+    runTimer (100);
+    CHECK (e->thdViewForTest().resultForTest().valid);
     e->setThdCursorForTest (400);                     // the readout draws
     e->thdViewForTest().clickMeasureForTest();
     CHECK (e->thdViewForTest().statusForTest().isEmpty());
