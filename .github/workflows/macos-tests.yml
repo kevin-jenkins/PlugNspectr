@@ -1,0 +1,93 @@
+name: macOS unit tests
+
+# All five doctest suites on Apple Silicon (macos-15, arm64), through the same
+# tools/tests/run-tests.ps1 as Windows, run with pwsh.
+#
+# macOS minutes cost about ten times Windows ones, so this runs only:
+#   - on pushes to main (not for docs-only changes),
+#   - on manual dispatch:  gh workflow run "macOS unit tests" --ref <branch>
+#   - on ready (non-draft) pull requests that touch platform code: the
+#     shared-memory header, a CMakeLists.txt, CI, packaging or the test runner.
+# It is not a required check.
+#
+# The PR path check is a job, not a `paths:` filter: GitHub matches `paths:`
+# against the commits an event brings, and marking a PR ready brings none, so
+# a filtered workflow would never run on ready_for_review.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Draft runs (which do nothing) get their own group, so a late draft event
+# never cancels the ready run.
+concurrency:
+  group: macos-tests-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
+  cancel-in-progress: true
+
+jobs:
+  platform:
+    # Ready PRs only; a draft skips this and so the macOS job.
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      touched: ${{ steps.files.outputs.touched }}
+    steps:
+      - name: Does the PR touch platform code?
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A renamed file counts by its old path too.
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          touched=false
+          while IFS= read -r f; do
+            case "$f" in
+              */SharedMemoryBlock.h|SharedMemoryBlock.h|CMakeLists.txt|*/CMakeLists.txt|.github/*|packaging/*|tools/tests/run-tests.ps1)
+                echo "Platform change: $f"; touched=true; break ;;
+            esac
+          done <<< "$files"
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
+          echo "touched=$touched"
+
+  macos:
+    needs: platform
+    # Push to main and manual dispatch always; a PR only when ready and it
+    # touches platform code.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.platform.outputs.touched == 'true') }}
+    runs-on: macos-15        # Apple Silicon
+    timeout-minutes: 60      # a hang would otherwise bill macOS minutes for 6 h
+    env:
+      JUCE_REF: "8.0.12"     # same JUCE as the Windows suite and the release builds
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-macos-${{ env.JUCE_REF }}
+
+      - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - name: Build and run tests
+        shell: pwsh
+        run: ./tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE/JUCE"
