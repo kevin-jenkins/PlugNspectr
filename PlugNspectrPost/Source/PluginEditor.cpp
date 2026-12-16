@@ -26,6 +26,8 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
       m_thdView (p),
       m_nullView (p)
 {
+    // The chain may have changed while no window was open.
+    m_lagTracker.reconfirm();
     setLookAndFeel (&m_laf);
 
     m_pnsLogo = juce::ImageCache::getFromMemory (kPnsLogoPng, kPnsLogoPngSize);
@@ -415,10 +417,12 @@ void PlugNspectrPostEditor::timerCallback()
     m_oscView.consumeCapture (m_cap);
     m_stereoView.consumeCapture (m_cap);
 
-    m_lagTracker.update (m_cap.pre.getReadPointer (0), m_cap.post.getReadPointer (0), m_cap.n,
-                         audioProcessor.getSampleRate());
+    const bool heard = m_cap.n > 0;   // the capture has no channels until audio arrives
+    m_lagTracker.update (heard ? m_cap.pre.getReadPointer (0)  : nullptr,
+                         heard ? m_cap.post.getReadPointer (0) : nullptr, m_cap.n,
+                         audioProcessor.getSampleRate(), m_capReadPos);
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
-    audioProcessor.setAlignLag (m_lagTracker.locked() ? m_lagTracker.lagSamples() : 0);
+    audioProcessor.setAlignLag (m_lagTracker.aligning() ? m_lagTracker.lagSamples() : 0);
     syncNullListen();
     if (const auto note = delayNote(); note != m_delayNote)
     {
