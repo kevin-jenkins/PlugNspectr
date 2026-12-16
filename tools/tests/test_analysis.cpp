@@ -6,6 +6,7 @@
 #include "PnsAnalysis.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <random>
 #include <vector>
 
@@ -76,6 +77,102 @@ TEST_CASE ("Analysis: no confident latency from silence, a steady tone, or too l
 
     const auto pre = hits (n);
     CHECK (an::estimateLag (pre.data(), pre.data(), n / 2, kSR) == -1);
+}
+
+// kevin-jenkins/biltroy-bench-backlog#89: the lag the views line up with.
+namespace
+{
+int feedAll (an::LagHold& h, std::initializer_list<int> estimates)
+{
+    int held = -1;
+    for (int e : estimates) held = h.offer (e);
+    return held;
+}
+}
+
+TEST_CASE ("Analysis: LagHold takes the first estimate and holds it through an EQ's scatter")
+{
+    an::LagHold h (kSR);
+    CHECK (h.offer (128) == 128);
+    // The estimates the render harness logged on an EQ'd mix...
+    CHECK (feedAll (h, { 132, 128, 127, 128, 126, 130, 128, 132, 131, 128, 129 }) == 128);
+    // ...and a low bell's, which mostly add delay: one-off values never move it.
+    CHECK (feedAll (h, { 143, 137, 135, 142, 128, 135, 138, 132, 137, 128, 136, 141, 133, 139, 128, 134 }) == 128);
+}
+
+TEST_CASE ("Analysis: LagHold follows a real jump once three estimates agree on it")
+{
+    an::LagHold h (kSR);
+    CHECK (h.jumpSamples() == 48);   // 1 ms
+    h.offer (128);
+    // One or two stray estimates are not enough...
+    CHECK (h.offer (600) == 128);
+    CHECK (h.offer (604) == 128);
+    CHECK (h.offer (128) == 128);
+    // ...nor far ones that disagree (a window straddling the change)...
+    CHECK (h.offer (52) == 128);
+    CHECK (h.offer (608) == 128);
+    CHECK (h.offer (606) == 128);
+    // ...but three in a row within 1 ms of each other are: their median.
+    CHECK (h.offer (612) == 608);
+}
+
+TEST_CASE ("Analysis: LagHold moves to a value seen four times, three more than the held lag")
+{
+    SUBCASE ("a first estimate that landed well off the true delay")
+    {
+        an::LagHold h (kSR);
+        h.offer (143);
+        CHECK (feedAll (h, { 128, 131, 128, 129, 128 }) == 143);   // 128 three times: not yet
+        CHECK (h.offer (128) == 128);
+    }
+    SUBCASE ("within 0.3 ms, not while the held lag is still a common answer")
+    {
+        an::LagHold h (kSR);
+        CHECK (h.nearSamples() == 14);
+        // A high-pass's even scatter: 124 six times, but 128 twice too.
+        CHECK (feedAll (h, { 128, 124, 120, 124, 117, 124, 128, 119, 124, 122, 124, 126, 124 }) == 128);
+    }
+    SUBCASE ("within 0.3 ms, once the held lag has become rare: a low bell's off-centre first lock")
+    {
+        // The true delay (128) is the most common answer but only a third of
+        // them; the first estimate (131) never comes back.
+        an::LagHold h (kSR);
+        h.offer (131);
+        CHECK (feedAll (h, { 128, 135, 141, 128, 133, 138 }) == 131);   // 128 twice
+        CHECK (feedAll (h, { 128, 143, 136 }) == 131);                   // three times
+        CHECK (h.offer (128) == 128);                                     // four, against one
+    }
+    SUBCASE ("a jump's median that landed off the true delay")
+    {
+        an::LagHold h (kSR);
+        h.offer (128);
+        CHECK (feedAll (h, { 612, 615, 608 }) == 612);
+        CHECK (feedAll (h, { 608, 619, 608, 622, 616 }) == 612);   // 608 three times, 612 once
+        CHECK (h.offer (608) == 608);
+    }
+    SUBCASE ("a small real change on a plugin that doesn't shift phase")
+    {
+        an::LagHold h (kSR);
+        CHECK (feedAll (h, { 128, 128, 128 }) == 128);
+        int held = 0;
+        for (int i = 0; i < 14; ++i) held = h.offer (131);
+        CHECK (held == 128);            // 128 still in the window twice...
+        CHECK (h.offer (131) == 131);   // ...until it has aged out to once
+    }
+}
+
+TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz doesn't jump")
+{
+    an::LagHold h (2.0 * kSR);
+    CHECK (h.jumpSamples() == 96);
+    CHECK (h.nearSamples() == 29);
+    h.offer (128);
+    // 74 samples late three times: a jump at 48 kHz, inside the band at 96 kHz.
+    CHECK (feedAll (h, { 202, 202, 202 }) == 128);
+    an::LagHold h48 (kSR);
+    h48.offer (128);
+    CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")
