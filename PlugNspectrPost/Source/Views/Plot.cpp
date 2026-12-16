@@ -190,7 +190,7 @@ void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) 
     }
 }
 
-void Plot::drawPanel (juce::Graphics& g, juce::Rectangle<float> r) const
+void Plot::drawFrostedPanel (juce::Graphics& g, juce::Rectangle<float> r) const
 {
     g.setColour (m_style.panel);
     g.fillRoundedRectangle (r, m_style.panelRadius);

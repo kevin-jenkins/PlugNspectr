@@ -89,7 +89,7 @@ public:
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
-    void drawPanel   (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel: legend, readout
+    void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
 
     // Series
     void strokePre       (juce::Graphics&, const juce::Path&) const;

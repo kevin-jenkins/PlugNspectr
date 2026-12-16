@@ -669,7 +669,7 @@ void SpectrumView::paint (juce::Graphics& g)
     const float legendPanelT = kCtrlBottom + 8.0f;
     const float legendPanelL = legendPanelR - kLegendW;
     const juce::Rectangle<float> legendRect { legendPanelL, legendPanelT, kLegendW, legendH };
-    plot.drawPanel (g, legendRect);
+    plot.drawFrostedPanel (g, legendRect);
 
     {
         const float lx = legendPanelL + (float) PnsTheme::kPaddingSmall;
@@ -834,7 +834,7 @@ void SpectrumView::paint (juce::Graphics& g)
         if (tooltipOverlapsLegend (ttx))
             tty = legendRect.getBottom() + 4.0f;
 
-        plot.drawPanel (g, { ttx, tty, ttW, ttH });
+        plot.drawFrostedPanel (g, { ttx, tty, ttW, ttH });
 
         g.setFont (ttFont);
 

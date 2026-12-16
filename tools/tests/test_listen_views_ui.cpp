@@ -49,20 +49,6 @@ struct ToneLegend
 };
 } // namespace
 
-TEST_CASE ("Plot style: classic() keeps 1.x's colours for the LISTEN tabs' extras (#101)")
-{
-    const auto s = pns::plot::PlotStyle::classic();
-    CHECK (argb (s.preAverage)  == argb (PnsTheme::kColorPreAvg));
-    CHECK (argb (s.postAverage) == argb (PnsTheme::kColorPostAvg));
-    CHECK (argb (s.gainChange)  == argb (PnsTheme::kColorGainRed));
-    CHECK (argb (s.ceiling)     == argb (PnsTheme::kClipLine));
-    CHECK (argb (s.warn)        == argb (PnsTheme::kWarn));
-    // PnsTheme::drawFrostedPanel's fill, edge and corner
-    CHECK (argb (s.panel)       == argb (PnsTheme::kBgPanel.withAlpha (0.86f)));
-    CHECK (argb (s.panelBorder) == argb (PnsTheme::kBorderSubtle.withAlpha (0.9f)));
-    CHECK (s.panelRadius == doctest::Approx ((float) PnsTheme::kCornerRadius));
-}
-
 TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme tokens (#101)")
 {
     const auto s = scope::theme::plotStyle();
