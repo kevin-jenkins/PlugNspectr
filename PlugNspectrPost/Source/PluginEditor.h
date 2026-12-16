@@ -176,7 +176,7 @@ public:
             m_post.assign ((size_t) need, 0.0f);
             m_write = m_filled = m_sinceEstimate = 0;
             m_locked = false; m_heardUnlocked = 0;
-            m_hold = {};
+            m_hold = pns::analysis::LagHold (sr);
         }
 
         const int n = cap.n;
@@ -197,7 +197,7 @@ public:
 
         m_sinceEstimate += n;
         if (! m_locked) m_heardUnlocked += n;
-        if (m_filled >= need && m_sinceEstimate >= (int) (sr * 0.5))
+        if (m_filled >= need && m_sinceEstimate >= (int) (sr * pns::analysis::kLagEstimateIntervalMs * 1.0e-3))
         {
             m_sinceEstimate = 0;
             // Oldest sample first: the ring from the write position onwards.
@@ -225,7 +225,7 @@ private:
     int                       m_write = 0;
     double m_sr = 0.0;
     int    m_filled = 0, m_sinceEstimate = 0, m_lag = 0;
-    pns::analysis::LagHold m_hold;
+    pns::analysis::LagHold m_hold { 0.0 };   // rebuilt for the sample rate on the first update
     bool   m_locked = false;
     juce::int64 m_heardUnlocked = 0;
 };

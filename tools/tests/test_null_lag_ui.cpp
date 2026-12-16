@@ -1,7 +1,8 @@
 // Null tab against a phase-shifting plugin (kevin-jenkins/biltroy-bench-backlog#89),
-// through the real editor's delay tracking: an EQ makes each delay estimate
-// land a few samples either side of the true delay, and that wander must not
-// keep restarting the null. A real change of delay must still re-align.
+// through the real editor's delay tracking: an EQ scatters each delay
+// estimate around the true delay, and that scatter must not keep restarting
+// the null or leave it lined up off the true delay. A real change of delay
+// must still re-align.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -17,8 +18,7 @@ using E = PlugNspectrPostEditor;
 
 namespace
 {
-constexpr double kSr = 48000.0;
-constexpr int    kLatency = 128;   // the plugin's own delay, as the render harness uses
+constexpr int kLatency = 128;   // the plugin's own delay, as the render harness uses
 
 // Transposed direct form II biquad, RBJ cookbook.
 struct Biquad
@@ -31,15 +31,15 @@ struct Biquad
         z2 = b2 * x - a2 * y;
         return (float) y;
     }
-    static Biquad peak (double f, double q, double db)
+    static Biquad peak (double sr, double f, double q, double db)
     {
-        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / kSr;
+        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / sr;
         const double al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al / A;
         return { (1.0 + al * A) / a0, -2.0 * c / a0, (1.0 - al * A) / a0, -2.0 * c / a0, (1.0 - al / A) / a0 };
     }
-    static Biquad highShelf (double f, double db)
+    static Biquad highShelf (double sr, double f, double db)
     {
-        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / kSr;
+        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / sr;
         const double c = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sA = 2.0 * std::sqrt (A) * al;
         const double a0 = (A + 1) - (A - 1) * c + sA;
         return { A * ((A + 1) + (A - 1) * c + sA) / a0, -2 * A * ((A - 1) + (A + 1) * c) / a0,
@@ -51,22 +51,22 @@ struct Biquad
 // Music with movement, its energy in the low mids as in a mix: dull
 // drum-like hits (decaying low-passed noise) on an uneven grid, a bass line
 // and a chord that change with each hit.
-std::vector<float> programme (int n, unsigned seed)
+std::vector<float> programme (int n, unsigned seed, double sr)
 {
     std::mt19937 rng (seed);
     std::uniform_real_distribution<float> u (-1.0f, 1.0f);
-    std::uniform_int_distribution<int> gap ((int) (0.12 * kSr), (int) (0.4 * kSr));
+    std::uniform_int_distribution<int> gap ((int) (0.12 * sr), (int) (0.4 * sr));
     std::vector<float> x ((size_t) n);
     int next = 0;
     double env = 0.0, lp = 0.0, lpCoef = 0.1;
     std::array<double, 4> ph {}, hz { 55.0, 220.0, 277.0, 330.0 };
-    const double decay = std::exp (-1.0 / (0.08 * kSr));
+    const double decay = std::exp (-1.0 / (0.08 * sr));
     for (int i = 0; i < n; ++i)
     {
         if (i == next)
         {
             env = 0.5 + 0.5 * std::abs (u (rng));
-            lpCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * (300.0 + 1500.0 * std::abs (u (rng))) / kSr);
+            lpCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * (300.0 + 1500.0 * std::abs (u (rng))) / sr);
             const double root = 196.0 * std::pow (2.0, std::floor (std::abs (u (rng)) * 12.0) / 12.0);
             hz = { root * 0.5, root, root * 1.25, root * 1.5 };
             next = i + gap (rng);
@@ -76,7 +76,7 @@ std::vector<float> programme (int n, unsigned seed)
         double tones = 0.0;
         for (size_t k = 0; k < hz.size(); ++k)
         {
-            ph[k] += juce::MathConstants<double>::twoPi * hz[k] / kSr;
+            ph[k] += juce::MathConstants<double>::twoPi * hz[k] / sr;
             tones += 0.12 * std::sin (ph[k]);
         }
         x[(size_t) i] = (float) (0.4 * env * lp + (0.3 + 0.7 * env) * tones);
@@ -85,10 +85,10 @@ std::vector<float> programme (int n, unsigned seed)
 }
 
 // The render harness's "eq": +5 dB shelf at 6 kHz, -4 dB bell at 350 Hz.
-std::vector<float> eq (const std::vector<float>& x)
+std::vector<float> eq (const std::vector<float>& x, double sr)
 {
-    auto shelf = Biquad::highShelf (6000.0, 5.0);
-    auto bell  = Biquad::peak (350.0, 1.0, -4.0);
+    auto shelf = Biquad::highShelf (sr, 6000.0, 5.0);
+    auto bell  = Biquad::peak (sr, 350.0, 1.0, -4.0);
     std::vector<float> y (x.size());
     for (size_t i = 0; i < x.size(); ++i) y[i] = bell.process (shelf.process (x[i]));
     return y;
@@ -109,24 +109,25 @@ std::vector<float> delayed (const std::vector<float>& y, int before, size_t at =
 
 struct Rig
 {
+    double sr;
     P p;
     std::unique_ptr<E> e;
     std::vector<int> lagChanges;   // every alignment lag the editor handed down, in order
 
-    Rig()
+    explicit Rig (double sampleRate) : sr (sampleRate)
     {
-        p.setRateAndBufferSizeDetails (kSr, pnst::kBlk);   // what a host sets before prepareToPlay
-        p.prepareToPlay (kSr, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (sr, pnst::kBlk);   // what a host sets before prepareToPlay
+        p.prepareToPlay (sr, pnst::kBlk);
         p.setTestPreActive (true);
         e.reset (dynamic_cast<E*> (p.createEditor()));
         REQUIRE (e != nullptr);
         e->selectTabForTest (E::TabNull);
     }
 
-    // One 60 Hz editor tick per 800 samples, as in a host playing in real time.
+    // One 60 Hz editor tick per 1/60 s of audio, as in a host playing in real time.
     void play (const std::vector<float>& pre, const std::vector<float>& post, size_t from, size_t to)
     {
-        constexpr int kTick = (int) (kSr / 60.0);
+        const int kTick = (int) (sr / 60.0);
         for (size_t i = from; i + kTick <= to; i += kTick)
         {
             juce::AudioBuffer<float> a (2, kTick), b (2, kTick);
@@ -144,6 +145,8 @@ struct Rig
 
     pns::NullEngine::Result null() const { pns::NullEngine::Result r; p.getNull (r); return r; }
 
+    size_t seconds (double s) const { return (size_t) (s * sr); }
+
     juce::String lagLog() const
     {
         juce::StringArray s;
@@ -152,26 +155,30 @@ struct Rig
     }
 };
 
-size_t seconds (double s) { return (size_t) (s * kSr); }
 } // namespace
 
 TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few seconds, and keeps it")
 {
-    const auto x = programme ((int) seconds (10.0), 89);
-    const auto y = delayed (eq (x), kLatency);
+    // The scatter is a time, so it spans twice the samples at 96 kHz.
+    double sr = 48000.0;
+    SUBCASE ("48 kHz") { sr = 48000.0; }
+    SUBCASE ("96 kHz") { sr = 96000.0; }
+    CAPTURE (sr);
 
-    Rig rig;
-    rig.play (x, y, 0, seconds (4.0));
+    Rig rig (sr);
+    const auto x = programme ((int) rig.seconds (10.0), 89, sr);
+    const auto y = delayed (eq (x, sr), kLatency);
+    rig.play (x, y, 0, rig.seconds (5.0));
     INFO ("alignment lags: " << rig.lagLog());
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 
-    // From then on the estimate's wander doesn't keep restarting the average.
-    // One restart is allowed: a first estimate that landed off-centre moves
-    // to the delay the later estimates agree on (LagHold's settle rule).
+    // From then on the scatter doesn't keep restarting the average. One
+    // restart is allowed: a first estimate that landed off the true delay
+    // moves to the value the later estimates keep giving.
     int lastFrames = rig.null().frames, restarts = 0;
-    for (double t = 4.0; t < 10.0; t += 0.5)
+    for (double t = 5.0; t < 10.0; t += 0.5)
     {
-        rig.play (x, y, seconds (t), seconds (t + 0.5));
+        rig.play (x, y, rig.seconds (t), rig.seconds (t + 0.5));
         const int frames = rig.null().frames;
         if (frames < lastFrames) ++restarts;
         lastFrames = frames;
@@ -179,31 +186,33 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
     CHECK (restarts <= 1);
     const auto r = rig.null();
     CHECK (r.frames >= 30);
-    CHECK (std::abs (r.alignLag - kLatency) <= 8);
+    CHECK (r.alignLag == kLatency);   // lined up on the true delay, not near it
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }
 
 TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three seconds")
 {
+    constexpr double sr = 48000.0;
     constexpr int kNewLatency = kLatency + 480;   // swapped for a plugin with 10 ms of lookahead
-    const auto x = programme ((int) seconds (12.0), 90);
-    const size_t swap = seconds (5.0);
-    const auto y = delayed (eq (x), kLatency, swap, kNewLatency);
+    Rig rig (sr);
+    const auto x = programme ((int) rig.seconds (12.0), 90, sr);
+    const size_t swap = rig.seconds (5.0);
+    const auto y = delayed (eq (x, sr), kLatency, swap, kNewLatency);
 
-    Rig rig;
     rig.play (x, y, 0, swap);
     INFO ("alignment lags: " << rig.lagLog());
-    REQUIRE (std::abs (rig.p.getAlignLag() - kLatency) <= 8);
+    REQUIRE (rig.p.getAlignLag() == kLatency);
 
     // An estimate needs 1.5 s of Post from after the swap, comes every
-    // 0.5 s, and the tracker confirms a jump once: within three seconds.
-    rig.play (x, y, swap, swap + seconds (3.0));
-    CHECK (std::abs (rig.p.getAlignLag() - kNewLatency) <= 8);
+    // 0.5 s, and a jump is confirmed by a second one: within three seconds
+    // it is lined up within a few samples of the new delay...
+    rig.play (x, y, swap, swap + rig.seconds (3.0));
+    CHECK (std::abs (rig.p.getAlignLag() - kNewLatency) <= 4);
 
-    // ...and the null comes back at the new delay.
-    rig.play (x, y, swap + seconds (3.0), x.size());
+    // ...then exactly on it, and the null comes back there.
+    rig.play (x, y, swap + rig.seconds (3.0), x.size());
     const auto r = rig.null();
     CHECK (r.frames >= 10);
-    CHECK (std::abs (r.alignLag - kNewLatency) <= 8);
+    CHECK (r.alignLag == kNewLatency);
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }

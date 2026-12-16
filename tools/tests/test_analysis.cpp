@@ -90,46 +90,61 @@ int feedAll (an::LagHold& h, std::initializer_list<int> estimates)
 }
 }
 
-TEST_CASE ("Analysis: LagHold takes the first estimate and holds it through an EQ's wander")
+TEST_CASE ("Analysis: LagHold takes the first estimate and holds it through an EQ's scatter")
 {
-    an::LagHold h;
+    an::LagHold h (kSR);
     CHECK (h.offer (128) == 128);
-    // The estimates the render harness logged on an EQ'd mix.
+    // The estimates the render harness logged on an EQ'd mix...
     CHECK (feedAll (h, { 132, 128, 127, 128, 126, 130, 128, 132, 131, 128, 129 }) == 128);
-    // At the edge of the spread, still the same delay.
-    using H = an::LagHold;
-    CHECK (feedAll (h, { 128 + H::kJitterSamples, 128 - H::kJitterSamples, 128 + H::kJitterSamples }) == 128);
+    // ...and a low bell's, which mostly add delay: one-off values never move it.
+    CHECK (feedAll (h, { 143, 137, 135, 142, 128, 135, 138, 132, 137, 128, 136, 141, 133, 139, 128, 134 }) == 128);
 }
 
-TEST_CASE ("Analysis: LagHold follows a real jump once it is confirmed")
+TEST_CASE ("Analysis: LagHold follows a real jump once two estimates agree on it")
 {
-    using H = an::LagHold;
-    an::LagHold h;
+    an::LagHold h (kSR);
+    CHECK (h.jumpSamples() == 48);   // 1 ms
     h.offer (128);
     // One stray estimate is not enough...
-    CHECK (h.offer (128 + H::kJitterSamples + 1) == 128);
+    CHECK (h.offer (600) == 128);
     CHECK (h.offer (128) == 128);
     // ...nor two far ones that disagree (a window straddling the change)...
     CHECK (h.offer (52) == 128);
-    // ...but two in a row that agree are: it moves to the latest.
+    // ...but two in a row within 1 ms of each other are: it moves to the latest.
     CHECK (h.offer (608) == 128);
     CHECK (h.offer (606) == 606);
-    // And then holds the new delay through the same wander.
-    CHECK (feedAll (h, { 608, 611, 608, 613, 612 }) == 606);
-    static_assert (H::kConfirmEstimates == 2, "the sequence above confirms with two estimates");
+    // Then the most common value takes over: 608 four times, 606 once.
+    CHECK (feedAll (h, { 608, 608 }) == 606);
+    CHECK (h.offer (608) == 608);
 }
 
-TEST_CASE ("Analysis: LagHold follows a small real change that every estimate agrees on")
+TEST_CASE ("Analysis: LagHold moves to a value seen four times, three more than the held lag")
 {
-    using H = an::LagHold;
-    an::LagHold h;
+    SUBCASE ("a first estimate that landed off the true delay")
+    {
+        an::LagHold h (kSR);
+        h.offer (134);
+        CHECK (feedAll (h, { 128, 131, 128, 129, 128 }) == 134);   // 128 three times: not yet
+        CHECK (h.offer (128) == 128);
+    }
+    SUBCASE ("a small real change on a plugin that doesn't shift phase")
+    {
+        an::LagHold h (kSR);
+        CHECK (feedAll (h, { 128, 128, 128, 131, 131, 131, 131, 131 }) == 128);   // 5 vs 3: not yet
+        CHECK (h.offer (131) == 131);   // 6 vs 3
+    }
+}
+
+TEST_CASE ("Analysis: LagHold's jump band is a time, so an EQ's scatter at 96 kHz doesn't jump")
+{
+    an::LagHold h (2.0 * kSR);
+    CHECK (h.jumpSamples() == 96);
     h.offer (128);
-    for (int i = 0; i < H::kSettleEstimates - 1; ++i) CHECK (h.offer (131) == 128);
-    CHECK (h.offer (131) == 131);
-    // A run broken by one other value starts again.
-    for (int i = 0; i < H::kSettleEstimates - 1; ++i) h.offer (129);
-    CHECK (h.offer (130) == 131);
-    CHECK (h.offer (129) == 131);
+    // 74 samples late twice: a jump at 48 kHz, inside the band at 96 kHz.
+    CHECK (feedAll (h, { 202, 202 }) == 128);
+    an::LagHold h48 (kSR);
+    h48.offer (128);
+    CHECK (feedAll (h48, { 202, 202 }) == 202);
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")

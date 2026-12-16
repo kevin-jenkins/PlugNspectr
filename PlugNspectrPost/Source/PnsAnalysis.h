@@ -34,6 +34,7 @@ namespace pns::analysis
     // answer (too short, too steady, or no convincing match).
     //==========================================================================
     static constexpr int kLagWindowMs = 1500, kMaxLagMs = 250;
+    static constexpr int kLagEstimateIntervalMs = 500;   // how often LagTracker re-estimates
 
     inline int requiredLagSamples (double sampleRate)
     {
@@ -105,52 +106,97 @@ namespace pns::analysis
     //==========================================================================
     // Which lag to line Pre up with, given estimateLag's answers over time.
     //
-    // On a plugin that shifts phase (an EQ) the estimates land a few samples
-    // either side of the true delay, and every view that compares Pre with
-    // Post (the null above all, which restarts its average on any change)
-    // needs one steady lag. So the held lag moves only when the delay has
-    // really changed:
-    //   - a jump: kConfirmEstimates estimates in a row more than kJitterSamples
-    //     away from the held lag, and within kJitterSamples of each other
-    //     (one stray estimate, e.g. from a window straddling the change, is
-    //     not enough). It moves to the latest of them.
-    //   - a creep: kSettleEstimates identical estimates in a row, other than
-    //     the held lag. A plugin that doesn't shift phase gives the same
-    //     answer every time, so a small real change is still followed.
-    // The first estimate is taken as it is.
+    // On a plugin that shifts phase (an EQ) the estimates scatter around the
+    // true delay, mostly to one side of it (a filter's group delay adds
+    // delay), while the true delay stays the most common answer. Every view
+    // that compares Pre with Post, the null above all (it restarts its
+    // average on any change), needs one steady lag there. So the held lag is
+    // the most common of the last kWindowEstimates estimates, and it moves only:
+    //   - on a jump: kConfirmEstimates estimates in a row more than kJumpMs
+    //     from the held lag, and within kJumpMs of each other. One stray
+    //     estimate, e.g. from a window straddling a plugin swap, is not
+    //     enough. The window restarts from those estimates, so a plugin
+    //     swapped, or its latency changed, is followed in about a second.
+    //   - to a new most common value: one seen at least kModeMinCount times
+    //     in the window and kModeMargin times more often than the held lag.
+    //     A small real change, or a first estimate that landed off the true
+    //     delay, moves within a few seconds; a scatter of one-off values never
+    //     does.
+    // The first estimate is held as it is until the window says otherwise.
+    // kJumpMs is a time, not a count of samples: a filter's phase spreads the
+    // estimates over the same fraction of a millisecond at any sample rate.
     //==========================================================================
     class LagHold
     {
     public:
-        static constexpr int kJitterSamples    = 8;   // an EQ's spread is about +-4
-        static constexpr int kConfirmEstimates = 2;   // ~1 s at estimateLag's 0.5 s cadence
-        static constexpr int kSettleEstimates  = 6;   // ~3 s
+        static constexpr double kJumpMs           = 1.0;   // 48 samples at 48 kHz; wider than any EQ's scatter
+        static constexpr int    kConfirmEstimates = 2;     // a jump in ~1 s (kLagEstimateIntervalMs each)
+        static constexpr int    kWindowEstimates  = 16;    // ~8 s
+        static constexpr int    kModeMinCount     = 4;
+        static constexpr int    kModeMargin       = 3;
+
+        explicit LagHold (double sampleRate)
+            : m_jump (std::max (1, (int) std::lround (kJumpMs * 1.0e-3 * sampleRate))) {}
+
+        int jumpSamples() const { return m_jump; }
 
         // Feed one estimate (>= 0); returns the held lag.
         int offer (int estimate)
         {
-            if (m_held < 0) { m_held = estimate; m_jumpRun = 0; m_sameRun = 1; m_last = estimate; return m_held; }
-
-            m_sameRun = estimate == m_last ? m_sameRun + 1 : 1;
-            m_last = estimate;
-
-            if (std::abs (estimate - m_held) <= kJitterSamples)
-                m_jumpRun = 0;
-            else
-                m_jumpRun = (m_jumpRun > 0 && std::abs (estimate - m_jumpLast) <= kJitterSamples) ? m_jumpRun + 1 : 1;
-            m_jumpLast = estimate;
-
-            if (m_jumpRun >= kConfirmEstimates || (m_sameRun >= kSettleEstimates && estimate != m_held))
+            if (m_held < 0) m_held = estimate;
+            if (confirmsJump (estimate))
             {
-                m_held = estimate;
-                m_jumpRun = 0;
+                m_count = 0;
+                for (int i = 0; i < m_runLen; ++i) remember (m_run[(size_t) i]);
+                m_held   = estimate;
+                m_runLen = 0;
+                return m_held;
             }
+            remember (estimate);
+            followMode();
             return m_held;
         }
 
     private:
-        int m_held = -1, m_last = -1, m_jumpLast = -1;
-        int m_jumpRun = 0, m_sameRun = 0;
+        // Tracks the run of estimates outside the jump band; true once it confirms.
+        bool confirmsJump (int estimate)
+        {
+            if (std::abs (estimate - m_held) <= m_jump) { m_runLen = 0; return false; }
+            if (m_runLen > 0 && std::abs (estimate - m_run[(size_t) m_runLen - 1]) > m_jump) m_runLen = 0;
+            m_run[(size_t) m_runLen++] = estimate;
+            return m_runLen >= kConfirmEstimates;
+        }
+
+        void remember (int estimate)
+        {
+            if (m_count == kWindowEstimates) std::copy (m_window.begin() + 1, m_window.end(), m_window.begin());
+            else ++m_count;
+            m_window[(size_t) m_count - 1] = estimate;
+        }
+
+        int occurrences (int value) const
+        {
+            return (int) std::count (m_window.begin(), m_window.begin() + m_count, value);
+        }
+
+        void followMode()
+        {
+            int best = m_held, bestCount = occurrences (m_held);
+            const int heldCount = bestCount;
+            for (int i = m_count - 1; i >= 0; --i)   // newest first: a tie goes to the newer value
+            {
+                const int c = occurrences (m_window[(size_t) i]);
+                if (c > bestCount) { best = m_window[(size_t) i]; bestCount = c; }
+            }
+            if (bestCount >= kModeMinCount && bestCount >= heldCount + kModeMargin) m_held = best;
+        }
+
+        int m_jump;
+        int m_held = -1;
+        std::array<int, kWindowEstimates>  m_window {};
+        int m_count = 0;
+        std::array<int, kConfirmEstimates> m_run {};
+        int m_runLen = 0;
     };
 
     //==========================================================================
