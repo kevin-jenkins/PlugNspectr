@@ -15,6 +15,9 @@
       <FILE id="pns007" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
       <FILE id="pns008" name="PluginEditor.cpp" compile="1" resource="0"
             file="Source/PluginEditor.cpp"/>
+      <FILE id="pns020" name="PostTabs.h" compile="0" resource="0" file="Source/PostTabs.h"/>
+      <FILE id="pns021" name="PostTabs.cpp" compile="1" resource="0" file="Source/PostTabs.cpp"/>
+      <FILE id="pns022" name="LagTracker.h" compile="0" resource="0" file="Source/LagTracker.h"/>
       <GROUP id="{6B1E3A52-7C4D-4E8F-9A21-5D3C0B7E1F42}" name="Views">
         <FILE id="pnsv01" name="ViewOptions.h" compile="0" resource="0" file="Source/Views/ViewOptions.h"/>
         <FILE id="pnsv02" name="ViewCommon.h" compile="0" resource="0" file="Source/Views/ViewCommon.h"/>

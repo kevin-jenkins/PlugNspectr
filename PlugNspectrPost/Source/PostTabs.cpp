@@ -1,0 +1,447 @@
+/*
+  ==============================================================================
+    PlugNspectrPost  -  PostTabs.cpp
+  ==============================================================================
+*/
+
+#include "PostTabs.h"
+
+//==============================================================================
+PostTabs::PostTabs (PlugNspectrPostProcessor& p)
+    : m_proc (p),
+      m_lagTracker (p),
+      m_specView (p),
+      m_dynView  (p),
+      m_oscView  (p),
+      m_stereoView (p),
+      m_harmView (p),
+      m_linearView (p),
+      m_transferView (p),
+      m_envelopeView (p),
+      m_thdView (p),
+      m_nullView (p)
+{
+    for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
+                                                             &m_harmView, &m_linearView, &m_transferView,
+                                                             &m_envelopeView, &m_thdView, &m_nullView })
+        addAndMakeVisible (v);
+    m_nullView.onListenChanged = [this] { syncNullListen(); };
+
+    // Measure toggles re-publish the cmd block (stimulus on/off).
+    m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
+    m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
+    m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
+    m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
+
+    m_toneFreq = pns::analysis::kDefaultToneHz;
+}
+
+PostTabs::~PostTabs()
+{
+    // Stop any stimulus so Pre goes quiet immediately on editor close.
+    m_proc.setSweepMeasuring (false);
+    m_proc.postCommand (pns::PNS_CmdBlock{});
+    // And the Harmonics averager, which would otherwise keep averaging the
+    // silence (or programme) into the held result.
+    m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, false);
+    // Drop the stereo gate too: otherwise closing the window while the Stereo
+    // tab is showing leaves four FFTs per frame running with nothing reading them.
+    m_proc.setStereoActive (false);
+    // And the EQ-curve accumulation gate, or with Measure on it keeps
+    // averaging programme material into the held curve after the window closes.
+    m_proc.setLinearMeasuring (false);
+    m_proc.setStereoMeasuring (false);
+    // And the null: Post must never keep playing the difference with no
+    // window open to turn it off.
+    m_proc.setNullListen (false);
+    m_proc.setNullActive (false);
+}
+
+void PostTabs::resized()
+{
+    for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
+                                                             &m_harmView, &m_linearView, &m_transferView,
+                                                             &m_envelopeView, &m_thdView, &m_nullView })
+        v->setBounds (getLocalBounds());
+}
+
+void PostTabs::stimulusChanged()
+{
+    if (onStimulusChanged) onStimulusChanged();
+}
+
+//==============================================================================
+// Saved state (kevin-jenkins/biltroy-bench-backlog#13). Tabs are saved by name,
+// not index, so a later release can add or reorder tabs.
+static const char* const kTabKeys[PostTabIds::TabCount] = {
+    "spectrum", "dynamics", "waveform", "stereo", "null", "harmonics",
+    "eqCurve", "compression", "attackRelease", "distortion" };
+
+void PostTabs::pushState (int windowW, int windowH)
+{
+    juce::ValueTree ui ("UI");
+    ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
+    ui.setProperty ("toneHz", m_toneFreq,  nullptr);
+    ui.setProperty ("toneDb", m_toneLevel, nullptr);
+    ui.setProperty ("width",  windowW,  nullptr);
+    ui.setProperty ("height", windowH, nullptr);
+    auto child = [&ui] (const char* name) { juce::ValueTree t (name); ui.appendChild (t, nullptr); return t; };
+    { auto t = child ("Spectrum");    m_specView    .saveState (t); }
+    { auto t = child ("Dynamics");    m_dynView     .saveState (t); }
+    { auto t = child ("Waveform");    m_oscView     .saveState (t); }
+    { auto t = child ("EqCurve");     m_linearView  .saveState (t); }
+    { auto t = child ("Compression"); m_transferView.saveState (t); }
+    { auto t = child ("Distortion");  m_thdView     .saveState (t); }
+    // Refused if a host load arrived since we last applied one (this editor's
+    // tree is then stale); the timer applies the load first.
+    m_proc.setUiStateFromEditor (ui, m_stateGen);
+}
+
+bool PostTabs::hostStateChanged() const
+{
+    return m_proc.stateGeneration() != m_stateGen;
+}
+
+juce::ValueTree PostTabs::applyHostState()
+{
+    // A load must never start a test signal: whatever was armed stops first
+    // (a view's Measure stays armed while another tab is showing).
+    disarmAllStimuli();
+    m_nullView.stopListening();
+
+    m_stateGen = m_proc.stateGeneration();
+    const auto ui = m_proc.getUiState();
+
+    if (ui.hasProperty ("toneHz"))
+        setToneFreq ((double) ui["toneHz"]);
+    if (ui.hasProperty ("toneDb"))
+        setToneLevel ((double) ui["toneDb"]);
+
+    m_specView    .loadState (ui.getChildWithName ("Spectrum"));
+    m_dynView     .loadState (ui.getChildWithName ("Dynamics"));
+    m_oscView     .loadState (ui.getChildWithName ("Waveform"));
+    m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
+    m_transferView.loadState (ui.getChildWithName ("Compression"));
+    m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+
+    int tab = m_activeTab;
+    for (int i = 0; i < TabCount; ++i)
+        if (ui["tab"].toString() == kTabKeys[i]) tab = i;
+    switchTab (tab);
+    return ui;
+}
+
+//──────────────────────────────────────────────────────────────────────────────
+void PostTabs::setToneFreq (double hz)
+{
+    m_toneFreq = toneHzRange().snapToLegalValue (hz);
+    writeCmdBlock();   // also hands Harmonics the snapped tone
+}
+
+void PostTabs::setToneLevel (double db)
+{
+    m_toneLevel = toneDbRange().snapToLegalValue (db);
+    writeCmdBlock();
+}
+
+void PostTabs::setToneActive (bool on)
+{
+    m_toneActive = on;
+    writeCmdBlock();
+    m_harmView.setToneActive (m_toneActive);
+    stimulusChanged();
+}
+
+void PostTabs::writeCmdBlock()
+{
+    // The Harmonics engine snaps the tone to an odd bin of its FFT (a shift of
+    // under 1 Hz) so the tone repeats exactly once per frame; Pre plays that.
+    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, m_toneActive);
+    m_harmView.setToneFreq (toneHz);
+
+    pns::PNS_CmdBlock c;
+    c.testToneFrequency = toneHz;
+    c.testToneLevelDb   = m_toneLevel;
+    c.testToneActive    = m_toneActive ? 1u : 0u;
+    // Noise stimulus only while the Linear tab is showing AND Measure is on.
+    c.measureActive     = (m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
+    // Dynamics stimulus: level ramp on the Transfer tab, level step on the
+    // Envelope tab, only while showing + Measure on. The Distortion tab's
+    // sweep is added below, on the same terms, at the header's tone level.
+    // Routing: the two-curve EQ needs independent noise on L and R; everything
+    // else follows the analysis channel, so Side measures with an anti-phase
+    // signal and L / R with that channel alone.
+    using P = PlugNspectrPostProcessor;
+    const bool twoCurve = (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+    const int  chMode   = m_proc.getChannelMode();
+    c.stimRouting       = twoCurve              ? pns::StimStereo
+                        : chMode == P::ChanSide ? pns::StimSide
+                        : chMode == P::ChanL    ? pns::StimLeft
+                        : chMode == P::ChanR    ? pns::StimRight
+                                                : pns::StimInPhase;
+    c.dynMeasureMode    = (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
+                        : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
+                                                                                          : 0u;
+    m_proc.setSweepLevelDb (m_toneLevel);
+    m_proc.postCommand (m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
+
+    // Keep the Linear accumulation gate in lock-step with its noise stimulus so
+    // pausing/leaving the tab/stopping transport all hold the curve.
+    m_proc.setLinearMeasuring (c.measureActive != 0 && ! twoCurve);
+    m_proc.setStereoMeasuring (c.measureActive != 0 &&   twoCurve);
+}
+
+bool PostTabs::channelChoiceApplies() const
+{
+    // Meaningless on Stereo (it uses both channels inherently) and on a two-
+    // curve EQ measurement (which shows both).
+    return m_activeTab != TabStereo
+        && ! (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+}
+
+bool PostTabs::isStimulusActive() const
+{
+    if (m_toneActive) return true;
+    if (m_activeTab == TabLinear   && m_linearView  .isMeasureActive()) return true;
+    if (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) return true;
+    if (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) return true;
+    if (m_activeTab == TabThd      && m_thdView     .isMeasureActive()) return true;
+    return false;
+}
+
+bool PostTabs::disarmAllStimuli()
+{
+    bool changed = false;
+    if (m_toneActive)
+    {
+        m_toneActive = false;
+        m_harmView.setToneActive (false);
+        changed = true;
+    }
+    changed |= m_linearView  .disarm();
+    changed |= m_transferView.disarm();
+    changed |= m_envelopeView.disarm();
+    changed |= m_thdView     .disarm();
+    if (changed) { writeCmdBlock(); stimulusChanged(); }
+    return changed;
+}
+
+//==============================================================================
+void PostTabs::tick()
+{
+    // The processor re-snapped the test tone (sample-rate change): send Pre
+    // the new frequency, or it keeps playing one off the frame grid.
+    if (m_proc.harmonicsToneRevision() != m_harmToneRev)
+    {
+        m_harmToneRev = m_proc.harmonicsToneRevision();
+        writeCmdBlock();
+    }
+    followTransport();
+    drainCapture();
+
+    m_lagTracker.update (m_cap);
+    m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
+    m_proc.setAlignLag (m_lagTracker.locked() ? m_lagTracker.lagSamples() : 0);
+    syncNullListen();
+    if (const auto note = computeDelayNote(); note != m_delayNote)
+    {
+        m_delayNote = note;
+        if (onHeadlineChanged) onHeadlineChanged();
+    }
+    m_dynView.update (m_cap);
+    if (m_activeTab == TabDynamics) m_dynView.repaint();
+
+    if (++m_tickCounter % 2 == 0)
+    {
+        updateViews();
+        updateHeadline();
+    }
+}
+
+// A measurement stimulus replaces your audio; when the host transport goes
+// from playing to stopped, auto-disarm it so a tone can't keep running.
+void PostTabs::followTransport()
+{
+    const bool playing = m_proc.isTransportPlaying();
+    if (m_wasTransportPlaying && ! playing)
+        disarmAllStimuli();
+    m_wasTransportPlaying = playing;
+}
+
+// One drain of the capture ring per tick, handed to every reader of it.
+void PostTabs::drainCapture()
+{
+    const uint64_t before = m_capReadPos;
+    m_cap.n       = m_proc.readCaptureSince (m_capReadPos, m_cap.pre, m_cap.post);
+    m_cap.elapsed = m_capReadPos - before;
+    m_oscView.consumeCapture (m_cap);
+    m_stereoView.consumeCapture (m_cap);
+}
+
+void PostTabs::updateViews()
+{
+    m_specView.update();
+    if (m_activeTab == TabSpectrum) m_specView.repaint();
+
+    m_oscView.setLagSamples (m_lagTracker.lagSamples());
+    m_oscView.setToneActive (m_toneActive);
+    m_oscView.update();
+    if (m_activeTab == TabOscilloscope) m_oscView.repaint();
+
+    m_stereoView.update();
+    if (m_activeTab == TabStereo) m_stereoView.repaint();
+
+    m_harmView.update();
+    if (m_activeTab == TabHarmonics) m_harmView.repaint();
+
+    m_linearView.update();
+    if (m_activeTab == TabLinear) m_linearView.repaint();
+
+    m_transferView.update();
+    if (m_activeTab == TabTransfer) m_transferView.repaint();
+
+    m_envelopeView.update();
+    if (m_activeTab == TabEnvelope) m_envelopeView.repaint();
+
+    m_thdView.update();
+    if (m_activeTab == TabThd) m_thdView.repaint();
+
+    m_nullView.update();
+    if (m_activeTab == TabNull) m_nullView.repaint();
+}
+
+void PostTabs::updateHeadline()
+{
+    const auto sm = currentSummary();
+    if (sm != m_summary)
+    {
+        m_summary = sm;
+        if (onHeadlineChanged) onHeadlineChanged();
+    }
+}
+
+//==============================================================================
+// Each tab answers one question: shown above the headline and as its tooltip.
+const char* PostTabs::tabQuestion (int tab)
+{
+    switch (tab)
+    {
+        case TabSpectrum:     return "What does it do to the tone?";
+        case TabDynamics:     return "How much does it turn the level down?";
+        case TabOscilloscope: return "Does it change the shape of the wave?";
+        case TabStereo:       return "Does it make the sound wider or narrower?";
+        case TabNull:         return "What exactly does it change?";
+        case TabHarmonics:    return "What does it add to a pure tone?";
+        case TabLinear:       return "Which frequencies does it change?";
+        case TabTransfer:     return "How hard does it squash loud sounds?";
+        case TabEnvelope:     return "How fast does it grab and let go?";
+        case TabThd:          return "Is it clean at every pitch?";
+        default:              return "";
+    }
+}
+
+// Shown on the tabs that compare Pre and Post sample by sample, so you can
+// see the plugin chain's delay and trust (or doubt) the alignment. The EQ
+// curve reports its own measured delay in its readout instead.
+juce::String PostTabs::computeDelayNote() const
+{
+    const bool usesAlignment = m_activeTab == TabDynamics || m_activeTab == TabOscilloscope
+                            || m_activeTab == TabTransfer || m_activeTab == TabEnvelope;
+    const double sr = m_proc.getSampleRate();
+    if (! usesAlignment || ! m_proc.isPreActive() || sr <= 0.0) return {};
+
+    if (m_lagTracker.locked())
+    {
+        const int lag = m_lagTracker.lagSamples();
+        if (lag == 0) return {};
+        return "lined up for " + juce::String (lag) + " samples ("
+             + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
+    }
+    return m_lagTracker.settled() ? "plugin delay not measurable on this sound, assuming none"
+                                  : "measuring plugin delay...";
+}
+
+//==============================================================================
+// Plain-language summaries: what each tab found, in one sentence, for the
+// headline above the view. Thresholds are "would a listener notice": ~1 dB for
+// level, 0.5 dB of gain reduction, 0.01% THD. Below them the plugin is reported
+// as leaving that property alone rather than quoting noise.
+//==============================================================================
+PnsTheme::Summary PostTabs::currentSummary() const
+{
+    switch (m_activeTab)
+    {
+        case TabSpectrum:     return m_specView    .summary();
+        case TabDynamics:     return m_dynView     .summary();
+        case TabOscilloscope: return m_oscView     .summary();
+        case TabStereo:       return m_stereoView  .summary();
+        case TabNull:         return m_nullView    .summary();
+        case TabHarmonics:    return m_harmView    .summary();
+        case TabLinear:       return m_linearView  .summary();
+        case TabTransfer:     return m_transferView.summary();
+        case TabEnvelope:     return m_envelopeView.summary();
+        case TabThd:          return m_thdView     .summary();
+        default:              return {};
+    }
+}
+
+// Tone-control relevance. FREQ + Test Tone belong to the single-tone tabs (live tabs
+// + Harmonics); LEVEL also drives the Distortion sweep. Stereo is excluded even
+// though it's live: every Pre generator is mono, so a tone reads as zero side.
+bool PostTabs::toneFreqOn (int tab)
+{
+    return (tab <= TabOscilloscope || tab == TabHarmonics);
+}
+bool PostTabs::toneLevelOn (int tab)
+{
+    return toneFreqOn (tab) || tab == TabThd;
+}
+
+//==============================================================================
+void PostTabs::syncNullListen()
+{
+    const bool locked = m_nullLockedForTest >= 0 ? m_nullLockedForTest == 1 : m_lagTracker.locked();
+    m_nullView.setLagState (locked);
+    m_proc.setNullListen (m_activeTab == TabNull && m_nullView.listenRequested() && locked);
+}
+
+//==============================================================================
+void PostTabs::setViewVisibility (int index)
+{
+    m_specView    .setVisible (index == TabSpectrum);
+    m_dynView     .setVisible (index == TabDynamics);
+    m_oscView     .setVisible (index == TabOscilloscope);
+    m_stereoView  .setVisible (index == TabStereo);
+    m_harmView    .setVisible (index == TabHarmonics);
+    m_linearView  .setVisible (index == TabLinear);
+    m_transferView.setVisible (index == TabTransfer);
+    m_envelopeView.setVisible (index == TabEnvelope);
+    m_thdView     .setVisible (index == TabThd);
+    m_nullView    .setVisible (index == TabNull);
+}
+
+void PostTabs::switchTab (int index)
+{
+    m_activeTab = index;
+    setViewVisibility (index);
+
+    // Four extra FFTs: only run them while the Stereo tab is actually showing.
+    m_proc.setStereoActive (index == TabStereo);
+    // The null averages only while its tab shows; each visit starts a fresh
+    // session (the processor resets it on activation). Leaving stops listening.
+    m_proc.setNullActive (index == TabNull);
+    if (index != TabNull) m_nullView.stopListening();
+    syncNullListen();
+
+    // Entering a tab that doesn't own the tone kills a stray tone so it can't
+    // override the measurement stimulus (Pre prioritises the tone otherwise).
+    if (! toneFreqOn (index) && m_toneActive)
+    {
+        m_toneActive = false;
+        m_harmView.setToneActive (false);
+    }
+    m_summary = currentSummary();
+
+    writeCmdBlock();   // start/stop the measurement noise with the tab
+    if (onTabChanged) onTabChanged();
+}

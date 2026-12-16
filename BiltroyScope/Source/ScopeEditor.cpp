@@ -5,7 +5,7 @@
 */
 
 #include "ScopeEditor.h"
-#include "../../PlugNspectrPost/Source/PluginEditor.h"
+#include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
 
 using scope::Role;
@@ -17,6 +17,7 @@ namespace
 {
 constexpr int kPostMinW = tk::size::windowMinW, kPostMinH = tk::size::windowMinH;
 constexpr int kPostMaxW = tk::size::windowMaxW, kPostMaxH = tk::size::windowMaxH;
+constexpr int kScreenMarginW = 40, kScreenMarginH = 80;   // room for the host's own window chrome
 constexpr juce::uint32 kNoVotesMs = 2000;   // a partner, but no evidence of the order for this long
 }
 
@@ -45,7 +46,7 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
 BiltroyScopeEditor::~BiltroyScopeEditor()
 {
     stopTimer();
-    m_postEd.reset();
+    m_frame.reset();   // saves the window size with the tabs' state
 }
 
 void BiltroyScopeEditor::timerCallback()
@@ -66,21 +67,25 @@ void BiltroyScopeEditor::show (Role role)
     m_shownOnce = true;
     if (role == Role::Post)
     {
-        if (m_postEd == nullptr)
+        const bool fresh = m_frame == nullptr;
+        if (fresh)
         {
-            m_postEd = std::make_unique<PlugNspectrPostEditor> (m_proc.postProcessor());
-            m_postEd->setResizable (false, false);   // the Scope window resizes it
-            addAndMakeVisible (*m_postEd);
+            m_frame = std::make_unique<scope::ScopeFrame> (m_proc.postProcessor());
+            m_frame->onSavedSize  = [this] (int w, int h) { applySavedSize (w, h); };
+            m_frame->onAboutShown = [this] (bool shown) { m_roleBox.setVisible (! shown); };
+            addAndMakeVisible (*m_frame);
         }
-        const int w = juce::jlimit (kPostMinW, kPostMaxW, m_postEd->getWidth());
-        const int h = juce::jlimit (kPostMinH, kPostMaxH, m_postEd->getHeight());
         setResizable (true, true);
-        setResizeLimits (kPostMinW, kPostMinH + kStripHeight, kPostMaxW, kPostMaxH + kStripHeight);
-        setSize (w, h + kStripHeight);
+        setResizeLimits (kPostMinW, kPostMinH, kPostMaxW, kPostMaxH);
+        setSize (tk::size::windowW, tk::size::windowH);
+        if (fresh)
+            m_frame->applyHostState();   // the project's tab and settings, and its window size
+        m_roleBox.toFront (false);
     }
     else
     {
-        m_postEd.reset();   // its destructor stops listening and the null
+        m_frame.reset();   // its destructor stops listening and the null
+        m_roleBox.setVisible (true);   // in case About was open
         setResizable (false, false);
         setResizeLimits (kPanelW, kPanelH, kPanelW, kPanelH);
         setSize (kPanelW, kPanelH);
@@ -91,11 +96,10 @@ void BiltroyScopeEditor::show (Role role)
 
 void BiltroyScopeEditor::resized()
 {
-    if (m_postEd != nullptr)
+    if (m_frame != nullptr)
     {
-        m_postEd->setBounds (0, 0, getWidth(), getHeight() - kStripHeight);
-        m_roleBox.setBounds (getWidth() - 250 - tk::size::gapSmall,
-                             getHeight() - kStripHeight + 4, 250, kStripHeight - 8);
+        m_frame->setBounds (getLocalBounds());
+        m_roleBox.setBounds (m_frame->roleSlot());
     }
     else
     {
@@ -104,11 +108,17 @@ void BiltroyScopeEditor::resized()
     }
 }
 
-juce::String BiltroyScopeEditor::roleStripText() const
+// The project's window size, once, when the Post view opens: never smaller
+// than the design minimum, nor larger than the screen it opens on.
+void BiltroyScopeEditor::applySavedSize (int w, int h)
 {
-    return m_proc.roleSetting() == BiltroyScopeProcessor::RoleSetting::Auto
-         ? "Biltroy Scope  -  Post, found from its place after the plugin"
-         : "Biltroy Scope  -  Post, set by hand";
+    int maxW = kPostMaxW, maxH = kPostMaxH;
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        maxW = juce::jlimit (kPostMinW, kPostMaxW, d->userArea.getWidth()  - kScreenMarginW);
+        maxH = juce::jlimit (kPostMinH, kPostMaxH, d->userArea.getHeight() - kScreenMarginH);
+    }
+    setSize (juce::jlimit (kPostMinW, maxW, w), juce::jlimit (kPostMinH, maxH, h));
 }
 
 BiltroyScopeEditor::PanelText BiltroyScopeEditor::panelText() const
@@ -161,19 +171,8 @@ BiltroyScopeEditor::PanelText BiltroyScopeEditor::panelText() const
 
 void BiltroyScopeEditor::paint (juce::Graphics& g)
 {
-    if (m_postEd != nullptr)
-    {
-        const auto strip = getLocalBounds().removeFromBottom (kStripHeight);
-        g.setColour (colour (tk::colour::surface::bar));
-        g.fillRect (strip);
-        g.setColour (colour (tk::colour::surface::hairline));
-        g.drawHorizontalLine (strip.getY(), 0.0f, (float) getWidth());
-        g.setColour (colour (tk::colour::text::secondary));
-        g.setFont (font (tk::font::legend));
-        g.drawText (roleStripText(), strip.reduced (tk::size::gap, 0).withTrimmedRight (260),
-                    juce::Justification::centredLeft, true);
-        return;
-    }
+    if (m_frame != nullptr)
+        return;   // the frame paints the whole window
 
     g.fillAll (colour (tk::colour::surface::window));
     const auto t = panelText();
