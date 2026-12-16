@@ -41,6 +41,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_measSampleRate = sampleRate;
     m_null.prepare (sampleRate);
     m_sweep.prepare (sampleRate);
+    m_sweepAnalyser.clearStatus();   // the captures it spoke of are gone
     if (m_eqWorker == nullptr)
     {
         m_eqWorker = std::make_unique<EqWorker> (*this);

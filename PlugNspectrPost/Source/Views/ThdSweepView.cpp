@@ -15,6 +15,11 @@ const juce::Colour kColH3 = PnsTheme::kColorHarmHigh;
 constexpr int    kLegacyBins = 120;
 constexpr double kLegacyLoHz = 50.0, kLegacyHiHz = 5000.0;
 
+const char* const kNotHearingPre = "Post isn't hearing Pre's sweep - check the routing (Pre before the plugin, Post after it, on the same track)";
+
+// THD read clear of the floor at point i (not "<fl").
+bool thdRead (const pns::SweepDistortion& d, int i) { return d.thdOk[(size_t) i] && ! d.thdFl[(size_t) i]; }
+
 juce::String hzText (double f)
 {
     return f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String ((int) std::lround (f)) + " Hz";
@@ -110,7 +115,7 @@ void ThdSweepView::doFreeze()
     m_frozenHz.clear();
     m_frozenThd.clear();
     for (int i = 0; i < m_dist.size(); ++i)
-        if (m_dist.thdOk[(size_t) i])
+        if (thdRead (m_dist, i))
         {
             m_frozenHz.push_back ((float) m_dist.freqHz[(size_t) i]);
             m_frozenThd.push_back (m_dist.thdPct[(size_t) i]);
@@ -168,7 +173,7 @@ ThdSweepView::Axes ThdSweepView::axes() const
     a.hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
     float peak = 0.0f;
     for (int i = 0; i < m_dist.size(); ++i)
-        if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i]);
+        if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i], m_dist.thdFloorPct[(size_t) i]);
     if (m_hasFrozen)
         for (float v : m_frozenThd) peak = juce::jmax (peak, v);
     a.yHi = juce::jlimit (0.0f, 2.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f)));
@@ -229,11 +234,18 @@ void ThdSweepView::drawCurves (juce::Graphics& g, const Axes& a) const
         g.strokePath (curve (a, hz, m_frozenThd, {}), juce::PathStrokeType (1.0f));
     }
     if (! m_dist.valid) return;
+    // The floor: the THD noise alone would read, dashed.
+    juce::Path dashed;
+    const float dashes[] = { 3.0f, 3.0f };
+    juce::PathStrokeType (1.0f).createDashedStroke (dashed, curve (a, m_dist.freqHz, m_dist.thdFloorPct, floorShown()),
+                                                    dashes, 2);
+    g.setColour (PnsTheme::kTextSecondary.withAlpha (0.45f));
+    g.fillPath (dashed);
     g.setColour (kColH3.withAlpha (0.75f));
     g.strokePath (curve (a, m_dist.freqHz, m_dist.harmonicPct[1], m_dist.harmonicOk[1]), juce::PathStrokeType (1.0f));
     g.setColour (kColH2.withAlpha (0.75f));
     g.strokePath (curve (a, m_dist.freqHz, m_dist.harmonicPct[0], m_dist.harmonicOk[0]), juce::PathStrokeType (1.0f));
-    PnsTheme::drawGlowLine (g, curve (a, m_dist.freqHz, m_dist.thdPct, m_dist.thdOk), PnsTheme::kColorPost, 1.5f);
+    PnsTheme::drawGlowLine (g, curve (a, m_dist.freqHz, m_dist.thdPct, thdShown()), PnsTheme::kColorPost, 1.5f);
 }
 
 // The frozen curve's name: one from 1.3.0 measured something else (H2..H8
@@ -265,6 +277,36 @@ void ThdSweepView::drawLegend (juce::Graphics& g, const Axes& a) const
     }
 }
 
+// Where the THD line is drawn (read, clear of the floor), and the floor's.
+std::vector<uint8_t> ThdSweepView::thdShown() const
+{
+    std::vector<uint8_t> v ((size_t) m_dist.size());
+    for (int i = 0; i < m_dist.size(); ++i) v[(size_t) i] = thdRead (m_dist, i) ? 1 : 0;
+    return v;
+}
+
+std::vector<uint8_t> ThdSweepView::floorShown() const
+{
+    std::vector<uint8_t> v ((size_t) m_dist.size());
+    for (int i = 0; i < m_dist.size(); ++i) v[(size_t) i] = m_dist.thdOk[(size_t) i] && m_dist.thdFloorPct[(size_t) i] > 0.0f;
+    return v;
+}
+
+// The cursor readout's rows at point i: frequency, THD, H2, H3 ("<fl"
+// under the floor).
+juce::StringArray ThdSweepView::readoutRows (int i) const
+{
+    juce::StringArray rows;
+    rows.add (hzText (m_dist.freqHz[(size_t) i]));
+    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : PnsTheme::fmtPct (m_dist.thdPct[(size_t) i])));
+    for (int n = 2; n <= 3; ++n)
+    {
+        if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
+        else if (m_dist.fl (n, i)) rows.add ("H" + juce::String (n) + " <fl");
+    }
+    return rows;
+}
+
 // "THD", or which harmonics it covers where the top ones are past the sweep.
 juce::String ThdSweepView::thdName (int i) const
 {
@@ -282,20 +324,20 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const Axes& a) const
     for (int k = 0; k < m_dist.size(); ++k)
         if (std::abs (std::log (m_dist.freqHz[(size_t) k] / f)) < std::abs (std::log (m_dist.freqHz[(size_t) i] / f))) i = k;
     if (! m_dist.thdOk[(size_t) i]) return;
-    juce::StringArray rows;
-    rows.add (hzText (m_dist.freqHz[(size_t) i]));
-    rows.add (thdName (i) + " " + PnsTheme::fmtPct (m_dist.thdPct[(size_t) i]));
-    for (int n = 2; n <= 3; ++n)
-        if (m_dist.ok (n, i)) rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
-    drawCursorChip (g, a.plot, cx, a.y (m_dist.thdPct[(size_t) i]), PnsTheme::kColorPost, rows, m_cursor.locked);
+    const float at = m_dist.thdFl[(size_t) i] ? m_dist.thdFloorPct[(size_t) i] : m_dist.thdPct[(size_t) i];
+    drawCursorChip (g, a.plot, cx, a.y (at), PnsTheme::kColorPost, readoutRows (i), m_cursor.locked);
 }
 
 // What the tab is doing, in words: empty when there is a curve and nothing new.
 juce::String ThdSweepView::statusText() const
 {
-    if (m_proc.isSweepMeasuring())
-        return m_running ? "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-                         : juce::String ("Waiting for Pre to play the sweep");
+    // A sweep in progress always shows; the routing hint, from the last
+    // capture, goes with it.
+    if (m_proc.isSweepMeasuring() && m_running)
+        return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
+             + (notHearingPre() ? juce::String ("  -  ") + kNotHearingPre : juce::String());
+    if (notHearingPre()) return kNotHearingPre;
+    if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
         return "Press Measure (top right) - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
     return {};
@@ -307,7 +349,7 @@ void ThdSweepView::drawStatus (juce::Graphics& g, const Axes& a) const
     if (text.isEmpty()) return;
     g.setFont (PnsTheme::fontPrimary());
     g.setColour (PnsTheme::kTextSecondary);
-    if (! m_dist.valid && ! m_proc.isSweepMeasuring())
+    if (! m_dist.valid && ! m_proc.isSweepMeasuring() && ! notHearingPre())
     {
         g.drawText (text, getLocalBounds().reduced (20), juce::Justification::centred);
         return;
@@ -355,14 +397,18 @@ void ThdSweepView::mouseDown (const juce::MouseEvent& e)
 
 PnsTheme::Summary ThdSweepView::summary() const
 {
-    double sum = 0.0; int n = 0; float hi = 0.0f; double hiHz = 0.0;
+    if (notHearingPre()) return { kNotHearingPre };
+    double sum = 0.0; int n = 0, under = 0; float hi = 0.0f; double hiHz = 0.0;
     for (int i = 0; i < m_dist.size(); ++i)
     {
-        if (! m_dist.thdOk[(size_t) i]) continue;
+        under += m_dist.thdOk[(size_t) i] && m_dist.thdFl[(size_t) i] ? 1 : 0;
+        if (! thdRead (m_dist, i)) continue;
         const float v = m_dist.thdPct[(size_t) i];
         sum += v; ++n;
         if (v > hi) { hi = v; hiHz = m_dist.freqHz[(size_t) i]; }
     }
+    if (n < 2 && under > 1)
+        return { "Under the measurement floor at every frequency  -  cleaner than the noise lets it read" };
     if (n < 2)
         return { "Press Measure  -  Pre plays a sweep from 20 Hz up and every harmonic is read from it." };
     if (hi < 0.01f)

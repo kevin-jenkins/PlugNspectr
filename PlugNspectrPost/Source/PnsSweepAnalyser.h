@@ -67,15 +67,21 @@ public:
         // The capture analysed, which a newer one may have replaced since
         // `latest` was read; none at all (forgotten by prepare): `latest`.
         m_analysed = r.capture != 0 ? r.capture : latest;
-        auto d = ok ? distortionFrom (r) : SweepDistortion {};
+        auto d = distortionFrom (r);
+        if (! ok) d.status = SweepStatus::PreSilent;
+        m_status.store ((int) d.status);
         const juce::ScopedLock sl (m_resultLock);
         if (d.valid) m_result = std::move (d);
         m_gen.fetch_add (1);
         return true;
     }
 
-    // Moves whenever a result is published.
+    // Moves whenever a capture is analysed.
     uint32_t generation() const { return m_gen.load(); }
+    // What the last capture analysed gave (a reading, or why none); None
+    // again after clearStatus() (a new measurement, a new rate).
+    SweepStatus status() const { return (SweepStatus) m_status.load(); }
+    void clearStatus() { m_status.store ((int) SweepStatus::None); }
     void read (SweepDistortion& out) const
     {
         const juce::ScopedLock sl (m_resultLock);
@@ -106,6 +112,7 @@ private:
     mutable juce::CriticalSection m_resultLock;
     SweepDistortion               m_result;          // m_resultLock
     std::atomic<uint32_t>         m_gen { 0 };
+    std::atomic<int>              m_status { (int) SweepStatus::None };
     std::unique_ptr<Worker>       m_worker;
     mutable juce::CriticalSection m_workerLock;
 };

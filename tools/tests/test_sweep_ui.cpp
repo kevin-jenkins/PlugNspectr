@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
@@ -71,6 +72,30 @@ void captureOneCycle (P& p, int lengthIndex)
     auto feed = pnst::feedFor (lengthIndex);
     feed.device = [&feed] (int at, double) { return pnst::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0); };
     feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+}
+
+// Pre plays one whole cycle; Post receives `device (i, x)` (i: the sample's
+// place in the cycle, x: Pre's sample).
+void captureWith (P& p, int lengthIndex, std::function<double (int, double)> device)
+{
+    auto feed = pnst::feedFor (lengthIndex);
+    feed.device = std::move (device);
+    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+}
+
+// White noise of rms `rms`.
+std::function<double (int, double)> noise (double rms, juce::int64 seed)
+{
+    auto rng = std::make_shared<juce::Random> (seed);
+    return [rng, rms] (int, double) { return rms * std::sqrt (3.0) * (2.0 * rng->nextDouble() - 1.0); };
+}
+
+// Pumps the editor's timer until the processor has analysed another capture.
+bool waitForCapture (P& p, uint32_t before)
+{
+    for (int i = 0; i < 100 && p.sweepDistortionGeneration() == before; ++i) runTimer (50);
+    runTimer (100);
+    return p.sweepDistortionGeneration() != before;
 }
 
 // Waits (pumping the editor's timer) for the view to show a result.
@@ -334,4 +359,76 @@ TEST_CASE ("Distortion UI: a damaged 1.3.0 frozen curve is dropped, and the tab 
         measureDistortion (*e);
         CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
     }
+}
+
+TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the last curve")
+{
+    auto p = prepared();
+    auto e = openEditor (*p);
+    e->thdViewForTest().clickLengthForTest (0);
+    measureDistortion (*e);
+    captureOneCycle (*p, 0);
+    REQUIRE (waitForResult (*e));
+
+    // Post hears only noise (a routing mistake): no number, a routing hint.
+    const auto first = p->sweepDistortionGeneration();
+    captureWith (*p, 0, noise (0.05, 3));
+    REQUIRE (waitForCapture (*p, first));
+    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    CHECK (e->thdViewForTest().statusForTest().contains ("check the routing"));
+    CHECK (e->summaryForTest().text.contains ("check the routing"));
+    CHECK (e->thdViewForTest().resultForTest().valid);    // the last good curve stays up
+    REQUIRE (p->isSweepRunning());                        // a sweep in progress still shows, with the hint
+    CHECK (e->thdViewForTest().statusForTest().startsWith ("Sweeping"));
+
+    // A new rate forgets it (those captures are gone).
+    p->prepareToPlay (2.0 * pnst::kSR, pnst::kBlk);
+    CHECK (p->sweepStatus() == pns::SweepStatus::None);
+    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    const auto onceMore = p->sweepDistortionGeneration();
+    captureWith (*p, 0, noise (0.05, 5));
+    REQUIRE (waitForCapture (*p, onceMore));
+    REQUIRE (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+
+    // A new measurement forgets it: no stale hint before its first capture.
+    e->thdViewForTest().clickMeasureForTest();            // stop
+    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    measureDistortion (*e);                               // start again
+    CHECK (p->sweepStatus() == pns::SweepStatus::None);
+    CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
+    CHECK_FALSE (e->summaryForTest().text.contains ("check the routing"));
+    const auto again = p->sweepDistortionGeneration();
+    captureWith (*p, 0, noise (0.05, 4));
+    REQUIRE (waitForCapture (*p, again));
+    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+
+    // Routed right again, the hint goes.
+    const auto before = p->sweepDistortionGeneration();
+    captureOneCycle (*p, 0);
+    REQUIRE (waitForCapture (*p, before));
+    CHECK (p->sweepStatus() == pns::SweepStatus::Read);
+    CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
+    CHECK (e->summaryForTest().text.contains ("across the sweep"));
+}
+
+TEST_CASE ("Distortion UI: a device cleaner than the floor reads \"<fl\", not a number")
+{
+    auto p = prepared();
+    auto e = openEditor (*p);
+    e->thdViewForTest().clickLengthForTest (0);
+    measureDistortion (*e);
+    auto n = noise (1.0e-5, 8);
+    captureWith (*p, 0, [n] (int i, double x) { return 0.01 * x + n (i, x); });   // clean, 40 dB down
+    REQUIRE (waitForResult (*e));
+    const auto& d = e->thdViewForTest().resultForTest();
+    int under = -1;
+    for (int i = 0; i < d.size() && under < 0; ++i)
+        if (d.thdOk[(size_t) i] && d.thdFl[(size_t) i] && d.freqHz[(size_t) i] > 1000.0) under = i;
+    REQUIRE (under >= 0);
+    const auto rows = e->thdViewForTest().readoutForTest (under);
+    CHECK (rows.contains ("THD <fl"));
+    CHECK (rows.contains ("H2 <fl"));
+    CHECK (rows.contains ("H3 <fl"));
+    CHECK (e->summaryForTest().text.contains ("Under the measurement floor"));
+    e->setThdCursorForTest (400);                     // the readout and the dashed floor draw
 }
