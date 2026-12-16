@@ -13,6 +13,7 @@
 #include "PnsLagTracker.h"
 #include "PnsNoiseLevel.h"
 #include "PnsTransfer.h"
+#include "PnsEnvelope.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -46,7 +47,7 @@ public:
 
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
-    static constexpr int   kEnvBins  = 250;
+    static constexpr int   kEnvBins  = pns::EnvelopeEngine::kBins;
 
     //==========================================================================
     // Thread-safe snapshot of the most recent pre + post audio block.
@@ -809,17 +810,8 @@ private:
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================
-    // Attack/release envelope engine — short-window GR binned by cycle phase.
-    static constexpr int                 kEnvWin = 128;   // level-follower window
-    double                               m_envSumSqPre  = 0.0;
-    double                               m_envSumSqPost = 0.0;
-    int                                  m_envWinCount  = 0;
-    uint32_t                             m_envPos = 0;     // current cycle position (samples)
-    std::array<float,   kEnvBins>        m_envGrDb {};
-    std::array<uint8_t, kEnvBins>        m_envValid {};
-    mutable juce::CriticalSection        m_envLock;
-
-    void pushEnvelopeSamples (const float* pre, const float* post, int n, uint32_t envPosAtStart);
+    // Attack/release envelope engine (PnsEnvelope.h).
+    pns::EnvelopeEngine                  m_envelope;
 
     //==========================================================================
     pns::HarmonicsEngine                 m_harm;

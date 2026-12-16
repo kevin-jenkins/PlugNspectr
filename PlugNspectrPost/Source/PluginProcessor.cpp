@@ -703,71 +703,22 @@ void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const floa
 }
 
 //==============================================================================
-// Attack/release envelope: short-window gain reduction (in dB) binned by the
-// Pre stimulus's cycle phase, so repeated step cycles synchronously average.
-void PlugNspectrPostProcessor::pushEnvelopeSamples (const float* pre, const float* post,
-                                                    int n, uint32_t envPosAtStart)
-{
-    if (pre == nullptr || post == nullptr) return;
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    if (sr <= 0.0) return;
-
-    const uint32_t period = juce::jmax (1u, (uint32_t) sr);   // 1 s cycle
-    constexpr double kDecay = 0.85;
-    m_envPos = envPosAtStart % period;
-
-    for (int i = 0; i < n; ++i)
-    {
-        m_envSumSqPre  += (double) pre [i] * pre [i];
-        m_envSumSqPost += (double) post[i] * post[i];
-        if (++m_envPos >= period) m_envPos = 0;
-
-        if (++m_envWinCount < kEnvWin) continue;
-
-        const double preRms  = std::sqrt (m_envSumSqPre  / kEnvWin);
-        const double postRms = std::sqrt (m_envSumSqPost / kEnvWin);
-        m_envSumSqPre = m_envSumSqPost = 0.0;
-        m_envWinCount = 0;
-
-        const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
-        const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-        if (inDb < -70.0) continue;                 // no stimulus present
-        const double gr = inDb - outDb;             // gain reduction (dB, +)
-
-        const int b = juce::jlimit (0, kEnvBins - 1,
-                                    (int) ((uint64_t) m_envPos * kEnvBins / period));
-
-        juce::ScopedLock sl (m_envLock);
-        if (m_envValid[b]) m_envGrDb[b] = (float) (m_envGrDb[b] * kDecay + gr * (1.0 - kDecay));
-        else             { m_envGrDb[b] = (float) gr; m_envValid[b] = 1; }
-    }
-}
-
+// Attack/release envelope (PnsEnvelope.h).
 void PlugNspectrPostProcessor::getEnvelope (EnvResult& out) const
 {
-    juce::ScopedLock sl (m_envLock);
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    for (int b = 0; b < kEnvBins; ++b)
-    {
-        out.grDb[b]  = m_envGrDb[b];
-        out.valid[b] = (m_envValid[b] != 0);
-    }
+    m_envelope.read (out.grDb, out.valid);
 }
 
 void PlugNspectrPostProcessor::resetEnvelope()
 {
-    juce::ScopedLock sl (m_envLock);
-    m_envGrDb.fill (0.0f);
-    m_envValid.fill (0);
-    m_envSumSqPre = m_envSumSqPost = 0.0;
-    m_envWinCount = 0;
-    m_envPos = 0;
+    m_envelope.reset();
 }
 
 void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
                                                     int n, uint32_t envPosAtStart)
 {
-    pushEnvelopeSamples (pre, post, n, envPosAtStart);
+    m_envelope.push (pre, post, n, envPosAtStart, (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate());
 }
 
 //==============================================================================
@@ -1104,10 +1055,10 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // The aligned Pre is alignLag samples older, so it sits that much
         // earlier in the 1 s step cycle.
         const double   sr     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-        const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as pushEnvelopeSamples
+        const uint32_t period = (uint32_t) juce::jmax (1.0, sr);   // as EnvelopeEngine::push
         const uint32_t pos = (m_preIn.dynEnvPos + (uint32_t) in.preOffset) % period;
-        pushEnvelopeSamples (m_anaPreAligned.data(), m_anaPost.data(), measN,
-                             (pos + period - (uint32_t) in.alignLag % period) % period);
+        m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN,
+                         (pos + period - (uint32_t) in.alignLag % period) % period, sr);
     }
 }
 
