@@ -155,6 +155,7 @@
     <ClCompile Include="..\..\Source\Views\TransferView.cpp"/>
     <ClCompile Include="..\..\Source\Views\EnvelopeView.cpp"/>
     <ClCompile Include="..\..\Source\Views\ThdSweepView.cpp"/>
+    <ClCompile Include="..\..\Source\Views\NullView.cpp"/>
     <ClCompile Include="..\..\..\..\..\Program Files\JUCE\modules\juce_audio_basics\audio_play_head\juce_AudioPlayHead.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -3017,6 +3018,7 @@
     <ClInclude Include="..\..\Source\Views\TransferView.h"/>
     <ClInclude Include="..\..\Source\Views\EnvelopeView.h"/>
     <ClInclude Include="..\..\Source\Views\ThdSweepView.h"/>
+    <ClInclude Include="..\..\Source\Views\NullView.h"/>
     <ClInclude Include="..\..\Source\PlugNspectrTheme.h"/>
     <ClInclude Include="..\..\..\..\..\Program Files\JUCE\modules\juce_audio_basics\audio_play_head\juce_AudioPlayHead.h"/>
     <ClInclude Include="..\..\..\..\..\Program Files\JUCE\modules\juce_audio_basics\buffers\juce_AudioChannelSet.h"/>
