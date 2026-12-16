@@ -400,7 +400,7 @@ Lined up for plugin delay, so lookahead doesn't show up as a fake spike at each 
 
 Lots of plugins delay the audio: lookahead limiters, linear-phase EQs, oversampling saturators. Cubase keeps that delay even when the plugin is bypassed. If PlugNspectr compared Pre and Post sample for sample, a delayed Post would look like a different signal.
 
-So Post measures the delay from the audio itself, to the sample, and lines Pre up with Post before it compares them. That happens on **Dynamics**, **Waveform**, **EQ Curve**, **Compression** and **Attack / Release**. On Dynamics, Waveform, Compression and Attack / Release, the detail line under the headline tells you what it did:
+So Post measures the delay from the audio itself, to the sample, and lines Pre up with Post before it compares them. That happens on **Dynamics**, **Waveform**, **Null**, **EQ Curve**, **Compression** and **Attack / Release**. It keeps measuring twice a second while audio plays. A plugin that shifts phase, such as an EQ, moves each measurement a few samples either way, so the delay it lines up with only changes once a new one is confirmed: a jump (a plugin swapped, its latency changed) within about a second, a shift of a few samples once several measurements in a row agree. On Dynamics, Waveform, Compression and Attack / Release, the detail line under the headline tells you what it did:
 
 - *lined up for N samples (x ms) of plugin delay*: the delay is measured and compensated.
 - *measuring plugin delay...*: it's still working it out. Give it a few seconds of audio.

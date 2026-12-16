@@ -163,20 +163,22 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
     Rig rig;
     rig.play (x, y, 0, seconds (4.0));
     INFO ("alignment lags: " << rig.lagLog());
+    CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 
-    // Shown from four seconds in, and from then on the average only grows:
-    // the estimate's wander never restarts it.
-    int lastFrames = 0, restarts = 0;
+    // From then on the estimate's wander doesn't keep restarting the average.
+    // One restart is allowed: a first estimate that landed off-centre moves
+    // to the delay the later estimates agree on (LagHold's settle rule).
+    int lastFrames = rig.null().frames, restarts = 0;
     for (double t = 4.0; t < 10.0; t += 0.5)
     {
         rig.play (x, y, seconds (t), seconds (t + 0.5));
-        const auto r = rig.null();
-        if (r.frames < lastFrames || rig.e->summaryForTest().heroLabel != "Null depth") ++restarts;
-        lastFrames = r.frames;
+        const int frames = rig.null().frames;
+        if (frames < lastFrames) ++restarts;
+        lastFrames = frames;
     }
-    CHECK (restarts == 0);
+    CHECK (restarts <= 1);
     const auto r = rig.null();
-    CHECK (r.frames >= 40);
+    CHECK (r.frames >= 30);
     CHECK (std::abs (r.alignLag - kLatency) <= 8);
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }

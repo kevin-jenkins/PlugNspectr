@@ -6,6 +6,7 @@
 #include "PnsAnalysis.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <random>
 #include <vector>
 
@@ -76,6 +77,59 @@ TEST_CASE ("Analysis: no confident latency from silence, a steady tone, or too l
 
     const auto pre = hits (n);
     CHECK (an::estimateLag (pre.data(), pre.data(), n / 2, kSR) == -1);
+}
+
+// kevin-jenkins/biltroy-bench-backlog#89: the lag the views line up with.
+namespace
+{
+int feedAll (an::LagHold& h, std::initializer_list<int> estimates)
+{
+    int held = -1;
+    for (int e : estimates) held = h.offer (e);
+    return held;
+}
+}
+
+TEST_CASE ("Analysis: LagHold takes the first estimate and holds it through an EQ's wander")
+{
+    an::LagHold h;
+    CHECK (h.offer (128) == 128);
+    // The estimates the render harness logged on an EQ'd mix.
+    CHECK (feedAll (h, { 132, 128, 127, 128, 126, 130, 128, 132, 131, 128, 129 }) == 128);
+    // At the edge of the spread, still the same delay.
+    using H = an::LagHold;
+    CHECK (feedAll (h, { 128 + H::kJitterSamples, 128 - H::kJitterSamples, 128 + H::kJitterSamples }) == 128);
+}
+
+TEST_CASE ("Analysis: LagHold follows a real jump once it is confirmed")
+{
+    using H = an::LagHold;
+    an::LagHold h;
+    h.offer (128);
+    // One stray estimate is not enough...
+    CHECK (h.offer (128 + H::kJitterSamples + 1) == 128);
+    CHECK (h.offer (128) == 128);
+    // ...nor two far ones that disagree (a window straddling the change)...
+    CHECK (h.offer (52) == 128);
+    // ...but two in a row that agree are: it moves to the latest.
+    CHECK (h.offer (608) == 128);
+    CHECK (h.offer (606) == 606);
+    // And then holds the new delay through the same wander.
+    CHECK (feedAll (h, { 608, 611, 608, 613, 612 }) == 606);
+    static_assert (H::kConfirmEstimates == 2, "the sequence above confirms with two estimates");
+}
+
+TEST_CASE ("Analysis: LagHold follows a small real change that every estimate agrees on")
+{
+    using H = an::LagHold;
+    an::LagHold h;
+    h.offer (128);
+    for (int i = 0; i < H::kSettleEstimates - 1; ++i) CHECK (h.offer (131) == 128);
+    CHECK (h.offer (131) == 131);
+    // A run broken by one other value starts again.
+    for (int i = 0; i < H::kSettleEstimates - 1; ++i) h.offer (129);
+    CHECK (h.offer (130) == 131);
+    CHECK (h.offer (129) == 131);
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")

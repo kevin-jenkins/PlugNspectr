@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 namespace pns::analysis
@@ -100,6 +101,57 @@ namespace pns::analysis
         }
         return best;
     }
+
+    //==========================================================================
+    // Which lag to line Pre up with, given estimateLag's answers over time.
+    //
+    // On a plugin that shifts phase (an EQ) the estimates land a few samples
+    // either side of the true delay, and every view that compares Pre with
+    // Post (the null above all, which restarts its average on any change)
+    // needs one steady lag. So the held lag moves only when the delay has
+    // really changed:
+    //   - a jump: kConfirmEstimates estimates in a row more than kJitterSamples
+    //     away from the held lag, and within kJitterSamples of each other
+    //     (one stray estimate, e.g. from a window straddling the change, is
+    //     not enough). It moves to the latest of them.
+    //   - a creep: kSettleEstimates identical estimates in a row, other than
+    //     the held lag. A plugin that doesn't shift phase gives the same
+    //     answer every time, so a small real change is still followed.
+    // The first estimate is taken as it is.
+    //==========================================================================
+    class LagHold
+    {
+    public:
+        static constexpr int kJitterSamples    = 8;   // an EQ's spread is about +-4
+        static constexpr int kConfirmEstimates = 2;   // ~1 s at estimateLag's 0.5 s cadence
+        static constexpr int kSettleEstimates  = 6;   // ~3 s
+
+        // Feed one estimate (>= 0); returns the held lag.
+        int offer (int estimate)
+        {
+            if (m_held < 0) { m_held = estimate; m_jumpRun = 0; m_sameRun = 1; m_last = estimate; return m_held; }
+
+            m_sameRun = estimate == m_last ? m_sameRun + 1 : 1;
+            m_last = estimate;
+
+            if (std::abs (estimate - m_held) <= kJitterSamples)
+                m_jumpRun = 0;
+            else
+                m_jumpRun = (m_jumpRun > 0 && std::abs (estimate - m_jumpLast) <= kJitterSamples) ? m_jumpRun + 1 : 1;
+            m_jumpLast = estimate;
+
+            if (m_jumpRun >= kConfirmEstimates || (m_sameRun >= kSettleEstimates && estimate != m_held))
+            {
+                m_held = estimate;
+                m_jumpRun = 0;
+            }
+            return m_held;
+        }
+
+    private:
+        int m_held = -1, m_last = -1, m_jumpLast = -1;
+        int m_jumpRun = 0, m_sameRun = 0;
+    };
 
     //==========================================================================
     // Gain reduction of an already delay-aligned Pre / Post stretch, measured as
