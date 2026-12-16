@@ -471,9 +471,20 @@ cmake --build build --config Release
 
 The **macOS release** workflow (`.github/workflows/macos.yml`) runs on a version tag (`v1.4.0`) or by hand (`gh workflow run "macOS release" -f version=1.4.0`). It builds universal (arm64 + x86_64) VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS twin of `make-release.ps1`. The script checks each bundle's version, that it is universal, its VST3 class ID and its AU codes, and makes `PlugNspectr-<version>-macOS.zip` and `.pkg`. The workflow then installs the `.pkg` on the runner, checks that every plugin landed in `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates each installed AU with `auval -v` and each VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip and `.pkg` are the run's artifact, kept 90 days: attach them to the GitHub release. They are unsigned for now. Release tags can't be moved or deleted, so bump `project(... VERSION ...)` in `CMakeLists.txt` and merge that before you push the tag; the workflow fails at once on a tag that doesn't match. The plugins support macOS 11 and later (`CMAKE_OSX_DEPLOYMENT_TARGET`), and the script checks every binary against it.
 
-### Windows (Projucer / Visual Studio) — alternative
+### Windows release (CMake)
 
-The `.jucer` projects are kept for the existing local Windows workflow:
+Windows releases build with the same CMake project, so every source file CI compiles is in the release too:
+
+```powershell
+powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
+powershell -File packaging/make-release.ps1 -Version 1.3.0
+```
+
+`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. On every ready PR that changes code, the `windows` check runs both scripts, so a source file the plugin targets miss fails the PR. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
+
+### Windows (Projucer / Visual Studio) — local only
+
+The `.jucer` projects are kept for local Windows work. Releases don't use them, and they list their sources by hand, so they can fall behind CMake:
 
 1. Open each `.jucer` in **Projucer** and click **Save Project** once (generates the git-ignored `JuceLibraryCode/` + `BinaryData`).
 2. Open each `Builds/VisualStudio2026/*.sln`, build **Release | x64**, then copy the `.vst3` folders to `C:\Program Files\Common Files\VST3\`.

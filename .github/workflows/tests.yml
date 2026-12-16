@@ -73,7 +73,7 @@ jobs:
     # never pass the required one.
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || 'windows-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       # Same JUCE as the release builds (C:\Program Files\JUCE on Kevin's machine).
       JUCE_REF: "8.0.12"
@@ -107,3 +107,17 @@ jobs:
         if: env.SUITE == 'true'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
+
+      # The release path, built the way a Windows release is (CMake, all three
+      # plugins) and packaged with its checks (version, class IDs). A source
+      # file the plugin targets miss fails here, not at release time.
+      - name: Build and package the release plugins
+        if: env.SUITE == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(PlugNspectr VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-release.ps1 -Version $v -OutDir "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
