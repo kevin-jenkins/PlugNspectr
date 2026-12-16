@@ -129,7 +129,9 @@ COMPONENTS="$STAGE/components.plist"
 pkgbuild --analyze --root "$STAGE/pkg" "$COMPONENTS" >/dev/null
 i=0
 while /usr/libexec/PlistBuddy -c "Print :$i" "$COMPONENTS" >/dev/null 2>&1; do
-  /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$COMPONENTS"
+  # Not every entry carries the key, so replace it rather than set it.
+  /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" "$COMPONENTS" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" "$COMPONENTS"
   i=$((i + 1))
 done
 [ "$i" -gt 0 ] || die "pkgbuild found no bundles to install"
