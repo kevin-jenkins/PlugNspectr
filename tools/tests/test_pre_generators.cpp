@@ -5,6 +5,7 @@
 #include "helpers.h"
 #include "../../PlugNspectrPre/Source/PluginProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
 #include "../../PlugNspectrPost/Source/PnsSweepPlan.h"
+#include "../../PlugNspectrPre/Source/PnsLevelRamp.h"
 
 #include <cmath>
 #include <functional>
@@ -196,6 +197,122 @@ TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")
     CHECK (last  > 0.5f);     // ends near 0 dBFS
     CHECK (mid   > first);
     CHECK (last  > mid);
+}
+
+// The Compression ramp's settings (kevin-jenkins/biltroy-bench-backlog#69).
+namespace
+{
+// Level (dBFS RMS) of a sine over buf[from, from + n).
+double sineLevelDb (const juce::AudioBuffer<float>& b, int from, int n)
+{
+    double s = 0.0;
+    for (int i = from; i < from + n; ++i) { const double x = b.getSample (0, i); s += x * x; }
+    return 20.0 * std::log10 (std::sqrt (s / n) * std::sqrt (2.0));
+}
+
+juce::AudioBuffer<float> playRamp (Pre& pre, double seconds)
+{
+    const int n = (int) (seconds * pnst::kSR);
+    juce::AudioBuffer<float> all (1, n), buf (1, pnst::kBlk);
+    for (int at = 0; at < n; at += pnst::kBlk)
+    {
+        pump (pre, buf);
+        all.copyFrom (0, at, buf, 0, 0, juce::jmin (pnst::kBlk, n - at));
+    }
+    return all;
+}
+} // namespace
+
+TEST_CASE ("Pre: the default ramp is today's, sample for sample")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    pre.setTestCommand (cmd);
+    const auto got = playRamp (pre, 7.0);
+
+    // Today's generator: 1 kHz, -60 -> 0 dBFS over 6 s, then again.
+    const double twoPi = 2.0 * juce::MathConstants<double>::pi;
+    const double inc = twoPi * 1000.0 / pnst::kSR, len = 6.0 * pnst::kSR;
+    double phase = 0.0, pos = 0.0;
+    int differ = 0;
+    for (int i = 0; i < got.getNumSamples(); ++i)
+    {
+        phase += inc; if (phase > twoPi) phase -= twoPi;
+        const float want = (float) (std::pow (10.0, (-60.0 + 60.0 * (pos / len)) / 20.0) * std::sin (phase));
+        if (got.getSample (0, i) != want) ++differ;
+        pos += 1.0; if (pos >= len) pos = 0.0;
+    }
+    CHECK (differ == 0);
+}
+
+TEST_CASE ("Pre: the ramp plays the command's range, tone and length, down to -100 dBFS and back")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    cmd.rampStartDb = -100.0; cmd.rampEndDb = -20.0;
+    cmd.rampToneHz  = 500.0;  cmd.rampSeconds = 2.0;  cmd.rampBack = 1;
+    pre.setTestCommand (cmd);
+    const auto got = playRamp (pre, 5.0);
+
+    const int w = (int) (0.02 * pnst::kSR);   // 10 cycles of 500 Hz
+    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * pnst::kSR) - w / 2, w); };
+    // Up from -100 to -20 over 2 s, back down over the next 2, then again.
+    struct Point { double t, db; };
+    for (const Point p : { Point { 0.25, -90.0 }, Point { 0.5, -80.0 }, Point { 1.5, -40.0 },
+                           Point { 2.5, -40.0 }, Point { 3.5, -80.0 }, Point { 4.5, -80.0 } })
+    {
+        INFO ("t " << p.t << " s");
+        CHECK (at (p.t) == doctest::Approx (p.db).epsilon (0.01));
+    }
+    juce::AudioBuffer<float> second (1, (int) pnst::kSR);
+    second.copyFrom (0, 0, got, 0, (int) pnst::kSR, (int) pnst::kSR);
+    CHECK (std::abs (zeroCrossings (second) - 1000) <= 2);   // 500 Hz
+}
+
+TEST_CASE ("Pre: ramp settings out of range are kept in range, and a bad range plays the default")
+{
+    using R = pns::LevelRamp;
+    const double sr = pnst::kSR;
+    auto s = R::sanitize ({ -150.0, 5.0, 30000.0, 100.0, true }, sr);
+    CHECK (s.startDb == -100.0);
+    CHECK (s.endDb   == 0.0);
+    CHECK (s.toneHz  == 10000.0);
+    CHECK (s.seconds == 60.0);
+    CHECK (s.back);
+    s = R::sanitize ({ -40.0, -20.0, 5.0, 0.1, false }, sr);
+    CHECK (s.toneHz  == 100.0);
+    CHECK (s.seconds == 1.0);
+    s = R::sanitize ({ -40.0, -20.0, 15000.0, 6.0, false }, 22050.0);
+    CHECK (s.toneHz  < 22050.0 * 0.5);              // below Nyquist at the host's rate
+    for (const R::Settings bad : { R::Settings { -20.0, -40.0, 1000.0, 6.0, false },   // end below start
+                                   R::Settings { -30.0, -29.5, 1000.0, 6.0, false },   // under 1 dB
+                                   R::Settings { std::nan (""), 0.0, 1000.0, 6.0, false } })
+    {
+        s = R::sanitize (bad, sr);
+        CHECK (s.startDb == -60.0);
+        CHECK (s.endDb   == 0.0);
+    }
+    s = R::sanitize ({ -60.0, 0.0, std::nan (""), HUGE_VAL, false }, sr);
+    CHECK (s.toneHz  == 1000.0);
+    CHECK (s.seconds == 6.0);
+}
+
+TEST_CASE ("Pre: a new ramp setting starts the ramp again from its start")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    pre.setTestCommand (cmd);
+    playRamp (pre, 3.0);                          // half way up: -30 dBFS
+    cmd.rampStartDb = -90.0;
+    pre.setTestCommand (cmd);
+    const auto got = playRamp (pre, 0.1);
+    CHECK (sineLevelDb (got, 0, 960) < -85.0);    // back at the (new) start
 }
 
 TEST_CASE ("Pre: level step — high then low across the 1 s cycle")
@@ -447,4 +564,29 @@ TEST_CASE ("Pre: a mono bus gets the stimulus whatever the routing")
         pump (pre, buf);
         CHECK (peakAbs (buf) > 0.4f);
     }
+}
+
+// Post files each window by which way the level went, from where Pre says
+// the ramp is: its position at the block's start, the cycle and the rise.
+TEST_CASE ("Pre: the ramp publishes where it is")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    cmd.rampSeconds = 2.0;
+    cmd.rampBack = 1;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    for (int b = 0; b < 25; ++b) pump (pre, buf);
+    const uint32_t rise = (uint32_t) (2.0 * pnst::kSR);
+    CHECK (pre.publishedRampRiseForTest()  == rise);
+    CHECK (pre.publishedRampCycleForTest() == 2 * rise);
+    CHECK (pre.publishedPositionForTest()  == (uint32_t) (24 * pnst::kBlk) % (2 * rise));
+
+    cmd.dynMeasureMode = pns::StimOff;                 // not playing: nothing published
+    pre.setTestCommand (cmd);
+    pump (pre, buf);
+    CHECK (pre.publishedRampCycleForTest() == 0u);
+    CHECK (pre.publishedRampRiseForTest()  == 0u);
 }

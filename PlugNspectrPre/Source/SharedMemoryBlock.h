@@ -125,6 +125,20 @@ struct PNS_CmdBlock
     // The noise stimulus's level (measureActive), peak dBFS: see
     // clampNoiseLevelDb.
     double   noiseLevelDb      = kNoiseLevelDefaultDb;
+    // The Compression ramp (StimLevelRamp): a tone from rampStartDb up to
+    // rampEndDb (peak dBFS, -100..0) over rampSeconds, then back to the
+    // start: at once, or ramping down as long when rampBack is non-zero. Pre
+    // keeps each to what it can play; the defaults are the ramp it has
+    // always played.
+    double   rampStartDb       = -60.0;
+    double   rampEndDb         = 0.0;
+    double   rampToneHz        = 1000.0;
+    double   rampSeconds       = 6.0;
+    uint32_t rampBack          = 0;
+    // Post's count of the stimulus settings it has asked for (the ramp's):
+    // Pre echoes it with every block, so Post can tell blocks played with
+    // the settings it asked for from older ones.
+    uint32_t stimulusId        = 0;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing
@@ -158,6 +172,12 @@ struct AudioPayload
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
     uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
     double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
+    uint32_t stimulusId    = 0;           // the command's stimulusId Pre played this block with
+    // With StimLevelRamp: the cycle's length and the rising part's (samples);
+    // dynEnvPos is where the block starts in it. 0 otherwise.
+    uint32_t cycleLength   = 0;
+    uint32_t riseLength    = 0;
+    uint32_t reserved1     = 0;           // no padding (see PNS_CmdBlock)
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
@@ -181,7 +201,7 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    uint8_t               reservedTail[8];    // up to the 64-byte alignment
+    uint8_t               reservedTail[16];   // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
@@ -365,7 +385,8 @@ public:
     // ---- audio payload: Pre writes, Post reads ----
     void writeBlock (const float* const* chans, int numCh, int numSmp,
                      double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
-                     double noiseLevelDb = kNoNoiseDb)
+                     double noiseLevelDb = kNoNoiseDb, uint32_t stimulusId = 0,
+                     uint32_t cycleLength = 0, uint32_t riseLength = 0)
     {
         if (! m_ok) return;
         auto* h = hdr();
@@ -380,6 +401,9 @@ public:
         a.dynModeActive = mode;
         a.sweepLength   = sweepLength;
         a.noiseLevelDb  = noiseLevelDb;
+        a.stimulusId    = stimulusId;
+        a.cycleLength   = cycleLength;
+        a.riseLength    = riseLength;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
         std::atomic_thread_fence (std::memory_order_release);
@@ -406,6 +430,9 @@ public:
             out.dynModeActive = a.dynModeActive;
             out.sweepLength   = a.sweepLength;
             out.noiseLevelDb  = a.noiseLevelDb;
+            out.stimulusId    = a.stimulusId;
+            out.cycleLength   = a.cycleLength;
+            out.riseLength    = a.riseLength;
             for (int ch = 0; ch < out.numChannels; ++ch)
                 std::memcpy (out.preData[ch], a.preData[ch], (size_t) out.numSamples * sizeof (float));
             std::atomic_thread_fence (std::memory_order_acquire);

@@ -12,6 +12,7 @@
 #include "PnsAnalysis.h"
 #include "PnsLagTracker.h"
 #include "PnsNoiseLevel.h"
+#include "PnsTransfer.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -35,9 +36,13 @@ public:
 
     // Dynamics transfer-curve measurement (output level vs input level), binned
     // over a -60..0 dBFS input range at 0.5 dB resolution.
+    // The Dynamics view's range; the engine measures -100..0 (kTransfer*).
     static constexpr float kDynMinDb = -60.0f;
-    static constexpr float kDynBinW  = 0.5f;
+    static constexpr float kDynBinW  = pns::TransferEngine::kBinW;
     static constexpr int   kDynBins  = 121;
+    static constexpr float kTransferMinDb = pns::TransferEngine::kMinDb;
+    static constexpr float kTransferBinW  = pns::TransferEngine::kBinW;
+    static constexpr int   kTransferBins  = pns::TransferEngine::kBins;
 
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
@@ -335,7 +340,16 @@ public:
         std::array<bool,  kDynBins> valid {};
         double sampleRate = 0.0;
     };
-    void getDynamics (DynResult& out) const;
+    void getDynamics (DynResult& out) const;   // AllWindows, -60..0 dBFS
+
+    // The whole transfer curve, -100..0 dBFS: every window, and the windows
+    // on the ramp's way up and way down apart (PnsTransfer.h).
+    using TransferCurve = pns::TransferEngine::Curve;
+    static constexpr TransferCurve AllWindows = pns::TransferEngine::AllWindows;
+    static constexpr TransferCurve Rising     = pns::TransferEngine::Rising;
+    static constexpr TransferCurve Falling    = pns::TransferEngine::Falling;
+    struct TransferResult : pns::TransferEngine::Curves { double sampleRate = 0.0; };
+    void getTransfer (TransferResult& out) const;
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);
 
@@ -432,12 +446,19 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c)
+    void postCommand (pns::PNS_CmdBlock c)
     {
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
+        if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
+        c.stimulusId = m_stimulusId.load();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
     }
+    // The ramp asked for (the command's ramp fields). New settings empty the
+    // transfer curves, and blocks Pre played with older ones are not
+    // averaged. postCommand sets it whenever the ramp is asked for. Message
+    // thread.
+    void setRamp (const pns::PNS_CmdBlock& c);
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
     // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
@@ -476,6 +497,7 @@ public:
     {
         uint32_t mode = pns::StimOff, position = 0, sweepLength = 0;
         double   noiseLevelDb = pns::kNoNoiseDb;   // the noise level Pre reports
+        uint32_t stimulusId = 0, cycleLength = 0, riseLength = 0;   // the ramp's (see AudioPayload)
     };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
@@ -783,16 +805,13 @@ private:
     void processStereoFrame (const float* const* frame, uint32_t gen);
 
     //==========================================================================
-    // Dynamics transfer-curve engine — windowed RMS of Pre/Post, binned by input.
-    static constexpr int                 kDynWin = 2048;
-    double                               m_dynSumSqPre  = 0.0;
-    double                               m_dynSumSqPost = 0.0;
-    int                                  m_dynWinCount  = 0;
-    std::array<float,   kDynBins>        m_dynOutDb {};
-    std::array<uint8_t, kDynBins>        m_dynValid {};
-    mutable juce::CriticalSection        m_dynLock;
-
-    void pushDynamicsSamples (const float* pre, const float* post, int n);
+    // Dynamics transfer-curve engine (PnsTransfer.h).
+    pns::TransferEngine                  m_transfer;
+    pns::PNS_CmdBlock                    m_rampAsked;                // message thread
+    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp settings
+    uint32_t                             m_stimulusSeen = 0;         // audio thread
+    bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
+    pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================
     // Attack/release envelope engine — short-window GR binned by cycle phase.

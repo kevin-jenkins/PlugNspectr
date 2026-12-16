@@ -84,12 +84,21 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
-                          publishedSweepLength(), m_noiseLevelPlaying);
+                          publishedSweepLength(), m_noiseLevelPlaying, m_cmd.stimulusId,
+                          m_rampCycle, m_rampRise);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
     // which passes through to the plugin-under-analysis as intended.
 }
+
+// The command's defaults are the ramp's own: today's ramp.
+static_assert (pns::PNS_CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
+            && pns::PNS_CmdBlock {}.rampEndDb   == pns::LevelRamp::Settings {}.endDb
+            && pns::PNS_CmdBlock {}.rampToneHz  == pns::LevelRamp::Settings {}.toneHz
+            && pns::PNS_CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
+            && pns::PNS_CmdBlock {}.rampBack    == 0u,
+               "PNS_CmdBlock's ramp defaults must be LevelRamp's");
 
 //==============================================================================
 // The stimulus the command asks for, into the buffer. The tone wins over
@@ -102,14 +111,17 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     const bool dynStep       = (m_cmd.dynMeasureMode == pns::StimLevelStep);
     const bool sweep         = (m_cmd.dynMeasureMode == pns::StimSweep);
 
-    // Park the shared ramp counter at the start whenever no dynamic stimulus
-    // is generating, so each (re)arm begins from the beginning (Compression
-    // -60 dB, Attack/Release cycle start) instead of resuming mid-cycle.
-    if (! ((dynStep || dynRamp) && ! toneActive))
+    // Park each dynamic stimulus at its start whenever it is not generating,
+    // so each (re)arm begins from the beginning (Compression -60 dB,
+    // Attack/Release cycle start) instead of resuming mid-cycle.
+    if (! (dynStep && ! toneActive))
         m_dynRampPhase = 0.0;
+    if (! (dynRamp && ! toneActive))
+        m_ramp.park();
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
     m_noiseLevelPlaying = pns::kNoNoiseDb;   // playNoise sets it when the noise plays
+    m_rampCycle = m_rampRise = 0;            // playLevelRamp sets them when the ramp plays
 
     if (toneActive)         playTone (buffer);
     else if (sweep)         playSweep (buffer);
@@ -193,28 +205,12 @@ void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
 {
-    // Level-ramped 1 kHz sine: amplitude sweeps -60 → 0 dBFS over 6 s and
-    // repeats. Slow enough for a compressor to settle, so Post can plot the
-    // static transfer curve (output level vs input level).
-    const double sr        = getSampleRate();
-    const double phaseInc  = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
-    const double rampLen   = 6.0 * sr;     // samples for a full sweep
-    const int    numSmp    = buffer.getNumSamples();
-
-    float* ch0 = buffer.getWritePointer (0);
-    for (int i = 0; i < numSmp; ++i)
-    {
-        m_tonePhase += phaseInc;
-        if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
-
-        const double tt      = m_dynRampPhase / rampLen;        // 0..1
-        const double levelDb  = -60.0 + 60.0 * tt;
-        const double amp      = std::pow (10.0, levelDb / 20.0);
-        ch0[i] = (float) (amp * std::sin (m_tonePhase));
-
-        m_dynRampPhase += 1.0;
-        if (m_dynRampPhase >= rampLen) m_dynRampPhase = 0.0;
-    }
+    const pns::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
+                                           m_cmd.rampSeconds, m_cmd.rampBack != 0 };
+    m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, asked);
+    m_dynEnvBlockStart = m_ramp.blockStart();
+    m_rampCycle        = m_ramp.cycleLength();
+    m_rampRise         = m_ramp.riseLength();
     routeStimulus (buffer);
 }
 

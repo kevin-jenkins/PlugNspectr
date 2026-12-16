@@ -65,7 +65,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
 
     resetMeasurement();
     resetStereoMeasurement();
-    resetDynamics();
+    m_transfer.prepare (sampleRate);
     resetEnvelope();
     resetStereo();
     m_harm.prepare (sampleRate);
@@ -658,61 +658,48 @@ bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
 }
 
 //==============================================================================
-// Dynamics transfer curve: windowed RMS of Pre (input) and Post (output), with
-// each window's output level binned against its input level.
-void PlugNspectrPostProcessor::pushDynamicsSamples (const float* pre, const float* post, int n)
+// Dynamics transfer curve (PnsTransfer.h).
+void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
 {
-    if (pre == nullptr || post == nullptr) return;
-    constexpr double kDecay = 0.9;
-
-    for (int i = 0; i < n; ++i)
+    TransferResult t;
+    getTransfer (t);
+    out.sampleRate = t.sampleRate;
+    constexpr int from = (int) ((kDynMinDb - kTransferMinDb) / kTransferBinW);
+    static_assert (from + kDynBins == kTransferBins, "the view's range ends at 0 dBFS, as the engine's");
+    for (int b = 0; b < kDynBins; ++b)
     {
-        m_dynSumSqPre  += (double) pre [i] * pre [i];
-        m_dynSumSqPost += (double) post[i] * post[i];
-
-        if (++m_dynWinCount < kDynWin) continue;
-
-        const double preRms  = std::sqrt (m_dynSumSqPre  / kDynWin);
-        const double postRms = std::sqrt (m_dynSumSqPost / kDynWin);
-        m_dynSumSqPre = m_dynSumSqPost = 0.0;
-        m_dynWinCount = 0;
-
-        const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
-        const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-        if (inDb < kDynMinDb || inDb > 0.0) continue;
-
-        const int b = juce::jlimit (0, kDynBins - 1,
-                                    (int) std::lround ((inDb - kDynMinDb) / kDynBinW));
-
-        juce::ScopedLock sl (m_dynLock);
-        if (m_dynValid[b]) m_dynOutDb[b] = (float) (m_dynOutDb[b] * kDecay + outDb * (1.0 - kDecay));
-        else             { m_dynOutDb[b] = (float) outDb; m_dynValid[b] = 1; }
+        out.outDb[(size_t) b] = t.outDb[AllWindows][(size_t) (from + b)];
+        out.valid[(size_t) b] = t.valid[AllWindows][(size_t) (from + b)];
     }
 }
 
-void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
+void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
 {
-    juce::ScopedLock sl (m_dynLock);
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    for (int b = 0; b < kDynBins; ++b)
-    {
-        out.outDb[b] = m_dynOutDb[b];
-        out.valid[b] = (m_dynValid[b] != 0);
-    }
+    m_transfer.read (out);
+}
+
+// The ramp Post asks Pre for. New settings get a new stimulus id (which Pre
+// echoes) and empty the curves: Post averages again once Pre plays them.
+void PlugNspectrPostProcessor::setRamp (const pns::PNS_CmdBlock& c)
+{
+    const bool same = c.rampStartDb == m_rampAsked.rampStartDb && c.rampEndDb == m_rampAsked.rampEndDb
+                   && c.rampToneHz  == m_rampAsked.rampToneHz  && c.rampSeconds == m_rampAsked.rampSeconds
+                   && c.rampBack    == m_rampAsked.rampBack;
+    if (same) return;
+    m_rampAsked = c;
+    ++m_stimulusId;
+    resetDynamics();
 }
 
 void PlugNspectrPostProcessor::resetDynamics()
 {
-    juce::ScopedLock sl (m_dynLock);
-    m_dynOutDb.fill (0.0f);
-    m_dynValid.fill (0);
-    m_dynSumSqPre = m_dynSumSqPost = 0.0;
-    m_dynWinCount = 0;
+    m_transfer.reset();
 }
 
 void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const float* post, int n)
-{
-    pushDynamicsSamples (pre, post, n);
+{   // no ramp position: AllWindows only
+    m_transfer.push (pre, post, n, 0, 0, 0, true);
 }
 
 //==============================================================================
@@ -1088,8 +1075,30 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
 void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
-    if (dynMode == pns::StimLevelRamp)
-        pushDynamicsSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
+    // Pre reports the mode asked for; with the tone on it plays the tone,
+    // and reports no ramp cycle.
+    const bool rampPlays = dynMode == pns::StimLevelRamp && m_preIn.cycleLength > 0;
+    if (! rampPlays) m_rampPlaying = false;
+    if (rampPlays)
+    {
+        // Only blocks Pre played with the ramp asked for, once the aligned
+        // Pre has caught up with them (alignLag) and a window has passed;
+        // and no stale Pre. The ramp starting (armed again, or after the
+        // tone) waits too: until then the aligned Pre is what played before.
+        const uint32_t id = m_stimulusId.load();
+        const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
+                                               in.alignLag + m_transfer.windowLength(), measN,
+                                               id != m_stimulusSeen || ! m_rampPlaying);
+        m_stimulusSeen = id;
+        m_rampPlaying  = true;
+        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        // The aligned Pre is alignLag samples older: that much earlier in the cycle.
+        const int64_t cycle = m_preIn.cycleLength;
+        const int64_t pos   = cycle > 0 ? (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle : 0;
+        m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos,
+                         m_preIn.riseLength, (uint32_t) cycle, asked && real);
+    }
     else if (dynMode == pns::StimLevelStep)
     {
         // The aligned Pre is alignLag samples older, so it sits that much
@@ -1270,6 +1279,9 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.dynEnvPos     = stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
         m_preIn.noiseLevelDb  = stim.noiseLevelDb;
+        m_preIn.stimulusId    = stim.stimulusId;
+        m_preIn.cycleLength   = stim.cycleLength;
+        m_preIn.riseLength    = stim.riseLength;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
         for (int start = 0; start < len; start += kAnaBlock)
