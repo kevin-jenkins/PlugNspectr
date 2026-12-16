@@ -11,7 +11,7 @@
 
     While the role is not known yet (a lone instance, the first ~2 s, or two
     instances the host doesn't run in a fixed order), audio passes through
-    untouched. Scope pairs use their own IPC segment ("BiltroyScopeIPC"),
+    untouched. Scope pairs use their own IPC segment ("BiltroyScopeIPC5"),
     apart from PlugNspectr 1.x pairs, so the two products can share a project.
   ==============================================================================
 */
