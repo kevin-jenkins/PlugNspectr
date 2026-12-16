@@ -110,6 +110,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_envelope.cpp"
     "${TESTS_DIR}/test_channel_rms.cpp"
     "${TESTS_DIR}/test_shared_abi.cpp"
+    "${TESTS_DIR}/test_segment_name.cpp"
     "${TESTS_DIR}/test_seqlock.cpp"
     "${TESTS_DIR}/test_transport.cpp"
     "${TESTS_DIR}/test_stereo.cpp"
@@ -204,7 +205,6 @@ set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
     PNS_NO_PLUGIN_ENTRY=1
-    PNS_SEGMENT_NAME="BiltroyScopeIPC6"
     PNS_SCOPE_BUILD=1
     PNS_SHM_KEEP_NAME=1
     PNS_REPO_ROOT="${REPO_ROOT}"
