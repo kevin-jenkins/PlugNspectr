@@ -11,6 +11,7 @@
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
 #include "PnsNoiseLevel.h"
+#include "PnsTransfer.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
 #include "PnsSweep.h"
@@ -34,9 +35,9 @@ public:
 
     // Dynamics transfer-curve measurement (output level vs input level), binned
     // over a -60..0 dBFS input range at 0.5 dB resolution.
-    static constexpr float kDynMinDb = -60.0f;
-    static constexpr float kDynBinW  = 0.5f;
-    static constexpr int   kDynBins  = 121;
+    static constexpr float kDynMinDb = pns::TransferEngine::kMinDb;
+    static constexpr float kDynBinW  = pns::TransferEngine::kBinW;
+    static constexpr int   kDynBins  = pns::TransferEngine::kBins;
 
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
@@ -771,16 +772,8 @@ private:
     void processStereoFrame (const float* const* frame, uint32_t gen);
 
     //==========================================================================
-    // Dynamics transfer-curve engine — windowed RMS of Pre/Post, binned by input.
-    static constexpr int                 kDynWin = 2048;
-    double                               m_dynSumSqPre  = 0.0;
-    double                               m_dynSumSqPost = 0.0;
-    int                                  m_dynWinCount  = 0;
-    std::array<float,   kDynBins>        m_dynOutDb {};
-    std::array<uint8_t, kDynBins>        m_dynValid {};
-    mutable juce::CriticalSection        m_dynLock;
-
-    void pushDynamicsSamples (const float* pre, const float* post, int n);
+    // Dynamics transfer-curve engine (PnsTransfer.h).
+    pns::TransferEngine                  m_transfer;
 
     //==========================================================================
     // Attack/release envelope engine — short-window GR binned by cycle phase.

@@ -658,61 +658,21 @@ bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
 }
 
 //==============================================================================
-// Dynamics transfer curve: windowed RMS of Pre (input) and Post (output), with
-// each window's output level binned against its input level.
-void PlugNspectrPostProcessor::pushDynamicsSamples (const float* pre, const float* post, int n)
-{
-    if (pre == nullptr || post == nullptr) return;
-    constexpr double kDecay = 0.9;
-
-    for (int i = 0; i < n; ++i)
-    {
-        m_dynSumSqPre  += (double) pre [i] * pre [i];
-        m_dynSumSqPost += (double) post[i] * post[i];
-
-        if (++m_dynWinCount < kDynWin) continue;
-
-        const double preRms  = std::sqrt (m_dynSumSqPre  / kDynWin);
-        const double postRms = std::sqrt (m_dynSumSqPost / kDynWin);
-        m_dynSumSqPre = m_dynSumSqPost = 0.0;
-        m_dynWinCount = 0;
-
-        const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
-        const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-        if (inDb < kDynMinDb || inDb > 0.0) continue;
-
-        const int b = juce::jlimit (0, kDynBins - 1,
-                                    (int) std::lround ((inDb - kDynMinDb) / kDynBinW));
-
-        juce::ScopedLock sl (m_dynLock);
-        if (m_dynValid[b]) m_dynOutDb[b] = (float) (m_dynOutDb[b] * kDecay + outDb * (1.0 - kDecay));
-        else             { m_dynOutDb[b] = (float) outDb; m_dynValid[b] = 1; }
-    }
-}
-
+// Dynamics transfer curve (PnsTransfer.h).
 void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
 {
-    juce::ScopedLock sl (m_dynLock);
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    for (int b = 0; b < kDynBins; ++b)
-    {
-        out.outDb[b] = m_dynOutDb[b];
-        out.valid[b] = (m_dynValid[b] != 0);
-    }
+    m_transfer.read (out.outDb, out.valid);
 }
 
 void PlugNspectrPostProcessor::resetDynamics()
 {
-    juce::ScopedLock sl (m_dynLock);
-    m_dynOutDb.fill (0.0f);
-    m_dynValid.fill (0);
-    m_dynSumSqPre = m_dynSumSqPost = 0.0;
-    m_dynWinCount = 0;
+    m_transfer.reset();
 }
 
 void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const float* post, int n)
 {
-    pushDynamicsSamples (pre, post, n);
+    m_transfer.push (pre, post, n);
 }
 
 //==============================================================================
@@ -1089,7 +1049,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
     if (dynMode == pns::StimLevelRamp)
-        pushDynamicsSamples (m_anaPreAligned.data(), m_anaPost.data(), measN);
+        m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN);
     else if (dynMode == pns::StimLevelStep)
     {
         // The aligned Pre is alignLag samples older, so it sits that much
