@@ -29,65 +29,107 @@ namespace pns::analysis
     // waveform. A low-frequency phase shift can move the envelope a bin.
     // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
     // kFineSpanBins envelope bins of the coarse answer, by magnitude so a
-    // polarity-inverting plugin still lines up. Only the band from kFineLowHz
-    // up counts: there an EQ's group delay is a small fraction of a sample,
-    // while below it a low cut or a low bell shifts a mix's waveform by
-    // milliseconds and the raw correlation peak with it. If that band holds
-    // nothing that matches (a mix with nothing up there, or Post's own noise),
-    // the whole band decides, as before.
+    // polarity-inverting plugin still lines up. PHAT-weighted (each bin's
+    // cross-spectrum scaled to unit magnitude, as the EQ curve's latency):
+    // every frequency gets the same vote, so a mix's loud lows, which a low
+    // cut or a low bell shifts by milliseconds, and a sustained note's few
+    // harmonics, which repeat every period, can't outvote the rest. A peak on
+    // an edge of the search range (other than lag 0) means the true peak lies
+    // outside it: no answer; so does a weak one. Then a plain correlation
+    // decides (Post's own noise can drown the few bins a bass-only mix
+    // fills), and if that peak is on an edge too, there is no fine answer. A minimum-phase filter's
+    // group delay where most of the spectrum is (a high cut) still moves it.
     //
     // Returns the lag in samples, or -1 when the audio gives no confident
-    // answer (too short, too steady, or no convincing match).
+    // answer (too short, too steady, silent, or no convincing match).
     //==========================================================================
     static constexpr int kLagWindowMs = 1500, kMaxLagMs = 250;
     static constexpr int kLagEstimateIntervalMs = 500;   // how often LagTracker re-estimates
 
     namespace lag
     {
-        static constexpr int    kFineMs        = 500;     // fine-pass length: long, to average the mix
-        static constexpr int    kFineSpanBins  = 2;       // ± envelope bins around the coarse answer
-        static constexpr double kFineLowHz     = 1000.0;  // the fine pass's band starts here
-        static constexpr double kFineMinMatch  = 0.5;     // in-band normalised peak needed to trust the band
+        static constexpr int    kFineMs           = 500;    // fine-pass length: long, to average the mix
+        static constexpr int    kFineSpanBins     = 2;      // ± envelope bins around the coarse answer
+        static constexpr double kPhatMinPeakShare = 0.15;   // of the PHAT correlation's energy over the range
+        static constexpr double kPlainMinMatch    = 0.5;    // plain peak / the segments' energies (1: a pure delay)
 
-        // Post's last W samples against Pre at each lag in [lo, hi], through
-        // the spectrum: c[k] = sum_i pre[n - W - hi + i + k] · post[n - W + i]
-        // is the correlation at lag hi - k. Bins below lowHz are left out.
-        // Returns the lag with the largest |c|, and that peak normalised by
-        // the two segments' in-band energies in `match` (1 for a pure delay).
-        inline int bandCorrelationPeak (const float* pre, const float* post, int n, int W,
-                                        int lo, int hi, double sampleRate, double lowHz, double& match)
+        // What a correlation peak must show to be an answer.
+        struct PeakTest
+        {
+            double minPeakShare = 0.0;   // its share of the correlation's energy over the search range
+            double minMatch     = 0.0;   // it normalised by the two segments' energies
+        };
+
+        // Spectra of the fine pass's two segments, zero-padded to N so the
+        // correlation doesn't wrap: Post's last W samples, and Pre from lag hi
+        // back to lag lo before them.
+        struct FineSpectra
+        {
+            int lo = 0, hi = 0;
+            std::vector<double> preRe, preIm, postRe, postIm;
+        };
+
+        inline FineSpectra fineSpectra (const float* pre, const float* post, int n, int W, int lo, int hi)
         {
             const int span = hi - lo;
             int N = 1;
             while (N < W + span) N <<= 1;
-            std::vector<double> pr ((size_t) N, 0.0), pi ((size_t) N, 0.0), qr ((size_t) N, 0.0), qi ((size_t) N, 0.0);
-            for (int i = 0; i < W + span; ++i) pr[(size_t) i] = pre[n - W - hi + i];
-            for (int i = 0; i < W; ++i)        qr[(size_t) i] = post[n - W + i];
-            fftInPlace (pr, pi);
-            fftInPlace (qr, qi);
+            FineSpectra s;
+            s.lo = lo;
+            s.hi = hi;
+            for (auto* v : { &s.preRe, &s.preIm, &s.postRe, &s.postIm }) v->assign ((size_t) N, 0.0);
+            for (int i = 0; i < W + span; ++i) s.preRe [(size_t) i] = pre [n - W - hi + i];
+            for (int i = 0; i < W; ++i)        s.postRe[(size_t) i] = post[n - W + i];
+            fftInPlace (s.preRe, s.preIm);
+            fftInPlace (s.postRe, s.postIm);
+            return s;
+        }
 
-            // conj(P)·Q, whose forward FFT is N·c (c is real).
-            const int kLow = (int) std::ceil (lowHz * N / sampleRate);
-            std::vector<double> xr ((size_t) N, 0.0), xi ((size_t) N, 0.0);
-            double ePre = 0.0, ePost = 0.0;
-            for (int k = 0; k < N; ++k)
+        enum class Weighting { Phat, Plain };
+
+        // The lag in [lo, hi] with the largest |correlation|, through
+        // c[k] = sum_i pre[n - W - hi + i + k] · post[n - W + i], the
+        // correlation at lag hi - k. -1 if the segments share nothing
+        // (silence), the peak sits on an edge of the range other than lag 0,
+        // or it fails `test`.
+        inline int correlationPeak (const FineSpectra& s, Weighting weighting, PeakTest test)
+        {
+            const size_t N = s.preRe.size();
+            std::vector<double> xr (N, 0.0), xi (N, 0.0);
+            double ePre = 0.0, ePost = 0.0;   // N times each segment's energy (Parseval)
+            for (size_t k = 0; k < N; ++k)
             {
-                if (std::min (k, N - k) < kLow) continue;
-                const size_t b = (size_t) k;
-                xr[b] = pr[b] * qr[b] + pi[b] * qi[b];
-                xi[b] = pr[b] * qi[b] - pi[b] * qr[b];
-                ePre  += pr[b] * pr[b] + pi[b] * pi[b];
-                ePost += qr[b] * qr[b] + qi[b] * qi[b];
+                ePre  += s.preRe [k] * s.preRe [k] + s.preIm [k] * s.preIm [k];
+                ePost += s.postRe[k] * s.postRe[k] + s.postIm[k] * s.postIm[k];
+                // conj(P)·Q, whose forward FFT is N·c (c is real).
+                double re = s.preRe[k] * s.postRe[k] + s.preIm[k] * s.postIm[k];
+                double im = s.preRe[k] * s.postIm[k] - s.preIm[k] * s.postRe[k];
+                if (weighting == Weighting::Phat)
+                {
+                    const double mag = std::sqrt (re * re + im * im);
+                    if (! (mag > 1.0e-30)) continue;   // nothing shared here (or not a number)
+                    re /= mag;
+                    im /= mag;
+                }
+                xr[k] = re;
+                xi[k] = im;
             }
             fftInPlace (xr, xi);
 
-            double peak = -1.0;
-            int best = lo;
-            for (int k = 0; k <= span; ++k)
-                if (std::abs (xr[(size_t) k]) > peak) { peak = std::abs (xr[(size_t) k]); best = hi - k; }
-            // Parseval: sum x² = sum |X|² / N for each segment; c is N times too big.
-            match = ePre > 0.0 && ePost > 0.0 ? peak / std::sqrt (ePre * ePost) : 0.0;
-            return best;
+            double peak = 0.0, energy = 0.0;
+            int best = -1;
+            for (int k = 0; k <= s.hi - s.lo; ++k)
+            {
+                const double c = std::abs (xr[(size_t) k]);
+                energy += c * c;
+                if (c > peak) { peak = c; best = s.hi - k; }
+            }
+            const bool onEdge = best == s.hi || (best == s.lo && s.lo > 0);
+            // For the plain weighting the peak is N·c, so peak / sqrt (ePre·ePost)
+            // is the correlation normalised by the segments' energies.
+            const bool weak   = peak * peak < test.minPeakShare * energy
+                             || peak < test.minMatch * std::sqrt (ePre * ePost);
+            return onEdge || weak ? -1 : best;
         }
 
         // The fine pass around a coarse answer of `coarse` samples (B a bin).
@@ -96,10 +138,9 @@ namespace pns::analysis
             const int W  = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
             const int lo = std::max (0, coarse - kFineSpanBins * B);
             const int hi = std::min (coarse + kFineSpanBins * B, n - W);
-            double match = 0.0;
-            const int inBand = bandCorrelationPeak (pre, post, n, W, lo, hi, sampleRate, kFineLowHz, match);
-            if (match >= kFineMinMatch) return inBand;
-            return bandCorrelationPeak (pre, post, n, W, lo, hi, sampleRate, 0.0, match);
+            const auto spectra = fineSpectra (pre, post, n, W, lo, hi);
+            const int phat = correlationPeak (spectra, Weighting::Phat, { kPhatMinPeakShare, 0.0 });
+            return phat >= 0 ? phat : correlationPeak (spectra, Weighting::Plain, { 0.0, kPlainMinMatch });
         }
     }
 
