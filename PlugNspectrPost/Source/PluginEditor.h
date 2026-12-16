@@ -15,19 +15,7 @@
 #include "PlugNspectrTheme.h"
 #include "PnsNames.h"
 #include "PluginProcessor.h"
-#include "PnsAnalysis.h"
-#include "PnsLagTracker.h"
-#include "Views/ViewOptions.h"
-#include "Views/SpectrumView.h"
-#include "Views/DynamicsView.h"
-#include "Views/OscilloscopeView.h"
-#include "Views/StereoView.h"
-#include "Views/HarmonicsView.h"
-#include "Views/LinearView.h"
-#include "Views/TransferView.h"
-#include "Views/EnvelopeView.h"
-#include "Views/ThdSweepView.h"
-#include "Views/NullView.h"
+#include "PostTabs.h"
 
 // (logo is embedded in PnsLogoData.h — no Projucer BinaryData dependency)
 
@@ -228,25 +216,15 @@ private:
 };
 
 //==============================================================================
-// Main editor — headline block on top, the active view in the middle, and the
-// tab dock (LISTEN / TEST) with the tone controls along the bottom.
+// Main editor: the headline block on top, the active tab's view (PostTabs) in
+// the middle, and the tab dock (LISTEN / TEST) with the tone controls along the
+// bottom. It draws and forwards input; PostTabs holds what the tabs do.
 //==============================================================================
 class PlugNspectrPostEditor : public juce::AudioProcessorEditor,
+                              public PostTabIds,
                               private juce::Timer
 {
 public:
-    // Tab order, as laid out left-to-right in the tab bar. Live tabs first, then
-    // the test-signal tabs on the amber tray (see kFirstMeasTab). Named so the
-    // gating/visibility/layout logic never hardcodes an index — inserting a tab
-    // used to mean chasing the same integers through eight unrelated places.
-    enum Tab
-    {
-        TabSpectrum = 0, TabDynamics, TabOscilloscope, TabStereo, TabNull,
-        TabHarmonics, TabLinear, TabTransfer, TabEnvelope, TabThd,
-        TabCount
-    };
-    static constexpr int kFirstMeasTab = TabHarmonics;   // first tab in the dock's TEST group
-
     explicit PlugNspectrPostEditor (PlugNspectrPostProcessor& p);
     ~PlugNspectrPostEditor() override;
 
@@ -254,59 +232,58 @@ public:
     void resized ()                   override;
 
     // Test seams for the offline render harness.
-    void selectTabForTest     (int index) { switchTab (index); }
+    void selectTabForTest     (int index) { m_content.switchTab (index); }
     void tickForTest()                    { timerCallback(); }   // one 60 Hz tick, no message loop
-    void freezeLinearForTest()            { m_linearView.freezeForTest(); }
-    void armMeasureForTest()              { m_linearView.setMeasureForTest (true); writeCmdBlock(); repaint(); }
-    void setLinearCurvesForTest (int c)   { m_linearView.setCurvesForTest (c); }
-    void setLinearFftSizeForTest (int n)  { m_linearView.setFftSizeForTest (n); }
-    bool isStimulusActiveForTest() const  { return isStimulusActive(); }
-    void setLinearCursorForTest (int x)   { m_linearView.setCursorForTest (x);   m_linearView.repaint(); }
-    void setTransferCursorForTest (int x) { m_transferView.setCursorForTest (x); m_transferView.repaint(); }
-    void setEnvelopeCursorForTest (int x) { m_envelopeView.setCursorForTest (x); m_envelopeView.repaint(); }
-    void setThdCursorForTest (int x)      { m_thdView.setCursorForTest (x);      m_thdView.repaint(); }
-    void setNullListenForTest (bool on)   { m_nullView.setListenForTest (on); }
-    void setNullLagLockedForTest (bool l) { m_nullLockedForTest = l ? 1 : 0; syncNullListen(); }
-    void setNullResultForTest (const pns::NullEngine::Result& r) { m_nullView.setResultForTest (r); }
-    PnsTheme::Summary summaryForTest() const { return currentSummary(); }
-    juce::String delayNoteForTest() const { return delayNote(); }   // the note over the alignment tabs
+    void freezeLinearForTest()            { m_content.linearView().freezeForTest(); }
+    void armMeasureForTest()              { m_content.linearView().setMeasureForTest (true); m_content.writeCmdBlock(); repaint(); }
+    void setLinearCurvesForTest (int c)   { m_content.linearView().setCurvesForTest (c); }
+    void setLinearFftSizeForTest (int n)  { m_content.linearView().setFftSizeForTest (n); }
+    bool isStimulusActiveForTest() const  { return m_content.isStimulusActive(); }
+    void setLinearCursorForTest (int x)   { auto& v = m_content.linearView();   v.setCursorForTest (x); v.repaint(); }
+    void setTransferCursorForTest (int x) { auto& v = m_content.transferView(); v.setCursorForTest (x); v.repaint(); }
+    void setEnvelopeCursorForTest (int x) { auto& v = m_content.envelopeView(); v.setCursorForTest (x); v.repaint(); }
+    void setThdCursorForTest (int x)      { auto& v = m_content.thdView();      v.setCursorForTest (x); v.repaint(); }
+    void setNullListenForTest (bool on)   { m_content.nullView().setListenForTest (on); }
+    void setNullLagLockedForTest (bool l) { m_content.setNullLagLockedForTest (l); }
+    void setNullResultForTest (const pns::NullEngine::Result& r) { m_content.nullView().setResultForTest (r); }
+    PnsTheme::Summary summaryForTest() const { return m_content.currentSummary(); }
+    juce::String delayNoteForTest() const { return m_content.delayNote(); }   // the note over the alignment tabs
     juce::Rectangle<int> dockTabBoundsForTest (int i) const { return m_tabs[i]->getBounds(); }
     int  toneControlsLeftForTest() const  { return m_toneFreqSlider.getX(); }
-    void freezeTransferForTest()          { m_transferView.freezeForTest(); }
-    void freezeThdForTest()               { m_thdView.freezeForTest(); }
+    void freezeTransferForTest()          { m_content.transferView().freezeForTest(); }
+    void freezeThdForTest()               { m_content.thdView().freezeForTest(); }
     void showAboutForTest()               { m_about.setVisible (true); m_about.toFront (true); }
-    int  activeTabForTest() const         { return m_activeTab; }
-    void updateLinearForTest()            { m_linearView.update(); }
-    int  linearCurvesForTest() const      { return m_linearView.curvesMode(); }
-    bool linearFrozenForTest() const      { return m_linearView.hasFrozen(); }
-    bool transferFrozenForTest() const    { return m_transferView.hasFrozen(); }
-    bool thdFrozenForTest() const         { return m_thdView.hasFrozen(); }
+    int  activeTabForTest() const         { return m_content.activeTab(); }
+    void updateLinearForTest()            { m_content.linearView().update(); }
+    int  linearCurvesForTest() const      { return m_content.linearView().curvesMode(); }
+    bool linearFrozenForTest() const      { return m_content.linearView().hasFrozen(); }
+    bool transferFrozenForTest()          { return m_content.transferView().hasFrozen(); }
+    bool thdFrozenForTest()               { return m_content.thdView().hasFrozen(); }
     void setToneFreqForTest (double hz)   { m_toneFreqSlider.setValue (hz, juce::sendNotificationSync); }
     void setToneLevelForTest (double db)  { m_toneLevelSlider.setValue (db, juce::sendNotificationSync); }
-    ThdSweepView& thdViewForTest()        { return m_thdView; }
-    void pushStateForTest()               { pushState(); }
-    double toneFreqForTest() const        { return m_toneFreq; }
-    void openDynamicsOptionsForTest()     { m_dynView.openOptionsForTest(); }
+    ThdSweepView& thdViewForTest()        { return m_content.thdView(); }
+    void pushStateForTest()               { m_content.pushState (getWidth(), getHeight()); }
+    double toneFreqForTest() const        { return m_content.toneFreq(); }
+    void openDynamicsOptionsForTest()     { m_content.dynamicsView().openOptionsForTest(); }
     // The views that react to the test tone (Harmonics draws only while it's on),
     // without sending a command to a Pre that isn't there.
-    void setToneActiveForTest (bool on)   { m_toneActive = on; m_toneBtn.setToggleState (on, juce::dontSendNotification);
-                                            m_harmView.setToneActive (on); writeCmdBlock(); repaint(); }
+    void setToneActiveForTest (bool on)   { m_content.setToneActive (on); }
 
 private:
     void timerCallback      () override;
     void paintOverChildren  (juce::Graphics& g) override;
-    void switchTab          (int index);
-    // Post plays the difference only while the Null tab shows, its Listen
-    // button is on, and the plugin's delay is known (#53).
-    void syncNullListen();
-    int  m_nullLockedForTest = -1;   // -1: follow the LagTracker
-
-    // Saved state: hand the editor's settings to the processor (which saves
-    // them with the project), and apply what it holds.
-    void pushState();
-    void applyState();
-    int  m_stateGen = -1;   // processor stateGeneration() last applied
+    void applyHostState();
+    void applyWindowSize (const juce::ValueTree& ui);
     bool m_sizeApplied = false;   // saved window size is applied once, on open
+
+    void onTabChanged();
+    void onStimulusChanged();
+    void updateSetupWarning();
+    void stepOverlay();
+    void paintHeadline (juce::Graphics& g);
+    void paintDock (juce::Graphics& g);
+    void layoutHeader();
+    void layoutDock();
 
     PlugNspectrPostProcessor& audioProcessor;
 
@@ -315,69 +292,31 @@ private:
     int              m_dockDividerX = 0;        // between the LISTEN and TEST groups
     int              m_logoX        = 0;        // header logo, left of the L+R / Side selector
     juce::Rectangle<int> m_freqText, m_levelText;   // tone readouts beside their knobs
-    int              m_activeTab   = 0;
     int              m_tickCounter = 0;
 
     // "No Pre" overlay animation state
     float m_overlayAlpha  = 0.0f;   // current rendered alpha (0=hidden, 1=fully visible)
     float m_overlayTarget = 0.0f;   // desired alpha (animated toward each tick)
     juce::String m_setupWarning;    // a setup problem to fix (amber strip), or empty
-    juce::String m_delayNote;       // how Pre and Post are lined up, for the tabs that use it
-    juce::String delayNote() const;
-    float m_pulsePhase    = 0.0f;   // 0–2π, for the pulsing search dot
+    float m_pulsePhase    = 0.0f;   // 0-2pi, for the pulsing search dot
 
-    // ── Dock — test tone controls ────────────────────────────────
-    bool          m_toneActive = false;
-    uint32_t      m_harmToneRev = 0;   // processor harmonicsToneRevision() last sent
-    double        m_toneFreq   = 1000.0;
-    double        m_toneLevel  = -6.0;   // test-tone level, dBFS
-
+    // ── Dock: test tone controls
     juce::Slider     m_toneFreqSlider;
     juce::Slider     m_toneLevelSlider;
     juce::TextButton m_toneBtn { "Test Tone" };
 
-    // Header channel selector — L+R (combined) / L / R / Side (L-R)/2, all
+    // Header channel selector: L+R (combined) / L / R / Side (L-R)/2, all
     // analysis. The test signals follow it (Side sends them anti-phase, L or R
     // to that channel only) so every test tab measures what you are looking at.
     juce::TextButton m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
     void updateChannelSelector();   // greyed where it doesn't apply
-
-    // True while any stimulus (test tone, noise, ramp, step, sweep) is being
-    // emitted — drives the amber "measuring" border + banner.
-    bool isStimulusActive() const;
-
-    // Turn off every active stimulus (tone + all measure toggles). Returns true
-    // if anything was actually disarmed. Used by the transport-stop auto-defeat.
-    bool disarmAllStimuli();
-    bool m_wasTransportPlaying = true;   // edge-detect playing -> stopped
-
-    void writeCmdBlock  ();
-
-    // Plain-language layer: each tab's question (banner headline + tooltip) and
-    // the active tab's one-line verdict, refreshed with the views.
-    static const char* tabQuestion (int tab);
-    PnsTheme::Summary  currentSummary() const;
-    PnsTheme::Summary  m_summary;
-    static bool toneFreqOn  (int tab);
-    static bool toneLevelOn (int tab);
+    void syncChannelSelector();     // shows the processor's channel
 
     PnsLookAndFeel    m_laf;
     juce::Image       m_pnsLogo;
-    uint64_t          m_capReadPos = 0;
-    CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader
-    pns::LagTracker&  m_lagTracker;   // owned by the processor; Post-vs-Pre latency, shared by Dynamics + Waveform
-    SpectrumView      m_specView;
-    DynamicsView      m_dynView;
-    OscilloscopeView  m_oscView;
-    StereoView        m_stereoView;
-    HarmonicsView     m_harmView;
-    LinearView        m_linearView;
-    TransferView      m_transferView;
-    EnvelopeView      m_envelopeView;
-    ThdSweepView      m_thdView;
-    NullView          m_nullView;
+    PostTabs          m_content;
 
-    InfoButton        m_infoBtn;     // top-right "i" — opens the About modal
+    InfoButton        m_infoBtn;     // top-right "i": opens the About modal
     AboutOverlay      m_about;       // dark scrim + card
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlugNspectrPostEditor)

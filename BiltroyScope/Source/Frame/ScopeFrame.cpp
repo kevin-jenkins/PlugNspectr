@@ -1,0 +1,446 @@
+/*
+  ==============================================================================
+    Biltroy Scope  -  Frame/ScopeFrame.cpp
+  ==============================================================================
+*/
+
+#include "ScopeFrame.h"
+#include "../Theme/ScopeTheme.h"
+#include "../../../PlugNspectrPost/Source/PluginEditor.h"   // InfoButton, AboutOverlay (restyled by #98)
+#include "../../../PlugNspectrPost/Source/PnsLogoData.h"
+
+namespace scope
+{
+namespace tk = biltroy::theme;
+using theme::colour;
+using theme::font;
+
+namespace
+{
+const char* const kTabLabels[PostTabIds::TabCount] = {
+    "Tone", "Dynamics", "Waveform", "Stereo", "Null",
+    "Harmonics", "EQ curve", "Compression", "Attack/Rel", "Distortion" };
+
+const juce::String kDot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+
+int textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+
+// "440 Hz", "1.2 kHz", "15 kHz": as the 1.x dock showed the tone.
+juce::String hzText (double f)
+{
+    if (f >= 10000.0) return juce::String (juce::roundToInt (f / 1000.0)) + " kHz";
+    return f >= 1000.0 ? juce::String (f / 1000.0, 1) + " kHz"
+                       : juce::String (juce::roundToInt (f)) + " Hz";
+}
+
+void styleKnob (juce::Slider& s)
+{
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setColour (juce::Slider::rotarySliderFillColourId,    colour (tk::colour::control::knobArc));
+    s.setColour (juce::Slider::rotarySliderOutlineColourId, colour (tk::colour::control::knobTrack));
+    s.setColour (juce::Slider::thumbColourId,               colour (tk::colour::control::knobArc));
+}
+
+void styleButton (juce::TextButton& b)
+{
+    b.setColour (juce::TextButton::buttonColourId,   colour (tk::colour::surface::control));
+    b.setColour (juce::TextButton::buttonOnColourId, colour (tk::colour::selection::segment));
+    b.setColour (juce::TextButton::textColourOffId,  colour (tk::colour::text::secondary));
+    b.setColour (juce::TextButton::textColourOnId,   colour (tk::colour::text::primary));
+    b.setColour (juce::ComboBox::outlineColourId,    colour (tk::colour::surface::hairline));
+}
+} // namespace
+
+//==============================================================================
+juce::Font FrameTab::labelFont() const
+{
+    auto f = font (m_active ? tk::font::tabSelected : tk::font::tab);
+    const int room = getWidth() - 2 * kLabelPad;
+    const int need = textWidth (f, getName());
+    if (need > room && room > 0)
+        f = f.withHeight (juce::jmax (kMinLabelHeight, f.getHeight() * (float) room / (float) need));
+    return f;
+}
+
+void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto b = getLocalBounds();
+    if (m_active)
+    {
+        g.setColour (colour (tk::colour::selection::tab));
+        g.fillRect (b);
+        g.setColour (colour (tk::colour::accent::brand));
+        g.fillRect (b.withHeight (tk::size::tabBar));
+    }
+    const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
+    g.setColour (colour (ink));
+    g.setFont (labelFont());
+    g.drawText (getName(), b.reduced (kLabelPad, 0), juce::Justification::centred, false);
+}
+
+//==============================================================================
+ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_content (p),
+      m_infoBtn (std::make_unique<InfoButton>()),
+      m_about (std::make_unique<AboutOverlay>())
+{
+    m_content.setLookAndFeel (&m_postLaf);
+    addAndMakeVisible (m_content);
+    m_content.onTabChanged      = [this] { onTabChanged(); };
+    m_content.onStimulusChanged = [this] { onStimulusChanged(); };
+    m_content.onHeadlineChanged = [this] { repaint (0, 0, getWidth(), tk::size::plotTop); };
+
+    for (int i = 0; i < TabCount; ++i)
+    {
+        auto* t = m_tabs.add (new FrameTab (kTabLabels[i]));
+        t->setTooltip (PostTabs::tabQuestion (i));
+        t->onClick = [this, i] { m_content.switchTab (i); };
+        addAndMakeVisible (t);
+    }
+
+    {
+        const auto r = PostTabs::toneHzRange();
+        m_toneFreq.setRange (r.start, r.end, r.interval);
+        m_toneFreq.setSkewFactorFromMidPoint (1000.0);
+    }
+    {
+        const auto r = PostTabs::toneDbRange();
+        m_toneLevel.setRange (r.start, r.end, r.interval);
+    }
+    for (auto* s : { &m_toneFreq, &m_toneLevel })
+    {
+        styleKnob (*s);
+        addAndMakeVisible (*s);
+    }
+    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
+    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
+    m_toneFreq .onValueChange = [this] { m_content.setToneFreq  (m_toneFreq.getValue());  repaint (m_layout.dock); };
+    m_toneLevel.onValueChange = [this] { m_content.setToneLevel (m_toneLevel.getValue()); repaint (m_layout.dock); };
+
+    styleButton (m_toneBtn);
+    m_toneBtn.setClickingTogglesState (false);
+    m_toneBtn.onClick = [this] { m_content.setToneActive (! m_content.toneActive()); };
+    addAndMakeVisible (m_toneBtn);
+
+    {
+        using P = PlugNspectrPostProcessor;
+        juce::TextButton* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
+        const int modes[]        = { P::ChanLR, P::ChanL, P::ChanR, P::ChanSide };
+        for (int i = 0; i < 4; ++i)
+        {
+            styleButton (*segs[i]);
+            segs[i]->setClickingTogglesState (true);
+            segs[i]->setRadioGroupId (0x5C0E);
+            segs[i]->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft  : 0)
+                                      | (i < 3 ? juce::Button::ConnectedOnRight : 0));
+            const int mode = modes[i];
+            segs[i]->onClick = [this, mode] { m_proc.setChannelMode (mode); m_content.writeCmdBlock(); };
+            addAndMakeVisible (*segs[i]);
+        }
+        m_chLR .setTooltip ("Analyse left and right together");
+        m_chL  .setTooltip ("Analyse the left channel only");
+        m_chR  .setTooltip ("Analyse the right channel only");
+        m_chSide.setTooltip ("Analyse what differs between left and right (L - R)");
+    }
+
+    m_infoBtn->onClick = [this] { m_about->setVisible (true); m_about->toFront (true); };
+    addAndMakeVisible (*m_infoBtn);
+    m_about->setLogo (juce::ImageCache::getFromMemory (kPnsLogoPng, kPnsLogoPngSize));
+#ifdef JucePlugin_VersionString
+    m_about->setSystemInfo (JucePlugin_VersionString,
+#else
+    m_about->setSystemInfo ("dev",
+#endif
+                            juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
+                            juce::SystemStats::getOperatingSystemName());
+    addChildComponent (*m_about);
+    m_about->addComponentListener (this);
+
+    syncChannelButtons();
+    m_content.switchTab (0);
+    updateSetupWarning();
+    startTimerHz (60);
+}
+
+ScopeFrame::~ScopeFrame()
+{
+    stopTimer();
+    m_about->removeComponentListener (this);
+    // The window's size goes with the tabs' state; PostTabs stops every test
+    // signal, the null and the gates as it goes.
+    m_content.pushState (getWidth(), getHeight());
+    m_content.setLookAndFeel (nullptr);
+    // No callback may reach the controls once they start going away.
+    m_content.onTabChanged = m_content.onStimulusChanged = m_content.onHeadlineChanged = nullptr;
+}
+
+void ScopeFrame::componentVisibilityChanged (juce::Component& c)
+{
+    if (&c == m_about.get() && onAboutShown)
+        onAboutShown (m_about->isVisible());
+}
+
+void ScopeFrame::showAboutForTest (bool on)
+{
+    if (on) m_infoBtn->triggerClick();
+    else    m_about->setVisible (false);
+}
+
+juce::Button& ScopeFrame::channelButtonForTest (int i)
+{
+    juce::Button* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
+    return *segs[juce::jlimit (0, 3, i)];
+}
+
+juce::Component& ScopeFrame::aboutButtonForTest() { return *m_infoBtn; }
+
+//==============================================================================
+void ScopeFrame::applyHostState()
+{
+    const auto ui = m_content.applyHostState();
+    syncChannelButtons();
+    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
+    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
+    // The window size only when the window opens: a preset load must not
+    // resize an open window.
+    if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
+        onSavedSize ((int) ui["width"], (int) ui["height"]);
+    m_sizeApplied = true;
+    updateChannelEnable();
+    m_content.writeCmdBlock();
+    repaint();
+}
+
+void ScopeFrame::timerCallback()
+{
+    if (m_content.hostStateChanged()) applyHostState();
+    if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
+    if (m_tick % 12 == 0) updateSetupWarning();
+    m_content.tick();
+    ++m_tick;
+}
+
+void ScopeFrame::updateSetupWarning()
+{
+    const juce::String warning =
+        (m_proc.getSampleRate() > 0.0 && ! m_proc.isIpcOpen())
+            ? juce::String (PnsNames::kVersionClash)
+      : m_proc.isSecondPreActive()
+            ? juce::String (PnsNames::kTwoPres)
+      : m_proc.isHostBlockTooLarge()
+            ? "The host buffer is over " + juce::String (pns::kMaxSamples)
+              + " samples, so part of each block isn't analysed. Use a smaller buffer."
+            : juce::String();
+    if (warning != m_setupWarning)
+    {
+        m_setupWarning = warning;
+        repaint (0, 0, getWidth(), tk::size::plotTop);
+    }
+}
+
+void ScopeFrame::syncChannelButtons()
+{
+    using P = PlugNspectrPostProcessor;
+    const int mode = m_proc.getChannelMode();
+    m_chLR  .setToggleState (mode == P::ChanLR,   juce::dontSendNotification);
+    m_chL   .setToggleState (mode == P::ChanL,    juce::dontSendNotification);
+    m_chR   .setToggleState (mode == P::ChanR,    juce::dontSendNotification);
+    m_chSide.setToggleState (mode == P::ChanSide, juce::dontSendNotification);
+}
+
+void ScopeFrame::updateChannelEnable()
+{
+    const bool on = m_content.channelChoiceApplies();
+    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
+    {
+        b->setEnabled (on);
+        b->setAlpha (on ? 1.0f : 0.4f);
+    }
+}
+
+void ScopeFrame::onTabChanged()
+{
+    const int index = m_content.activeTab();
+    for (int i = 0; i < TabCount; ++i)
+        m_tabs[i]->setActive (i == index);
+    // Hidden rather than greyed: a dimmed control still asks to be touched.
+    m_toneFreq .setVisible (PostTabs::toneFreqOn (index));
+    m_toneLevel.setVisible (PostTabs::toneLevelOn (index));
+    m_toneBtn  .setVisible (PostTabs::toneFreqOn (index));
+    onStimulusChanged();
+}
+
+void ScopeFrame::onStimulusChanged()
+{
+    m_toneBtn.setToggleState (m_content.toneActive(), juce::dontSendNotification);
+    updateChannelEnable();
+    repaint();   // the question line and the amber frame
+}
+
+//==============================================================================
+ScopeFrame::HeadlineText ScopeFrame::headlineText() const
+{
+    HeadlineText t;
+    const auto& s = m_content.summary();
+    const bool  isTest = m_content.activeTab() >= kFirstMeasTab;
+    if (m_content.isStimulusActive())
+    {
+        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  TEST SIGNAL PLAYING") + kDot
+                   + "your audio is replaced until you stop playback or leave this tab";
+        t.warn = true;
+    }
+    else if (m_setupWarning.isNotEmpty())
+    {
+        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  CHECK YOUR SETUP") + kDot + m_setupWarning;
+        t.warn = true;
+    }
+    else
+    {
+        t.question = juce::String (isTest ? "TEST" : "LISTEN") + kDot + PostTabs::tabQuestion (m_content.activeTab());
+    }
+
+    // The verdict's first clause is the finding; the rest supports it.
+    const juce::String sep ("  -  ");
+    t.finding = s.text.upToFirstOccurrenceOf (sep, false, false);
+    t.subline = s.text.fromFirstOccurrenceOf (sep, false, false).replace (sep, kDot);
+    t.heroLabel = s.heroLabel.toUpperCase();
+    t.heroValue = s.heroValue;
+    t.heroUnit  = s.heroUnit;
+    t.status = m_proc.isPreActive() ? m_content.delayNote() : juce::String (PnsNames::kSearching);
+    return t;
+}
+
+void ScopeFrame::paint (juce::Graphics& g)
+{
+    g.fillAll (colour (tk::colour::surface::window));
+
+    // Title bar: the product name until the logo lands (its own issue).
+    g.setColour (colour (tk::colour::surface::bar));
+    g.fillRect (m_layout.titleBar);
+    g.setColour (colour (tk::colour::surface::hairline));
+    g.fillRect (m_layout.titleBar.removeFromBottom (tk::size::hairline));
+    g.setColour (colour (tk::colour::text::primary));
+    g.setFont (font (tk::font::productName));
+    g.drawText ("Scope", m_layout.logo, juce::Justification::centredLeft, true);
+
+    paintHeadline (g);
+    paintToolbar (g);
+    paintDock (g);
+}
+
+void ScopeFrame::paintHeadline (juce::Graphics& g)
+{
+    const auto t = headlineText();
+    const auto& L = m_layout;
+
+    g.setFont (font (tk::font::question));
+    const auto questionInk = t.warn ? tk::colour::accent::warning : tk::colour::text::secondary;
+    g.setColour (colour (questionInk));
+    g.drawText (t.question, L.question, juce::Justification::centredLeft, true);
+
+    g.setFont (font (tk::font::headline));
+    const auto findingInk = m_content.summary().warn ? tk::colour::accent::warning : tk::colour::text::primary;
+    g.setColour (colour (findingInk));
+    g.drawFittedText (t.finding, L.finding, juce::Justification::centredLeft, 1, 0.8f);
+
+    g.setFont (font (tk::font::subline));
+    g.setColour (colour (tk::colour::text::secondary));
+    g.drawText (t.subline, L.subline, juce::Justification::centredLeft, true);
+
+    if (t.heroValue.isNotEmpty())
+    {
+        g.setFont (font (tk::font::heroLabel));
+        g.setColour (colour (tk::colour::text::secondary));
+        g.drawText (t.heroLabel, L.heroLabel, juce::Justification::centredRight, true);
+
+        // The number and its unit, right-aligned together on one baseline.
+        const auto fv = font (tk::font::hero);
+        const auto fu = font (tk::font::heroUnit);
+        const int  wu = t.heroUnit.isEmpty() ? 0 : textWidth (fu, t.heroUnit) + tk::size::gapSmall;
+        auto value = L.heroValue;
+        const auto unit = value.removeFromRight (wu);
+        g.setFont (fu);
+        g.drawText (t.heroUnit, unit.withTrimmedLeft (tk::size::gapSmall).withTrimmedBottom (10),
+                    juce::Justification::bottomLeft, true);
+        g.setFont (fv);
+        g.setColour (colour (tk::colour::text::primary));
+        g.drawFittedText (t.heroValue, value, juce::Justification::bottomRight, 1, 0.6f);
+    }
+}
+
+void ScopeFrame::paintToolbar (juce::Graphics& g)
+{
+    const auto t = headlineText();
+    g.setFont (font (tk::font::legend));
+    g.setColour (colour (tk::colour::text::secondary));
+    g.drawText (t.status, m_layout.status, juce::Justification::centredLeft, true);
+}
+
+void ScopeFrame::paintDock (juce::Graphics& g)
+{
+    const auto& L = m_layout;
+    g.setColour (colour (tk::colour::surface::bar));
+    g.fillRect (L.dock);
+    g.setColour (colour (tk::colour::surface::hairline));
+    g.fillRect (L.dock.withHeight (tk::size::hairline));
+    g.fillRect (L.dockDividerX, L.tabs.getY() + 8, tk::size::hairline, L.tabs.getHeight() - 16);
+
+    // Each knob's name and value, beside it.
+    auto readout = [&] (const juce::Slider& s, juce::Rectangle<int> col, const char* name, const juce::String& value)
+    {
+        if (! s.isVisible()) return;
+        auto text = col.withTrimmedLeft (tk::size::knob + tk::size::gapSmall).withSizeKeepingCentre (
+                        col.getWidth() - tk::size::knob - tk::size::gapSmall, 32);
+        g.setFont (font (tk::font::knobLabel));
+        g.setColour (colour (tk::colour::text::secondary));
+        g.drawText (name, text.removeFromTop (14), juce::Justification::bottomLeft, true);
+        g.setFont (font (tk::font::knobValue));
+        g.setColour (colour (tk::colour::text::primary));
+        g.drawText (value, text, juce::Justification::centredLeft, true);
+    };
+    readout (m_toneFreq,  L.toneFreq,  "TONE",  hzText (m_content.toneFreq()));
+    readout (m_toneLevel, L.toneLevel, "LEVEL", juce::String (m_content.toneLevel(), 1) + " dB");
+}
+
+void ScopeFrame::paintOverChildren (juce::Graphics& g)
+{
+    // The amber frame: a test signal is replacing the audio.
+    if (m_content.isStimulusActive() && ! m_about->isVisible())
+    {
+        g.setColour (colour (tk::colour::accent::warning));
+        g.drawRect (getLocalBounds(), tk::size::warningFrame);
+    }
+}
+
+void ScopeFrame::resized()
+{
+    m_layout = frame::layoutFor (getWidth(), getHeight());
+    const auto& L = m_layout;
+
+    m_content.setBounds (L.plot);
+    for (int i = 0; i < TabCount; ++i)
+        m_tabs[i]->setBounds (L.tab[(size_t) i]);
+
+    auto knobIn = [] (juce::Rectangle<int> col)
+    {
+        return col.withWidth (tk::size::knob).withSizeKeepingCentre (tk::size::knob, tk::size::knob);
+    };
+    m_toneFreq .setBounds (knobIn (L.toneFreq));
+    m_toneLevel.setBounds (knobIn (L.toneLevel));
+    m_toneBtn  .setBounds (L.measure);
+
+    auto ch = L.channels;
+    const int segW = ch.getWidth() / frame::kChannelCount;
+    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
+        b->setBounds (ch.removeFromLeft (segW));
+
+    m_infoBtn->setBounds (L.about);
+    m_about->setBounds (getLocalBounds());
+}
+} // namespace scope
