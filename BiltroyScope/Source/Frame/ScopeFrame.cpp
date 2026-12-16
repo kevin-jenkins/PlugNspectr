@@ -6,6 +6,7 @@
 
 #include "ScopeFrame.h"
 #include "../Theme/ScopeTheme.h"
+#include "../Theme/ScopePlotStyle.h"
 #include "../../../PlugNspectrPost/Source/PluginEditor.h"   // InfoButton, AboutOverlay (restyled by #98)
 #include "../../../PlugNspectrPost/Source/PnsLogoData.h"
 
@@ -91,6 +92,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
       m_about (std::make_unique<AboutOverlay>())
 {
     m_content.setLookAndFeel (&m_postLaf);
+    m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };

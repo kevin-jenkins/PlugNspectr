@@ -47,10 +47,8 @@ void SpectrumView::reset()
 
 void SpectrumView::mouseMove (const juce::MouseEvent& e)
 {
-    constexpr float kML = 44.0f, kMR = 12.0f, kMT = 10.0f, kMB = 24.0f;
-    const float px = kML, py = kMT;
-    const float pw = (float) getWidth()  - kML - kMR;
-    const float ph = (float) getHeight() - kMT - kMB;
+    const auto  pr = plot().rect();
+    const float px = pr.getX(), py = pr.getY(), pw = pr.getWidth(), ph = pr.getHeight();
     const float mx = (float) e.x;
     const float my = (float) e.y;
 
@@ -77,10 +75,8 @@ void SpectrumView::mouseExit (const juce::MouseEvent&)
 
 void SpectrumView::mouseDown (const juce::MouseEvent& e)
 {
-    constexpr float kML = 44.0f, kMR = 12.0f, kMT = 10.0f, kMB = 24.0f;
-    const float px = kML, py = kMT;
-    const float pw = (float) getWidth()  - kML - kMR;
-    const float ph = (float) getHeight() - kMT - kMB;
+    const auto  pr = plot().rect();
+    const float px = pr.getX(), py = pr.getY(), pw = pr.getWidth(), ph = pr.getHeight();
     const float mx = (float) e.x;
     const float my = (float) e.y;
 
@@ -211,14 +207,10 @@ void SpectrumView::update()
             const double sr   = m_proc.getSampleRate();
             const float  binW = (sr > 0.0) ? (float)(sr / PlugNspectrPostProcessor::kFftSize) : 1.0f;
 
-            constexpr float kDispML      = 44.0f, kDispMR = 12.0f;
-            constexpr float kDispMinFreq = 20.0f, kDispMaxFreq = 20000.0f;
-            const float kLogMin = std::log10 (kDispMinFreq);
-            const float kLogMax = std::log10 (kDispMaxFreq);
-            const float dispW   = (float) getWidth() - kDispML - kDispMR;
+            constexpr float kDispMinFreq = kMinFreq, kDispMaxFreq = kMaxFreq;
+            const auto dispPlot = plot();
             auto binToX = [&] (int k2) -> float {
-                const float f = juce::jlimit (kDispMinFreq, kDispMaxFreq, (float) k2 * binW);
-                return kDispML + dispW * (std::log10 (f) - kLogMin) / (kLogMax - kLogMin);
+                return dispPlot.x ((float) k2 * binW);
             };
 
             // Build ranked list: score = |postAvg_dB − preAvg_dB|, both clamped to
@@ -440,76 +432,26 @@ void SpectrumView::update()
 
 void SpectrumView::paint (juce::Graphics& g)
 {
-    constexpr float kML = 44.0f, kMR = 12.0f, kMT = 10.0f, kMB = 24.0f;
-    constexpr float kMinFreq = 20.0f, kMaxFreq = 20000.0f;
-    constexpr float kMinDb   = -90.0f, kMaxDb   = +12.0f;
-
-    const float W = (float) getWidth(),  H = (float) getHeight();
-    const float px = kML,  py = kMT;
-    const float pw = W - kML - kMR,  ph = H - kMT - kMB;
-
-    const float kLogMin = std::log10 (kMinFreq);
-    const float kLogMax = std::log10 (kMaxFreq);
-
-    auto freqToX = [&] (float f) -> float {
-        f = juce::jlimit (kMinFreq, kMaxFreq, f);
-        return px + pw * (std::log10 (f) - kLogMin) / (kLogMax - kLogMin);
-    };
-    auto xToFreq = [&] (float x) -> float {
-        const float t = (x - px) / pw;
-        return std::pow (10.0f, kLogMin + t * (kLogMax - kLogMin));
-    };
-    auto dbToY = [&] (float db) -> float {
-        db = juce::jlimit (kMinDb, kMaxDb, db);
-        return py + ph * (1.0f - (db - kMinDb) / (kMaxDb - kMinDb));
-    };
+    // The shared plot component maps both axes and draws the well and grid.
+    const auto  plot = this->plot();
+    const float px = plot.rect().getX(), py = plot.rect().getY();
+    const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
+    auto freqToX = [&] (float f) -> float  { return plot.x (f); };
+    auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
+    auto dbToY   = [&] (float db) -> float { return plot.y (db); };
     auto magToDb = [] (float mag) -> float {
         return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f));
     };
 
-    // ── Background ────────────────────────────────────────────────────────
-    g.fillAll (PnsTheme::kBgDark);
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
-
-    // ── Dotted grid ───────────────────────────────────────────────────────
-    g.setFont (PnsTheme::fontLabel());
-
-    const float freqMarkers[] = { 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 };
-    for (float freq : freqMarkers)
+    // ── Background, well and dotted grid (the shared plot component) ─────
+    g.fillAll (m_style.background);
+    plot.drawWell (g);
+    plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
     {
-        const float x = freqToX (freq);
-        g.setColour (PnsTheme::kGridLine);
-        PnsTheme::drawDottedVLine (g, x, py, py + ph);
-
-        juce::String lbl = (freq >= 1000.0f)
-            ? juce::String (juce::roundToInt (freq / 1000.0f)) + "k"
-            : juce::String (juce::roundToInt (freq));
-        g.setColour (PnsTheme::kGridLabel);
-        g.drawText (lbl, juce::roundToInt (x) - 14, juce::roundToInt (py + ph) + 3,
-                    28, 14, juce::Justification::centred);
-    }
-
-    const float dbMarkers[] = { +12, +6, 0, -6, -12, -24, -36, -48, -60, -72, -90 };
-    for (float db : dbMarkers)
-    {
-        const float y = dbToY (db);
-        if (db == 0.0f)
-        {
-            // 0 dB: slightly brighter solid line
-            g.setColour (PnsTheme::kZeroLine);
-            g.drawHorizontalLine (juce::roundToInt (y), px, px + pw);
-        }
-        else
-        {
-            g.setColour (PnsTheme::kGridLine);
-            PnsTheme::drawDottedHLine (g, y, px, px + pw);
-        }
-
-        juce::String lbl = (db > 0) ? ("+" + juce::String (juce::roundToInt (db)))
-                                     : (db == 0 ? "0" : juce::String (juce::roundToInt (db)));
-        g.setColour (db == 0.0f ? PnsTheme::kTextSecondary : PnsTheme::kGridLabel);
-        g.drawText (lbl, 2, juce::roundToInt (y) - 7,
-                    juce::roundToInt (kML) - 5, 14, juce::Justification::centredRight);
+        std::vector<pns::plot::Tick> dbTicks;
+        for (double db : { +12.0, +6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0, -72.0, -90.0 })
+            dbTicks.push_back ({ db, pns::plot::valueLabel (db, 6.0, true) });
+        plot.drawYGrid (g, dbTicks);
     }
 
     // ── Spectra ───────────────────────────────────────────────────────────
@@ -549,21 +491,16 @@ void SpectrumView::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
 
-    // POST: subtle glow fill (10%) then glow line
+    // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
     {
-        PnsTheme::drawGlowFill (g, postPath, PnsTheme::kColorPost,
-                                px + pw, py + ph, 0.10f);
-        PnsTheme::drawGlowLine (g, postPath, PnsTheme::kColorPost, 2.0f);
+        plot.fillUnder (g, postPath, m_style.post, m_style.postFillAlpha);
+        plot.strokePost (g, postPath);
     }
-
-    // PRE: thin ghosted line + very subtle fill (5%)
     if (preStarted)
     {
-        PnsTheme::drawGlowFill (g, prePath, PnsTheme::kColorPre,
-                                px + pw, py + ph, 0.05f);
-        g.setColour (PnsTheme::kColorPre.withAlpha (PnsTheme::kColorPreAlpha));
-        g.strokePath (prePath, juce::PathStrokeType (1.0f));
+        plot.fillUnder (g, prePath, m_style.pre, m_style.preFillAlpha);
+        plot.strokePre (g, prePath);
     }
 
     // ── Average EQ curves (5-bin smoothed rolling average) ────────────────
@@ -747,8 +684,8 @@ void SpectrumView::paint (juce::Graphics& g)
                         juce::roundToInt (lx + sw + 4), juce::roundToInt (ry - 1),
                         60, 11, juce::Justification::centredLeft);
         };
-        drawLegendRow (0.0f, PnsTheme::kColorPre,     "Pre");
-        drawLegendRow (1.0f, PnsTheme::kColorPost,    "Post");
+        drawLegendRow (0.0f, m_style.pre,  "Pre");    // the curves' own colours
+        drawLegendRow (1.0f, m_style.post, "Post");
         if (m_showAvg)
         {
             drawLegendRow (2.0f, PnsTheme::kColorPreAvg,  "Pre Avg");
@@ -757,8 +694,11 @@ void SpectrumView::paint (juce::Graphics& g)
     }
 
     // ── Border ────────────────────────────────────────────────────────────
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (px, py, pw, ph, 1.0f);
+    if (m_style.squareEdge)
+    {
+        g.setColour (m_style.wellBorder);
+        g.drawRect (px, py, pw, ph, 1.0f);
+    }
 
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
@@ -772,9 +712,9 @@ void SpectrumView::paint (juce::Graphics& g)
             juce::Path hairLine;
             hairLine.startNewSubPath (hx, py);
             hairLine.lineTo          (hx, py + ph);
-            g.setColour (PnsTheme::kColorPost.withAlpha (0.18f));
+            g.setColour (m_style.post.withAlpha (0.18f));
             g.strokePath (hairLine, juce::PathStrokeType (5.0f));
-            g.setColour (PnsTheme::kColorPost.withAlpha (0.55f));
+            g.setColour (m_style.post.withAlpha (0.55f));
             g.strokePath (hairLine, juce::PathStrokeType (1.0f));
         }
 
@@ -796,8 +736,8 @@ void SpectrumView::paint (juce::Graphics& g)
             g.setColour (colour);
             g.fillEllipse (hx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
         };
-        drawDot (postDb, PnsTheme::kColorPost);
-        drawDot (preDb,  PnsTheme::kColorPre);
+        drawDot (postDb, m_style.post);
+        drawDot (preDb,  m_style.pre);
 
         // Floating tooltip — freq + PRE + POST dB + delta pill
         juce::String freqStr;
@@ -846,7 +786,7 @@ void SpectrumView::paint (juce::Graphics& g)
             if (std::abs (deltaDb) > 0.1f)
             {
                 showPill   = true;
-                pillColour = (deltaDb > 0.0f) ? PnsTheme::kColorPost
+                pillColour = (deltaDb > 0.0f) ? m_style.post
                                                : PnsTheme::kColorGainRed;
                 deltaStr   = (deltaDb > 0.0f ? "+" : "")
                              + juce::String (deltaDb, 1) + " dB";
@@ -857,7 +797,7 @@ void SpectrumView::paint (juce::Graphics& g)
         {
             // Case 2 — post valid, pre silent: plugin adding content
             showPill   = true;
-            pillColour = PnsTheme::kColorPost;
+            pillColour = m_style.post;
             deltaStr   = juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91"))
                          + " +" + juce::String (std::abs (postDb - kValidFloor), 1) + " dB";
             pillW      = strW (deltaStr) + pillPadX * 2.0f;
@@ -907,7 +847,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
         // Post dB value
         const float postLineY = tty + ttPad + lineGap;
-        g.setColour (PnsTheme::kColorPost);
+        g.setColour (m_style.post);
         g.drawText (postLine,
                     juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY),
                     juce::roundToInt (contentW), juce::roundToInt (lineH),
@@ -931,7 +871,7 @@ void SpectrumView::paint (juce::Graphics& g)
         }
 
         // Pre dB value
-        g.setColour (PnsTheme::kColorPre.withAlpha (0.9f));
+        g.setColour (m_style.pre.withAlpha (0.9f));
         g.drawText (preLine,
                     juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY + lineGap),
                     juce::roundToInt (contentW), juce::roundToInt (lineH),

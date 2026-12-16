@@ -5,6 +5,7 @@
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
+#include "Plot.h"
 
 //==============================================================================
 // Spectrum analyzer view
@@ -23,6 +24,24 @@ public:
 
     enum class SmoothPreset { Fast, Medium, Slow };
     void setSmoothPreset (SmoothPreset p);
+
+    // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
+    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+
+    // Test seam: known Pre, Post and average curves (magnitudes per bin), as
+    // if they had been measured, so a render is the same every time.
+    void fillForTest()
+    {
+        for (int k = 0; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+        {
+            const float t = (float) k / (float) PlugNspectrPostProcessor::kNumSpecBins;
+            m_pre[(size_t) k]     = 0.05f * (1.0f - t) + 0.002f;
+            m_post[(size_t) k]    = 0.08f * (1.0f - t) * (1.0f + 0.5f * std::sin (40.0f * t)) + 0.001f;
+            m_avgPre[(size_t) k]  = m_pre[(size_t) k] * 0.9f;
+            m_avgPost[(size_t) k] = m_post[(size_t) k] * 0.9f;
+        }
+        repaint();
+    }
 
 private:
     PlugNspectrPostProcessor& m_proc;
@@ -71,6 +90,17 @@ private:
     static constexpr float kLevelSmoothing     = 0.9f;    // per update: about 0.3 s
 
     bool m_showAvg = true;
+    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+
+    // The one place Tone's margins and axes live: drawing, clipping,
+    // hit-testing and marker spacing all map through it.
+    static constexpr float kMinFreq = 20.0f, kMaxFreq = 20000.0f;
+    static constexpr float kMinDb   = -90.0f, kMaxDb   = +12.0f;
+    pns::plot::Plot plot() const
+    {
+        return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
+                 pns::plot::Axis::log (kMinFreq, kMaxFreq), pns::plot::Axis::linear (kMinDb, kMaxDb) };
+    }
 
     ViewOptions      m_options;   // smoothing, long-term average, start over
 
