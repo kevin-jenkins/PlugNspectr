@@ -98,3 +98,14 @@ TEST_CASE ("Shared ABI: Pre and Post copies of SharedMemoryBlock.h are identical
     REQUIRE (pre.existsAsFile());
     CHECK (post.loadFileAsString() == pre.loadFileAsString());
 }
+
+TEST_CASE ("Shared ABI: Pre and Post copies of PnsStepShape.h are identical")
+{
+    const juce::File root (PNS_REPO_ROOT);
+    const juce::File post = root.getChildFile ("PlugNspectrPost/Source/PnsStepShape.h");
+    const juce::File pre  = root.getChildFile ("PlugNspectrPre/Source/PnsStepShape.h");
+
+    REQUIRE (post.existsAsFile());
+    REQUIRE (pre.existsAsFile());
+    CHECK (post.loadFileAsString() == pre.loadFileAsString());
+}

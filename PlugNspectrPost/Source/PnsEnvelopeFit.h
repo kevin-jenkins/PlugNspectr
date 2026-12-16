@@ -23,7 +23,7 @@
 #include <array>
 #include <cmath>
 #include "PnsEnvelope.h"
-#include "SharedMemoryBlock.h"
+#include "PnsStepShape.h"
 
 namespace pns
 {

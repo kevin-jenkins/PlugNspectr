@@ -17,7 +17,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 #include <cstdint>
-#include "SharedMemoryBlock.h"
+#include "PnsStepShape.h"
 
 namespace pns
 {
