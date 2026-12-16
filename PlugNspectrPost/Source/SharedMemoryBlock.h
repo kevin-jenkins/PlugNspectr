@@ -57,9 +57,9 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 8
+#define PNS_LAYOUT_VERSION 9
 inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
-// 'PNS' then '0' + version: 'PNS8' for 8. Past 9 the last byte stops being a
+// 'PNS' then '0' + version: 'PNS9' for 9. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.
 static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
 inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
@@ -172,6 +172,10 @@ struct PNS_CmdBlock
     double   rampToneHz        = 1000.0;
     double   rampSeconds       = 6.0;
     uint32_t rampBack          = 0;
+    // Post's count of the stimulus settings it has asked for (the ramp's
+    // and the step's): Pre echoes it with every block, so Post can tell
+    // blocks played with the settings it asked for from older ones.
+    uint32_t stimulusId        = 0;
     // The Attack/Release step (StimLevelStep): a tone at stepLevelDb[0]
     // (peak dBFS) for stepSeconds[0], then [1] for [1], then [2] for [2]
     // (0 s: two levels), over and over. Pre keeps each to what it can play
@@ -179,11 +183,6 @@ struct PNS_CmdBlock
     double   stepLevelDb[3]    = { -10.0, -40.0, -40.0 };
     double   stepSeconds[3]    = { 0.5, 0.5, 0.0 };
     double   stepToneHz        = 1000.0;
-    // Post's count of the stimulus settings it has asked for (the ramp's
-    // and the step's):
-    // Pre echoes it with every block, so Post can tell blocks played with
-    // the settings it asked for from older ones.
-    uint32_t stimulusId        = 0;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing
@@ -247,7 +246,7 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    uint8_t               reservedTail[16];   // up to the 64-byte alignment
+    uint8_t               reservedTail[24];   // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
