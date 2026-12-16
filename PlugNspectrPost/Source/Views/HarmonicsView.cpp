@@ -31,7 +31,7 @@ void HarmonicsView::resized()
     const int lx = getWidth() - kReadoutW + PnsTheme::kPaddingSmall;
     const int rx = getWidth() - PnsTheme::kPaddingMid;
     const int panelTop = PnsTheme::kPaddingLarge + 16 - PnsTheme::kPaddingSmall;
-    m_bandBox.setBounds (lx, panelTop + kPanelH + 6, rx - lx, 20);
+    m_bandBox.setBounds (lx, panelTop + kPanelH + kBandBoxGap, rx - lx, kBandBoxH);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -351,11 +351,11 @@ void drawSectionTitle (juce::Graphics& g, int lx, int rx, int y, const juce::Str
 
 // A "Pre" or "Post" label with its reading right-aligned.
 void drawReadoutRow (juce::Graphics& g, int lx, int rx, int y, const juce::String& label,
-                     const juce::String& value, juce::Colour colour, int valueX = 28)
+                     const juce::String& value, juce::Colour colour, int valueX = HarmonicsView::kValueX)
 {
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary);
-    g.drawText (label, lx, y, 30, 12, juce::Justification::centredLeft);
+    g.drawText (label, lx, y, HarmonicsView::kLabelW, 12, juce::Justification::centredLeft);
     g.setFont (PnsTheme::fontReadout());
     g.setColour (colour);
     g.drawText (value, lx + valueX, y - 1, rx - lx - valueX, 14, juce::Justification::centredRight);
@@ -409,12 +409,12 @@ int HarmonicsView::drawThdnRows (juce::Graphics& g, Column col, int y) const
     const bool marked = lab.mark.isNotEmpty();
     // The value starts right of the mark, so the two never overlap.
     drawReadoutRow (g, col.lx, col.rx, y, "Post", lab.post,
-                    marked ? PnsTheme::kTextSecondary : PnsTheme::kColorPost, 80);
+                    marked ? PnsTheme::kTextSecondary : PnsTheme::kColorPost, kMarkedValueX);
     if (marked)
     {
         g.setFont (PnsTheme::fontLabel());
         g.setColour (PnsTheme::kTextSecondary.withAlpha (0.8f));
-        g.drawText (lab.mark, col.lx + 30, y, 50, 12, juce::Justification::centredLeft);
+        g.drawText (lab.mark, col.lx + kMarkX, y, kMarkW, 12, juce::Justification::centredLeft);
     }
     return y + kRowH + 4;
 }

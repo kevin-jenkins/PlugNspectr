@@ -33,6 +33,11 @@ public:
 
     static constexpr int kReadoutW = 176;   // the readout column, right of the spectrum
     static constexpr int kPanelH   = 278;   // its panel: THD, THD+N, harmonics, floor
+    static constexpr int kBandBoxGap = 6, kBandBoxH = 20;   // the band box, under the panel
+    // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
+    // then the value, right-aligned from where the mark ends.
+    static constexpr int kLabelW = 30, kValueX = 28, kMarkX = 30, kMarkW = 50;
+    static constexpr int kMarkedValueX = kMarkX + kMarkW;
 
 private:
     // ── Test-tone state (set by the editor's dock) ─────────────────────────────

@@ -94,18 +94,17 @@ TEST_CASE ("THD+N UI: a project loaded with the view open moves the band box")
     CHECK (p.thdnBand() == 1);   // following the load didn't write it back
 }
 
-TEST_CASE ("THD+N UI: the view picks up THD+N the worker publishes after its read")
+namespace
 {
-    PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 4800);
-    HarmonicsView v (p);
-    v.setToneActive (true);
+// Pre/Post frames of a 1 kHz tone (Post with a little noise) into p.
+void feedThdnFrames (PlugNspectrPostProcessor& p, int frames)
+{
     const double hz = p.setHarmonicsTone (1000.0, -6.0, true);
     const int N = pns::analysis::harmonicsFftSize (48000.0, 1000.0);
     std::vector<float> pre ((size_t) N), post ((size_t) N);
     double phase = 0.0;
     juce::Random rnd (4);
-    for (int f = 0; f < PlugNspectrPostProcessor::kHarmWarmup + 2; ++f)
+    for (int f = 0; f < frames; ++f)
     {
         for (int i = 0; i < N; ++i)
         {
@@ -115,13 +114,42 @@ TEST_CASE ("THD+N UI: the view picks up THD+N the worker publishes after its rea
         }
         p.injectHarmonicsBlock (pre.data(), post.data(), N);
     }
-    // The first update reads the averages (THD+N may not be published yet);
-    // later ones copy THD+N in once the worker has it, with no new frame.
-    for (int t = 0; t < 500 && v.thdnLabel().post == "---"; ++t)
-    {
-        v.update();
-        juce::Thread::sleep (10);
-    }
+}
+} // namespace
+
+TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
+{
+    // The test publishes (as the worker would), so the order is fixed: the
+    // view reads the averages first, then only THD+N's generation moves.
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 4800);
+    HarmonicsView v (p);
+    auto& eng = p.harmonicsEngineForTest();
+    eng.setManualAnalysisForTest();
+    v.setToneActive (true);
+    feedThdnFrames (p, PlugNspectrPostProcessor::kHarmWarmup + 2);
+    v.update();
+    REQUIRE (v.thdnLabel().post == "---");       // not analysed yet
+    eng.analysePending();
+    v.update();                                   // no new frame: THD+N alone
     CHECK (v.thdnLabel().post != "---");
     CHECK (p.thdnInlineForTest() == 0u);
+}
+
+TEST_CASE ("THD+N UI: a restart clears THD+N with THD, not the last run's")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 4800);
+    HarmonicsView v (p);
+    auto& eng = p.harmonicsEngineForTest();
+    eng.setManualAnalysisForTest();
+    v.setToneActive (true);
+    feedThdnFrames (p, PlugNspectrPostProcessor::kHarmWarmup + 2);
+    eng.analysePending();
+    v.update();
+    REQUIRE (v.thdnLabel().post != "---");
+    p.setHarmonicsTone (1000.0, -12.0, true);    // a level change restarts the run
+    v.update();
+    CHECK (v.thdnLabel().post == "---");
+    CHECK (v.thdnLabel().pre  == "---");
 }

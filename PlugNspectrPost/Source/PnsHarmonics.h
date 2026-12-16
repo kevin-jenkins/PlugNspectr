@@ -78,10 +78,12 @@ public:
     // tone (a new rate moves the odd bins; toneRevision() then moves).
     void prepare (double sampleRate)
     {
+        const juce::ScopedLock cl (m_thdnCacheLock);   // lock order: cache, then frames
         const juce::ScopedLock sl (m_lock);
+        clearPublished();
         m_sampleRate = sampleRate;
         const int maxN = analysis::harmonicsMaxFftSize (sampleRate);
-        const double req = m_requestedHz > 0.0 ? m_requestedHz : 1000.0;
+        const double req = m_requestedHz > 0.0 ? m_requestedHz : analysis::kDefaultToneHz;
         const int n = analysis::harmonicsFftSize (sampleRate, req);
         m_pendingN.store (n);
         for (auto* ch : { &m_pre, &m_post })
@@ -93,7 +95,6 @@ public:
         }
         m_runToneHz = m_toneHz;
         m_resetReq.store (false);
-        ++m_run;
         ++m_gen;
     }
 
@@ -133,12 +134,16 @@ public:
     // it (a = 1). The frame being filled is the audio thread's: it is asked
     // to restart, and clears frames again when it does, so a frame finished
     // in between (old tone or level) can't stay in the new average.
+    // THD+N goes with it: a reading of the last run is never shown beside a
+    // restarted THD. The run moves under both locks, so an analysis pass
+    // publishes either before the restart or not at all.
     void reset()
     {
         {
+            const juce::ScopedLock cl (m_thdnCacheLock);
             const juce::ScopedLock sl (m_lock);
             for (auto* ch : { &m_pre, &m_post }) ch->frames = 0;
-            ++m_run;
+            clearPublished();
         }
         m_resetReq.store (true);
         ++m_gen;
@@ -227,7 +232,9 @@ public:
     {
         const juce::ScopedLock sl (m_workerLock);
         if (m_worker == nullptr) return;
-        m_worker->stopThread (2000);
+        // Wait for the pass in hand (a few FFTs): killing the thread could
+        // leave the heap locked and hang the host on close.
+        m_worker->stopThread (-1);
         m_worker.reset();
         m_background.store (false);
     }
@@ -247,9 +254,20 @@ public:
     uint32_t toneRevision() const  { return m_toneRev.load(); }
     // Test seam: frames whose THD+N has been analysed (each FFT'd once).
     uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed.load(); }
-    // Test seam: runs between analysing frames and publishing them (set it
-    // before frames arrive; never with the worker running).
-    void setAfterAnalyseForTest (std::function<void()> f) { m_afterAnalyseForTest = std::move (f); }
+    // Test seam: runs between analysing frames and publishing them. Not with
+    // a worker running (it would race the worker's read of it).
+    void setAfterAnalyseForTest (std::function<void()> f)
+    {
+        jassert (! hasWorker());
+        m_afterAnalyseForTest = std::move (f);
+    }
+    // Test seam: no worker, but reads don't analyse either; the test calls
+    // analysePending() itself, so it decides when THD+N is published.
+    void setManualAnalysisForTest()
+    {
+        stopBackground();
+        m_background.store (true);
+    }
     // Test seam: reads that analysed THD+N on the reader's thread.
     uint64_t thdnInlineForTest() const   { return m_thdnInline.load(); }
 
@@ -306,21 +324,25 @@ private:
         std::array<analysis::ThdnPower, analysis::kNumThdnBands> p {};
     };
 
-    // Polls for new frames while the tone is measured.
+    // Looks for a new frame every kPollMs (a frame takes 0.34 s or more) and
+    // analyses it. Looking is one atomic load: no lock the audio thread
+    // could find taken.
     class Worker : public juce::Thread
     {
     public:
         explicit Worker (const HarmonicsEngine& e) : juce::Thread ("PnsThdn"), m_engine (e) {}
         void run() override
         {
+            uint64_t seen = 0;
             while (! threadShouldExit())
             {
-                if (m_engine.measuring()) m_engine.analysePending();
+                const uint64_t latest = m_engine.m_latestSeq.load();
+                if (latest != seen) { seen = latest; m_engine.analysePending(); }
                 wait (kPollMs);
             }
         }
     private:
-        static constexpr int kPollMs = 20;
+        static constexpr int kPollMs = 100;
         const HarmonicsEngine& m_engine;
     };
     using WantedFrames = std::array<Wanted, K>;
@@ -346,6 +368,23 @@ private:
         // request and here is the old tone's, and is stamped so.)
         m_runToneHz = m_toneHz;
         ++m_gen;
+    }
+
+    // Under both locks: a restart. Old THD+N and marks go, and the run moves,
+    // so an analysis of the old run's frames still in hand publishes nothing.
+    void clearPublished()
+    {
+        m_pubPre = {};
+        m_pubPost = {};
+        m_floorMark = {};
+        ++m_run;
+        ++m_thdnGen;
+    }
+
+    bool hasWorker() const
+    {
+        const juce::ScopedLock sl (m_workerLock);
+        return m_worker != nullptr;
     }
 
     void push (Channel& ch, const float* x, int n)
@@ -381,6 +420,7 @@ private:
         ch.lastHead = (ch.lastHead + 1) % K;
         std::copy (ch.frame.begin(), ch.frame.begin() + N, ch.last[(size_t) ch.lastHead].begin());
         ch.lastSeq [(size_t) ch.lastHead] = ++m_frameSeq;
+        m_latestSeq.store (m_frameSeq);
         ch.lastTone[(size_t) ch.lastHead] = m_runToneHz;
         ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
         ++m_gen;
@@ -438,7 +478,6 @@ private:
         for (int c = 0; c < 2; ++c)
         {
             const auto& ch = *chans[c];
-            if (ch.n != n) continue;   // mid-restart to another size: nothing this time
             count[(size_t) c] = juce::jmin (ch.frames, K);   // this run's frames only
             for (int i = 0; i < count[(size_t) c]; ++i)
             {
@@ -455,7 +494,7 @@ private:
 
     const ThdnCached* cached (int c, uint64_t seq) const
     {
-        for (const auto& e : m_thdnCache[(size_t) c]) if (e.seq == seq && seq != 0) return &e;
+        for (const auto& e : m_thdnCache[(size_t) c]) if (e.seq == seq) return &e;
         return nullptr;
     }
 
@@ -477,7 +516,6 @@ private:
     {
         const juce::ScopedLock cl (m_thdnCacheLock);
         if (got.run != m_run.load()) return;
-        if (got.run != m_markRun) { m_floorMark = {}; m_markRun = got.run; }
         bool changed = false;
         for (int c = 0; c < 2; ++c)
             changed = publishChannel (c, got.want[(size_t) c], got.count[(size_t) c],
@@ -516,7 +554,8 @@ private:
     double                   m_sampleRate = 0.0;  // (m_lock)
     double                   m_runToneHz = 0.0;   // the tone of the frames being taken (m_lock)
     uint64_t                 m_frameSeq  = 0;     // frames taken, ever (m_lock)
-    std::atomic<uint32_t>    m_run { 0 };         // moves (under m_lock) whenever a run restarts
+    std::atomic<uint32_t>    m_run { 0 };         // moves (under both locks) whenever a run restarts
+    std::atomic<uint64_t>    m_latestSeq { 0 };   // m_frameSeq, for the worker to look at
     std::atomic<int>         m_pendingN { 0 };    // frame length for the next restart
     double                   m_toneHz = 0.0, m_levelDb = 0.0;
     double                   m_requestedHz = 0.0; // before snapping
@@ -531,7 +570,6 @@ private:
     mutable std::array<std::array<ThdnCached, K>, 2> m_thdnCache {};   // Pre, Post
     mutable std::array<analysis::Thdn, analysis::kNumThdnBands> m_pubPre {}, m_pubPost {};
     mutable std::array<bool, analysis::kNumThdnBands> m_floorMark {};   // Post at the floor, per band
-    mutable uint32_t         m_markRun = 0;       // the run m_floorMark is of
     std::function<void()>    m_afterAnalyseForTest;
     mutable juce::CriticalSection m_thdnCacheLock;
     mutable juce::CriticalSection m_analyseLock;
@@ -540,7 +578,7 @@ private:
     mutable std::atomic<uint64_t> m_thdnInline { 0 };
     std::atomic<bool>        m_background { false };
     std::unique_ptr<Worker>  m_worker;
-    juce::CriticalSection    m_workerLock;
+    mutable juce::CriticalSection m_workerLock;
 };
 
 } // namespace pns

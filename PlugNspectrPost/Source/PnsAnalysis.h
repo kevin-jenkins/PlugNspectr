@@ -223,7 +223,10 @@ namespace pns::analysis
     // doubled for a tone under 24 bins (below ~35 Hz) so its harmonics stay
     // clear of each other's main lobes (±7 bins) with room between them to
     // read the floor. harmonicsMaxFftSize is the most it can ask for.
-    inline int harmonicsFftSize (double sampleRate, double toneHz = 1000.0)
+    // The test tone before anyone has asked for one.
+    inline constexpr double kDefaultToneHz = 1000.0;
+
+    inline int harmonicsFftSize (double sampleRate, double toneHz = kDefaultToneHz)
     {
         int n = sampleRate <= 50000.0  ? 1 << 15     // 32768: 1.46 Hz at 48 kHz
               : sampleRate <= 100000.0 ? 1 << 16     // 65536: 1.46 Hz at 96 kHz
