@@ -57,6 +57,17 @@ inline pns::plot::PlotStyle plotStyle()
     s.legendFont    = font (tk::font::legend);
     s.markLine      = colour (tk::colour::text::axis);
     s.markText      = colour (tk::colour::text::secondary);
+
+    // The LISTEN tabs' extras, from the tokens there are: no colour of their own.
+    s.preAverage  = colour (pal.preAverage);             // steady lines, paler than the live curves
+    s.postAverage = colour (pal.postAverage);
+    s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
+    s.gainChange  = colour (pal.postAverage);            // a cut: paler than Post, which marks a boost
+    s.ceiling     = colour (pal.reference);              // the mockup's dashed ceiling
+    s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
+    s.panel       = colour (tk::colour::surface::tooltip);
+    s.panelBorder = colour (tk::colour::surface::hairline);
+    s.panelRadius = (float) tk::size::radiusWell;
     return s;
 }
 } // namespace scope::theme

@@ -241,6 +241,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     ${PNS_UI_TESTS}
     "${TESTS_DIR}/test_scope_ui.cpp"
     "${TESTS_DIR}/test_plot_ui.cpp"
+    "${TESTS_DIR}/test_listen_views_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
