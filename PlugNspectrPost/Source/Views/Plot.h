@@ -25,6 +25,7 @@ struct PlotStyle
 {
     juce::Colour background, well, wellBorder;
     float        wellRadius = 8.0f;
+    bool         squareEdge = true;    // 1.x's square 1 px edge over the well; off, the rounded well is its own frame
     juce::Colour grid, zeroLine, tickLabel, zeroLabel;
     juce::Font   tickFont { juce::FontOptions() };
 

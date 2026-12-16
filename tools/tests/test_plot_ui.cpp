@@ -206,8 +206,27 @@ TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis ar
     const auto b = whole.getBounds();
     CHECK (b.getX() >= rig.p.x (20.0) - 0.5f);
     CHECK (b.getRight() <= rig.p.x (20000.0) + 0.5f);
-    // The gap sits where the weak stretch is.
-    CHECK (broken.getBounds().getWidth() == doctest::Approx (b.getWidth()).epsilon (0.01));
+    // The gap sits where the weak stretch is: one piece ends by 500 Hz, the other starts from 2 kHz.
+    std::vector<juce::Rectangle<float>> pieces;
+    {
+        juce::Path cur;
+        for (juce::Path::Iterator it (broken); it.next();)
+        {
+            if (it.elementType == juce::Path::Iterator::startNewSubPath)
+            {
+                if (! cur.isEmpty()) pieces.push_back (cur.getBounds());
+                cur.clear();
+                cur.startNewSubPath (it.x1, it.y1);
+            }
+            else if (it.elementType == juce::Path::Iterator::lineTo) cur.lineTo (it.x1, it.y1);
+        }
+        if (! cur.isEmpty()) pieces.push_back (cur.getBounds());
+    }
+    REQUIRE (pieces.size() == 2);
+    CHECK (pieces[0].getRight() <= rig.p.x (500.0) + 1.0f);
+    CHECK (pieces[0].getRight() >= rig.p.x (400.0));
+    CHECK (pieces[1].getX() >= rig.p.x (2000.0) - 1.0f);
+    CHECK (pieces[1].getX() <= rig.p.x (2500.0));
 }
 
 TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean (#96)")
@@ -263,6 +282,8 @@ TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
     CHECK (s.postFillAlpha == doctest::Approx (0.10f));
     CHECK (s.preFillAlpha == doctest::Approx (0.05f));
     CHECK (s.glow);
+    CHECK (s.squareEdge);
+    CHECK_FALSE (scope::theme::plotStyle().squareEdge);
     CHECK (s.tickFont.getHeight() == doctest::Approx (PnsTheme::fontLabel().getHeight()));
     const pns::plot::PlotGeometry tone;   // the default geometry is Tone's
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);

@@ -694,8 +694,11 @@ void SpectrumView::paint (juce::Graphics& g)
     }
 
     // ── Border ────────────────────────────────────────────────────────────
-    g.setColour (m_style.wellBorder);
-    g.drawRect (px, py, pw, ph, 1.0f);
+    if (m_style.squareEdge)
+    {
+        g.setColour (m_style.wellBorder);
+        g.drawRect (px, py, pw, ph, 1.0f);
+    }
 
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)

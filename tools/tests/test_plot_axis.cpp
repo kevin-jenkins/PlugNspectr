@@ -177,6 +177,7 @@ TEST_CASE ("Plot axis: linear ticks end on a span below the values' precision, o
     using namespace pns::plot;
     const auto a = linearTicks (Axis::linear (1.0, std::nextafter (1.0, 2.0)), 5);
     CHECK (a.size() <= 7);
+    for (size_t i = 1; i < a.size(); ++i) CHECK (a[i].value > a[i - 1].value);   // no stacked repeats
     const auto b = linearTicks (Axis::linear (1.0e16, 1.0e16 + 2.0), 5);
     CHECK (b.size() <= 7);
     CHECK (linearTicks (Axis::linear (3.0, 3.0), 5).empty());
@@ -198,4 +199,16 @@ TEST_CASE ("Plot axis: the reducer starts afresh after a flush, and drops non-fi
     CHECK (out[0].second == doctest::Approx (2.0));
     CHECK (out[1].first  == doctest::Approx (10.6f));
     CHECK (out[1].second == doctest::Approx (7.0));
+}
+
+TEST_CASE ("Plot axis: a NaN weight counts as untrusted")
+{
+    using namespace pns::plot;
+    std::vector<double> weights;
+    ColumnReducer r;
+    auto emit = [&] (float, double, double w) { weights.push_back (w); };
+    r.add (3.0f, 1.0, std::nan (""), Reduce::Mean, emit);
+    r.flush (Reduce::Mean, emit);
+    REQUIRE (weights.size() == 1);
+    CHECK (weights[0] == 0.0);
 }

@@ -132,6 +132,7 @@ inline std::vector<Tick> linearTicks (const Axis& a, int maxCount, bool signedPl
     {
         const double v = first + (double) i * step;
         if (v > hi + 1.0e-9 * step) break;
+        if (! out.empty() && v <= out.back().value) continue;   // below the values' precision: no repeats
         out.push_back ({ v, valueLabel (v, step, signedPlus) });
     }
     return out;
@@ -164,6 +165,7 @@ public:
     void add (float x, double v, double weight, Reduce mode, Emit&& emit)
     {
         if (! std::isfinite (x) || ! std::isfinite (v)) return;   // a NaN point is no point
+        if (! std::isfinite (weight)) weight = 0.0;               // nor is a NaN weight trusted
         if (mode == Reduce::None) { emit (x, v, weight); return; }
         const int c = (int) std::floor (x);
         if (c != m_col) { flush (mode, emit); m_col = c; m_n = 0; m_sx = m_sv = m_sw = 0.0; m_first = v; m_min = m_max = v; }

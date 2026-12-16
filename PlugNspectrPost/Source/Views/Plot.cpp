@@ -131,7 +131,7 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 
 void Plot::drawOutline (juce::Graphics& g) const
 {
-    if (! m_geo.outline) return;
+    if (! m_geo.outline || ! m_style.squareEdge) return;
     g.setColour (m_style.wellBorder);
     g.drawRect (m_rect.getX(), m_rect.getY(), m_rect.getWidth(), m_rect.getHeight(), 1.0f);
 }
