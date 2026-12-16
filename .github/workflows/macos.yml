@@ -125,7 +125,8 @@ jobs:
               arch -x86_64 auval -v aufx "$sub" Bilt
             done
           else
-            echo "::warning::Rosetta is not installed on this runner: the x86_64 slices were not validated"
+            echo "::error::Rosetta is not installed on this runner: the x86_64 AU slices can't be validated"
+            exit 1
           fi
 
       - name: Install pluginval
@@ -143,7 +144,8 @@ jobs:
           if arch -x86_64 /usr/bin/true 2>/dev/null && lipo -archs "$PV" | grep -q x86_64; then
             runs+=("arch -x86_64")
           else
-            echo "::warning::no Rosetta or no x86_64 pluginval: the Intel VST3 and AU slices were not loaded"
+            echo "::error::no Rosetta or no x86_64 pluginval: the Intel VST3 and AU slices can't be loaded"
+            exit 1
           fi
           for prefix in "${runs[@]}"; do
             for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
