@@ -17,6 +17,7 @@
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
+#include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"   // PnsLookAndFeel, for the tabs' own controls
 
 class InfoButton;
 class AboutOverlay;
@@ -43,7 +44,8 @@ private:
 
 class ScopeFrame : public juce::Component,
                    public PostTabIds,
-                   private juce::Timer
+                   private juce::Timer,
+                   private juce::ComponentListener
 {
 public:
     explicit ScopeFrame (PlugNspectrPostProcessor&);
@@ -57,6 +59,10 @@ public:
     // time only, its window size (through onSavedSize).
     void applyHostState();
     std::function<void (int w, int h)> onSavedSize;
+
+    // About opens and closes: the editor hides its role switch, which sits
+    // above the frame, so nothing is clickable over the modal.
+    std::function<void (bool shown)> onAboutShown;
 
     // Where the editor puts its role switch, in this component's coordinates.
     juce::Rectangle<int> roleSlot() const { return m_layout.roleBox; }
@@ -75,9 +81,11 @@ public:
     juce::Button&                channelButtonForTest (int i);
     juce::Component&             aboutButtonForTest();
     void                         tickForTest()               { timerCallback(); }
+    void                         showAboutForTest (bool on);
 
 private:
     void timerCallback() override;
+    void componentVisibilityChanged (juce::Component&) override;
     void onTabChanged();
     void onStimulusChanged();
     void syncChannelButtons();
@@ -88,6 +96,7 @@ private:
     void paintDock (juce::Graphics&);
 
     PlugNspectrPostProcessor& m_proc;
+    PnsLookAndFeel            m_postLaf;   // the tabs keep the look they have in 1.x until #96 redraws them
     PostTabs                  m_content;
     frame::Layout             m_layout;
 

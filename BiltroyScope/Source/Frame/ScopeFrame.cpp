@@ -90,6 +90,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
       m_infoBtn (std::make_unique<InfoButton>()),
       m_about (std::make_unique<AboutOverlay>())
 {
+    m_content.setLookAndFeel (&m_postLaf);
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
@@ -159,6 +160,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
                             juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
                             juce::SystemStats::getOperatingSystemName());
     addChildComponent (*m_about);
+    m_about->addComponentListener (this);
 
     syncChannelButtons();
     m_content.switchTab (0);
@@ -169,9 +171,25 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 ScopeFrame::~ScopeFrame()
 {
     stopTimer();
+    m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
     // signal, the null and the gates as it goes.
     m_content.pushState (getWidth(), getHeight());
+    m_content.setLookAndFeel (nullptr);
+    // No callback may reach the controls once they start going away.
+    m_content.onTabChanged = m_content.onStimulusChanged = m_content.onHeadlineChanged = nullptr;
+}
+
+void ScopeFrame::componentVisibilityChanged (juce::Component& c)
+{
+    if (&c == m_about.get() && onAboutShown)
+        onAboutShown (m_about->isVisible());
+}
+
+void ScopeFrame::showAboutForTest (bool on)
+{
+    if (on) m_infoBtn->triggerClick();
+    else    m_about->setVisible (false);
 }
 
 juce::Button& ScopeFrame::channelButtonForTest (int i)

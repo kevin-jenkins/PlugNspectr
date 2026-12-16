@@ -124,9 +124,13 @@ TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
+    r.p.postProcessor().setNullActive (true);
+    r.p.postProcessor().setNullListen (true);
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
     CHECK (e.frameForTest() == nullptr);
+    CHECK_FALSE (r.p.postProcessor().isNullListening());
+    CHECK_FALSE (r.p.postProcessor().isNullActive());
 }
 
 TEST_CASE ("Scope UI: Post's interface names Biltroy Scope, not PlugNspectr")
@@ -231,9 +235,19 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
 
             // Each tab lives in the plot area, and nothing of its own reaches out of it.
             CHECK (f.contentForTest().getBounds() == f.layoutForTest().plot);
+            // ...and keeps the look it has in 1.x, which its controls are sized for.
             for (auto* v : f.contentForTest().getChildren())
-                if (v->isVisible())
-                    CHECK (f.contentForTest().getLocalBounds().contains (v->getBounds()));
+            {
+                CHECK (dynamic_cast<PnsLookAndFeel*> (&v->getLookAndFeel()) != nullptr);
+                if (! v->isVisible()) continue;
+                CHECK (f.contentForTest().getLocalBounds().contains (v->getBounds()));
+                for (auto* c : v->getChildren())
+                    if (c->isVisible())
+                    {
+                        CAPTURE (c->getName());
+                        CHECK (v->getLocalBounds().contains (c->getBounds()));
+                    }
+            }
 
             const auto controls = shownControls (e);
             for (size_t i = 0; i < controls.size(); ++i)
@@ -250,6 +264,12 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
                 auto& ft = f.tabForTest (i);
                 CAPTURE (ft.getName());
                 CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * scope::FrameTab::kLabelPad);
+                // ...at (all but) its design size from 1280 up: "Compression" is a
+                // pixel or two wider than the 74 px design tab. Only a narrower
+                // window shrinks it further, and never to the floor.
+                const auto design = scope::theme::font (ft.isActive() ? tk::font::tabSelected : tk::font::tab);
+                if (w >= tk::size::windowW) CHECK (ft.labelFont().getHeight() >= 0.9f * design.getHeight());
+                else                        CHECK (ft.labelFont().getHeight() >= scope::FrameTab::kMinLabelHeight + 1.0f);
             }
 
             // The question line is drawn unscaled: it must fit its row.
@@ -267,7 +287,7 @@ TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
         Rig r;
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
-        e.setSize (1100, 700);
+        e.setSize (960, 600);   // CI runners are 1024 x 768: a size every display restores exactly
         r.e.reset();   // closing the window hands its size to the project
         r.p.getStateInformation (saved);
     }
@@ -275,10 +295,60 @@ TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
     r.p.setStateInformation (saved.getData(), (int) saved.getSize());
     auto& e = r.open();
     CHECK (e.shownRoleForTest() == Role::Post);
-    CHECK (e.getWidth()  == 1100);
-    CHECK (e.getHeight() == 700);
+    CHECK (e.getWidth()  == 960);
+    CHECK (e.getHeight() == 600);
     REQUIRE (e.frameForTest() != nullptr);
     CHECK (e.frameForTest()->getBounds() == e.getLocalBounds());
+
+    // A project or preset load while the window is open keeps the window's size.
+    e.setSize (1000, 640);
+    r.p.setStateInformation (saved.getData(), (int) saved.getSize());
+    e.frameForTest()->tickForTest();
+    CHECK (e.getWidth()  == 1000);
+    CHECK (e.getHeight() == 640);
+}
+
+TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's window size (#93)")
+{
+    juce::MemoryBlock saved;
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        auto& e = r.open();
+        e.setSize (960, 600);
+        r.e.reset();
+        r.p.setRoleSetting (Setting::Auto);
+        r.p.getStateInformation (saved);
+    }
+    Rig r;
+    r.p.setStateInformation (saved.getData(), (int) saved.getSize());
+    auto& e = r.open();
+    REQUIRE (e.shownRoleForTest() == Role::Unknown);
+    e.roleBoxForTest().setSelectedId (3, juce::sendNotificationSync);   // Post
+    REQUIRE (e.frameForTest() != nullptr);
+    CHECK (e.getWidth()  == 960);
+    CHECK (e.getHeight() == 600);
+}
+
+TEST_CASE ("Scope UI: nothing is clickable over About: the role switch hides while it shows (#93)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    CHECK (e.roleBoxForTest().isVisible());
+    e.frameForTest()->showAboutForTest (true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK_FALSE (e.roleBoxForTest().isVisible());
+    e.frameForTest()->showAboutForTest (false);
+    CHECK (e.roleBoxForTest().isVisible());
+
+    // Leaving Post with About open brings the switch back on the small panel.
+    e.frameForTest()->showAboutForTest (true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    r.p.setRoleSetting (Setting::Pre);
+    e.refreshForTest();
+    CHECK (e.roleBoxForTest().isVisible());
 }
 
 TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and the question line (#93)")
@@ -356,4 +426,21 @@ TEST_CASE ("Scope UI: the channel buttons set Post's analysis channel (#93)")
     CHECK (r.p.postProcessor().getChannelMode() == PlugNspectrPostProcessor::ChanSide);
     CHECK (f.channelButtonForTest (3).getToggleState());
     CHECK_FALSE (f.channelButtonForTest (0).getToggleState());
+}
+
+TEST_CASE ("Scope UI: the theme draws with the embedded Inter and Bebas Neue (#93)")
+{
+    namespace tk = biltroy::theme;
+    for (const auto* s : { &tk::font::body, &tk::font::headline, &tk::font::tab })
+    {
+        const auto f = scope::theme::font (*s);
+        REQUIRE (f.getTypefacePtr() != nullptr);
+        CHECK (f.getTypefacePtr()->getName() == "Inter");
+    }
+    for (const auto* s : { &tk::font::productName, &tk::font::hero })
+    {
+        const auto f = scope::theme::font (*s);
+        REQUIRE (f.getTypefacePtr() != nullptr);
+        CHECK (f.getTypefacePtr()->getName() == "Bebas Neue");
+    }
 }

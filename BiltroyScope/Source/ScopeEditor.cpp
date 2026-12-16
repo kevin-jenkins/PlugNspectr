@@ -71,7 +71,8 @@ void BiltroyScopeEditor::show (Role role)
         if (fresh)
         {
             m_frame = std::make_unique<scope::ScopeFrame> (m_proc.postProcessor());
-            m_frame->onSavedSize = [this] (int w, int h) { applySavedSize (w, h); };
+            m_frame->onSavedSize  = [this] (int w, int h) { applySavedSize (w, h); };
+            m_frame->onAboutShown = [this] (bool shown) { m_roleBox.setVisible (! shown); };
             addAndMakeVisible (*m_frame);
         }
         setResizable (true, true);
@@ -84,6 +85,7 @@ void BiltroyScopeEditor::show (Role role)
     else
     {
         m_frame.reset();   // its destructor stops listening and the null
+        m_roleBox.setVisible (true);   // in case About was open
         setResizable (false, false);
         setResizeLimits (kPanelW, kPanelH, kPanelW, kPanelH);
         setSize (kPanelW, kPanelH);

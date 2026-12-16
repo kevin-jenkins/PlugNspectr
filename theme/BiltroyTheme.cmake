@@ -261,6 +261,21 @@ endfunction()
 _bt_generate()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BILTROY_THEME_JSON}")
 
+# The theme's two typefaces, embedded so nothing is fetched or installed at
+# runtime: Inter (variable) and Bebas Neue, both SIL OFL 1.1 from
+# github.com/google/fonts (licences beside them in theme/fonts).
+set(BILTROY_THEME_FONTS_DIR "${CMAKE_CURRENT_LIST_DIR}/fonts")
+if(NOT TARGET BiltroyThemeFonts)
+    juce_add_binary_data(BiltroyThemeFonts
+        HEADER_NAME BiltroyThemeFonts.h
+        NAMESPACE   BiltroyThemeFonts
+        SOURCES     "${BILTROY_THEME_FONTS_DIR}/Inter-Variable.ttf"
+                    "${BILTROY_THEME_FONTS_DIR}/BebasNeue-Regular.ttf")
+    set_target_properties(BiltroyThemeFonts PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+endif()
+
+# The tokens header and the fonts, for a target that draws with the theme.
 function(biltroy_theme_tokens target)
     target_include_directories(${target} PRIVATE "${BILTROY_THEME_DIR}")
+    target_link_libraries(${target} PRIVATE BiltroyThemeFonts)
 endfunction()
