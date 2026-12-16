@@ -9,6 +9,7 @@ set(JUCE_DIR "C:/Program Files/JUCE" CACHE PATH "Path to the JUCE checkout")
 add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE")
 
 set(POST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../PlugNspectrPost")
+set(TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 
 # ---------------------------------------------------------------------------
 # Headless render harness: instantiates the PlugNspectrPost editor, injects
@@ -32,6 +33,7 @@ target_sources(RenderHarness PRIVATE
     ${POST_VIEW_SOURCES})
 
 target_include_directories(RenderHarness PRIVATE
+    "${TESTS_DIR}"
     "${POST_DIR}/Source"
     "${POST_DIR}/JuceLibraryCode")
 
@@ -91,7 +93,6 @@ target_link_libraries(PnsPostStandalone PRIVATE
 # EDITOR-FREE: they compile only the processor sources (PNS_HEADLESS_TESTS
 # stubs out createEditor), so no PluginEditor / BinaryData / Projucer is needed.
 # ---------------------------------------------------------------------------
-set(TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 set(PRE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/../../PlugNspectrPre")
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
