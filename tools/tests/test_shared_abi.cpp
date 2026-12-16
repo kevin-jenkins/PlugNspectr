@@ -49,6 +49,16 @@ PNS_PIN (offsetof (pns::PNS_CmdBlock, dynMeasureMode),    20);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneLevelDb),   24);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, stimRouting),       32);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, sweepLength),       36);
+// No padding anywhere: each struct ends where its last member does, and the
+// reserved fields fill what would be holes. So a new field can't hide in a
+// hole; it moves an offset or a size above.
+PNS_PIN (offsetof (pns::PNS_CmdBlock, reserved0),     4);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, sweepLength) + sizeof (pns::PNS_CmdBlock::sweepLength), sizeof (pns::PNS_CmdBlock));
+PNS_PIN (offsetof (pns::AudioPayload, reserved0),     262172);
+PNS_PIN (offsetof (pns::AudioPayload, reserved0) + sizeof (pns::AudioPayload::reserved0), sizeof (pns::AudioPayload));
+PNS_PIN (offsetof (pns::SharedHeader, reserved0),     28);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262248);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail) + sizeof (pns::SharedHeader::reservedTail), sizeof (pns::SharedHeader));
 #undef PNS_PIN
 
 TEST_CASE ("Shared ABI: layout invariants are pinned")

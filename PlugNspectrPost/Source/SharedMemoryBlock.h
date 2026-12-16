@@ -91,6 +91,9 @@ inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 struct PNS_CmdBlock
 {
     uint32_t testToneActive    = 0;       // non-zero -> Pre generates a sine test tone
+    // The layout has no padding: what would be holes are named, so a new
+    // field always moves an offset or the size, which the ABI test pins.
+    uint32_t reserved0         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
     uint32_t dynMeasureMode    = 0;       // StimMode: off / level ramp / level step / THD sweep / sweep
@@ -134,6 +137,7 @@ struct AudioPayload
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
     float    preData[kMaxChannels][kMaxSamples] = {};
+    uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
 };
 
 // MSVC warns (C4324) that alignas pads the struct's tail; that padding is
@@ -153,8 +157,10 @@ struct alignas (64) SharedHeader
     std::atomic<uint32_t> cmdSeq;         // seqlock counter for `cmd`
     std::atomic<uint32_t> preOwner;       // instance id of the Pre that may write (0 = none)
     std::atomic<uint32_t> preConflict;    // ms a second Pre was last turned away
+    uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
+    uint8_t               reservedTail[24];   // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
@@ -494,12 +500,15 @@ inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
         if (v != kLayoutVersion)
             names.add (segmentNameFor (v));
 
-    const uint32_t now = juce::Time::getMillisecondCounter();
     for (const auto& n : names)
     {
         uint32_t w[3] = {};   // magic, Pre's heartbeat, Post's heartbeat
-        if (SharedRegion::peek (n.toRawUTF8(), w, 3) && w[0] != 0u
-            && (now - w[1] < timeoutMs || now - w[2] < timeoutMs))
+        if (! SharedRegion::peek (n.toRawUTF8(), w, 3) || w[0] == 0u)
+            continue;
+        // The clock is read after the heartbeats, so a beat can't be newer
+        // than `now` and wrap round to look ancient.
+        const uint32_t now = juce::Time::getMillisecondCounter();
+        if (now - w[1] < timeoutMs || now - w[2] < timeoutMs)
             return true;
     }
     return false;

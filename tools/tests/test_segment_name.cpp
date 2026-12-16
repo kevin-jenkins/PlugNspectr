@@ -18,15 +18,22 @@
 
 namespace
 {
-// Another version's name: the layout version before this build's.
+// Another version's name, for staging: the newest one the probe looks at.
+// It is kNewerVersionsProbed versions ahead, so no build has shipped it; a
+// real older version's segment is never unlinked or impersonated.
 juce::String otherVersionName()
 {
-    return pns::segmentNameFor (pns::kLayoutVersion - 1);
+    return pns::segmentNameFor (pns::kLayoutVersion + pns::kNewerVersionsProbed);
 }
+
+// A magic no build uses: every real one ends in '0' + version, which is at
+// least '1'. A plugin that opens the staged name by chance rejects it.
+constexpr uint32_t kStagedMagic = 0x504E5321u;   // 'PNS!'
+static_assert ((kStagedMagic & 0xffu) < '0' + 1u, "the staged magic must not be a real version's");
 
 // On POSIX a name outlives its process, so a test run killed mid-case leaves
 // its staged segment behind. Clear it if nothing beats in it. Only for the
-// test's staging names; never the 1.x name, which shipped.
+// test's own staging name (otherVersionName), which no build has shipped.
 void clearDeadLeftover (const juce::String& name)
 {
    #if ! JUCE_WINDOWS
@@ -47,7 +54,7 @@ struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
-        if (name != pns::segmentNameFor (0)) clearDeadLeftover (name);   // never 1.x's
+        if (name == otherVersionName()) clearDeadLeftover (name);   // only the staging name
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
@@ -106,18 +113,18 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
     const bool before = pns::isOtherVersionAlive();
     if (before) MESSAGE ("another version is running on this machine; skipping the absent case");
 
-    SUBCASE ("a live heartbeat under another version's name is a clash")
+    SUBCASE ("a live heartbeat under another (newer) version's name is a clash")
     {
-        OtherVersionSegment other (otherVersionName(), pns::kMagic - 1u, juce::Time::getMillisecondCounter());
+        OtherVersionSegment other (otherVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
         REQUIRE (other.planted);
         CHECK (pns::isOtherVersionAlive());
     }
-    SUBCASE ("a newer version, two digits past this one, counts too")
+    SUBCASE ("an older version counts as well as a newer one")
     {
-        OtherVersionSegment newer (pns::segmentNameFor (pns::kLayoutVersion + pns::kNewerVersionsProbed),
-                                   pns::kMagic + pns::kNewerVersionsProbed, juce::Time::getMillisecondCounter());
-        REQUIRE (newer.planted);
-        CHECK (pns::isOtherVersionAlive());
+        // Older names are real releases' names: only look, never stage there.
+        const auto older = pns::segmentNameFor (pns::kLayoutVersion - 1);
+        CHECK (older != juce::String (pns::kSegmentName));
+        CHECK (older.length() >= juce::String (pns::kSegmentBase).length() + 1);
     }
     SUBCASE ("the unversioned 1.x name counts too")
     {
@@ -128,7 +135,7 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
     }
     SUBCASE ("a leftover whose heartbeats stopped is not")
     {
-        OtherVersionSegment stale (otherVersionName(), pns::kMagic - 1u,
+        OtherVersionSegment stale (otherVersionName(), kStagedMagic,
                                    juce::Time::getMillisecondCounter() - 10u * pns::kHeartbeatTimeoutMs);
         REQUIRE (stale.planted);
         if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
@@ -144,7 +151,7 @@ TEST_CASE ("Segment name: Post reports a version clash only while another versio
     if (post.isPreActive()) { MESSAGE ("a Pre of this version is running; skipped"); return; }
     REQUIRE_FALSE (post.isVersionClash());
     {
-        OtherVersionSegment other (otherVersionName(), pns::kMagic - 1u, juce::Time::getMillisecondCounter());
+        OtherVersionSegment other (otherVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
         REQUIRE (other.planted);
         CHECK (post.isVersionClash());
 
