@@ -84,7 +84,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
-                          m_cmd.sweepLength);
+                          publishedSweepLength());
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
@@ -123,6 +123,13 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
 // The command's level (dBFS). Post writes it in the same command that starts
 // a stimulus, so 0 dBFS is a real setting (it used to be mistaken for "unset"
 // and played at -6 dBFS); only keep it inside a sane range.
+// The sweep length to report with the block: the one playing (the command's,
+// clamped), so Post never waits on an index Pre doesn't play.
+uint32_t PlugNspectrPreProcessor::publishedSweepLength() const
+{
+    return (uint32_t) juce::jmax (0, m_sweepLengthPlaying);
+}
+
 double PlugNspectrPreProcessor::commandLevelDb() const
 {
     return std::isfinite (m_cmd.testToneLevelDb) ? juce::jlimit (-90.0, 0.0, m_cmd.testToneLevelDb) : -6.0;
@@ -131,18 +138,21 @@ double PlugNspectrPreProcessor::commandLevelDb() const
 // The exponential sine sweep (PnsSweepPlan.h) at the command's level and
 // length, cycle after cycle (each the sweep and then its silent gap). The
 // position in the cycle at the block's start is published, so Post knows
-// where each block falls. A new length starts a new cycle.
+// where each block falls. A new length or level starts a new cycle: one
+// capture is one level.
 void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 {
     const int lengthIndex = juce::jlimit (0, pns::sweep::kNumLengths - 1, (int) m_cmd.sweepLength);
     const auto plan = pns::sweep::planFor (getSampleRate(), pns::sweep::kLengths[lengthIndex].seconds);
     if (! plan.valid) { buffer.clear(); return; }
-    if (lengthIndex != m_sweepLengthPlaying || m_sweepPos >= plan.cycleSamples)
+    const double levelDb = commandLevelDb();
+    if (lengthIndex != m_sweepLengthPlaying || levelDb != m_sweepLevelPlaying || m_sweepPos >= plan.cycleSamples)
         m_sweepPos = 0;
     m_sweepLengthPlaying = lengthIndex;
+    m_sweepLevelPlaying  = levelDb;
     m_dynEnvBlockStart   = (uint32_t) m_sweepPos;
 
-    const double amp = std::pow (10.0, commandLevelDb() / 20.0);
+    const double amp = std::pow (10.0, levelDb / 20.0);
     float* ch0 = buffer.getWritePointer (0);
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {

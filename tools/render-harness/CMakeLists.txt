@@ -167,6 +167,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
+    "${TESTS_DIR}/test_sweep_ui.cpp"
 )
 target_sources(PnsTestsUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"

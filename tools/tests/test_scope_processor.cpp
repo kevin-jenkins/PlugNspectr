@@ -300,7 +300,7 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     auto& post = b->postProcessor();
     post.setSweepLength (0);
     post.setSweepMeasuring (true);
-    post.postCommand (pns::PNS_CmdBlock {});   // the editor's idle command; the sweep goes in
+    post.postCommand (post.withSweepCommand (pns::PNS_CmdBlock {}));   // as the editor sends it
 
     const auto bell = pnst::Biquad::peak (kSr, 1000.0, 1.0, 6.0);
     pnst::Biquad eq[2] = { bell, bell };

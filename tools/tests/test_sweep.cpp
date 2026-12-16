@@ -224,6 +224,62 @@ TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
     }
 }
 
+TEST_CASE ("Sweep: latency left after alignment is found, and every window follows it")
+{
+    // 25 ms of uncompensated latency on the 1 s sweep (L = 0.1 s): H3 sits
+    // 20 ms from H2's window, so fixed windows read H3 in H2's. Both ways:
+    // Post late (a look-ahead) and Pre late (alignment overshooting).
+    const double A = 0.5, a2 = 0.1, a3 = 0.05;
+    const double h2 = 20.0 * std::log10 (a2 * A / 2.0), h3 = 20.0 * std::log10 (a3 * A * A / 4.0);
+    const auto p = sw::planFor (48000.0, 1.0);
+    for (int delay : { 1200, -1200 })
+    {
+        CAPTURE (delay);
+        std::vector<float> pre ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.0f);
+        for (int i = 0; i < p.cycleSamples; ++i)
+        {
+            const int ip = delay < 0 ? i + delay : i, io = delay > 0 ? i - delay : i;
+            if (ip >= 0) pre [(size_t) i] = (float) (A * sw::sample (p, ip));
+            if (io >= 0) post[(size_t) i] = (float) bandLimitedShaper (p, io, A, a2, a3);
+        }
+        pns::SweepResult r;
+        pns::SweepEngine::analyseCycle (p, pre, post, r);
+        REQUIRE (r.valid);
+        CHECK (r.delaySamples == delay);
+        double worst2 = 0.0, worst3 = 0.0, worstPh = 0.0;
+        for (int i = 0; i < sw::kGridPoints; ++i)
+        {
+            if (r.harmonicOk (2, i)) worst2 = std::max (worst2, std::abs (r.harmonicDb (2, i) - h2));
+            if (r.harmonicOk (3, i)) worst3 = std::max (worst3, std::abs (r.harmonicDb (3, i) - h3));
+            if (r.freqHz[(size_t) i] < 15000.0) worstPh = std::max (worstPh, std::abs (r.phaseDeg (i)));
+        }
+        CHECK (worst2 < 0.2);
+        CHECK (worst3 < 0.2);
+        CHECK (worstPh < 2.0);   // the delay taken out of the phase
+    }
+}
+
+TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
+{
+    const auto p = sw::planFor (48000.0, 1.0);
+    std::vector<float> silent ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.1f);
+    pns::SweepResult r;
+    r.valid = true;
+    pns::SweepEngine::analyseCycle (p, silent, post, r);
+    CHECK_FALSE (r.valid);
+    CHECK (pns::SweepResult::db (std::complex<double> (std::nan (""), 0.0)) == doctest::Approx (-300.0));
+
+    pns::SweepEngine e;
+    e.prepare (48000.0);
+    e.setLength (0);
+    const auto q = e.plan();
+    std::vector<float> zero ((size_t) q.cycleSamples, 0.0f);
+    for (int pos = 0; pos < q.cycleSamples; pos += 4096)
+        e.push (zero.data() + pos, zero.data() + pos, std::min (4096, q.cycleSamples - pos), pos, true);
+    REQUIRE (e.captures() == 1u);
+    CHECK_FALSE (e.analyse (r));
+}
+
 TEST_CASE ("Sweep: a harmonic past the swept range is not read")
 {
     const auto p = sw::planFor (48000.0, 4.0);
@@ -513,6 +569,79 @@ TEST_CASE ("Sweep in Post: nothing is recorded unless Pre plays this sweep, at t
     CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.sweepLength = 1; }) == 0u);
     // Pre at another rate than Post.
     CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setRateAndBufferSizeDetails (44100.0, pnst::kBlk); }) == 0u);
+}
+
+TEST_CASE ("Sweep in Post: it says whether Pre plays this sweep, and progress drops when it stops")
+{
+    auto proc = sweepPost (0);
+    auto feed = feedFor (0);
+    CHECK_FALSE (proc->isSweepRunning());
+    feed.run (*proc, feed.plan.cycleSamples / 2);
+    CHECK (proc->isSweepRunning());
+    CHECK (proc->getSweepProgress() > 0.4f);
+    proc->setSweepMeasuring (false);               // stopped mid-cycle
+    feed.run (*proc, pnst::kBlk);
+    CHECK (proc->getSweepProgress() == 0.0f);
+    proc->setSweepMeasuring (true);
+    feed.stim.sweepLength = 2;                     // Pre still on another length
+    feed.run (*proc, pnst::kBlk);
+    CHECK_FALSE (proc->isSweepRunning());
+    feed.stim = { pns::StimLevelStep, 0, 0 };      // another stimulus has the command
+    feed.run (*proc, pnst::kBlk);
+    CHECK_FALSE (proc->isSweepRunning());
+}
+
+TEST_CASE ("Sweep in Post: host blocks larger than Post's analysis pieces are placed right")
+{
+    // Post analyses a host block in 4096-sample pieces, each at its offset
+    // into Pre's block; Pre reports the position of the block's start.
+    for (int block : { 8192, 20000 })
+    {
+        CAPTURE (block);
+        auto proc = sweepPost (0);
+        auto feed = feedFor (0);
+        auto bell = Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
+        feed.plugin = [&] (double x) { return bell.process (x); };
+        feed.run (*proc, 2 * feed.plan.cycleSamples + block, block);
+        pns::SweepResult r;
+        REQUIRE (proc->analyseSweep (r));
+        double worst = 0.0;
+        for (int i = 0; i < sw::kGridPoints; ++i)
+            worst = std::max (worst, std::abs (r.linearDb (i) - Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0).magDb (r.freqHz[(size_t) i], pnst::kSR)));
+        CHECK (worst < 0.05);
+        CHECK (r.delaySamples == 0);
+    }
+}
+
+TEST_CASE ("Sweep in Post: many Pre glitches with the null off don't mark later Pre stale")
+{
+    // The list of stale ranges holds 8; once full, its last range stretches
+    // over everything since. It must be emptied as the ranges age out, null
+    // on or not, or a glitch long after the first eight drops a cycle whose
+    // Pre was all real.
+    constexpr int kLag = 20000;
+    auto proc = sweepPost (0);
+    proc->setAlignLag (kLag);
+    auto feed = feedFor (0);
+    for (int g = 0; g < 9; ++g)                    // nine glitches, a clean block apart
+    {
+        proc->missPreBlockForTest();
+        feed.run (*proc, 2 * pnst::kBlk);
+    }
+    feed.run (*proc, 3 * feed.plan.cycleSamples);  // well clear of them
+    const int cycle = feed.plan.cycleSamples;
+    // The next block whose aligned Pre holds a cycle's end: a glitch there
+    // marks only Pre that alignment reads later, not this block.
+    for (;;)
+    {
+        const int alignedStart = ((feed.pos - kLag) % cycle + cycle) % cycle;
+        if (alignedStart + pnst::kBlk >= cycle && alignedStart < cycle) break;
+        feed.run (*proc, pnst::kBlk);
+    }
+    const auto before = proc->sweepCaptures();
+    proc->missPreBlockForTest();
+    feed.run (*proc, pnst::kBlk);
+    CHECK (proc->sweepCaptures() == before + 1u);
 }
 
 TEST_CASE ("Sweep in Post: a missed Pre block drops the cycle it falls in")

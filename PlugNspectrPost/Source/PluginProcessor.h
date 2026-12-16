@@ -220,12 +220,18 @@ public:
     float getSweepLevelDb () const   { return m_sweepLevelDb.load(); }
     // How far the cycle being recorded is (0..1), and how many have finished.
     float    getSweepProgress () const { return m_sweep.progress(); }
+    // Pre is playing the sweep the engine records (its length, at this rate):
+    // false while another stimulus has the command, or until a new length
+    // reaches Pre.
+    bool     isSweepRunning () const   { return m_sweepRunning.load(); }
     uint32_t sweepCaptures () const    { return m_sweep.captures(); }
     // On the calling thread, never the audio thread (it runs the FFTs).
     // False if no cycle has finished.
     bool  analyseSweep (pns::SweepResult& out) const { return m_sweep.analyse (out); }
     // `c` as the editor made it, with the sweep in it (its mode, length and
     // level) while the sweep is measuring and `c` asks for no other stimulus.
+    // The editor applies it to what it sends; every way the editor stops the
+    // stimuli (a load, the transport stopping, closing) also stops this.
     pns::PNS_CmdBlock withSweepCommand (pns::PNS_CmdBlock c) const;
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
@@ -424,7 +430,8 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c) { m_ipc.writeCommand (withSweepCommand (c)); }
+    void postCommand (const pns::PNS_CmdBlock& c) { m_lastCommand = c; m_ipc.writeCommand (c); }
+    const pns::PNS_CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
     // Host transport state — used by the editor to auto-stop a measurement
     // stimulus when playback stops (the test signal replaces your audio, so it
@@ -485,7 +492,7 @@ private:
     void runNullBlock (const AnaBlock&);
     void pushPreMeasurements (const juce::AudioBuffer<float>&, const AnaBlock&);
     void pushDynamicsBlock (const AnaBlock&, int measN);
-    void pushSweepBlock (const AnaBlock&, int measN);
+    void pushSweepBlock (const AnaBlock&);
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
@@ -543,6 +550,8 @@ private:
     pns::SweepEngine                       m_sweep;
     std::atomic<bool>                      m_sweepMeasuring { false };
     std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
+    std::atomic<bool>                      m_sweepRunning { false };
+    pns::PNS_CmdBlock                      m_lastCommand;              // message thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference

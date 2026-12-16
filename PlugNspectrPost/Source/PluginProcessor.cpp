@@ -937,6 +937,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     pushHarmonicsBlock (in);
     alignPreBlock (in);
     runNullBlock (in);
+    pushSweepBlock (in);
     if (in.preReady)
         pushPreMeasurements (buffer, in);
     updateBlockRms (in);
@@ -1088,6 +1089,11 @@ void PlugNspectrPostProcessor::alignPreBlock (const AnaBlock& in)
         m_anaPreAlignedR[(size_t) i] = m_alignRingR[r];
     }
     m_alignWrite += (uint64_t) numSmp;
+    // A stale range goes only once no allowed lag can read it: a later, larger
+    // lag reads back over positions the current one has passed. Every block,
+    // so the list never fills (a full list stretches its last range over
+    // everything since: real Pre read as stale).
+    dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
 }
 
 // Null: Post minus aligned, gain-matched Pre. Every block while active, Pre
@@ -1114,9 +1120,6 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
     // fade ahead (as far as the ring has been written: `alignLag` samples
     // past the read position)?
     const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-    // A range goes only once no allowed lag can read it: a later, larger lag
-    // reads back over positions the current one has passed.
-    dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
     const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
     bool allReal = true;
@@ -1181,22 +1184,24 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     }
     else if (dynMode == pns::StimThdSweep)
         pushThdSweepSamples (m_anaPost.data(), measN, (double) m_preIn.dynEnvPos);
-    else if (dynMode == pns::StimSweep)
-        pushSweepBlock (in, measN);
 }
 
-// The sweep: aligned Pre and Post, with where they fall in Pre's cycle (the
-// aligned Pre is alignLag samples older, so that much earlier in it). Only
-// while measuring, and while Pre plays the length the engine records at the
-// engine's rate; a block whose aligned Pre isn't all real, current Pre goes
-// in as invalid, and the cycle it is in is dropped.
-void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in, int measN)
+// The sweep, every block: aligned Pre and Post, with where they fall in
+// Pre's cycle (the aligned Pre is alignLag samples older, so that much
+// earlier in it). Only while measuring and while Pre plays the sweep the
+// engine records (its length, at the engine's rate); otherwise the capture
+// under way is dropped. A block whose aligned Pre isn't all real, current
+// Pre goes in as invalid, and the cycle it is in is dropped.
+void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
 {
+    const int measN = juce::jmin (in.preSmp, in.numSmp);
     const int cycle = m_sweep.cycleSamples();
-    if (! m_sweepMeasuring.load() || measN <= 0 || cycle <= 0
-        || (int) m_preIn.sweepLength != m_sweep.length()
-        || std::abs (m_preIn.sampleRate - m_measSampleRate) > 0.5)
-        return;
+    const bool running = in.preReady && measN > 0 && cycle > 0
+                      && m_preIn.dynModeActive == pns::StimSweep
+                      && (int) m_preIn.sweepLength == m_sweep.length()
+                      && std::abs (m_preIn.sampleRate - m_measSampleRate) <= 0.5;
+    m_sweepRunning.store (running);
+    if (! running || ! m_sweepMeasuring.load()) { m_sweep.idle(); return; }
     const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
     const bool    real = ! staleWithin (firstAligned, firstAligned + measN - 1);
     const int64_t pos  = ((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle;
@@ -1335,21 +1340,27 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
                                                    juce::AudioBuffer<float>& post, const PreStimulus& stim)
 {
+    // As processBlock: one Pre block per host block (at most a payload's
+    // worth), analysed in kAnaBlock pieces at their offset into it.
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
     const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
-    for (int start = 0; start < n; start += kAnaBlock)
+    for (int block = 0; block < n; block += pns::kMaxSamples)
     {
-        const int len = juce::jmin (kAnaBlock, n - start);
+        const int len = juce::jmin (pns::kMaxSamples, n - block);
         m_preIn.numChannels   = ch;
         m_preIn.numSamples    = len;
         m_preIn.sampleRate    = getSampleRate();
         m_preIn.dynModeActive = stim.mode;
-        m_preIn.dynEnvPos     = stim.mode == pns::StimThdSweep ? stim.position : stim.position + (uint32_t) start;
+        m_preIn.dynEnvPos     = stim.mode == pns::StimThdSweep ? stim.position : stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
         for (int c = 0; c < ch; ++c)
-            std::copy_n (pre.getReadPointer (c, start), len, m_preIn.preData[c]);
-        juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(), start, len);
-        analyseBlock (view, true, 0);
+            std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
+        for (int start = 0; start < len; start += kAnaBlock)
+        {
+            juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(),
+                                           block + start, juce::jmin (kAnaBlock, len - start));
+            analyseBlock (view, true, start);
+        }
     }
 }
 

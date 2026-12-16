@@ -276,12 +276,18 @@ TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at t
     pos = 0;
     CHECK (playAndCompare (pre, plan0, amp, pos, 10, 512) == 0);
 
-    // A length index out of range plays the longest.
+    // A new level starts over too: one capture is one level.
+    pre.setTestCommand (sweepCommand (0, -20.0));
+    pos = 0;
+    CHECK (playAndCompare (pre, plan0, std::pow (10.0, -20.0 / 20.0), pos, 10, 512) == 0);
+
+    // A length index out of range plays the longest, and says so.
     Pre pre2;
     preparePre (pre2);
     pre2.setTestCommand (sweepCommand (99, -6.0));
     pos = 0;
     CHECK (playAndCompare (pre2, plan2, amp, pos, 4, 512) == 0);
+    CHECK (pre2.publishedSweepLengthForTest() == (uint32_t) (pns::sweep::kNumLengths - 1));
 }
 
 TEST_CASE ("Pre: the test tone wins over the sweep")

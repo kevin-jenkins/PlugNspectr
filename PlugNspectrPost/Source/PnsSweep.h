@@ -45,17 +45,30 @@ namespace pns
 // (so it is read at n freqHz[i]). A harmonic is not valid past the swept
 // range, nor where its window is too short to resolve it
 // (sweep::kMinWindowCycles): the low end of a short sweep.
+//
+// Every window is centred on the linear response's peak, so latency left
+// after alignment (an uncompensated look-ahead, or alignment overshooting)
+// doesn't move one harmonic into its neighbour's window. That delay is
+// reported, and taken out of the phases. Up to half way to H2 either side
+// is found (L ln 2 / 2: 35 ms for the 1 s sweep, 173 ms for the 4 s one).
+// A response that rings longer than that before its peak (a long
+// linear-phase filter) reaches H2's window: use a longer sweep.
 struct SweepResult
 {
-    bool     valid = false;
+    bool     valid = false;         // false too when Pre was silent: nothing to divide by
     uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
+    int      delaySamples = 0;      // the linear response's peak, from Pre's alignment
     sweep::Plan plan;
     std::vector<double> freqHz;
     std::vector<std::complex<double>> linear;
     std::array<std::vector<std::complex<double>>, sweep::kNumHarmonics> harmonic;   // H2 .. H7
     std::array<std::vector<uint8_t>, sweep::kNumHarmonics> harmonicValid;
 
-    static double db (std::complex<double> h) { return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-15)); }
+    static double db (std::complex<double> h)
+    {
+        const double a = std::abs (h);
+        return 20.0 * std::log10 (a > 1.0e-15 ? a : 1.0e-15);   // NaN reads as the floor too
+    }
     double linearDb  (int i) const { return db (linear[(size_t) i]); }
     double phaseDeg  (int i) const { return std::arg (linear[(size_t) i]) * 180.0 / 3.14159265358979323846; }
     double harmonicDb (int n, int i) const { return db (harmonic[(size_t) (n - 2)][(size_t) i]); }
@@ -132,8 +145,17 @@ public:
     // Finished cycles handed over: moves when there is something new to analyse.
     uint32_t captures() const { return m_captures.load(); }
 
+    // Audio thread: nothing recorded this block (not measuring, or Pre not
+    // playing this sweep): the capture under way is dropped.
+    void idle()
+    {
+        m_recording = false;
+        m_progress.store (0.0f);
+    }
+
     // Any thread but the audio thread: analyses the latest finished cycle.
-    // False (and `out` untouched) if there is none.
+    // False if there is none (`out` untouched) or it can't be read (silent
+    // Pre: `out.valid` false).
     bool analyse (SweepResult& out) const
     {
         std::vector<float> pre, post;
@@ -149,7 +171,7 @@ public:
         }
         analyseCycle (plan, pre, post, out);
         out.capture = capture;
-        return true;
+        return out.valid;
     }
 
     // The analysis on its own: Pre and Post of one whole cycle (any length
@@ -161,10 +183,12 @@ public:
         out.plan = plan;
         if (! plan.valid) return;
         const auto h = deconvolve (plan, pre, post);
+        if (h.empty()) return;
+        out.delaySamples = peakDelay (plan, h);
         makeGrid (plan, out);
-        linearResponse (plan, h, out);
+        linearResponse (plan, h, out.delaySamples, out);
         for (int n = 2; n <= sweep::kMaxHarmonic; ++n)
-            harmonicResponse (plan, h, n, out);
+            harmonicResponse (plan, h, n, out.delaySamples, out);
         out.valid = true;
     }
 
@@ -221,7 +245,7 @@ private:
 
     // The impulse responses, all in one: Post deconvolved by Pre (a
     // regularised inverse inside the swept band), M = plan.fftSize samples,
-    // circular (the harmonics' land at the end).
+    // circular (the harmonics' land at the end). Empty if Pre was silent.
     static std::vector<double> deconvolve (const sweep::Plan& p, const std::vector<float>& pre,
                                            const std::vector<float>& post)
     {
@@ -233,6 +257,7 @@ private:
         fft (yr, yi);
         double peak = 0.0;
         for (size_t k = 0; k <= M / 2; ++k) peak = std::max (peak, xr[k] * xr[k] + xi[k] * xi[k]);
+        if (! (peak > 0.0)) return {};
         const double eps = sweep::kRegularise * peak;
         std::vector<double> hr (M, 0.0), hi (M, 0.0);
         for (size_t k = 0; k <= M / 2; ++k)
@@ -246,6 +271,18 @@ private:
         }
         ifft (hr, hi);
         return hr;
+    }
+
+    // Where the linear response peaks: within half way to H2 either side of
+    // where alignment put it (0).
+    static int peakDelay (const sweep::Plan& p, const std::vector<double>& h)
+    {
+        const int M = (int) h.size();
+        const int reach = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
+        int best = 0;
+        for (int t = -reach; t <= reach; ++t)
+            if (std::abs (h[(size_t) ((t + M) % M)]) > std::abs (h[(size_t) ((best + M) % M)])) best = t;
+        return best;
     }
 
     static void makeGrid (const sweep::Plan& p, SweepResult& out)
@@ -295,13 +332,14 @@ private:
 
     // The linear response: from half way back to H2's response (which sits
     // L ln 2 earlier) to the end of the gap, in the full-length frame for
-    // fine low-frequency resolution.
-    static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, SweepResult& out)
+    // fine low-frequency resolution; all of it `delay` later, and the delay
+    // taken out.
+    static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, int delay, SweepResult& out)
     {
         const int before = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
         const int after  = p.gapSamples;
         std::vector<double> re, im;
-        cutWindow (h, -before, before + after, 0, 0.5 * before, 0.1 * after, p.fftSize, re);
+        cutWindow (h, delay - before, before + after, delay, 0.5 * before, 0.1 * after, p.fftSize, re);
         im.assign (re.size(), 0.0);
         fft (re, im);
         out.linear.resize (out.freqHz.size());
@@ -309,14 +347,15 @@ private:
             out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) / lowCut (p, out.freqHz[i]);
     }
 
-    // The n-th harmonic's response: half way to its neighbours' either side,
-    // its sample at index 0 and the fraction of a sample left put back in
-    // the phase.
-    static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, SweepResult& out)
+    // The n-th harmonic's response: half way to its neighbours' either side
+    // of where it lands (`delay` later than in theory), its sample at index 0
+    // and the fraction of a sample left put back in the phase.
+    static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, int delay,
+                                  SweepResult& out)
     {
-        const double c = sweep::harmonicDelaySamples (p, n);
+        const double c = sweep::harmonicDelaySamples (p, n) + delay;
         const double left  = 0.5 * (sweep::harmonicDelaySamples (p, n) - sweep::harmonicDelaySamples (p, n + 1));
-        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) - c);
+        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) + delay - c);
         const int zero = (int) std::lround (c), start = (int) std::ceil (c - left);
         const int len  = (int) std::floor (c + right) - start + 1;
         const int m    = sweep::nextPow2 (4 * len);
