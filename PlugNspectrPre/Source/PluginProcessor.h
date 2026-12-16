@@ -93,6 +93,15 @@ private:
     // m_cmd.stimRouting asks (see pns::StimRouting).
     void routeStimulus (juce::AudioBuffer<float>& buffer);
 
+    // One function per stimulus; generateStimulus picks the one m_cmd asks for.
+    void   generateStimulus (juce::AudioBuffer<float>& buffer);
+    double commandLevelDb() const;
+    void   playThdSweep  (juce::AudioBuffer<float>& buffer);
+    void   playLevelStep (juce::AudioBuffer<float>& buffer);
+    void   playLevelRamp (juce::AudioBuffer<float>& buffer);
+    void   playNoise     (juce::AudioBuffer<float>& buffer);
+    void   playTone      (juce::AudioBuffer<float>& buffer);
+
     // Level-ramp (transfer-curve) / level-step (envelope) stimulus position
     double   m_dynRampPhase     = 0.0;
     uint32_t m_dynEnvBlockStart = 0;   // envelope cycle position at block start
