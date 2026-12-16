@@ -126,7 +126,9 @@ scope::Role BiltroyScopeProcessor::onBlock()
 
 void BiltroyScopeProcessor::forwardContext (juce::AudioProcessor& inner)
 {
-    inner.setPlayHead (getPlayHead());
+    // setPlayHead takes the inner processor's callback lock: only on a change.
+    if (inner.getPlayHead() != getPlayHead())
+        inner.setPlayHead (getPlayHead());
     if (inner.isNonRealtime() != isNonRealtime())
         inner.setNonRealtime (isNonRealtime());
 }
