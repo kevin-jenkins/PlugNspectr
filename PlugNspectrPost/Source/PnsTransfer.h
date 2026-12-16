@@ -11,12 +11,13 @@
       • Rising / Falling: only windows on the way up, or on the way down, so a
         gate or expander with hysteresis shows both of its thresholds.
 
-    The direction comes from the input level itself, so the engine needs to
-    know nothing of the ramp's settings. It flips only once the level has
-    moved kTurnDb past its last extreme (a tone's RMS ripples a little), and a
-    step of more than kJumpDb between windows (the ramp jumping back to its
-    start) is no direction: the window that straddles it is dropped, and the
-    next ones count once the level moves again.
+    The direction comes from where each sample is in Pre's ramp: Pre
+    publishes the position, the cycle's length and the rising part's. A
+    window whose samples aren't all in one part (across the turn), or that
+    passes the cycle's start (the jump back, the bottom turn, a restart),
+    goes on AllWindows only. A window with any sample the caller marks unusable
+    (stale Pre, or Pre not yet playing the settings asked for) is dropped.
+    With no position (cycle 0), windows go on AllWindows only.
 
     Audio thread: push(). No allocation, and the bins are written under a
     try-lock that never waits (a window the reader holds the lock for is
@@ -44,9 +45,6 @@ public:
     static constexpr int   kBins  = 201;
     static constexpr int   kWin48k = 2048;   // RMS window at 48 kHz (42.7 ms); as long at other rates
 
-    static constexpr double kTurnDb = 0.5;   // movement past the last extreme that turns the direction
-    static constexpr double kJumpDb = 8.0;   // a step between windows no ramp makes (100 dB in 1 s is 4.3)
-
     enum Curve { AllWindows, Rising, Falling, kCurves };
 
     struct Curves
@@ -63,27 +61,44 @@ public:
         restartWindows();
     }
 
-    // Audio thread.
-    void push (const float* pre, const float* post, int n)
+    int windowLength() const { return m_win; }
+
+    // Audio thread: `n` samples, the first at `posAtStart` in a ramp cycle of
+    // `cycle` samples whose first `rise` rise (the rest fall). `usable`: all
+    // of them may be averaged.
+    void push (const float* pre, const float* post, int n, uint32_t posAtStart, uint32_t rise, uint32_t cycle,
+               bool usable)
     {
         if (pre == nullptr || post == nullptr) return;
         if (m_restart.exchange (false)) restartWindows();   // reset() since the last block
+        if (! usable) m_winUnusable = true;
 
+        uint32_t pos = cycle > 0 ? posAtStart % cycle : 0;
         for (int i = 0; i < n; ++i)
         {
+            const bool rising = pos < rise;
+            if (m_winCount == 0)                                  { m_winRising = rising; m_winOnePart = cycle > 0; }
+            // The cycle's start ends a part too: the jump back to the start,
+            // the bottom turn, or a restart.
+            else if (rising != m_winRising || pos == 0)               m_winOnePart = false;
+            pos = cycle > 0 ? (pos + 1) % cycle : 0;
+
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
-
             if (++m_winCount < m_win) continue;
 
             const double preRms  = std::sqrt (m_sumSqPre  / m_win);
             const double postRms = std::sqrt (m_sumSqPost / m_win);
+            const bool   keep = ! m_winUnusable, onePart = m_winOnePart, up = m_winRising;
             m_sumSqPre = m_sumSqPost = 0.0;
             m_winCount = 0;
+            m_winUnusable = ! usable;   // the rest of this block belongs to the next window
+            if (! keep) continue;
 
             const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
             const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-            window (inDb, outDb);
+            store (AllWindows, inDb, outDb);
+            if (onePart) store (up ? Rising : Falling, inDb, outDb);
         }
     }
 
@@ -110,56 +125,13 @@ private:
     {
         m_sumSqPre = m_sumSqPost = 0.0;
         m_winCount = 0;
-        m_hasPrev = m_hasPending = false;
-        m_dir = 0;
-    }
-
-    void window (double inDb, double outDb)
-    {
-        store (AllWindows, inDb, outDb);
-
-        // A jump: the ramp went back to its start. The window before it may
-        // straddle the jump, so it is dropped, and no direction until the
-        // level moves again.
-        if (m_hasPrev && std::abs (inDb - m_prevDb) > kJumpDb)
-        {
-            m_hasPending = false;
-            m_dir = 0;
-            m_extDb = inDb;
-        }
-        else
-        {
-            if (! m_hasPrev)                    m_extDb = inDb;
-            else if (m_dir == 0)
-            {
-                if      (inDb > m_extDb + kTurnDb) { m_dir = +1; m_extDb = inDb; }
-                else if (inDb < m_extDb - kTurnDb) { m_dir = -1; m_extDb = inDb; }
-            }
-            else if (m_dir > 0)
-            {
-                if (inDb > m_extDb)                  m_extDb = inDb;
-                else if (inDb < m_extDb - kTurnDb) { m_dir = -1; m_extDb = inDb; }
-            }
-            else
-            {
-                if (inDb < m_extDb)                  m_extDb = inDb;
-                else if (inDb > m_extDb + kTurnDb) { m_dir = +1; m_extDb = inDb; }
-            }
-
-            // This window held no jump after it: the one before counts.
-            if (m_hasPending) store (m_pendingCurve, m_pendingIn, m_pendingOut);
-            m_hasPending = m_dir != 0;
-            m_pendingCurve = m_dir > 0 ? Rising : Falling;
-            m_pendingIn = inDb;
-            m_pendingOut = outDb;
-        }
-        m_prevDb = inDb;
-        m_hasPrev = true;
+        m_winUnusable = false;
     }
 
     void store (Curve c, double inDb, double outDb)
     {
         constexpr double kDecay = 0.9;
+        if (! std::isfinite (inDb) || ! std::isfinite (outDb)) return;   // NaN from the plugin: no point
         if (inDb < kMinDb || inDb > 0.0) return;
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 
@@ -176,14 +148,10 @@ private:
     double m_sumSqPost = 0.0;
     int    m_winCount  = 0;
 
-    // Direction of the input level: +1 up, -1 down, 0 not known yet.
-    int    m_dir = 0;
-    double m_extDb = 0.0, m_prevDb = 0.0;
-    bool   m_hasPrev = false;
-    // The last window, stored once the next shows no jump after it.
-    bool   m_hasPending = false;
-    Curve  m_pendingCurve = Rising;
-    double m_pendingIn = 0.0, m_pendingOut = 0.0;
+    // The window under way: its part of the ramp, whether all its samples
+    // were in it (and none at the cycle's start but the first), and whether
+    // any was unusable.
+    bool m_winRising = true, m_winOnePart = false, m_winUnusable = false;
 
     std::atomic<bool>      m_restart { false };
     Curves                 m_curves;

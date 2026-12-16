@@ -679,14 +679,27 @@ void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
     m_transfer.read (out);
 }
 
+// The ramp Post asks Pre for. New settings get a new stimulus id (which Pre
+// echoes) and empty the curves: Post averages again once Pre plays them.
+void PlugNspectrPostProcessor::setRamp (const pns::PNS_CmdBlock& c)
+{
+    const bool same = c.rampStartDb == m_rampAsked.rampStartDb && c.rampEndDb == m_rampAsked.rampEndDb
+                   && c.rampToneHz  == m_rampAsked.rampToneHz  && c.rampSeconds == m_rampAsked.rampSeconds
+                   && c.rampBack    == m_rampAsked.rampBack;
+    if (same) return;
+    m_rampAsked = c;
+    ++m_stimulusId;
+    resetDynamics();
+}
+
 void PlugNspectrPostProcessor::resetDynamics()
 {
     m_transfer.reset();
 }
 
 void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const float* post, int n)
-{
-    m_transfer.push (pre, post, n);
+{   // no ramp position: AllWindows only
+    m_transfer.push (pre, post, n, 0, 0, 0, true);
 }
 
 //==============================================================================
@@ -1063,7 +1076,22 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
     if (dynMode == pns::StimLevelRamp)
-        m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN);
+    {
+        // Only blocks Pre played with the ramp asked for, once the aligned
+        // Pre has caught up with them (alignLag) and a window has passed;
+        // and no stale Pre.
+        const uint32_t id = m_stimulusId.load();
+        const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
+                                               in.alignLag + m_transfer.windowLength(), measN, id != m_stimulusSeen);
+        m_stimulusSeen = id;
+        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
+        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        // The aligned Pre is alignLag samples older: that much earlier in the cycle.
+        const int64_t cycle = m_preIn.cycleLength;
+        const int64_t pos   = cycle > 0 ? (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle : 0;
+        m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos,
+                         m_preIn.riseLength, (uint32_t) cycle, asked && real);
+    }
     else if (dynMode == pns::StimLevelStep)
     {
         // The aligned Pre is alignLag samples older, so it sits that much
@@ -1244,6 +1272,9 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.dynEnvPos     = stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
         m_preIn.noiseLevelDb  = stim.noiseLevelDb;
+        m_preIn.stimulusId    = stim.stimulusId;
+        m_preIn.cycleLength   = stim.cycleLength;
+        m_preIn.riseLength    = stim.riseLength;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
         for (int start = 0; start < len; start += kAnaBlock)

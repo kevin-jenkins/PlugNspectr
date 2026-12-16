@@ -84,7 +84,8 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
-                          publishedSweepLength(), m_noiseLevelPlaying);
+                          publishedSweepLength(), m_noiseLevelPlaying, m_cmd.stimulusId,
+                          m_rampCycle, m_rampRise);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
@@ -120,6 +121,7 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
     m_noiseLevelPlaying = pns::kNoNoiseDb;   // playNoise sets it when the noise plays
+    m_rampCycle = m_rampRise = 0;            // playLevelRamp sets them when the ramp plays
 
     if (toneActive)         playTone (buffer);
     else if (sweep)         playSweep (buffer);
@@ -206,6 +208,9 @@ void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
     const pns::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
                                            m_cmd.rampSeconds, m_cmd.rampBack != 0 };
     m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, asked);
+    m_dynEnvBlockStart = m_ramp.blockStart();
+    m_rampCycle        = m_ramp.cycleLength();
+    m_rampRise         = m_ramp.riseLength();
     routeStimulus (buffer);
 }
 

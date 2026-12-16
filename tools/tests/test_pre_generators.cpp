@@ -565,3 +565,28 @@ TEST_CASE ("Pre: a mono bus gets the stimulus whatever the routing")
         CHECK (peakAbs (buf) > 0.4f);
     }
 }
+
+// Post files each window by which way the level went, from where Pre says
+// the ramp is: its position at the block's start, the cycle and the rise.
+TEST_CASE ("Pre: the ramp publishes where it is")
+{
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    cmd.rampSeconds = 2.0;
+    cmd.rampBack = 1;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    for (int b = 0; b < 25; ++b) pump (pre, buf);
+    const uint32_t rise = (uint32_t) (2.0 * pnst::kSR);
+    CHECK (pre.publishedRampRiseForTest()  == rise);
+    CHECK (pre.publishedRampCycleForTest() == 2 * rise);
+    CHECK (pre.publishedPositionForTest()  == (uint32_t) (24 * pnst::kBlk) % (2 * rise));
+
+    cmd.dynMeasureMode = pns::StimOff;                 // not playing: nothing published
+    pre.setTestCommand (cmd);
+    pump (pre, buf);
+    CHECK (pre.publishedRampCycleForTest() == 0u);
+    CHECK (pre.publishedRampRiseForTest()  == 0u);
+}

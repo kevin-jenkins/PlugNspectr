@@ -63,28 +63,54 @@ TEST_CASE ("Dynamics: 2:1 compressor (T=-20) transfer points")
 namespace
 {
 // A tone ramping between lowDb and highDb (RMS), `seconds` each way, `cycles`
-// times, through `plugin` (input level dB, sample -> output sample), into the
-// engine. Back down after each rise when `back`, else jump back to lowDb.
+// times, through `plugin` (input level dB, sample -> output sample), into
+// Post as Pre's ramp, with its position. Back down after each rise when
+// `back`, else jump back to lowDb. The first sample is `startPos` into the
+// cycle; Pre reports `id` as the stimulus id it plays.
 template <typename Plugin>
-void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycles, bool back, Plugin&& plugin)
+void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycles, bool back, Plugin&& plugin,
+                  int startPos = 0, uint32_t id = 0)
 {
     const double PI = 3.14159265358979323846;
     const int half = (int) (seconds * pnst::kSR), cycle = back ? 2 * half : half;
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    proc.setTestPreActive (true);
+    proc.setAlignLag (0);
+    juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
     double phase = 0.0;
     const double inc = 2.0 * PI * 1000.0 / pnst::kSR;
     int k = 0;
+    P::PreStimulus stim;
+    stim.mode = pns::StimLevelRamp;
+    stim.cycleLength = (uint32_t) cycle;
+    stim.riseLength  = (uint32_t) half;
+    stim.stimulusId  = id;
     for (int64_t i = 0; i < (int64_t) cycle * cycles; ++i)
     {
-        const int pos = (int) (i % cycle);
+        const int pos = (int) ((i + startPos) % cycle);
+        if (k == 0) stim.position = (uint32_t) pos;
         const double t = pos < half ? (double) pos / half : 1.0 - (double) (pos - half) / half;
         const double L = lowDb + (highDb - lowDb) * t;
         phase += inc; if (phase > 2.0 * PI) phase -= 2.0 * PI;
         const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
-        pre[(size_t) k] = s;
-        post[(size_t) k] = plugin (L, s);
-        if (++k == pnst::kBlk) { proc.injectDynamicsBlock (pre.data(), post.data(), k); k = 0; }
+        pre.setSample (0, k, s);
+        post.setSample (0, k, plugin (L, s));
+        if (++k == pnst::kBlk) { proc.injectProgramBlock (pre, post, stim); k = 0; }
     }
+}
+
+int countBins (const P::TransferResult& r, P::TransferCurve c)
+{
+    int n = 0;
+    for (int b = 0; b < P::kTransferBins; ++b) n += r.valid[c][(size_t) b] ? 1 : 0;
+    return n;
+}
+
+// The highest input level a curve has a point for.
+double topOf (const P::TransferResult& r, P::TransferCurve c)
+{
+    for (int b = P::kTransferBins - 1; b >= 0; --b)
+        if (r.valid[c][(size_t) b]) return P::kTransferMinDb + b * P::kTransferBinW;
+    return -1000.0;
 }
 
 // The output level at input level L on one curve (NaN if the bin is empty).
@@ -128,6 +154,8 @@ TEST_CASE ("Compression: a gate with hysteresis shows two thresholds, down to -1
     // The whole range, to -100 dBFS.
     CHECK (outAt (r, P::Rising,  -95.0) == doctest::Approx (-135.0).epsilon (0.02));
     CHECK (outAt (r, P::Falling, -95.0) == doctest::Approx (-135.0).epsilon (0.02));
+    // Both ways reach the top: the turn goes to neither.
+    CHECK (topOf (r, P::Falling) == topOf (r, P::Rising));
 }
 
 TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curve empty")
@@ -143,14 +171,8 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
 
     P::TransferResult r;
     proc.getTransfer (r);
-    int falling = 0, rising = 0;
-    for (int b = 0; b < P::kTransferBins; ++b)
-    {
-        falling += r.valid[P::Falling][(size_t) b] ? 1 : 0;
-        rising  += r.valid[P::Rising] [(size_t) b] ? 1 : 0;
-    }
-    CHECK (falling == 0);
-    CHECK (rising > 100);
+    CHECK (countBins (r, P::Falling) == 0);
+    CHECK (countBins (r, P::Rising) > 100);
     CHECK (outAt (r, P::Rising, -10.0) == doctest::Approx (-15.0).epsilon (0.02));
 }
 
@@ -172,3 +194,106 @@ TEST_CASE ("Compression: the curve Dynamics draws is the same as before, -60 to 
         if (d.valid[(size_t) b]) CHECK (d.outDb[(size_t) b] == r.outDb[P::AllWindows][(size_t) t]);
     }
 }
+
+// A ramp over a few dB, the way one zooms in on a gate's thresholds: the jump
+// back is small, and a window may straddle it. Neither puts a point on the
+// falling curve.
+TEST_CASE ("Compression: a narrow ramp that only rises leaves the falling curve empty")
+{
+    for (const double seconds : { 1.0, 6.0 })
+        for (const double span : { 2.0, 5.0, 10.0, 16.0 })
+        {
+            P proc;
+            proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+            // 40 dB down above -50 dBFS: a window across the jump mixes
+            // the two and lands well off the curve.
+            rampThrough (proc, -50.0 - span / 2, -50.0 + span / 2, seconds, 4, false,
+                         [] (double L, float s) { return L > -50.0 ? s * 0.01f : s; }, 777);
+            P::TransferResult r;
+            proc.getTransfer (r);
+            INFO (seconds << " s, " << span << " dB");
+            CHECK (countBins (r, P::Falling) == 0);
+            CHECK (countBins (r, P::Rising) > 0);
+            int off = 0;
+            for (double L = -60.0; L <= -40.0; L += P::kTransferBinW)
+                if (std::abs (L + 50.0) > 1.5 && std::isfinite (outAt (r, P::Rising, L)))
+                    off += std::abs (outAt (r, P::Rising, L) - (L > -50.0 ? L - 40.0 : L)) > 1.0 ? 1 : 0;
+            CHECK (off == 0);
+        }
+}
+
+// Pre's blocks can go missing (late or dropped): the aligned Pre is then
+// silence while Post still plays. Those windows are no point at all.
+TEST_CASE ("Compression: windows with stale Pre are left out")
+{
+    pns::TransferEngine e;
+    e.prepare (pnst::kSR);
+    const double PI = 3.14159265358979323846;
+    const int half = (int) (6.0 * pnst::kSR);
+    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    double phase = 0.0;
+    int block = 0;
+    for (int64_t i = 0; i < (int64_t) half * 2; i += pnst::kBlk, ++block)
+    {
+        const bool dropout = block % 50 == 25;
+        for (int k = 0; k < pnst::kBlk; ++k)
+        {
+            const double L = -60.0 + 60.0 * (double) ((i + k) % half) / half;
+            phase += 2.0 * PI * 1000.0 / pnst::kSR;
+            const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
+            pre [(size_t) k] = dropout ? 0.0f : s;
+            post[(size_t) k] = s * 0.5f;
+        }
+        e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, ! dropout);
+    }
+    pns::TransferEngine::Curves c;
+    e.read (c);
+    int bad = 0, n = 0;
+    for (int b = 0; b < pns::TransferEngine::kBins; ++b)
+        if (c.valid[pns::TransferEngine::AllWindows][(size_t) b])
+        {
+            ++n;
+            const double in = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
+            if (std::abs (c.outDb[pns::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
+        }
+    INFO (bad << " of " << n << " points off the 0.5x line");
+    CHECK (n > 100);
+    CHECK (bad == 0);
+}
+
+// New ramp settings: the curves empty, and blocks Pre still plays with the
+// old ones (its echoed stimulus id) are not averaged.
+TEST_CASE ("Compression: new ramp settings restart the curves, without the old ramp")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto half = [] (double, float s) { return s * 0.5f; };
+    rampThrough (proc, -60.0, 0.0, 1.0, 2, false, half);
+    P::TransferResult r;
+    proc.getTransfer (r);
+    REQUIRE (countBins (r, P::Rising) > 0);
+
+    pns::PNS_CmdBlock c {};
+    c.dynMeasureMode = pns::StimLevelRamp;
+    c.rampStartDb = -90.0;
+    proc.postCommand (c);
+    proc.getTransfer (r);
+    CHECK (countBins (r, P::AllWindows) == 0);
+
+    rampThrough (proc, -60.0, 0.0, 1.0, 2, false, half, 0, 0);   // Pre hasn't taken it yet
+    proc.getTransfer (r);
+    CHECK (countBins (r, P::AllWindows) == 0);
+
+    rampThrough (proc, -90.0, 0.0, 1.0, 2, false, half, 0, 1);   // now it has
+    proc.getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 0);
+    CHECK (topOf (r, P::Rising) > -10.0);
+    bool low = false;                                           // the new ramp's own range
+    for (double L = -90.0; L < -60.0; L += P::kTransferBinW) low |= std::isfinite (outAt (r, P::Rising, L));
+    CHECK (low);
+
+    proc.postCommand (c);                                       // the same settings again: no restart
+    proc.getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 0);
+}
+

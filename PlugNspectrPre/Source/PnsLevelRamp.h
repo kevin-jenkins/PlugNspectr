@@ -18,6 +18,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace pns
 {
@@ -74,6 +75,13 @@ public:
     // Back to the start of the ramp, so a new run begins there.
     void park() { m_pos = 0.0; }
 
+    // For the block last rendered: where it started in the cycle, the
+    // cycle's length and the rising part's (samples). Pre publishes them, so
+    // Post knows which way the level went in each of its windows.
+    uint32_t blockStart()  const { return m_blockStart; }
+    uint32_t cycleLength() const { return m_cycleLength; }
+    uint32_t riseLength()  const { return m_riseLength; }
+
     // `n` samples at `sampleRate` into `out`, with the `asked` settings
     // (sanitized here). New settings start the ramp again from its start.
     // `tonePhase` is the sine's running phase, shared with the other tone
@@ -87,6 +95,11 @@ public:
         const double     phaseInc = (kTwoPi * s.toneHz) / sampleRate;
         const double     rampLen  = s.seconds * sampleRate;           // samples one way
         const double     cycle    = s.back ? 2.0 * rampLen : rampLen;
+        // m_pos counts whole samples, so a part ends at the first whole
+        // sample at or past its (fractional) end.
+        m_blockStart  = (uint32_t) m_pos;
+        m_cycleLength = (uint32_t) std::ceil (cycle);
+        m_riseLength  = (uint32_t) std::ceil (rampLen);
 
         for (int i = 0; i < n; ++i)
         {
@@ -106,6 +119,7 @@ public:
 
 private:
     double   m_pos = 0.0;   // samples into the cycle
+    uint32_t m_blockStart = 0, m_cycleLength = 0, m_riseLength = 0;
     Settings m_playing;
 };
 

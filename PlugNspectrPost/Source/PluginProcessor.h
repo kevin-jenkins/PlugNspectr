@@ -435,12 +435,19 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (const pns::PNS_CmdBlock& c)
+    void postCommand (pns::PNS_CmdBlock c)
     {
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
+        if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
+        c.stimulusId = m_stimulusId.load();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
     }
+    // The ramp asked for (the command's ramp fields). New settings empty the
+    // transfer curves, and blocks Pre played with older ones are not
+    // averaged. postCommand sets it whenever the ramp is asked for. Message
+    // thread.
+    void setRamp (const pns::PNS_CmdBlock& c);
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
     // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
@@ -479,6 +486,7 @@ public:
     {
         uint32_t mode = pns::StimOff, position = 0, sweepLength = 0;
         double   noiseLevelDb = pns::kNoNoiseDb;   // the noise level Pre reports
+        uint32_t stimulusId = 0, cycleLength = 0, riseLength = 0;   // the ramp's (see AudioPayload)
     };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
@@ -787,6 +795,10 @@ private:
     //==========================================================================
     // Dynamics transfer-curve engine (PnsTransfer.h).
     pns::TransferEngine                  m_transfer;
+    pns::PNS_CmdBlock                    m_rampAsked;                // message thread
+    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp settings
+    uint32_t                             m_stimulusSeen = 0;         // audio thread
+    pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================
     // Attack/release envelope engine — short-window GR binned by cycle phase.
