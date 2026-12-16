@@ -453,8 +453,11 @@ namespace pns::analysis
         double loHz = 0.0, hiHz = 0.0;
     };
 
-    // A reading this close to the floor (dB) can't be told from it.
-    inline constexpr double kThdnNearFloorDb = 6.0;
+    // A reading this close to the floor (dB), either side, can't be told
+    // from it. Once marked, it stays marked until kThdnFloorLeaveDb away,
+    // so a reading sitting on the edge doesn't flicker.
+    inline constexpr double kThdnNearFloorDb  = 6.0;
+    inline constexpr double kThdnFloorLeaveDb = 7.5;
 
     inline ThdnPower thdnPower (const std::vector<double>& ampSpec, int n, double sampleRate, double f0,
                                 double loHz, double hiHz)
@@ -467,7 +470,8 @@ namespace pns::analysis
         r.loHz = loHz;
         r.hiHz = std::min (hiHz, 0.5 * sampleRate);
         const int c   = (int) std::lround (f0 / binW);
-        const int klo = std::max (1, (int) std::ceil (loHz / binW - 1.0e-9));
+        // Never into DC's main lobe (at 768 kHz 20 Hz is bin 4).
+        const int klo = std::max (kThdnLobe + 1, (int) std::ceil (loHz / binW - 1.0e-9));
         const int khi = std::min (bins - 2, (int) std::floor (r.hiHz / binW + 1.0e-9));   // not the Nyquist bin
         if (c < 1 || c + kThdnLobe > bins - 1 || klo > khi) return r;
 
@@ -506,6 +510,14 @@ namespace pns::analysis
         r.ratio = std::sqrt (rest / fund);
         r.db    = 20.0 * std::log10 (std::max (r.ratio, 1.0e-15));
         return r;
+    }
+
+    // Post's reading marked as at the floor (Pre's): `was` is the last mark,
+    // for the hysteresis.
+    inline bool thdnAtFloor (const Thdn& pre, const Thdn& post, bool was)
+    {
+        if (! pre.valid || ! post.valid) return false;
+        return std::abs (post.db - pre.db) < (was ? kThdnFloorLeaveDb : kThdnNearFloorDb);
     }
 
     // One frame on its own.

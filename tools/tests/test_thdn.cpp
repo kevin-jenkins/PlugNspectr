@@ -77,20 +77,20 @@ TEST_CASE ("THD+N: a sine plus known noise reads within 0.5 dB")
             // Many frames: the coherent average would have cancelled the noise
             // by now; THD+N must still see all of it.
             const auto r = runThdn (sr, amp, 12, sd);
-            REQUIRE (r.thdnPost.valid);
-            CHECK (std::abs (r.thdnPost.db - target) < 0.5);
-            CHECK (r.thdnPost.hiHz == doctest::Approx (std::min (band.hiHz, sr / 2)));
-            CHECK_FALSE (r.nearFloor);
-            CHECK (r.thdnPre.db < target - 40.0);   // Pre: the clean tone, the floor
+            REQUIRE (r.thdnPost().valid);
+            CHECK (std::abs (r.thdnPost().db - target) < 0.5);
+            CHECK (r.thdnPost().hiHz == doctest::Approx (std::min (band.hiHz, sr / 2)));
+            CHECK_FALSE (an::thdnAtFloor (r.thdnPre(), r.thdnPost(), false));
+            CHECK (r.thdnPre().db < target - 40.0);   // Pre: the clean tone, the floor
         }
 }
 
 TEST_CASE ("THD+N: with no noise it is the THD")
 {
     const auto r = runThdn (48000.0, 0.5, 3, 0.0, 0.001);   // H2 at -60 dB
-    REQUIRE (r.thdnPost.valid);
-    CHECK (r.thdnPost.db == doctest::Approx (-60.0).epsilon (0.005));
-    CHECK (db (r.post.thdPct / 100.0) == doctest::Approx (r.thdnPost.db).epsilon (0.005));
+    REQUIRE (r.thdnPost().valid);
+    CHECK (r.thdnPost().db == doctest::Approx (-60.0).epsilon (0.005));
+    CHECK (db (r.post.thdPct / 100.0) == doctest::Approx (r.thdnPost().db).epsilon (0.005));
 }
 
 TEST_CASE ("THD+N: readings within 6 dB of the floor are marked")
@@ -98,20 +98,20 @@ TEST_CASE ("THD+N: readings within 6 dB of the floor are marked")
     // Post no worse than Pre (the same noise on both): at the floor.
     const double sd = 1.0e-4;
     const auto same = runThdn (48000.0, 0.5, 3, sd, 0.0, 0, 1.0);
-    REQUIRE (same.thdnPre.valid);
-    REQUIRE (same.thdnPost.valid);
-    CHECK (std::abs (same.thdnPost.db - same.thdnPre.db) < 1.0);
-    CHECK (same.nearFloor);
+    REQUIRE (same.thdnPre().valid);
+    REQUIRE (same.thdnPost().valid);
+    CHECK (std::abs (same.thdnPost().db - same.thdnPre().db) < 1.0);
+    CHECK (an::thdnAtFloor (same.thdnPre(), same.thdnPost(), false));
     // 4 dB over the floor: still marked. 8 dB: not.
     const auto four  = runThdn (48000.0, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -4.0 / 20.0));
-    CHECK (four.thdnPost.db - four.thdnPre.db == doctest::Approx (4.0).epsilon (0.05));
-    CHECK (four.nearFloor);
+    CHECK (four.thdnPost().db - four.thdnPre().db == doctest::Approx (4.0).epsilon (0.05));
+    CHECK (an::thdnAtFloor (four.thdnPre(), four.thdnPost(), false));
     const auto eight = runThdn (48000.0, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -8.0 / 20.0));
-    CHECK (eight.thdnPost.db - eight.thdnPre.db == doctest::Approx (8.0).epsilon (0.05));
-    CHECK_FALSE (eight.nearFloor);
+    CHECK (eight.thdnPost().db - eight.thdnPre().db == doctest::Approx (8.0).epsilon (0.05));
+    CHECK_FALSE (an::thdnAtFloor (eight.thdnPre(), eight.thdnPost(), false));
     // Post far over a clean Pre: not.
     const auto clear = runThdn (48000.0, 0.5, 3, sd);
-    CHECK_FALSE (clear.nearFloor);
+    CHECK_FALSE (an::thdnAtFloor (clear.thdnPre(), clear.thdnPost(), false));
 }
 
 TEST_CASE ("THD+N: the band is selectable")
@@ -139,8 +139,8 @@ TEST_CASE ("THD+N: the band is selectable")
     for (int b = 0; b < an::kNumThdnBands; ++b)
     {
         const auto r = runThdn (sr, 0.5, 2, 1.0e-4, 0.0, b);
-        CHECK (r.thdnPost.loHz == an::kThdnBands[b].loHz);
-        CHECK (r.thdnPost.hiHz == std::min (an::kThdnBands[b].hiHz, sr / 2));
+        CHECK (r.thdnPost().loHz == an::kThdnBands[b].loHz);
+        CHECK (r.thdnPost().hiHz == std::min (an::kThdnBands[b].hiHz, sr / 2));
     }
 }
 
@@ -150,9 +150,9 @@ TEST_CASE ("THD+N: nothing measured, nothing read")
     proc.prepareToPlay (48000.0, 512);
     P::HarmResult r;
     proc.getHarmonics (r);
-    CHECK_FALSE (r.thdnPre.valid);
-    CHECK_FALSE (r.thdnPost.valid);
-    CHECK_FALSE (r.nearFloor);
+    CHECK_FALSE (r.thdnPre().valid);
+    CHECK_FALSE (r.thdnPost().valid);
+    CHECK_FALSE (an::thdnAtFloor (r.thdnPre(), r.thdnPost(), false));
     // An empty band, or a tone past Nyquist.
     std::vector<double> amp (4097, 1.0e-3);
     CHECK_FALSE (an::measureThdn (amp, 8192, 48000.0, 1000.0, 5000.0, 4000.0).valid);
@@ -211,8 +211,8 @@ std::vector<double> perFrame (double sr, int frames, const std::function<double 
         if (f < 0) continue;
         P::HarmResult r;
         proc.getHarmonics (r);
-        REQUIRE (r.thdnPost.valid);
-        out.push_back (r.thdnPost.db);
+        REQUIRE (r.thdnPost().valid);
+        out.push_back (r.thdnPost().db);
     }
     return out;
 }
@@ -269,8 +269,9 @@ TEST_CASE ("THD+N: the band is saved with the project")
     q->setStateInformation (state.getData(), (int) state.getSize());
     CHECK (q->thdnBand() == 2);
 
-    // A project from before #64 (no band) keeps the default; an unknown
-    // band key keeps the band in use.
+    // A project from before #64 (no band), or with a band this build
+    // doesn't know, gets the default: not the band the instance had (a
+    // preset recall into a live instance must not carry it over).
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
     REQUIRE (xml != nullptr);
     xml->removeAttribute ("thdnBand");
@@ -279,12 +280,13 @@ TEST_CASE ("THD+N: the band is saved with the project")
     auto r = std::make_unique<P>();
     r->setThdnBand (1);
     r->setStateInformation (old.getData(), (int) old.getSize());
-    CHECK (r->thdnBand() == 1);
+    CHECK (r->thdnBand() == 0);
+    r->setThdnBand (1);
     xml->setAttribute ("thdnBand", "40-15k");
     juce::MemoryBlock unknown;
     juce::AudioProcessor::copyXmlToBinary (*xml, unknown);
     r->setStateInformation (unknown.getData(), (int) unknown.getSize());
-    CHECK (r->thdnBand() == 1);
+    CHECK (r->thdnBand() == 0);
 }
 
 TEST_CASE ("THD+N: after a restart, only the new run's frames count")
@@ -323,6 +325,110 @@ TEST_CASE ("THD+N: after a restart, only the new run's frames count")
     P::HarmResult r;
     proc.getHarmonics (r);
     REQUIRE (r.frames == 1);
-    REQUIRE (r.thdnPost.valid);
-    CHECK (r.thdnPost.db < -60.0);
+    REQUIRE (r.thdnPost().valid);
+    CHECK (r.thdnPost().db < -60.0);
+}
+
+TEST_CASE ("THD+N: every band is in each result, so a band change needs no re-read")
+{
+    const auto r = runThdn (48000.0, 0.5, 3, 3.9e-4);
+    for (int b = 0; b < an::kNumThdnBands; ++b)
+    {
+        CAPTURE (b);
+        CHECK (r.thdnPostBand[(size_t) b].valid);
+        CHECK (r.thdnPostBand[(size_t) b].loHz == an::kThdnBands[b].loHz);
+    }
+    // White noise: the wider band reads more of it.
+    CHECK (r.thdnPostBand[2].db > r.thdnPostBand[0].db + 0.3);
+}
+
+TEST_CASE ("THD+N: each frame is analysed once, at its own run's tone")
+{
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    const double sr = 48000.0;
+    proc.prepareToPlay (sr, 4800);
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::mt19937 rng (8);
+    std::normal_distribution<double> g (0.0, 1.0);
+    double phase = 0.0;
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    auto feed = [&] (int frames)
+    {
+        for (int f = 0; f < frames; ++f)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                phase += 2.0 * kPi * hz / sr;
+                if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+                const double x = 0.5 * std::sin (phase);
+                pre [(size_t) i] = (float) x;
+                post[(size_t) i] = (float) (x + 3.9e-4 * g (rng));
+            }
+            proc.injectHarmonicsBlock (pre.data(), post.data(), N);
+        }
+    };
+    feed (P::kHarmWarmup + 2);
+    P::HarmResult r;
+    proc.getHarmonics (r);
+    const auto first = proc.thdnAnalysedForTest();
+    CHECK (first == 4u);                       // 2 frames x Pre and Post
+    proc.getHarmonics (r);                     // nothing new: nothing FFT'd
+    CHECK (proc.thdnAnalysedForTest() == first);
+    feed (1);
+    proc.getHarmonics (r);                     // one new frame each
+    CHECK (proc.thdnAnalysedForTest() == first + 2u);
+    const double before = r.thdnPost().db;
+    CHECK (std::abs (before - -60.0) < 0.5);
+
+    // The tone knob moved with the tone off: the frames held are still the
+    // 1 kHz run's, and read as such (not at the new frequency, which once
+    // gave +180 dB).
+    proc.setHarmonicsTone (2000.0, -6.0, false);
+    P::HarmResult r2;
+    proc.getHarmonics (r2);
+    REQUIRE (r2.thdnPost().valid);
+    CHECK (r2.thdnPost().db == doctest::Approx (before));
+
+    // Frames not read before the knob moved (the editor closed meanwhile):
+    // analysed now, still at their own tone.
+    feed (2);
+    proc.setHarmonicsTone (500.0, -6.0, false);
+    P::HarmResult r3;
+    proc.getHarmonics (r3);
+    REQUIRE (r3.thdnPost().valid);
+    CHECK (std::abs (r3.thdnPost().db - -60.0) < 0.5);
+}
+
+TEST_CASE ("THD+N: the floor mark has hysteresis")
+{
+    an::Thdn pre, post;
+    pre.valid = post.valid = true;
+    pre.db = -100.0;
+    post.db = -94.5;                                  // 5.5 dB over
+    CHECK (an::thdnAtFloor (pre, post, false));
+    post.db = -93.0;                                  // 7 dB: held, once marked
+    CHECK (an::thdnAtFloor (pre, post, true));
+    CHECK_FALSE (an::thdnAtFloor (pre, post, false));
+    post.db = -92.0;                                  // 8 dB: released
+    CHECK_FALSE (an::thdnAtFloor (pre, post, true));
+    post.db = -108.0;                                 // 8 dB under: a cleaner Post isn't the floor
+    CHECK_FALSE (an::thdnAtFloor (pre, post, false));
+    post.db = -104.0;                                 // 4 dB under: can't be told apart
+    CHECK (an::thdnAtFloor (pre, post, false));
+    post.valid = false;
+    CHECK_FALSE (an::thdnAtFloor (pre, post, true));
+}
+
+TEST_CASE ("THD+N: DC is not counted at 768 kHz")
+{
+    const double sr = 768000.0;
+    const int n = an::harmonicsFftSize (sr, 1000.0);
+    const double f0 = an::coherentToneHz (1000.0, sr, n);
+    std::vector<double> x ((size_t) n);
+    for (int i = 0; i < n; ++i) x[(size_t) i] = 0.5 * std::sin (2.0 * kPi * f0 * i / sr) + 0.01;
+    const auto t = an::measureThdn (spectrumOf (x), n, sr, f0, 20.0, 20000.0);
+    REQUIRE (t.valid);
+    CHECK (t.db < -150.0);
 }

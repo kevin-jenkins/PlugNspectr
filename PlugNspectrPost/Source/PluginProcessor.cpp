@@ -891,6 +891,7 @@ void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
         ch->frame.assign ((size_t) maxN, 0.0f);
         for (auto& l : ch->last) l.assign ((size_t) maxN, 0.0f);
         ch->lastHead = 0;
+        ch->lastSeq.fill (0);
         ch->avg  .assign ((size_t) maxN, 0.0);
         ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = kHarmWarmup; ch->dirty = false;
     }
@@ -901,6 +902,7 @@ void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
         const double hz = pns::analysis::coherentToneHz (m_harmRequestedHz, sampleRate, n);
         if (hz != m_harmToneHz) { m_harmToneHz = hz; ++m_harmToneRev; }
     }
+    m_harmRunToneHz = m_harmToneHz;
     m_harmResetReq.store (false);
     ++m_harmGen;
 }
@@ -973,6 +975,8 @@ void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const floa
             ch.avg[(size_t) k] += (ch.frame[(size_t) k] - ch.avg[(size_t) k]) * a;
         ch.lastHead = (ch.lastHead + 1) % pns::analysis::kThdnFrames;
         std::copy (ch.frame.begin(), ch.frame.begin() + N, ch.last[(size_t) ch.lastHead].begin());
+        ch.lastSeq [(size_t) ch.lastHead] = ++m_harmFrameSeq;
+        ch.lastTone[(size_t) ch.lastHead] = m_harmRunToneHz;
         ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
         ++m_harmGen;
     }
@@ -1005,6 +1009,9 @@ void PlugNspectrPostProcessor::takeHarmonicsReset()
         ch->n = n; ch->pos = 0; ch->skip = kHarmWarmup; ch->dirty = false;
         ch->frames = 0;
     }
+    // Frames from here on are the new tone's. (A frame taken between the
+    // editor's request and here is the old tone's, and is stamped so.)
+    m_harmRunToneHz = m_harmToneHz;
     ++m_harmGen;
 }
 
@@ -1026,19 +1033,6 @@ void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
         out.preFrames  = m_harmPre.frames;
         m_harmSnapPre .assign (m_harmPre .avg.begin(), m_harmPre .avg.begin() + n);
         m_harmSnapPost.assign (m_harmPost.avg.begin(), m_harmPost.avg.begin() + n);
-        // The frames of this run only (a restart sets frames to 0), newest first.
-        auto takeLast = [n] (const HarmChannel& ch, std::vector<std::vector<float>>& dst)
-        {
-            const int k = juce::jmin (ch.frames, pns::analysis::kThdnFrames);
-            dst.resize ((size_t) k);
-            for (int i = 0; i < k; ++i)
-            {
-                const auto& src = ch.last[(size_t) ((ch.lastHead - i + pns::analysis::kThdnFrames) % pns::analysis::kThdnFrames)];
-                dst[(size_t) i].assign (src.begin(), src.begin() + n);
-            }
-        };
-        takeLast (m_harmPre,  m_harmLastPre);
-        takeLast (m_harmPost, m_harmLastPost);
     }
     out.fftSize    = n;
     out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
@@ -1060,24 +1054,74 @@ void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
     run (m_harmSnapPre,  out.preFrames, out.specPreDb,  out.pre);
     run (m_harmSnapPost, out.frames,    out.specPostDb, out.post);
 
-    // THD+N: the powers of the latest frames of each, summed, then the ratio.
-    const auto& band = pns::analysis::kThdnBands[m_thdnBand.load()];
-    std::vector<double> x;
-    auto thdn = [&] (const std::vector<std::vector<float>>& frames, pns::analysis::Thdn& t)
+    readThdn (out, n);
+}
+
+// THD+N in every band: the powers of the latest frames of this run, summed,
+// then the ratio. Each frame is analysed once (at its own run's tone) and
+// cached by its sequence number, so a read costs one FFT per new frame.
+void PlugNspectrPostProcessor::readThdn (HarmResult& out, int n) const
+{
+    namespace an = pns::analysis;
+    constexpr int K = an::kThdnFrames;
+    out.thdnBand = m_thdnBand.load();
+    out.thdnPreBand = {};
+    out.thdnPostBand = {};
+
+    const juce::ScopedLock cl (m_thdnCacheLock);
+    const HarmChannel* chans[2] = { &m_harmPre, &m_harmPost };
+    struct Want { uint64_t seq = 0; double tone = 0.0; std::vector<double> frame; };
+    std::array<std::array<Want, K>, 2> want;
+    std::array<int, 2> count {};
     {
-        std::array<pns::analysis::ThdnPower, pns::analysis::kThdnFrames> p {};
-        for (size_t i = 0; i < frames.size(); ++i)
+        juce::ScopedLock sl (m_harmLock);
+        for (int c = 0; c < 2; ++c)
         {
-            x.assign (frames[i].begin(), frames[i].end());
-            pns::analysis::amplitudeSpectrum (x.data(), n, amp);
-            p[i] = pns::analysis::thdnPower (amp, n, out.sampleRate, out.toneHz, band.loHz, band.hiHz);
+            const auto& ch = *chans[c];
+            if (ch.n != n) continue;   // a restart to another size since the snapshot
+            count[(size_t) c] = juce::jmin (ch.frames, K);   // this run's frames only
+            for (int i = 0; i < count[(size_t) c]; ++i)
+            {
+                const auto slot = (size_t) ((ch.lastHead - i + K) % K);
+                auto& w = want[(size_t) c][(size_t) i];
+                w.seq  = ch.lastSeq[slot];
+                w.tone = ch.lastTone[slot];
+                bool cached = false;
+                for (const auto& e : m_thdnCache[(size_t) c]) cached = cached || (e.seq == w.seq);
+                if (! cached) w.frame.assign (ch.last[slot].begin(), ch.last[slot].begin() + n);
+            }
         }
-        t = pns::analysis::thdnFrom (p.data(), (int) frames.size());
-    };
-    thdn (m_harmLastPre,  out.thdnPre);
-    thdn (m_harmLastPost, out.thdnPost);
-    out.nearFloor = out.thdnPre.valid && out.thdnPost.valid
-                 && out.thdnPost.db - out.thdnPre.db < pns::analysis::kThdnNearFloorDb;
+    }
+
+    std::vector<double> amp;
+    for (int c = 0; c < 2; ++c)
+    {
+        std::array<ThdnCached, K> next {};
+        for (int i = 0; i < count[(size_t) c]; ++i)
+        {
+            auto& w = want[(size_t) c][(size_t) i];
+            auto& e = next[(size_t) i];
+            e.seq = w.seq;
+            if (w.frame.empty())
+            {
+                for (const auto& old : m_thdnCache[(size_t) c]) if (old.seq == w.seq) e = old;
+                continue;
+            }
+            an::amplitudeSpectrum (w.frame.data(), n, amp);
+            ++m_thdnAnalysed;
+            for (int b = 0; b < an::kNumThdnBands; ++b)
+                e.p[(size_t) b] = an::thdnPower (amp, n, out.sampleRate, w.tone,
+                                                 an::kThdnBands[b].loHz, an::kThdnBands[b].hiHz);
+        }
+        m_thdnCache[(size_t) c] = next;
+        auto& dst = c == 0 ? out.thdnPreBand : out.thdnPostBand;
+        for (int b = 0; b < an::kNumThdnBands; ++b)
+        {
+            std::array<an::ThdnPower, K> p {};
+            for (int i = 0; i < count[(size_t) c]; ++i) p[(size_t) i] = next[(size_t) i].p[(size_t) b];
+            dst[(size_t) b] = an::thdnFrom (p.data(), count[(size_t) c]);
+        }
+    }
 }
 
 //==============================================================================
@@ -1836,9 +1880,15 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
 
     if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
     if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
-    if (root.hasProperty ("thdnBand"))   // an unknown key keeps the band in use
+    {
+        // The project's band; one saved before #64, or one this build doesn't
+        // know, is the default (not whatever the instance had: a preset
+        // recall into a live instance must not carry it over).
+        int band = 0;
         for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
-            if (root["thdnBand"].toString() == pns::analysis::kThdnBands[b].key) setThdnBand (b);
+            if (root["thdnBand"].toString() == pns::analysis::kThdnBands[b].key) band = b;
+        setThdnBand (band);
+    }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
     juce::ScopedLock sl (m_stateLock);   // new tree and generation together:

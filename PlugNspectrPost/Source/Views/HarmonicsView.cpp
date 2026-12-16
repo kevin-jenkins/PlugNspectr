@@ -15,9 +15,9 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
     m_bandBox.setTooltip ("THD+N band: the noise and distortion counted are those inside it");
     m_bandBox.onChange = [this]
     {
-        m_proc.setThdnBand (m_bandBox.getSelectedId() - 1);
-        // Re-read now, so a frozen reading follows the band too.
-        if (m_res.frames > 0) m_proc.getHarmonics (m_res);
+        // Every band is in the result already: nothing to re-read (a frozen
+        // reading must stay the one measured).
+        m_proc.setThdnBand (shownBand());
         repaint();
     };
     addChildComponent (m_bandBox);
@@ -48,6 +48,7 @@ void HarmonicsView::setToneActive (bool active)
         m_harmonicsPaused = false;
         m_bandBox.setVisible (true);
         m_res             = {};
+        m_atFloor         = {};
         m_lastGen         = 0xffffffffu;
     }
     else
@@ -74,9 +75,13 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
 //──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::update()
 {
-    // A project loaded with the editor open can change the band underneath.
+    // A project loaded with the editor open can change the band underneath;
+    // the result holds every band, so a frozen one follows it too.
     if (m_bandBox.getSelectedId() != m_proc.thdnBand() + 1)
+    {
         m_bandBox.setSelectedId (m_proc.thdnBand() + 1, juce::dontSendNotification);
+        repaint();
+    }
     if (m_harmonicsPaused || ! m_toneActive) return;
 
     // The FFT (32k points or more, double precision) runs only when the
@@ -85,6 +90,14 @@ void HarmonicsView::update()
     if (gen == m_lastGen) return;
     m_lastGen = gen;
     m_proc.getHarmonics (m_res);
+    markFloor();
+}
+
+void HarmonicsView::markFloor()
+{
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+        m_atFloor[(size_t) b] = pns::analysis::thdnAtFloor (m_res.thdnPreBand[(size_t) b],
+                                                            m_res.thdnPostBand[(size_t) b], m_atFloor[(size_t) b]);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -289,9 +302,11 @@ static juce::String fmtThdn (const pns::analysis::Thdn& t)
     return juce::String (t.db, 1) + " dB";
 }
 
-juce::String HarmonicsView::thdnPostTextForTest() const
+HarmonicsView::ThdnLabel HarmonicsView::thdnLabel() const
 {
-    return fmtThdn (m_res.thdnPost) + (m_res.nearFloor ? juce::String (" (floor)") : juce::String());
+    const auto b = (size_t) shownBand();
+    return { fmtThdn (m_res.thdnPreBand[b]), fmtThdn (m_res.thdnPostBand[b]),
+             m_atFloor[b] ? juce::String ("at floor") : juce::String() };
 }
 
 // THD as a percentage while it is readable that way, in dB once it is tiny.
@@ -353,24 +368,25 @@ void HarmonicsView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area
     y += 6;
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary);
-    g.drawText ("THD+N", lx, y, rx - lx, 11, juce::Justification::centredLeft);
+    g.drawText ("THD+N  (Pre is the floor)", lx, y, rx - lx, 11, juce::Justification::centredLeft);
     y += 14;
-    g.drawText ("Floor", lx, y, 40, 12, juce::Justification::centredLeft);
+    const auto lab = thdnLabel();
+    g.drawText ("Pre", lx, y, 30, 12, juce::Justification::centredLeft);
     g.setFont (PnsTheme::fontReadout());
     g.setColour (PnsTheme::kTextPrimary);
-    g.drawText (fmtThdn (m_res.thdnPre), lx + 40, y - 1, rx - lx - 40, 14, juce::Justification::centredRight);
+    g.drawText (lab.pre, lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
     y += rowH;
     g.setFont (PnsTheme::fontLabel());
     g.setColour (PnsTheme::kTextSecondary);
     g.drawText ("Post", lx, y, 30, 12, juce::Justification::centredLeft);
-    if (m_res.nearFloor)
+    if (lab.mark.isNotEmpty())
     {
         g.setColour (PnsTheme::kTextSecondary.withAlpha (0.8f));
-        g.drawText ("at floor", lx + 30, y, 50, 12, juce::Justification::centredLeft);
+        g.drawText (lab.mark, lx + 30, y, 50, 12, juce::Justification::centredLeft);
     }
     g.setFont (PnsTheme::fontReadout());
-    g.setColour (m_res.nearFloor ? PnsTheme::kTextSecondary : PnsTheme::kColorPost);
-    g.drawText (fmtThdn (m_res.thdnPost), lx + 28, y - 1, rx - lx - 28, 14, juce::Justification::centredRight);
+    g.setColour (lab.mark.isNotEmpty() ? PnsTheme::kTextSecondary : PnsTheme::kColorPost);
+    g.drawText (lab.post, lx + 80, y - 1, rx - lx - 80, 14, juce::Justification::centredRight);
     y += rowH + 4;
 
     // Divider

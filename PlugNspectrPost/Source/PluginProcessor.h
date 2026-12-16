@@ -348,11 +348,14 @@ public:
         int    fftSize    = 0;
         int    frames     = 0;     // Post frames in the average (0 = nothing yet)
         int    preFrames  = 0;
-        // THD+N over the latest kThdnFrames frames, power-averaged (backlog
-        // #64). Pre's is the floor: what the tone and the measurement read
-        // with nothing in between.
-        pns::analysis::Thdn      thdnPre, thdnPost;
-        bool nearFloor = false;    // Post within kThdnNearFloorDb of Pre's: can't be told apart
+        // THD+N over the latest kThdnFrames frames, power-averaged, in every
+        // band (backlog #64), so a band change needs no re-read. Pre's is
+        // the floor: the tone and the measurement with nothing in between
+        // (pns::analysis::thdnAtFloor).
+        std::array<pns::analysis::Thdn, pns::analysis::kNumThdnBands> thdnPreBand {}, thdnPostBand {};
+        int thdnBand = 0;   // the band set when it was read
+        const pns::analysis::Thdn& thdnPre()  const { return thdnPreBand [(size_t) thdnBand]; }
+        const pns::analysis::Thdn& thdnPost() const { return thdnPostBand[(size_t) thdnBand]; }
     };
     // THD+N band: an index into pns::analysis::kThdnBands. Any thread.
     // Saved with the project (by key).
@@ -372,6 +375,9 @@ public:
     // change): the editor then sends Pre the new frequency.
     uint32_t harmonicsToneRevision() const { return m_harmToneRev.load(); }
     void getHarmonics (HarmResult& out) const;
+    void readThdn (HarmResult& out, int n) const;   // getHarmonics' THD+N part
+    // Test seam: frames whose THD+N has been analysed (each FFT'd once).
+    uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed; }
     void resetHarmonics ();
     // Test seam: feed Pre/Post straight into the averager (ignores the gate).
     void injectHarmonicsBlock (const float* pre, const float* post, int n);
@@ -749,8 +755,12 @@ private:
         int                 pos = 0;
         std::vector<double> avg;          // published average (m_harmLock)
         // The latest kThdnFrames whole frames, for THD+N (m_harmLock); newest
-        // at lastHead. frames (above) says how many are from this run.
+        // at lastHead. frames (below) says how many are from this run. Each
+        // carries a sequence number (for the reader's cache) and the tone of
+        // the run it belongs to.
         std::array<std::vector<float>, pns::analysis::kThdnFrames> last;
+        std::array<uint64_t, pns::analysis::kThdnFrames>           lastSeq {};
+        std::array<double,   pns::analysis::kThdnFrames>           lastTone {};
         int                 lastHead = 0;
         int                 frames = 0;   // frames averaged so far
         int                 skip   = 1;   // warm-up frames still to drop
@@ -758,6 +768,18 @@ private:
     };
     HarmChannel                          m_harmPre, m_harmPost;
     std::atomic<int>                     m_thdnBand { 0 };
+    double                               m_harmRunToneHz = 0.0;   // the tone of the frames being taken (m_harmLock)
+    uint64_t                             m_harmFrameSeq  = 0;     // frames taken, ever (m_harmLock)
+    // THD+N powers of frames already analysed, by sequence number: each
+    // frame's FFT runs once, not on every read (getHarmonics only).
+    struct ThdnCached
+    {
+        uint64_t seq = 0;
+        std::array<pns::analysis::ThdnPower, pns::analysis::kNumThdnBands> p {};
+    };
+    mutable std::array<std::array<ThdnCached, pns::analysis::kThdnFrames>, 2> m_thdnCache {};   // Pre, Post
+    mutable juce::CriticalSection        m_thdnCacheLock;   // taken before m_harmLock
+    mutable uint64_t                     m_thdnAnalysed = 0;
     std::atomic<int>                     m_harmPendingN { 0 };   // frame length for the next restart
     double                               m_harmToneHz = 0.0, m_harmLevelDb = 0.0;
     double                               m_harmRequestedHz = 0.0;   // before snapping
@@ -766,7 +788,7 @@ private:
     std::atomic<bool>                    m_harmResetReq  { false };
     std::atomic<uint32_t>                m_harmGen { 0 };
     mutable std::vector<double>          m_harmSnapPre, m_harmSnapPost;   // getHarmonics scratch
-    mutable std::vector<std::vector<float>> m_harmLastPre, m_harmLastPost;   // getHarmonics scratch, newest first
+
     mutable juce::CriticalSection        m_harmLock;
 
     void pushHarmonicsSamples (HarmChannel& ch, const float* x, int n);
