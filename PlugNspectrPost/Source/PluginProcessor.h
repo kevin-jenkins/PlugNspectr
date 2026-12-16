@@ -496,7 +496,8 @@ private:
     // since prepare) are never real. Kept as ranges, not a high-water mark,
     // so the real Pre still in the ring ahead of a gap stays real, and the
     // listen gate can see a gap coming `alignLag` samples before it plays.
-    // Few at once (a range is dropped once read past); when full, the last
+    // Few at once (a range is dropped once no allowed lag can read it, about
+    // 1.3 s at 48 kHz, since a lag increase reads back); when full, the last
     // one grows to cover the new one, which only marks more as stale. Audio
     // thread.
     struct StaleRange { int64_t from, until; };

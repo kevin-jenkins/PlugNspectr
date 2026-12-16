@@ -393,6 +393,34 @@ TEST_CASE ("Null listen edges: a missed Pre block fades out ahead of it, and bac
     }
 }
 
+TEST_CASE ("Null listen edges: a lag increase after a missed Pre block never plays the zeros as real Pre")
+{
+    // A missed block leaves zeros in the ring. Once the read position has
+    // passed them, a larger lag reads back over them: they must still count
+    // as missing, or post - g * 0 plays raw Post (PR #73 review).
+    for (int dl : { 2560, 3072 })
+    {
+        CAPTURE (dl);
+        EqCase c;
+        auto pre = c.pre;
+        const size_t at = 180 * 512, change = at + 1024;
+        std::fill (pre.begin() + (long) at, pre.begin() + (long) at + 512, 0.0f);   // Pre never arrived
+        auto p = listeningProcessor();
+        const auto out = runListen (*p, pre, c.post, [] (size_t) { return true; }, 512,
+                                    [&] (size_t s)
+                                    {
+                                        if (s == at)     p->missPreBlockForTest();
+                                        if (s == change) p->setAlignLag (dl);
+                                    });
+        // Where the new lag reads the missed block: silence, not Post. (Away
+        // from it the output may touch Post's level: the lag is wrong for
+        // this plugin, so the difference is large and the cap holds it to
+        // Post's own envelope.)
+        CHECK (maxAbs (out, at + (size_t) dl, at + (size_t) dl + 512) == 0.0f);
+        CHECK (maxStep (out, change, change + 8192) < c.stepBound);
+    }
+}
+
 TEST_CASE ("Null listen edges: with no latency a missed Pre block is silence, never Post, and fades back in")
 {
     for (int blk : { 512, 64 })

@@ -1248,7 +1248,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
             // within one fade ahead (as far as the ring has been written:
             // `alignLag` samples past the read position)?
             const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-            dropStaleBefore (firstAligned);
+            // A range goes only once no allowed lag can read it: a later,
+            // larger lag reads back over positions the current one has passed.
+            dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
             const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
             const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
             bool allReal = true;
