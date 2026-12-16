@@ -10,7 +10,17 @@ name: macOS release
 #      /Library/Audio/Plug-Ins/{VST3,Components}.
 #   3. auval -v on each installed AU, and pluginval (strictness 7) on each
 #      installed VST3 and AU.
-# The zip and .pkg are uploaded as the run's artifact. Unsigned for now.
+# The zip and .pkg are uploaded as the run's artifact.
+#
+# Signing: with the six MACOS_* repository secrets (packaging/macos/
+# import_signing.sh lists them), every bundle is signed with the Developer ID
+# Application certificate (hardened runtime, timestamp), the .pkg with the
+# Developer ID Installer one, and the .pkg is notarized and stapled. Without
+# them the artifacts are unsigned, with a warning. Keep the secrets in the
+# "macos-release" environment (Settings > Environments), with deployment rules
+# for the branch main and the TAG pattern v*; delete any repository-level
+# MACOS_* copies, which every branch's workflow could read. Set the variable
+# MACOS_REQUIRE_SIGNING to 1 once they are in, and a run without them fails.
 #
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "macOS release" --ref <branch> [-f version=1.4.0]
@@ -33,6 +43,11 @@ on:
 jobs:
   release:
     runs-on: macos-15        # Apple Silicon
+    # The signing secrets belong in this environment, restricted to the main
+    # branch and v* tags: a dispatch from any other branch runs that branch's
+    # copy of this file, which must not be able to read them. Other refs run
+    # without it (unsigned), so the environment's rules can't refuse them.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'macos-release' || '' }}
     timeout-minutes: 90      # a hung build would otherwise bill macOS minutes for 6 h
     env:
       JUCE_REF: "8.0.12"            # same JUCE as the test suites and the Windows release
@@ -77,8 +92,29 @@ jobs:
       - name: Build VST3 + AU
         run: cmake --build build --config Release --parallel "$(sysctl -n hw.ncpu)"
 
-      - name: Check and package (zip + pkg)
+      - name: Apple signing - import the certificates and the notary key
+        # Only main and release tags sign. The environment's rules are what
+        # keep the secrets from other branches; this keeps their builds unsigned.
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          MACOS_CERT_APP_P12: ${{ secrets.MACOS_CERT_APP_P12 }}
+          MACOS_CERT_INSTALLER_P12: ${{ secrets.MACOS_CERT_INSTALLER_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          REQUIRE_SIGNING: ${{ vars.MACOS_REQUIRE_SIGNING }}
+        run: packaging/macos/import_signing.sh
+
+      - name: Check, sign and package (zip + pkg)
+        env:
+          REQUIRE_SIGNING: ${{ vars.MACOS_REQUIRE_SIGNING }}
         run: packaging/make-release-macos.sh "$VERSION" dist build
+
+      - name: Notarize and staple the .pkg
+        env:
+          REQUIRE_SIGNING: ${{ vars.MACOS_REQUIRE_SIGNING }}
+        run: packaging/macos/notarize.sh "dist/PlugNspectr-$VERSION-macOS.pkg"
 
       - name: Install the .pkg
         run: |
@@ -108,6 +144,19 @@ jobs:
             pkgutil --pkg-info "$id"   # fails if there is no such receipt
             pkgutil --files "$id" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr |
               grep -vxE '\.|.*\.(vst3|component)' && { echo "::error::$id owns more than its bundles"; exit 1; } || true
+          done
+
+      - name: Check the installed plugins' signatures
+        if: env.SIGN_PLUGIN != ''
+        run: |
+          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+            for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
+              codesign --verify --deep --strict "$b"
+              shown=$(codesign --display --verbose=2 "$b" 2>&1)
+              case "$shown" in *"Authority=Developer ID Application"*) ;;
+                *) echo "::error::$b is not Developer ID signed"; exit 1;; esac
+              echo "signed: $b"
+            done
           done
 
       - name: Validate AUs with auval
@@ -165,3 +214,11 @@ jobs:
             dist/*.pkg
           if-no-files-found: error
           retention-days: 90   # attach them to the GitHub release before then
+
+      - name: Apple signing - remove the keychain and the notary key
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" || true
+          fi
+          rm -rf "$RUNNER_TEMP/apple-signing"
