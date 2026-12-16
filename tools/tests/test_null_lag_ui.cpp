@@ -5,6 +5,7 @@
 // must still re-align.
 #include "doctest.h"
 #include "helpers.h"
+#include "programme.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
@@ -19,93 +20,6 @@ using E = PlugNspectrPostEditor;
 namespace
 {
 constexpr int kLatency = 128;   // the plugin's own delay, as the render harness uses
-
-// Transposed direct form II biquad, RBJ cookbook.
-struct Biquad
-{
-    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-    float process (float x)
-    {
-        const double y = b0 * x + z1;
-        z1 = b1 * x - a1 * y + z2;
-        z2 = b2 * x - a2 * y;
-        return (float) y;
-    }
-    static Biquad peak (double sr, double f, double q, double db)
-    {
-        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / sr;
-        const double al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al / A;
-        return { (1.0 + al * A) / a0, -2.0 * c / a0, (1.0 - al * A) / a0, -2.0 * c / a0, (1.0 - al / A) / a0 };
-    }
-    static Biquad highShelf (double sr, double f, double db)
-    {
-        const double A = std::pow (10.0, db / 40.0), w = juce::MathConstants<double>::twoPi * f / sr;
-        const double c = std::cos (w), al = std::sin (w) / 2.0 * std::sqrt (2.0), sA = 2.0 * std::sqrt (A) * al;
-        const double a0 = (A + 1) - (A - 1) * c + sA;
-        return { A * ((A + 1) + (A - 1) * c + sA) / a0, -2 * A * ((A - 1) + (A + 1) * c) / a0,
-                 A * ((A + 1) + (A - 1) * c - sA) / a0, 2 * ((A - 1) - (A + 1) * c) / a0,
-                 ((A + 1) - (A - 1) * c - sA) / a0 };
-    }
-    static Biquad highPass (double sr, double f)
-    {
-        const double w = juce::MathConstants<double>::twoPi * f / sr;
-        const double c = std::cos (w), al = std::sin (w) / (2.0 * 0.7071), a0 = 1.0 + al;
-        return { (1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0, -2.0 * c / a0, (1.0 - al) / a0 };
-    }
-};
-
-// Music with movement, its energy in the low mids as in a mix: dull
-// drum-like hits (decaying low-passed noise) on an uneven grid, a bass line
-// and a chord that change with each hit.
-std::vector<float> programme (int n, unsigned seed, double sr)
-{
-    std::mt19937 rng (seed);
-    std::uniform_real_distribution<float> u (-1.0f, 1.0f);
-    std::uniform_int_distribution<int> gap ((int) (0.12 * sr), (int) (0.4 * sr));
-    std::vector<float> x ((size_t) n);
-    int next = 0;
-    double env = 0.0, lp = 0.0, lpCoef = 0.1;
-    std::array<double, 4> ph {}, hz { 55.0, 220.0, 277.0, 330.0 };
-    const double decay = std::exp (-1.0 / (0.08 * sr));
-    for (int i = 0; i < n; ++i)
-    {
-        if (i == next)
-        {
-            env = 0.5 + 0.5 * std::abs (u (rng));
-            lpCoef = 1.0 - std::exp (-juce::MathConstants<double>::twoPi * (300.0 + 1500.0 * std::abs (u (rng))) / sr);
-            const double root = 196.0 * std::pow (2.0, std::floor (std::abs (u (rng)) * 12.0) / 12.0);
-            hz = { root * 0.5, root, root * 1.25, root * 1.5 };
-            next = i + gap (rng);
-        }
-        env *= decay;
-        lp += lpCoef * (u (rng) - lp);
-        double tones = 0.0;
-        for (size_t k = 0; k < hz.size(); ++k)
-        {
-            ph[k] += juce::MathConstants<double>::twoPi * hz[k] / sr;
-            tones += 0.12 * std::sin (ph[k]);
-        }
-        x[(size_t) i] = (float) (0.4 * env * lp + (0.3 + 0.7 * env) * tones);
-    }
-    return x;
-}
-
-// The render harness's "eq": +5 dB shelf at 6 kHz, -4 dB bell at 350 Hz;
-// optionally a 12 dB/oct high-pass at 80 Hz too, which scatters the delay
-// estimates evenly over a few tenths of a millisecond.
-std::vector<float> eq (const std::vector<float>& x, double sr, bool highPass = false)
-{
-    auto shelf = Biquad::highShelf (sr, 6000.0, 5.0);
-    auto bell  = Biquad::peak (sr, 350.0, 1.0, -4.0);
-    auto hp    = Biquad::highPass (sr, 80.0);
-    std::vector<float> y (x.size());
-    for (size_t i = 0; i < x.size(); ++i)
-    {
-        const float v = bell.process (shelf.process (x[i]));
-        y[i] = highPass ? hp.process (v) : v;
-    }
-    return y;
-}
 
 // Post = the EQ'd programme, delayed by `before` up to sample `at` and by
 // `after` from there on (a plugin swapped for one with more latency).
@@ -182,8 +96,8 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
     CAPTURE (highPass);
 
     Rig rig (sr);
-    const auto x = programme ((int) rig.seconds (10.0), 89, sr);
-    const auto y = delayed (eq (x, sr, highPass), kLatency);
+    const auto x = pnst::programme ((int) rig.seconds (10.0), 89, sr);
+    const auto y = delayed (pnst::eq (x, sr, highPass), kLatency);
     rig.play (x, y, 0, rig.seconds (5.0));
     INFO ("alignment lags: " << rig.lagLog());
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
@@ -214,9 +128,9 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     constexpr double sr = 48000.0;
     constexpr int kNewLatency = kLatency + 480;   // swapped for a plugin with 10 ms of lookahead
     Rig rig (sr);
-    const auto x = programme ((int) rig.seconds (12.0), 90, sr);
+    const auto x = pnst::programme ((int) rig.seconds (12.0), 90, sr);
     const size_t swap = rig.seconds (5.0);
-    const auto y = delayed (eq (x, sr), kLatency, swap, kNewLatency);
+    const auto y = delayed (pnst::eq (x, sr), kLatency, swap, kNewLatency);
 
     rig.play (x, y, 0, swap);
     INFO ("alignment lags: " << rig.lagLog());
