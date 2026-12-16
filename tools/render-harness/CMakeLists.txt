@@ -121,6 +121,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_thdn.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
     "${TESTS_DIR}/test_eq_resolution.cpp"
+    "${TESTS_DIR}/test_plot_axis.cpp"
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_null.cpp"
     "${TESTS_DIR}/test_sweep.cpp"
@@ -239,6 +240,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
     ${PNS_UI_TESTS}
     "${TESTS_DIR}/test_scope_ui.cpp"
+    "${TESTS_DIR}/test_plot_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"

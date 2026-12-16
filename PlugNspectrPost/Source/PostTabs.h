@@ -98,6 +98,14 @@ public:
     OscilloscopeView& oscilloscopeView() noexcept { return m_oscView; }
     StereoView&       stereoView()       noexcept { return m_stereoView; }
     HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
+    // The plots' look, for the views drawn with the shared plot component
+    // (Tone and EQ curve so far; the other tabs move with their own issues).
+    void setPlotStyle (const pns::plot::PlotStyle& s)
+    {
+        m_specView.setPlotStyle (s);
+        m_linearView.setPlotStyle (s);
+    }
+
     LinearView&       linearView()       noexcept { return m_linearView; }
     TransferView&     transferView()     noexcept { return m_transferView; }
     EnvelopeView&     envelopeView()     noexcept { return m_envelopeView; }
