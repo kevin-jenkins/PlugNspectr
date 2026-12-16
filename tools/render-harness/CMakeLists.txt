@@ -98,8 +98,7 @@ set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 # --- Post DSP engines + shared-memory ABI ---
 juce_add_console_app(PnsTests PRODUCT_NAME "PnsTests")
 juce_generate_juce_header(PnsTests)
-target_sources(PnsTests PRIVATE
-    "${TESTS_DIR}/test_main.cpp"
+set(PNS_POST_TESTS
     "${TESTS_DIR}/test_linear.cpp"
     "${TESTS_DIR}/test_dynamics.cpp"
     "${TESTS_DIR}/test_envelope.cpp"
@@ -118,6 +117,10 @@ target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_null.cpp"
+)
+target_sources(PnsTests PRIVATE
+    "${TESTS_DIR}/test_main.cpp"
+    ${PNS_POST_TESTS}
     "${POST_DIR}/Source/PluginProcessor.cpp")
 target_include_directories(PnsTests PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}")
 target_compile_definitions(PnsTests PRIVATE
@@ -134,10 +137,12 @@ target_link_libraries(PnsTests PRIVATE
 # --- Pre stimulus generators ---
 juce_add_console_app(PnsTestsPre PRODUCT_NAME "PnsTestsPre")
 juce_generate_juce_header(PnsTestsPre)
+set(PNS_PRE_TESTS
+    "${TESTS_DIR}/test_pre_generators.cpp"
+    "${TESTS_DIR}/test_pre_state.cpp")
 target_sources(PnsTestsPre PRIVATE
     "${TESTS_DIR}/test_main.cpp"
-    "${TESTS_DIR}/test_pre_generators.cpp"
-    "${TESTS_DIR}/test_pre_state.cpp"
+    ${PNS_PRE_TESTS}
     "${PRE_DIR}/Source/PluginProcessor.cpp")
 target_include_directories(PnsTestsPre PRIVATE "${PRE_DIR}/Source" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsPre PRIVATE
@@ -155,11 +160,14 @@ target_link_libraries(PnsTestsPre PRIVATE
 # JUCE's GUI side in its own main (test_main_ui.cpp).
 juce_add_console_app(PnsTestsUi PRODUCT_NAME "PnsTestsUi")
 juce_generate_juce_header(PnsTestsUi)
-target_sources(PnsTestsUi PRIVATE
-    "${TESTS_DIR}/test_main_ui.cpp"
+set(PNS_UI_TESTS
     "${TESTS_DIR}/test_state_ui.cpp"
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
+)
+target_sources(PnsTestsUi PRIVATE
+    "${TESTS_DIR}/test_main_ui.cpp"
+    ${PNS_UI_TESTS}
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
     ${POST_VIEW_SOURCES})
@@ -170,6 +178,60 @@ target_compile_definitions(PnsTestsUi PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(PnsTestsUi PRIVATE
+    juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# Biltroy Scope (backlog #77). The same Post and Pre test cases as above, built
+# the way the Scope plugin builds those sources (its own IPC segment, entry
+# points off, Pre and Post in one binary), plus the role detection and the
+# wrapper. The UI target also builds both editors and the Scope editor.
+# ---------------------------------------------------------------------------
+set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
+set(SCOPE_DEFS
+    JucePlugin_Name="Biltroy Scope"
+    PNS_NO_PLUGIN_ENTRY=1
+    PNS_SEGMENT_NAME="BiltroyScopeIPC"
+    PNS_REPO_ROOT="${REPO_ROOT}"
+    JUCE_STANDALONE_APPLICATION=1
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+
+juce_add_console_app(PnsTestsScope PRODUCT_NAME "PnsTestsScope")
+juce_generate_juce_header(PnsTestsScope)
+target_sources(PnsTestsScope PRIVATE
+    "${TESTS_DIR}/test_main.cpp"
+    ${PNS_POST_TESTS}
+    ${PNS_PRE_TESTS}
+    "${TESTS_DIR}/test_scope_role.cpp"
+    "${TESTS_DIR}/test_scope_processor.cpp"
+    "${SCOPE_DIR}/ScopeProcessor.cpp"
+    "${PRE_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PluginProcessor.cpp")
+# Post's folder first: the Post tests include "PluginProcessor.h" by name.
+target_include_directories(PnsTestsScope PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1)
+target_link_libraries(PnsTestsScope PRIVATE
+    juce::juce_audio_utils juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+juce_add_console_app(PnsTestsScopeUi PRODUCT_NAME "PnsTestsScopeUi")
+juce_generate_juce_header(PnsTestsScopeUi)
+target_sources(PnsTestsScopeUi PRIVATE
+    "${TESTS_DIR}/test_main_ui.cpp"
+    ${PNS_UI_TESTS}
+    "${TESTS_DIR}/test_scope_ui.cpp"
+    "${SCOPE_DIR}/ScopeProcessor.cpp"
+    "${SCOPE_DIR}/ScopeEditor.cpp"
+    "${PRE_DIR}/Source/PluginProcessor.cpp"
+    "${PRE_DIR}/Source/PluginEditor.cpp"
+    "${POST_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PluginEditor.cpp"
+    ${POST_VIEW_SOURCES})
+target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${POST_DIR}/JuceLibraryCode" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(PnsTestsScopeUi PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)

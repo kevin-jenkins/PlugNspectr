@@ -1,4 +1,5 @@
 #include "DynamicsView.h"
+#include "../PnsNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -679,7 +680,7 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
         g.fillRect (px, py, pw, ph);
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("No Pre signal — insert PlugNspectrPre before this plugin",
+        g.drawText (juce::String::fromUTF8 (PnsNames::kNoPreSignal),
                     juce::roundToInt (px), juce::roundToInt (py + ph * 0.5f - 8),
                     juce::roundToInt (pw), 16, juce::Justification::centred);
     }

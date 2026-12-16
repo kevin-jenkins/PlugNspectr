@@ -1,0 +1,208 @@
+// Biltroy Scope's wrapper (backlog #77): the role reaches the right processor,
+// the manual setting wins and is saved, and two instances in a chain find
+// their roles through the real processBlock path.
+
+#include "doctest.h"
+#include "ScopeProcessor.h"
+
+#include <cstring>
+#include <memory>
+
+using scope::Role;
+using Setting = BiltroyScopeProcessor::RoleSetting;
+
+namespace
+{
+constexpr double kSr  = 48000.0;
+constexpr int    kBlk = 512;
+
+struct Shared
+{
+    scope::RoleShared s;
+    Shared() { std::memset ((void*) &s, 0, sizeof (s)); }
+};
+
+std::unique_ptr<BiltroyScopeProcessor> scopeOn (Shared& sh)
+{
+    auto p = std::make_unique<BiltroyScopeProcessor>();
+    p->attachRoleForTest (&sh.s);
+    p->prepareToPlay (kSr, kBlk);
+    return p;
+}
+
+juce::AudioBuffer<float> sineBlock (int block, float amp = 0.5f)
+{
+    juce::AudioBuffer<float> b (2, kBlk);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < kBlk; ++i)
+            b.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0
+                                                       * (double) (block * kBlk + i) / kSr));
+    return b;
+}
+
+// Runs n cycles of a chain, each instance stamped with the cycle's timeline.
+void runChain (std::initializer_list<BiltroyScopeProcessor*> chain, int cycles, int& block, uint32_t& ms)
+{
+    juce::MidiBuffer midi;
+    for (int k = 0; k < cycles; ++k, ++block, ms += 11)
+        for (auto* p : chain)
+        {
+            p->setBlockClockForTest (ms, scope::cycleStamp (true, true, (int64_t) block * kBlk, false, 0));
+            auto b = sineBlock (block);
+            p->processBlock (b, midi);
+        }
+}
+} // namespace
+
+TEST_CASE ("Scope: two instances in a chain take Pre and Post through processBlock")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ a.get(), b.get() }, 20, block, ms);
+    CHECK (a->activeRole() == Role::Unknown);   // still deciding
+    runChain ({ a.get(), b.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    CHECK (a->activeRole() == Role::Pre);
+    CHECK (b->activeRole() == Role::Post);
+
+    // And the other order.
+    Shared sh2;
+    auto c = scopeOn (sh2), d = scopeOn (sh2);
+    block = 0;
+    runChain ({ d.get(), c.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    CHECK (d->activeRole() == Role::Pre);
+    CHECK (c->activeRole() == Role::Post);
+}
+
+TEST_CASE ("Scope: until the role is known, audio passes through untouched, and nothing measures")
+{
+    Shared sh;
+    auto a = scopeOn (sh);
+    juce::MidiBuffer midi;
+    for (int k = 0; k < 50; ++k)
+    {
+        a->setBlockClockForTest (5000u + (uint32_t) k * 11u, scope::cycleStamp (true, true, (int64_t) k * kBlk, false, 0));
+        auto in = sineBlock (k), b = sineBlock (k);
+        a->processBlock (b, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < kBlk; ++i)
+                REQUIRE (b.getSample (c, i) == in.getSample (c, i));
+    }
+    CHECK (a->activeRole() == Role::Unknown);
+    CHECK (a->postProcessor().getRms().postDb <= -90.0f);
+}
+
+TEST_CASE ("Scope: the Post role runs Post's engines on the block")
+{
+    Shared sh;
+    auto a = scopeOn (sh);
+    a->setRoleSetting (Setting::Post);
+    a->postProcessor().setTestPreActive (true);
+    juce::MidiBuffer midi;
+    for (int k = 0; k < 200; ++k)
+    {
+        a->setBlockClockForTest (5000u + (uint32_t) k * 11u, 0);
+        auto b = sineBlock (k);
+        a->processBlock (b, midi);
+    }
+    CHECK (a->postProcessor().getRms().postDb > -10.0f);   // a 0.5 sine is -9 dBFS RMS
+}
+
+TEST_CASE ("Scope: the manual role wins over detection, and Auto gives it back")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ a.get(), b.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    REQUIRE (b->activeRole() == Role::Post);
+
+    b->setRoleSetting (Setting::Pre);
+    CHECK (b->activeRole() == Role::Pre);
+    CHECK (b->detectedRole() == Role::Post);
+    b->setRoleSetting (Setting::Auto);
+    CHECK (b->activeRole() == Role::Post);
+
+    // Set before anything is detected: it applies at once.
+    Shared sh2;
+    auto lone = scopeOn (sh2);
+    lone->setRoleSetting (Setting::Post);
+    CHECK (lone->activeRole() == Role::Post);
+}
+
+TEST_CASE ("Scope: the role setting is saved with the project and restored")
+{
+    for (auto s : { Setting::Auto, Setting::Pre, Setting::Post })
+    {
+        CAPTURE ((int) s);
+        Shared sh;
+        auto a = scopeOn (sh);
+        a->setRoleSetting (s);
+        juce::MemoryBlock mb;
+        a->getStateInformation (mb);
+
+        Shared sh2;
+        auto b = scopeOn (sh2);
+        b->setRoleSetting (s == Setting::Pre ? Setting::Post : Setting::Pre);   // something else first
+        b->setStateInformation (mb.getData(), (int) mb.getSize());
+        CHECK (b->roleSetting() == s);
+    }
+}
+
+TEST_CASE ("Scope: the wrapped Post state round-trips inside the Scope state")
+{
+    Shared sh;
+    auto a = scopeOn (sh);
+    a->postProcessor().setChannelMode (PlugNspectrPostProcessor::ChanSide);
+    juce::MemoryBlock mb;
+    a->getStateInformation (mb);
+
+    Shared sh2;
+    auto b = scopeOn (sh2);
+    REQUIRE (b->postProcessor().getChannelMode() != PlugNspectrPostProcessor::ChanSide);
+    b->setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (b->postProcessor().getChannelMode() == PlugNspectrPostProcessor::ChanSide);
+
+    // A blob that isn't a Scope state changes nothing.
+    const char junk[] = "not a state";
+    b->setRoleSetting (Setting::Pre);
+    b->setStateInformation (junk, (int) sizeof (junk));
+    CHECK (b->roleSetting() == Setting::Pre);
+}
+
+TEST_CASE ("Scope: a third instance stays idle and passes audio through")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh), c = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ a.get(), b.get() }, 3, block, ms);
+    runChain ({ a.get(), c.get(), b.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    CHECK (c->activeRole() == Role::Idle);
+    CHECK (a->activeRole() == Role::Pre);
+    CHECK (b->activeRole() == Role::Post);
+
+    juce::MidiBuffer midi;
+    auto in = sineBlock (block), out = sineBlock (block);
+    c->setBlockClockForTest (ms, scope::cycleStamp (true, true, (int64_t) block * kBlk, false, 0));
+    c->processBlock (out, midi);
+    for (int i = 0; i < kBlk; ++i) REQUIRE (out.getSample (0, i) == in.getSample (0, i));
+}
+
+TEST_CASE ("Scope: a bypassed upstream Scope still counts as upstream")
+{
+    // Hosts that bypass through the plugin call processBlockBypassed: it
+    // stamps, so detection is the same as when it processes.
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    juce::MidiBuffer midi;
+    for (int k = 0; k < scope::RoleDetector::kLockBlocks + 5; ++k)
+    {
+        const auto stamp = scope::cycleStamp (true, true, (int64_t) k * kBlk, false, 0);
+        auto x = sineBlock (k), y = sineBlock (k);
+        a->setBlockClockForTest (5000u + (uint32_t) k * 11u, stamp);
+        a->processBlockBypassed (x, midi);
+        b->setBlockClockForTest (5000u + (uint32_t) k * 11u, stamp);
+        b->processBlock (y, midi);
+    }
+    CHECK (a->activeRole() == Role::Pre);
+    CHECK (b->activeRole() == Role::Post);
+}
