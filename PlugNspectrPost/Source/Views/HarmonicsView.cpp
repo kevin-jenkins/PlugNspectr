@@ -74,6 +74,9 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
 //──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::update()
 {
+    // A project loaded with the editor open can change the band underneath.
+    if (m_bandBox.getSelectedId() != m_proc.thdnBand() + 1)
+        m_bandBox.setSelectedId (m_proc.thdnBand() + 1, juce::dontSendNotification);
     if (m_harmonicsPaused || ! m_toneActive) return;
 
     // The FFT (32k points or more, double precision) runs only when the

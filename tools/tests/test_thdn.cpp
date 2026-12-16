@@ -8,6 +8,8 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <functional>
+#include <memory>
 #include <random>
 #include <vector>
 
@@ -175,4 +177,152 @@ TEST_CASE ("THD+N: the noise under the fundamental's notch is counted")
     REQUIRE (t.valid);
     const double expect = db (sd * std::sqrt ((hi - lo) / (sr / 2)) / (0.5 / std::sqrt (2.0)));
     CHECK (std::abs (t.db - expect) < 0.5);
+}
+
+namespace
+{
+// Feeds whole frames one at a time (after the warm-up), the noise's
+// deviation per frame from `sdOf`, and returns THD+N after each frame.
+std::vector<double> perFrame (double sr, int frames, const std::function<double (int)>& sdOf)
+{
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    proc.prepareToPlay (sr, 4800);
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::mt19937 rng (91);
+    std::normal_distribution<double> g (0.0, 1.0);
+    double phase = 0.0;
+    const double inc = 2.0 * kPi * hz / sr;
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    std::vector<double> out;
+    for (int f = -P::kHarmWarmup; f < frames; ++f)
+    {
+        const double sd = sdOf (std::max (f, 0));
+        for (int i = 0; i < N; ++i)
+        {
+            phase += inc;
+            if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+            const double x = 0.5 * std::sin (phase);
+            pre [(size_t) i] = (float) x;
+            post[(size_t) i] = (float) (x + sd * g (rng));
+        }
+        proc.injectHarmonicsBlock (pre.data(), post.data(), N);
+        if (f < 0) continue;
+        P::HarmResult r;
+        proc.getHarmonics (r);
+        REQUIRE (r.thdnPost.valid);
+        out.push_back (r.thdnPost.db);
+    }
+    return out;
+}
+} // namespace
+
+TEST_CASE ("THD+N: a steady sine plus noise holds within 0.2 dB from frame to frame")
+{
+    const auto r = perFrame (48000.0, 12, [] (int) { return 3.9e-4; });   // about -60 dB
+    for (size_t i = (size_t) an::kThdnFrames; i < r.size(); ++i)
+    {
+        CAPTURE (i);
+        CHECK (std::abs (r[i] - r[i - 1]) <= 0.2);
+        CHECK (std::abs (r[i] - -60.0) < 0.5);
+    }
+}
+
+TEST_CASE ("THD+N: a level change shows within about a second, fully after the average")
+{
+    // Noise 10 dB up from frame 6. A frame is 0.68 s at 48 kHz: the first
+    // frame after the change is a power average of old and new (+7.4 dB),
+    // the next is all new. Averaging dB instead would read +5.
+    const auto r = perFrame (48000.0, 9, [] (int f) { return f < 6 ? 3.9e-4 : 3.9e-4 * std::sqrt (10.0); });
+    const double before = r[5];
+    CHECK (r[6] - before == doctest::Approx (10.0 * std::log10 (5.5)).epsilon (0.04));
+    CHECK (r[7] - before == doctest::Approx (10.0).epsilon (0.03));
+    CHECK (r[8] - before == doctest::Approx (10.0).epsilon (0.03));
+}
+
+TEST_CASE ("THD+N: frames combine by power")
+{
+    an::ThdnPower p[2];
+    p[0].valid = p[1].valid = true;
+    p[0].fund = p[1].fund = 1.0;
+    p[0].rest = 1.0e-6; p[1].rest = 1.0e-5;
+    const auto t = an::thdnFrom (p, 2);
+    REQUIRE (t.valid);
+    CHECK (t.db == doctest::Approx (10.0 * std::log10 (5.5e-6)));
+    p[1].valid = false;                       // an invalid frame is left out
+    CHECK (an::thdnFrom (p, 2).db == doctest::Approx (-60.0));
+}
+
+TEST_CASE ("THD+N: the band is saved with the project")
+{
+    juce::MemoryBlock state;
+    {
+        auto p = std::make_unique<P>();
+        p->prepareToPlay (48000.0, 512);
+        p->setThdnBand (2);
+        p->getStateInformation (state);
+    }
+    auto q = std::make_unique<P>();
+    q->prepareToPlay (48000.0, 512);
+    CHECK (q->thdnBand() == 0);
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    CHECK (q->thdnBand() == 2);
+
+    // A project from before #64 (no band) keeps the default; an unknown
+    // band key keeps the band in use.
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->removeAttribute ("thdnBand");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    auto r = std::make_unique<P>();
+    r->setThdnBand (1);
+    r->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (r->thdnBand() == 1);
+    xml->setAttribute ("thdnBand", "40-15k");
+    juce::MemoryBlock unknown;
+    juce::AudioProcessor::copyXmlToBinary (*xml, unknown);
+    r->setStateInformation (unknown.getData(), (int) unknown.getSize());
+    CHECK (r->thdnBand() == 1);
+}
+
+TEST_CASE ("THD+N: after a restart, only the new run's frames count")
+{
+    // A new tone level restarts the measurement: the first reading after
+    // it must not average in a frame from before.
+    auto procPtr = std::make_unique<P>();
+    auto& proc = *procPtr;
+    const double sr = 48000.0;
+    proc.prepareToPlay (sr, 4800);
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    std::mt19937 rng (3);
+    std::normal_distribution<double> g (0.0, 1.0);
+    double phase = 0.0;
+    std::vector<float> pre ((size_t) N), post ((size_t) N);
+    auto feed = [&] (double hz, double amp, double sd, int frames)
+    {
+        const double inc = 2.0 * kPi * hz / sr;
+        for (int f = 0; f < frames; ++f)
+        {
+            for (int i = 0; i < N; ++i)
+            {
+                phase += inc;
+                if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
+                const double x = amp * std::sin (phase);
+                pre [(size_t) i] = (float) x;
+                post[(size_t) i] = (float) (x + sd * g (rng));
+            }
+            proc.injectHarmonicsBlock (pre.data(), post.data(), N);
+        }
+    };
+    const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
+    feed (hz, 0.5, 1.0e-2, P::kHarmWarmup + 3);          // noisy: about -32 dB
+    proc.setHarmonicsTone (1000.0, -12.0, true);          // restart
+    feed (hz, 0.25, 1.0e-4, P::kHarmWarmup + 1);          // clean: about -64 dB
+    P::HarmResult r;
+    proc.getHarmonics (r);
+    REQUIRE (r.frames == 1);
+    REQUIRE (r.thdnPost.valid);
+    CHECK (r.thdnPost.db < -60.0);
 }

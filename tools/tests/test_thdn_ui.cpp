@@ -41,3 +41,21 @@ TEST_CASE ("THD+N UI: a reading at the floor is marked")
     v.setResultForTest (r);
     CHECK (v.thdnPostTextForTest() == "-92.0 dB (floor)");
 }
+
+TEST_CASE ("THD+N UI: a project loaded with the view open moves the band box")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    HarmonicsView v (p);
+    v.setToneActive (true);
+    juce::MemoryBlock state;
+    p.setThdnBand (1);
+    p.getStateInformation (state);
+    p.setThdnBand (0);
+    v.update();
+    CHECK (v.thdnBandBoxForTest().getSelectedId() == 1);
+    p.setStateInformation (state.getData(), (int) state.getSize());
+    v.update();
+    CHECK (v.thdnBandBoxForTest().getSelectedId() == 2);
+    CHECK (p.thdnBand() == 1);   // following the load didn't write it back
+}

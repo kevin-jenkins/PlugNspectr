@@ -414,9 +414,11 @@ namespace pns::analysis
 
     //==========================================================================
     // THD+N (backlog #64): everything in the band except the fundamental,
-    // over the fundamental. Read from the spectrum of ONE frame, not the
+    // over the fundamental. Read from the spectra of whole frames, not the
     // coherent average: the average keeps what repeats every frame (the
     // tone and its harmonics) and cancels the noise THD+N has to include.
+    // To settle the reading, the caller sums the powers of the last few
+    // frames (a power average, which keeps the noise in) before the ratio.
     //
     // Both powers are sums of the peak-scaled amplitude² through the same
     // window, so its gain and ENBW cancel in the ratio. The fundamental is
@@ -431,21 +433,33 @@ namespace pns::analysis
         double loHz  = 0.0, hiHz = 0.0;   // the band it was read over (hi clamped to Nyquist)
     };
 
-    struct ThdnBand { const char* name; double loHz, hiHz; };
+    // `key` is what a project saves: keep it when a name or the order changes.
+    struct ThdnBand { const char* key; const char* name; double loHz, hiHz; };
     inline constexpr ThdnBand kThdnBands[] = {
-        { "20 Hz - 20 kHz", 20.0, 20000.0 },
-        { "22 Hz - 22 kHz", 22.0, 22000.0 },
-        { "20 Hz - Nyquist", 20.0, 1.0e9 },
+        { "20-20k",  "20 Hz - 20 kHz",  20.0, 20000.0 },
+        { "22-22k",  "22 Hz - 22 kHz",  22.0, 22000.0 },
+        { "20-nyq",  "20 Hz - Nyquist", 20.0, 1.0e9 },
     };
     inline constexpr int kNumThdnBands = (int) (sizeof (kThdnBands) / sizeof (kThdnBands[0]));
+
+    // Frames power-averaged into one reading: about 1.4 s at 48 kHz.
+    inline constexpr int kThdnFrames = 2;
+
+    // One frame's powers: the band less the fundamental, and the fundamental.
+    struct ThdnPower
+    {
+        bool   valid = false;
+        double rest = 0.0, fund = 0.0;
+        double loHz = 0.0, hiHz = 0.0;
+    };
 
     // A reading this close to the floor (dB) can't be told from it.
     inline constexpr double kThdnNearFloorDb = 6.0;
 
-    inline Thdn measureThdn (const std::vector<double>& ampSpec, int n, double sampleRate, double f0,
-                             double loHz, double hiHz)
+    inline ThdnPower thdnPower (const std::vector<double>& ampSpec, int n, double sampleRate, double f0,
+                                double loHz, double hiHz)
     {
-        Thdn r;
+        ThdnPower r;
         const int bins = (int) ampSpec.size();
         if (n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || bins < n / 2 + 1) return r;
         constexpr int kThdnLobe = 7;   // the 7-term window's main lobe, as measureHarmonics
@@ -471,9 +485,35 @@ namespace pns::analysis
         if (counted == 0 || fund <= 0.0) return r;
         rest += rest / counted * notched;   // the noise under the notch
         r.valid = true;
+        r.rest  = rest;
+        r.fund  = fund;
+        return r;
+    }
+
+    // The ratio of the summed powers of the valid frames given.
+    inline Thdn thdnFrom (const ThdnPower* p, int count)
+    {
+        Thdn r;
+        double rest = 0.0, fund = 0.0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (! p[i].valid) continue;
+            rest += p[i].rest; fund += p[i].fund;
+            r.loHz = p[i].loHz; r.hiHz = p[i].hiHz;
+        }
+        if (fund <= 0.0) return r;
+        r.valid = true;
         r.ratio = std::sqrt (rest / fund);
         r.db    = 20.0 * std::log10 (std::max (r.ratio, 1.0e-15));
         return r;
+    }
+
+    // One frame on its own.
+    inline Thdn measureThdn (const std::vector<double>& ampSpec, int n, double sampleRate, double f0,
+                             double loHz, double hiHz)
+    {
+        const auto p = thdnPower (ampSpec, n, sampleRate, f0, loHz, hiHz);
+        return thdnFrom (&p, 1);
     }
 
     //==========================================================================
