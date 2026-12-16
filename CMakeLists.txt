@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
+
+# The oldest macOS the plugins run on (Apple Silicon needs 11). Set before
+# project(): without it the compiler targets the build machine's SDK, and
+# older Macs refuse the binary. packaging/make-release-macos.sh checks it.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plugins support")
+
 project(PlugNspectr VERSION 1.3.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
