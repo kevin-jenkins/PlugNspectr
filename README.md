@@ -110,7 +110,7 @@ Two complementary kinds of analysis:
 
 ## How It Works
 
-PlugNspectr uses a single **named shared-memory segment** (`PlugNspectrIPC`) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+PlugNspectr uses a single **named shared-memory segment** (`PlugNspectrIPC6`, ending in its layout version) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
 - **PlugNspectrPre** captures each audio block in its `processBlock()` and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, Pre replaces the signal with the requested stimulus so it passes through the plugin under analysis.
 - **PlugNspectrPost** reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
@@ -530,7 +530,7 @@ The same five suites also run on Apple Silicon (`macOS unit tests`, on `macos-15
 
 | Detail | Value |
 |---|---|
-| Shared segment | `PlugNspectrIPC` — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
+| Shared segment | `PlugNspectrIPC6` (`PlugNspectrIPC` + `pns::kLayoutVersion`; 1.x used `PlugNspectrIPC` alone) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
 | Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
@@ -560,7 +560,7 @@ The same five suites also run on Apple Silicon (`macOS unit tests`, on `macos-15
 │         ▼                                       │processBlock() │   │
 │  ┌──────────────────────────┐  audio  ─────────└──────┬────────┘   │
 │  │  Shared segment           │─────────────────────────┘            │
-│  │  "PlugNspectrIPC"         │◀── commands (Post → Pre: stimulus)   │
+│  │  "PlugNspectrIPC6"        │◀── commands (Post → Pre: stimulus)   │
 │  │  (Win mmap / POSIX shm)   │     lock-free seqlocks + heartbeats   │
 │  └──────────────────────────┘                                      │
 └───────────────────────────────────────────────┬───────────────────┘

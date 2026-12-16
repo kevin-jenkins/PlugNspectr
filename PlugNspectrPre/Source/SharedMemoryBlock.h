@@ -3,7 +3,7 @@
     SharedMemoryBlock.h
     PlugNspectr cross-platform inter-plugin IPC.
 
-    One named shared segment ("PlugNspectrIPC") carries both directions:
+    One named shared segment ("PlugNspectrIPC" + layout version, e.g. "PlugNspectrIPC6") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -24,7 +24,6 @@
 #define PNS_SHARED_MEMORY_BLOCK_H
 
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -53,16 +52,39 @@ inline constexpr int      kMaxChannels  = 2;
 // FL, offline renders) used to lose everything past 4096; Post analyses the
 // block in pieces, so only the payload needs room for it.
 inline constexpr int      kMaxSamples   = 32768;
-inline constexpr uint32_t kMagic        = 0x504E5337u;   // 'PNS7' — bump if layout changes
-// (and with it the digit in Biltroy Scope's PNS_SEGMENT_NAME, "BiltroyScopeIPC7":
-// Scope keeps the name on macOS, so a new layout needs a new name)
-// Bare; the wrapper adds the platform prefix. Biltroy Scope builds with its
-// own name, so a Scope pair and a legacy PlugNspectr pair never share one.
-#ifdef PNS_SEGMENT_NAME
-inline constexpr char     kSegmentName[] = PNS_SEGMENT_NAME;
+// The shared layout's version: bump it for any change to SharedHeader or to
+// what it holds. kMagic and the segment name both derive from it, so they
+// can't drift apart. On macOS a POSIX segment outlives the host, so a new
+// layout under an old name would open the old build's leftover, reject its
+// magic and not connect until a reboot: each version gets its own name.
+#define PNS_LAYOUT_VERSION 7
+inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
+// 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
+// digit, which nothing relies on; it only has to differ per version.
+static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
+inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
+// Bare; the wrapper adds the platform prefix. Biltroy Scope has its own
+// name, so a Scope pair and a legacy PlugNspectr pair never share one. The
+// 1.x releases used the base name alone, unversioned ("PlugNspectrIPC").
+#define PNS_STRINGIFY_(x) #x
+#define PNS_STRINGIFY(x) PNS_STRINGIFY_(x)
+#ifdef PNS_SCOPE_BUILD
+ #define PNS_SEGMENT_BASE "BiltroyScopeIPC"
 #else
-inline constexpr char     kSegmentName[] = "PlugNspectrIPC";
+ #define PNS_SEGMENT_BASE "PlugNspectrIPC"
 #endif
+inline constexpr char     kSegmentBase[] = PNS_SEGMENT_BASE;
+inline constexpr char     kSegmentName[] = PNS_SEGMENT_BASE PNS_STRINGIFY (PNS_LAYOUT_VERSION);
+
+// Another version's segment name; version 0 gives the unversioned 1.x name.
+inline juce::String segmentNameFor (uint32_t layoutVersion)
+{
+    return layoutVersion == 0 ? juce::String (kSegmentBase)
+                              : juce::String (kSegmentBase) + juce::String (layoutVersion);
+}
+
+// A Pre or Post whose heartbeat is older than this has stopped.
+inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 
 // The EQ Curve's noise level, peak dBFS. The default is today's fixed level
 // (peak 0.25); Pre keeps any other to the range, and plays the default for
@@ -84,6 +106,11 @@ inline double clampNoiseLevelDb (double db)
 struct PNS_CmdBlock
 {
     uint32_t testToneActive    = 0;       // non-zero -> Pre generates a sine test tone
+    // The layout has no padding: what would be holes are named, so a new
+    // field always moves an offset or the size, which the ABI test pins.
+    // Turning a reserved field into a real one moves nothing, but it is still
+    // a layout change: an older peer leaves it 0. Bump kLayoutVersion.
+    uint32_t reserved0         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
     uint32_t dynMeasureMode    = 0;       // StimMode: off / level ramp / level step / THD sweep / sweep
@@ -143,6 +170,7 @@ struct AudioPayload
     uint32_t dynEnvPos     = 0;           // cycle position (level step, sweep) / THD fundamental Hz
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
+    uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
     double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
     uint32_t stimulusId    = 0;           // the command's stimulusId Pre played this block with
     // With StimLevelRamp: the cycle's length and the rising part's (samples);
@@ -169,8 +197,10 @@ struct alignas (64) SharedHeader
     std::atomic<uint32_t> cmdSeq;         // seqlock counter for `cmd`
     std::atomic<uint32_t> preOwner;       // instance id of the Pre that may write (0 = none)
     std::atomic<uint32_t> preConflict;    // ms a second Pre was last turned away
+    uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
+    uint8_t               reservedTail[8];    // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
@@ -262,7 +292,44 @@ public:
     void* data()    const { return m_ptr; }
     bool  created() const { return m_created; }
 
+    // Reads the first `n` words of an existing segment, read-only, without
+    // creating it. False if no such segment exists.
+    static bool peek (const char* segmentName, uint32_t* out, int n)
+    {
+        const size_t bytes = (size_t) n * sizeof (uint32_t);
+       #if JUCE_WINDOWS
+        const juce::String name = "Local\\" + juce::String (segmentName);
+        HANDLE h = OpenFileMappingA (FILE_MAP_READ, FALSE, name.toRawUTF8());
+        if (h == nullptr) return false;
+        void* p = MapViewOfFile (h, FILE_MAP_READ, 0, 0, bytes);
+        CloseHandle (h);
+        if (p == nullptr) return false;
+        readWords (p, out, n);
+        UnmapViewOfFile (p);
+        return true;
+       #else
+        const juce::String name = "/" + juce::String (segmentName);
+        const int fd = ::shm_open (name.toRawUTF8(), O_RDONLY, 0);
+        if (fd < 0) return false;
+        struct stat st {};
+        void* p = MAP_FAILED;
+        if (::fstat (fd, &st) == 0 && (size_t) st.st_size >= bytes)
+            p = ::mmap (nullptr, bytes, PROT_READ, MAP_SHARED, fd, 0);
+        ::close (fd);
+        if (p == MAP_FAILED) return false;
+        readWords (p, out, n);
+        ::munmap (p, bytes);
+        return true;
+       #endif
+    }
+
 private:
+    static void readWords (const void* p, uint32_t* out, int n)
+    {
+        const auto* w = static_cast<const std::atomic<uint32_t>*> (p);
+        for (int i = 0; i < n; ++i) out[i] = w[i].load (std::memory_order_relaxed);
+    }
+
     void*  m_ptr     = nullptr;
     size_t m_bytes   = 0;
     bool   m_created = false;
@@ -464,6 +531,38 @@ private:
     SharedHeader* m_hdr = nullptr;
     bool m_ok = false;
 };
+
+//==============================================================================
+// Pre and Post of different versions use different names, so they never
+// meet. This says why: is a Pre or Post of another version running? It looks,
+// read-only, for a live heartbeat under the unversioned 1.x name, under
+// every older layout version, and under the next kNewerVersionsProbed. Every layout so far starts with magic, Pre's heartbeat
+// and Post's heartbeat, and that is all it reads. A segment an update left
+// behind has old heartbeats, so it doesn't count. Off the audio thread.
+inline constexpr uint32_t kNewerVersionsProbed = 8;
+
+inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
+{
+    // The 1.x name, every older version, and a few newer ones (a newer
+    // build installed beside this one).
+    juce::StringArray names;
+    for (uint32_t v = 0; v <= kLayoutVersion + kNewerVersionsProbed; ++v)
+        if (v != kLayoutVersion)
+            names.add (segmentNameFor (v));
+
+    for (const auto& n : names)
+    {
+        uint32_t w[3] = {};   // magic, Pre's heartbeat, Post's heartbeat
+        if (! SharedRegion::peek (n.toRawUTF8(), w, 3) || w[0] == 0u)
+            continue;
+        // The clock is read after the heartbeats, so a beat can't be newer
+        // than `now` and wrap round to look ancient.
+        const uint32_t now = juce::Time::getMillisecondCounter();
+        if (now - w[1] < timeoutMs || now - w[2] < timeoutMs)
+            return true;
+    }
+    return false;
+}
 
 } // namespace pns
 
