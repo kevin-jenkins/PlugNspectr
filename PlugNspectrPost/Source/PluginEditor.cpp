@@ -14,7 +14,6 @@
 PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
-      m_lagTracker (p),
       m_specView (p),
       m_dynView  (p),
       m_oscView  (p),
@@ -415,7 +414,8 @@ void PlugNspectrPostEditor::timerCallback()
     m_oscView.consumeCapture (m_cap);
     m_stereoView.consumeCapture (m_cap);
 
-    m_lagTracker.update (m_cap);
+    m_lagTracker.update (m_cap.pre.getReadPointer (0), m_cap.post.getReadPointer (0), m_cap.n,
+                         audioProcessor.getSampleRate());
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
     audioProcessor.setAlignLag (m_lagTracker.locked() ? m_lagTracker.lagSamples() : 0);
     syncNullListen();
