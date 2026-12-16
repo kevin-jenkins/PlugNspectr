@@ -563,7 +563,7 @@ TEST_CASE ("THD+N: an analysis a restart overtook publishes nothing")
     proc.getHarmonics (r);
     REQUIRE (restarted);
     CHECK_FALSE (r.thdnPost().valid);
-    proc.harmonicsEngineForTest().setAfterAnalyseForTest ({});
+    CHECK (proc.harmonicsEngineForTest().setAfterAnalyseForTest ({}));
 }
 
 TEST_CASE ("THD+N: a frame finished before the audio thread takes a reset is not counted")

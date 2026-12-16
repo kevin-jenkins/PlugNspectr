@@ -154,3 +154,18 @@ TEST_CASE ("THD+N UI: a restart clears THD+N with THD, not the last run's")
     CHECK (v.thdnLabel().post == "---");
     CHECK (v.thdnLabel().pre  == "---");
 }
+
+TEST_CASE ("THD+N UI: the widest reading fits beside the at-floor mark")
+{
+    // Post's value is drawn right of the mark; JUCE would put an ellipsis
+    // in a value too wide for what is left of the column.
+    const int field = (HarmonicsView::kReadoutW - PnsTheme::kPaddingSmall - PnsTheme::kPaddingMid)
+                      - HarmonicsView::kMarkedValueX;
+    for (const char* text : { "-300.0 dB", "-151.0 dB", "-24.9 dB" })
+    {
+        CAPTURE (text);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (PnsTheme::fontReadout(), text, 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) field);
+    }
+}
