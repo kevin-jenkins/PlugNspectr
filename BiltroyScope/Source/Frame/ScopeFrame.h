@@ -36,6 +36,8 @@ public:
     juce::Font labelFont() const;
     static constexpr int kLabelPad = 2;
     static constexpr float kMinLabelHeight = 9.0f;
+    static constexpr int   kLabelBreath = 8;   // air either side of a label, inside its padding
+    int labelNeed() const;                     // its width at design size, padding and air included
     void paintButton (juce::Graphics&, bool over, bool down) override;
 
 private:

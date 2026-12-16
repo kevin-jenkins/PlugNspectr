@@ -59,6 +59,11 @@ void styleButton (juce::TextButton& b)
 } // namespace
 
 //==============================================================================
+int FrameTab::labelNeed() const
+{
+    return textWidth (font (tk::font::tabSelected), getName()) + 2 * kLabelPad + kLabelBreath;
+}
+
 juce::Font FrameTab::labelFont() const
 {
     auto f = font (m_active ? tk::font::tabSelected : tk::font::tab);
@@ -422,7 +427,12 @@ void ScopeFrame::paintOverChildren (juce::Graphics& g)
 
 void ScopeFrame::resized()
 {
-    m_layout = frame::layoutFor (getWidth(), getHeight());
+    // Each tab asks for its label's width at design size, in the bolder
+    // (selected) weight so it fits either way; the layout shares the row out.
+    frame::TabNeeds needs {};
+    for (int i = 0; i < TabCount; ++i)
+        needs[(size_t) i] = m_tabs[i]->labelNeed();
+    m_layout = frame::layoutFor (getWidth(), getHeight(), &needs);
     const auto& L = m_layout;
 
     m_content.setBounds (L.plot);

@@ -53,7 +53,48 @@ struct Layout
     int  dockDividerX = 0;   // between the LISTEN and TEST groups
 };
 
-inline Layout layoutFor (int w, int h)
+// Tab widths for a row `avail` px wide. With no label widths, ten equal tabs
+// of at most the design width. With them (each label's width at its design
+// size, padding included) a tab is never narrower than its label while the
+// labels fit: a short label ("Null") leaves room for a long one
+// ("Compression"). Only when even the bare labels don't fit do all tabs
+// shrink by one ratio, so every label shrinks alike, and as little as it can.
+using TabNeeds = std::array<int, kTabCount>;
+inline std::array<int, kTabCount> tabWidths (int avail, const TabNeeds* need)
+{
+    std::array<int, kTabCount> out {};
+    const int designW = (int) tk::size::tabW;
+    if (need == nullptr)
+    {
+        out.fill (juce::jmin (designW, avail / kTabCount));
+        return out;
+    }
+    int sumWant = 0, sumNeed = 0;
+    for (int i = 0; i < kTabCount; ++i)
+    {
+        sumWant += juce::jmax (designW, (*need)[(size_t) i]);
+        sumNeed += juce::jmax (1, (*need)[(size_t) i]);
+    }
+    if (sumWant <= avail)
+    {
+        for (int i = 0; i < kTabCount; ++i) out[(size_t) i] = juce::jmax (designW, (*need)[(size_t) i]);
+    }
+    else if (sumNeed <= avail)
+    {
+        // Every label fits: share the spare room out evenly, the odd pixels left to right.
+        const int spare = avail - sumNeed;
+        for (int i = 0; i < kTabCount; ++i)
+            out[(size_t) i] = juce::jmax (1, (*need)[(size_t) i]) + spare / kTabCount + (i < spare % kTabCount ? 1 : 0);
+    }
+    else
+    {
+        for (int i = 0; i < kTabCount; ++i)
+            out[(size_t) i] = (int) ((juce::int64) juce::jmax (1, (*need)[(size_t) i]) * avail / sumNeed);
+    }
+    return out;
+}
+
+inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
 {
     namespace sz = tk::size;
     Layout L;
@@ -108,9 +149,9 @@ inline Layout layoutFor (int w, int h)
         row.removeFromRight (sz::gap * 2);
         L.tabs = row.withY (y).withHeight (sz::tabH);
 
-        // Tabs share what's left, never wider than their design width; the
-        // divider takes one gap between the groups.
-        const int tabW = juce::jmin ((int) sz::tabW, (L.tabs.getWidth() - sz::gap) / kTabCount);
+        // Tabs share what's left (see tabWidths); the divider takes one gap
+        // between the groups.
+        const auto widths = tabWidths (L.tabs.getWidth() - sz::gap, tabNeeds);
         int x = L.tabs.getX();
         for (int i = 0; i < kTabCount; ++i)
         {
@@ -119,8 +160,8 @@ inline Layout layoutFor (int w, int h)
                 L.dockDividerX = x + sz::gap / 2;
                 x += sz::gap;
             }
-            L.tab[(size_t) i] = { x, y, tabW, sz::tabH };
-            x += tabW;
+            L.tab[(size_t) i] = { x, y, widths[(size_t) i], sz::tabH };
+            x += widths[(size_t) i];
         }
     }
 

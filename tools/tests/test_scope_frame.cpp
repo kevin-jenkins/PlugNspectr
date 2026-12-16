@@ -139,3 +139,35 @@ TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs 
         }
     }
 }
+
+TEST_CASE ("Scope frame: dock tabs are sized from their labels: never narrower than a label while the labels fit")
+{
+    using scope::frame::tabWidths;
+    using scope::frame::TabNeeds;
+    const int designW = (int) tk::size::tabW;
+    auto sum = [] (const std::array<int, scope::frame::kTabCount>& a) { int s = 0; for (int v : a) s += v; return s; };
+
+    // Room to spare: design width each, wider where a label needs it.
+    TabNeeds need { 30, 60, 62, 42, 27, 66, 57, 84, 70, 65 };
+    auto w = tabWidths (900, &need);
+    for (size_t i = 0; i < need.size(); ++i) CHECK (w[i] == juce::jmax (designW, need[i]));
+
+    // Tight: short labels give room to long ones; every label still fits; the row fills.
+    w = tabWidths (600, &need);
+    CHECK (sum (w) == 600);
+    for (size_t i = 0; i < need.size(); ++i) CHECK (w[i] >= need[i]);
+    CHECK (w[7] > w[4]);   // "Compression" wider than "Null"
+
+    // Too tight even for the bare labels: one ratio for all, inside the row.
+    w = tabWidths (400, &need);
+    CHECK (sum (w) <= 400);
+    CHECK (sum (w) > 390);
+    for (size_t i = 0; i < need.size(); ++i)
+        CHECK ((double) w[i] / need[i] == doctest::Approx (400.0 / sum (need)).epsilon (0.05));
+
+    // No label widths: ten equal tabs, never wider than the design.
+    w = tabWidths (560, nullptr);
+    for (int v : w) CHECK (v == 56);
+    w = tabWidths (2000, nullptr);
+    for (int v : w) CHECK (v == designW);
+}

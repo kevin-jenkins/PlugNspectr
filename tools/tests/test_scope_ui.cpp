@@ -259,6 +259,7 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             }
 
             // Every tab's name fits its tab, selected (bold) or not.
+            float minLabel = 1000.0f, maxLabel = 0.0f;
             for (int i = 0; i < PostTabIds::TabCount; ++i)
             {
                 auto& ft = f.tabForTest (i);
@@ -270,7 +271,14 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
                 const auto design = scope::theme::font (ft.isActive() ? tk::font::tabSelected : tk::font::tab);
                 if (w >= tk::size::windowW) CHECK (ft.labelFont().getHeight() >= 0.9f * design.getHeight());
                 else                        CHECK (ft.labelFont().getHeight() >= scope::FrameTab::kMinLabelHeight + 1.0f);
+                // Tabs are sized from their labels, so even the smallest window keeps
+                // every label close to its design size, whatever the platform's metrics.
+                CHECK (ft.labelFont().getHeight() >= 0.8f * design.getHeight());
+                minLabel = juce::jmin (minLabel, ft.labelFont().getHeight());
+                maxLabel = juce::jmax (maxLabel, ft.labelFont().getHeight());
             }
+            // ...and they shrink alike: no one label much smaller than the rest.
+            CHECK (maxLabel - minLabel <= 1.0f);
 
             // The question line is drawn unscaled: it must fit its row.
             const auto t = f.headlineText();
