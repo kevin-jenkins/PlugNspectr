@@ -4,9 +4,12 @@
 // known answer.
 #include "doctest.h"
 #include "PnsAnalysis.h"
+#include "programme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <random>
 #include <vector>
 
@@ -173,6 +176,202 @@ TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz do
     an::LagHold h48 (kSR);
     h48.offer (128);
     CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
+}
+
+// kevin-jenkins/biltroy-bench-backlog#90: a filter's low-frequency phase
+// shift must not move the estimates. A mix through each EQ, estimated every
+// kLagEstimateIntervalMs for a minute as the Null tab does, through a LagHold.
+namespace
+{
+struct LagRun
+{
+    std::map<int, int> estimates;   // estimate -> how often
+    int held = -1, heldChanges = 0;   // changes after the first lock
+};
+
+LagRun estimateOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr)
+{
+    LagRun run;
+    an::LagHold hold (sr);
+    const int need = an::requiredLagSamples (sr);
+    const int step = (int) std::lround (an::kLagEstimateIntervalMs * 1.0e-3 * sr);
+    for (int end = need; end <= (int) pre.size(); end += step)
+    {
+        const int e = an::estimateLag (pre.data() + end - need, post.data() + end - need, need, sr);
+        if (e < 0) continue;
+        ++run.estimates[e];
+        const int h = hold.offer (e);
+        if (run.held >= 0 && h != run.held) ++run.heldChanges;
+        run.held = h;
+    }
+    return run;
+}
+
+// The render harness's eq, then a 24 dB/oct low cut at 80 Hz (two 12 dB/oct
+// sections) and +6 dB at 100 Hz.
+std::vector<float> lowCutAndBell (const std::vector<float>& x, double sr)
+{
+    auto hp1 = pnst::Biquad::highPass (sr, 80.0, 0.7071), hp2 = hp1;
+    auto bell = pnst::Biquad::peak (sr, 100.0, 0.7, 6.0);
+    auto y = pnst::eq (x, sr);
+    for (auto& v : y) v = bell.process (hp2.process (hp1.process (v)));
+    return y;
+}
+
+constexpr int kTrueDelay = 128;
+}
+
+TEST_CASE ("Analysis: a low cut and a low bell give one cluster of delay estimates, at the true delay")
+{
+    for (unsigned seed : { 89u, 90u })
+    {
+        CAPTURE (seed);
+        const auto x   = pnst::programme ((int) (60.0 * kSR), seed, kSR);
+        const auto run = estimateOverTime (x, delayed (lowCutAndBell (x, kSR), kTrueDelay), kSR);
+        int total = 0, atTrue = 0, far = 0;
+        for (auto [e, count] : run.estimates)
+        {
+            total += count;
+            if (e == kTrueDelay) atTrue += count;
+            if (std::abs (e - kTrueDelay) > 2) far += count;
+        }
+        REQUIRE (total > 100);
+        CHECK (far == 0);                    // was two clusters, ~114..119 and ~180..210
+        CHECK (atTrue >= total * 9 / 10);
+        CHECK (run.held == kTrueDelay);
+        CHECK (run.heldChanges <= 1);        // was 7 to 11 restarts of the null a minute
+    }
+}
+
+TEST_CASE ("Analysis: a high-pass leaves the held delay on the true delay, at 48 and 96 kHz")
+{
+    for (double sr : { kSR, 2.0 * kSR })
+    {
+        CAPTURE (sr);
+        const auto x   = pnst::programme ((int) (60.0 * sr), 89, sr);
+        const int  d   = (int) std::lround (kTrueDelay * sr / kSR);
+        const auto run = estimateOverTime (x, delayed (pnst::eq (x, sr, true), d), sr);
+        CHECK (std::abs (run.held - d) <= 2);   // was ~8 samples early at 48 kHz
+        CHECK (run.heldChanges <= 1);
+    }
+}
+
+TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by whole periods")
+{
+    // A decaying note (six harmonics, or a pure tone) every other second over the mix: within
+    // the fine pass's search an E6 repeats twice, a decaying note's earlier,
+    // louder periods outweigh the true lag unless every frequency gets the
+    // same vote, and in a window of the note alone its periods tie. On a
+    // pure tone half a period ties too, inverted: at 1 kHz (48 samples) it
+    // ties exactly, and must not win. (Where a pure tone's inverted peak is
+    // the higher one, as at 1318 Hz, nothing in the tone alone says which
+    // way round the plugin is; the hold rides through.)
+    struct Note { double f0; int harmonics; };
+    for (auto [f0, harmonics] : { Note { 880.0, 6 }, Note { 1318.5, 6 }, Note { 1000.0, 1 } })
+    {
+        CAPTURE (f0);
+        CAPTURE (harmonics);
+        auto x = pnst::programme ((int) (60.0 * kSR), 91, kSR);
+        double ph = 0.0;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = std::fmod ((double) i / kSR, 2.0);
+            if (t < 1.0) continue;
+            ph += 2.0 * kPi * f0 / kSR;
+            double s = 0.0;
+            for (int h = 1; h <= harmonics; ++h) s += std::sin (h * ph) / h;
+            x[i] = (float) (0.25 * std::exp (-(t - 1.0) / 1.5) * s);
+        }
+        // A pure tone through an EQ moves by the EQ's phase at its pitch, which
+        // nothing in a single tone tells apart from delay: that one goes
+        // through a plain delay.
+        const auto post = harmonics > 1 ? pnst::eq (x, kSR, true) : x;
+        const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
+        int total = 0, near = 0;
+        for (auto [e, count] : run.estimates)
+        {
+            total += count;
+            if (std::abs (e - kTrueDelay) <= 2) near += count;
+        }
+        CHECK (near >= total * 95 / 100);   // a quarter of them whole periods off without the near-tie rule
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges <= 1);       // 9 a minute with a plain in-band correlation
+    }
+}
+
+TEST_CASE ("Analysis: Post's own noise on a low cut doesn't split the delay estimates")
+{
+    // A plugin that adds hiss and cuts the lows: the noise fills the band an
+    // EQ leaves alone, and the low cut shifts the band the mix fills.
+    const auto x = pnst::programme ((int) (60.0 * kSR), 89, kSR);
+    auto y = x;
+    std::mt19937 rng (4);
+    std::normal_distribution<float> noise (0.0f, 2.5e-2f);
+    auto hp1 = pnst::Biquad::highPass (kSR, 80.0, 0.7071), hp2 = hp1;
+    for (auto& v : y) v = hp2.process (hp1.process (v + noise (rng)));
+    const auto run = estimateOverTime (x, delayed (y, kTrueDelay), kSR);
+    CHECK (run.held == kTrueDelay);   // ~1 ms late before the fine pass's weighting
+    CHECK (run.heldChanges <= 1);
+}
+
+TEST_CASE ("Analysis: a bass-only mix under Post's own noise still finds its delay")
+{
+    // Low-passed audio (24 dB/oct at 300 Hz); Post adds faint noise, which is
+    // all there is over most of the spectrum, so the equal vote can't find it
+    // and the plain correlation does.
+    SUBCASE ("one estimate")
+    {
+        const int n = an::requiredLagSamples (kSR) + 4800;
+        auto lp1 = pnst::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
+        auto pre = hits (n, 5);
+        for (auto& v : pre) v = lp2.process (lp1.process (v));
+        for (int d : { 64, 2048 })
+        {
+            CAPTURE (d);
+            auto post = delayed (pre, d);
+            std::mt19937 rng (3);
+            std::normal_distribution<float> noise (0.0f, 1.0e-3f);
+            for (auto& v : post) v += noise (rng);
+            CHECK (an::estimateLag (pre.data(), post.data(), n, kSR) == d);
+        }
+    }
+    SUBCASE ("a minute of a mix: the equal vote's peaks on the search edges are not answers")
+    {
+        auto x = pnst::programme ((int) (60.0 * kSR), 89, kSR);
+        auto lp1 = pnst::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
+        for (auto& v : x) v = lp2.process (lp1.process (v));
+        auto y = delayed (x, kTrueDelay);
+        std::mt19937 rng (3);
+        std::normal_distribution<float> noise (0.0f, 1.0e-3f);
+        for (auto& v : y) v += noise (rng);
+        const auto run = estimateOverTime (x, y, kSR);
+        CHECK (run.held == kTrueDelay);
+        CHECK (run.heldChanges <= 1);
+    }
+}
+
+TEST_CASE ("Analysis: the fine pass gives no answer when the delay lies outside its search")
+{
+    // A coarse answer three bins off: the correlation rises towards the edge
+    // of the search range, and that edge is not the delay.
+    const int n = an::requiredLagSamples (kSR) + 4800;
+    const auto pre  = hits (n);
+    const auto post = delayed (pre, 2048);
+    const int  B    = (int) (kSR / 1000.0);
+    CHECK (an::lag::fineLag (pre.data(), post.data(), n, kSR, 2048 + 3 * B, B) == -1);
+    CHECK (an::lag::fineLag (pre.data(), post.data(), n, kSR, 2048 - 3 * B, B) == -1);
+    CHECK (an::lag::fineLag (pre.data(), post.data(), n, kSR, 2048 + B, B) == 2048);
+}
+
+TEST_CASE ("Analysis: no delay estimate once the newest half second is silent")
+{
+    // The transport stopped: the coarse pass still sees music, the fine pass
+    // only silence, so there's nothing to place the lag within a bin.
+    const int n = an::requiredLagSamples (kSR);
+    auto pre = pnst::programme (n, 11, kSR);
+    std::fill (pre.end() - (int) (0.7 * kSR), pre.end(), 0.0f);
+    const auto post = delayed (pre, kTrueDelay);
+    CHECK (an::estimateLag (pre.data(), post.data(), n, kSR) == -1);
 }
 
 TEST_CASE ("Analysis: gain reduction of aligned audio")
