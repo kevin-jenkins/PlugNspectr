@@ -489,6 +489,12 @@ The `.jucer` projects are kept for the existing local Windows workflow:
   ```bash
   RenderHarness program-render <tab> <audio.wav|.flac> <comp|sat|eq|wide|tone> <seconds> <start-seconds> <out.png>
   ```
+
+  `<tab>` is `tone`, `dynamics`, `waveform`, `stereo`, `harmonics` or `null`. The Distortion tab has its own mode, which measures one sweep through a saturator:
+
+  ```bash
+  RenderHarness distortion-render <out.png>
+  ```
 - **`PnsPostStandalone`** — the full Post UI as a launchable `.exe` with its own audio device, for instant manual iteration.
 
 ```bash

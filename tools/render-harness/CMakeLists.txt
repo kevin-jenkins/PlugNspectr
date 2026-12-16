@@ -32,6 +32,7 @@ target_sources(RenderHarness PRIVATE
     ${POST_VIEW_SOURCES})
 
 target_include_directories(RenderHarness PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../tests"
     "${POST_DIR}/Source"
     "${POST_DIR}/JuceLibraryCode")
 

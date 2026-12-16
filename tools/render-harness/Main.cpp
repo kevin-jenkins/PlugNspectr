@@ -15,6 +15,7 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "sweep_helpers.h"   // tools/tests: the sweep feed and band-limited shaper the suites use
 
 #include <cmath>
 #include <iostream>
@@ -231,49 +232,6 @@ void runEnvelopeTest (PlugNspectrPostProcessor& proc)
               << "  GR@600ms=" << at (600) << " (exp ~1.8, 1 rel TC)\n";
 }
 
-// ── THD-vs-frequency verification ───────────────────────────────────────────
-// Sweep a tone with a fixed 5% 2nd harmonic and check the measured THD per freq.
-void runThdTest (PlugNspectrPostProcessor& proc)
-{
-    constexpr double sr  = kSampleRate;
-    constexpr int    blk = kBlock;
-    const double pi = juce::MathConstants<double>::pi;
-    const double a  = 0.05;                          // 2nd-harmonic amplitude → 5% THD
-
-    proc.startThdSweepCycle();
-    std::vector<float> post ((size_t) blk);
-    double ph = 0.0;
-
-    for (int pass = 0; pass < 3; ++pass)
-        for (int s = 0; s < 100; ++s)
-        {
-            const double f   = 50.0 * std::pow (100.0, (double) s / 99.0);   // 50..5000 Hz log
-            const double inc = 2.0 * pi * f / sr;
-            for (int blkN = 0; blkN < 4; ++blkN)        // hold each frequency for 4 blocks
-            {
-                for (int i = 0; i < blk; ++i)
-                {
-                    ph += inc; if (ph > 2.0 * pi) ph -= 2.0 * pi;
-                    post[(size_t) i] = (float) (std::sin (ph) + a * std::sin (2.0 * ph));
-                }
-                proc.injectThdSweepBlock (post.data(), blk, f);
-            }
-        }
-
-    PlugNspectrPostProcessor::ThdResult r;
-    proc.getThdSweep (r);
-    auto at = [&] (double f)
-    {
-        const double t = std::log (f / (double) PlugNspectrPostProcessor::kThdLoHz)
-                       / std::log ((double) PlugNspectrPostProcessor::kThdHiHz
-                                   / PlugNspectrPostProcessor::kThdLoHz);
-        const int b = juce::jlimit (0, PlugNspectrPostProcessor::kThdBins - 1,
-                                    (int) std::lround (t * (PlugNspectrPostProcessor::kThdBins - 1)));
-        return r.valid[(size_t) b] ? r.thdPct[(size_t) b] : -999.0f;
-    };
-    std::cout << "[THD 5% 2nd harm]  @100=" << at (100) << "  @500=" << at (500)
-              << "  @1k=" << at (1000) << "  @3k=" << at (3000) << "  (exp ~5.0%)\n";
-}
 }
 
 //==============================================================================
@@ -286,7 +244,7 @@ void runThdTest (PlugNspectrPostProcessor& proc)
 // analysis path (injectProgramBlock) and editor for <seconds> of audio before
 // writing one PNG of the final state.
 //
-//   tab:    tone | dynamics | waveform | stereo | harmonics
+//   tab:    tone | dynamics | waveform | stereo | harmonics | null
 //   effect: comp  4:1 compressor, -16 dBFS threshold, 5 / 150 ms
 //           sat   tanh saturation (rounded peaks)
 //           eq    +5 dB high shelf at 6 kHz, -4 dB bell at 350 Hz
@@ -429,6 +387,7 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
                             : tab == "waveform"  ? T::TabOscilloscope
                             : tab == "stereo"    ? T::TabStereo
                             : tab == "harmonics" ? T::TabHarmonics
+                            : tab == "null"      ? T::TabNull
                                                  : T::TabSpectrum);
     if (fx == "tone") editor->setToneActiveForTest (true);
 
@@ -453,6 +412,57 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
 }
 }
 
+//==============================================================================
+// distortion-render — the Distortion tab after one measured sweep.
+//
+//   RenderHarness distortion-render <out.png>
+//
+// Clicks Measure, plays one cycle of Pre's exponential sweep (default length)
+// through a band-limited waveshaper, y = x + a2 x² + a3 x³, whose drive falls
+// with frequency as a tape emulation's does (a2 from 0.2 at 20 Hz toward 0.02),
+// and writes one PNG once the tab shows its result.
+//==============================================================================
+namespace
+{
+bool waitForSweepResult (PlugNspectrPostEditor& e)
+{
+    for (int i = 0; i < 100 && ! e.thdViewForTest().resultForTest().valid; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    return e.thdViewForTest().resultForTest().valid;
+}
+
+int runDistortionRender (PlugNspectrPostProcessor& proc, const juce::File& out)
+{
+    proc.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.setTestPreActive (true);
+    std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
+    auto* editor = dynamic_cast<PlugNspectrPostEditor*> (base.get());
+    editor->setSize (1280, 800);
+    editor->selectTabForTest (PlugNspectrPostEditor::TabThd);
+    editor->thdViewForTest().clickMeasureForTest();
+
+    auto feed = pnst::feedFor (pns::sweep::kDefaultLength);
+    feed.device = [&feed] (int at, double)
+    {
+        const auto& pl = feed.plan;
+        const double f  = pl.f1 * std::exp (at / pl.sampleRate / pl.L);   // instantaneous frequency
+        const double a2 = 0.02 + 0.18 * 20.0 / juce::jmax (20.0, f);
+        return pnst::bandLimitedShaper (pl, at, feed.amp, a2, 0.15 * a2);
+    };
+    feed.run (proc, feed.plan.cycleSamples + pnst::kBlk);
+    if (! waitForSweepResult (*editor)) { std::cerr << "distortion-render: no result\n"; return 1; }
+    editor->setThdCursorForTest (560);   // ~1 kHz
+
+    const auto img = editor->createComponentSnapshot (editor->getLocalBounds());
+    out.deleteFile();
+    juce::FileOutputStream os (out);
+    juce::PNGImageFormat().writeImageToStream (img, os);
+    std::cout << "wrote " << out.getFullPathName() << "\n";
+    return 0;
+}
+} // namespace
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -469,6 +479,11 @@ int main (int argc, char* argv[])
         juce::StringArray a;
         for (int i = 0; i < argc; ++i) a.add (argv[i]);
         return runProgramRender (proc, a);
+    }
+    if (argc > 2 && juce::String (argv[1]) == "distortion-render")
+    {
+        auto procPtr = std::make_unique<PlugNspectrPostProcessor>();
+        return runDistortionRender (*procPtr, juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
     }
 
     juce::File outDir = juce::File::getCurrentWorkingDirectory().getChildFile ("frames");
@@ -494,11 +509,6 @@ int main (int argc, char* argv[])
     if (argc > 1 && juce::String (argv[1]) == "envtest")
     {
         runEnvelopeTest (proc);
-        return 0;
-    }
-    if (argc > 1 && juce::String (argv[1]) == "thdtest")
-    {
-        runThdTest (proc);
         return 0;
     }
 
@@ -539,7 +549,6 @@ int main (int argc, char* argv[])
                                               || linearEqRender));
     const bool transferRender = (argc > 1 && juce::String (argv[1]) == "transfer-render");
     const bool envelopeRender = (argc > 1 && juce::String (argv[1]) == "envelope-render");
-    const bool thdRender      = (argc > 1 && juce::String (argv[1]) == "thd-render");
     // Transparent chain with latency: Post is Pre delayed 2048 samples, unity
     // gain, on drum-like hits. Dynamics must read 0 dB of cut.
     const bool bypassRender   = (argc > 1 && juce::String (argv[1]) == "dynamics-bypass");
@@ -557,7 +566,6 @@ int main (int argc, char* argv[])
                             : linearRender   ? Tabs::TabLinear
                             : transferRender ? Tabs::TabTransfer
                             : envelopeRender ? Tabs::TabEnvelope
-                            : thdRender      ? Tabs::TabThd
                             : oscRender      ? Tabs::TabOscilloscope
                                              : Tabs::TabDynamics);
     if (linearMsRender) editor->setLinearCurvesForTest (2);
@@ -566,7 +574,6 @@ int main (int argc, char* argv[])
     if (linearRender)   editor->setLinearCursorForTest (700);    // hairline ~3 kHz
     if (transferRender) editor->setTransferCursorForTest (520);  // ~-15 dB input
     if (envelopeRender) editor->setEnvelopeCursorForTest (560);  // ~mid attack
-    if (thdRender)      editor->setThdCursorForTest (560);       // ~1 kHz
     if (argc > 1 && juce::String (argv[1]) == "about-render") editor->showAboutForTest();
     if (argc > 1 && juce::String (argv[1]) == "options-render") editor->openDynamicsOptionsForTest();
 
@@ -579,7 +586,6 @@ int main (int argc, char* argv[])
     std::array<float, kDelay> dl {}; int dp = 0;
     double trPhase = 0.0; int trStep = 0;      // transfer-curve level sweep state
     double enPhase = 0.0, enGr = 0.0; uint32_t enPos = 0;   // envelope step + compressor state
-    double thdPh = 0.0; int thdStep = 0;       // THD sweep state (5% 2nd-harmonic plugin)
     double stLpS = 0.0, stLpM = 0.0;           // stereo widener crossover / mono-bed state
     constexpr int kBypassLag = 2048;
     std::vector<float> byLine ((size_t) kBypassLag, 0.0f); int byPos = 0; uint32_t byClock = 0;
@@ -631,25 +637,6 @@ int main (int argc, char* argv[])
             std::memcpy (capPost.getWritePointer (1), postL.data(), sizeof (float) * (size_t) kBlock);
             std::memcpy (capPost.getWritePointer (2), postR.data(), sizeof (float) * (size_t) kBlock);
             proc.injectTestCapture (capPre, capPost, -12.0f, -12.0f);
-        }
-        else if (thdRender)
-        {
-            // Halfway through, FREEZE and drop the distortion (5% → 2%) to A/B.
-            // The old curve stays as a dim ghost while the new sweep restarts from
-            // 50 Hz and overwrites it low→high (thdStep reset mirrors Pre's restart).
-            if (f == numFrames / 2) { editor->freezeThdForTest(); proc.startThdSweepCycle(); thdStep = 0; }
-            const double a2 = (f < numFrames / 2) ? 0.05 : 0.02;
-            std::vector<float> pre ((size_t) kBlock), post ((size_t) kBlock);
-            const double fHz = 50.0 * std::pow (100.0, (double) ((thdStep / 3) % 100) / 99.0);
-            const double inc = 2.0 * juce::MathConstants<double>::pi * fHz / kSampleRate;
-            for (int i = 0; i < kBlock; ++i)
-            {
-                thdPh += inc; if (thdPh > 2.0 * juce::MathConstants<double>::pi) thdPh -= 2.0 * juce::MathConstants<double>::pi;
-                const float s = (float) (0.25 * (std::sin (thdPh) + a2 * std::sin (2.0 * thdPh)));
-                pre[(size_t) i] = s; post[(size_t) i] = s;
-            }
-            proc.injectThdSweepBlock (post.data(), kBlock, fHz);
-            ++thdStep;
         }
         else if (envelopeRender)
         {
