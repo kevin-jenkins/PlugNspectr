@@ -7,6 +7,7 @@
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
 #include "Views/StereoView.h"
+#include "Views/NullView.h"
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
@@ -414,4 +415,105 @@ TEST_CASE ("Stereo in PlugNspectr Post: 1.x's colours (#104)")
     StereoRig r;   // classic() by default
     const auto img = r.snap();
     CHECK (countExact (img, PnsTheme::kBorderActive) > 2 * 300);
+}
+
+//==============================================================================
+// Null (#105)
+namespace
+{
+struct NullRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<NullView> v;
+    NullRig()
+    {
+        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        v = std::make_unique<NullView> (p);
+        v->setSize (1000, 600);
+    }
+    // A plugin that leaves the lows alone and changes the highs: the
+    // difference climbs from -70 dB to -20 dB above 1 kHz.
+    void fill()
+    {
+        pns::NullEngine::Result r;
+        r.frames = 40; r.signalPresent = true; r.sampleRate = 48000.0;
+        r.nullDepthDb = -32.0;
+        r.relativeDb.resize ((size_t) pns::NullEngine::kNumBins);
+        for (size_t k = 0; k < r.relativeDb.size(); ++k)
+        {
+            const double f = (double) k * 48000.0 / pns::NullEngine::kFftSize;
+            r.relativeDb[k] = (float) (f < 1000.0 ? -70.0 : -70.0 + 50.0 * std::log10 (f / 1000.0) / 1.3);
+        }
+        v->setResultForTest (r);
+        v->setCursorForTest (600);
+    }
+    juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
+};
+} // namespace
+
+TEST_CASE ("Null: the window, well, grid, trace, cursor and empty message come from the plot style (#105)")
+{
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour window (0xFF006000u), well (0xFF000080u), grid (0xFF808000u),
+                       post (0xFFFF0000u), cursorBox (0xFF00FFFFu), message (0xFFFF00FFu);
+    style.background = window; style.well = well; style.wellBorder = well; style.grid = grid;
+    style.post = post; style.cursorBox = cursorBox; style.legendText = message;
+    r.v->setPlotStyle (style);
+
+    // Nothing measured yet: the message, in the style's text colour.
+    const auto empty = r.snap();
+    CHECK (empty.getPixelAt (2, 2) == window);
+    CHECK (countExact (empty, well) > 500 * 300);
+    CHECK (countExact (empty, grid) > 1000);
+    CHECK (countHue (empty, message) > 100);
+
+    r.fill();
+    const auto img = r.snap();
+    CHECK (countHue (img, post) > 400);          // the difference trace, and the cursor's dot
+    CHECK (countExact (img, cursorBox) > 2000);  // the cursor's readout
+}
+
+TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour (#105)")
+{
+    NullRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    r.fill();
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 300000);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 2000);   // cursor box
+    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kZeroLine, PnsTheme::kBorderSubtle })
+        CHECK (countExact (img, old) == 0);
+}
+
+TEST_CASE ("Null in Scope: the grid stays inside the rounded well (#105)")
+{
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu);
+    style.grid = grid;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    int x0 = 1000, y0 = 600, x1 = 0, y1 = 0;
+    for (int y = 0; y < 600; ++y)
+        for (int x = 0; x < 1000; ++x)
+            if (img.getPixelAt (x, y) == juce::Colour (tk::colour::surface::plotWell))
+            { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    REQUIRE (x1 - x0 > 500);
+    // The well ends at y 572 (600 - 8 padding - 20 for the labels): the -150 dB
+    // line on that edge moves one row up into it, and nothing lies on the edge.
+    CHECK (img.getPixelAt (500, 571) == grid);
+    CHECK (img.getPixelAt (500, 572) != grid);
+    for (auto c : { juce::Point<int> { x0, y0 }, juce::Point<int> { x1, y0 }, juce::Point<int> { x0, y1 }, juce::Point<int> { x1, y1 } })
+        CHECK (img.getPixelAt (c.x, c.y) != grid);   // the 20 Hz and 20 kHz lines stop short of the corners
+}
+
+TEST_CASE ("Null in PlugNspectr Post: 1.x's colours (#105)")
+{
+    NullRig r;   // classic() by default
+    r.fill();
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
 }

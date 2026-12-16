@@ -124,12 +124,13 @@ public:
     StereoView&       stereoView()       noexcept { return m_stereoView; }
     HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
     // The plots' look, for the views drawn with the shared plot component
-    // (Tone, Dynamics, Stereo and EQ curve so far; the other tabs move with their own issues).
+    // (the LISTEN tabs and EQ curve so far; the other tabs move with their own issues).
     void setPlotStyle (const pns::plot::PlotStyle& s)
     {
         m_specView.setPlotStyle (s);
         m_dynView.setPlotStyle (s);
         m_stereoView.setPlotStyle (s);
+        m_nullView.setPlotStyle (s);
         m_linearView.setPlotStyle (s);
     }
 
