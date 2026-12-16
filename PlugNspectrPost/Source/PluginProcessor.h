@@ -232,6 +232,7 @@ public:
     bool     sweepInBackground () const                           { return m_sweepAnalyser.running(); }
     uint32_t sweepDistortionGeneration () const                   { return m_sweepAnalyser.generation(); }
     void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
+    pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
