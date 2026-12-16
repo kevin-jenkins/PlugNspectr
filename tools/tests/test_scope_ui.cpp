@@ -268,7 +268,9 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
                 // ...at (all but) its design size from 1280 up: "Compression" is a
                 // pixel or two wider than the 74 px design tab. Only a narrower
                 // window shrinks it further, and never to the floor.
-                const auto design = scope::theme::font (ft.isActive() ? tk::font::tabSelected : tk::font::tab);
+                // Every label's design size is the tab style's pixel height,
+                // bold or not (fonts turn points into pixels by their own metrics).
+                const auto design = scope::theme::font (tk::font::tab);
                 if (w >= tk::size::windowW) CHECK (ft.labelFont().getHeight() >= 0.9f * design.getHeight());
                 else                        CHECK (ft.labelFont().getHeight() >= scope::FrameTab::kMinLabelHeight + 1.0f);
                 // Tabs are sized from their labels, so even the smallest window keeps

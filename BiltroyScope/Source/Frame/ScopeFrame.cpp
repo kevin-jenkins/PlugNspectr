@@ -66,7 +66,12 @@ int FrameTab::labelWidth() const
 
 juce::Font FrameTab::scaled (juce::Font f, float s) const
 {
-    return s < 1.0f ? f.withHeight (juce::jmax (kMinLabelHeight, f.getHeight() * s)) : f;
+    // One pixel height for every label, bold or not: the tab style's, times
+    // the dock's scale. A point size alone isn't enough: each weight of a
+    // typeface turns points into pixels by its own metrics, and on macOS the
+    // bold label came out 2 px taller than the rest at the same 12 pt.
+    const float h = font (tk::font::tab).getHeight() * juce::jmin (1.0f, s);
+    return f.withHeight (juce::jmax (kMinLabelHeight, h));
 }
 
 bool FrameTab::labelFitsAt (float s) const
