@@ -33,6 +33,7 @@ target_sources(RenderHarness PRIVATE
     Main.cpp
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 
 target_include_directories(RenderHarness PRIVATE
@@ -73,6 +74,7 @@ juce_generate_juce_header(PnsPostStandalone)
 target_sources(PnsPostStandalone PRIVATE
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 
 target_include_directories(PnsPostStandalone PRIVATE
@@ -179,6 +181,7 @@ target_sources(PnsTestsUi PRIVATE
     ${PNS_UI_TESTS}
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsUi PRIVATE "${POST_DIR}/Source" "${POST_DIR}/JuceLibraryCode" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsUi PRIVATE
@@ -241,6 +244,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${PRE_DIR}/Source/PluginEditor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginEditor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${POST_DIR}/JuceLibraryCode" "${TESTS_DIR}" "${SCOPE_DIR}")
 target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)

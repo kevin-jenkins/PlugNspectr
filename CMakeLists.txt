@@ -50,7 +50,10 @@ function(pns_add_plugin target product code dir)
         "${dir}/Source/PluginProcessor.cpp"
         "${dir}/Source/PluginEditor.cpp")
 
-    # Post's views, one file each; Pre has no Views folder.
+    # Post's tab host and views, one file each; Pre has neither.
+    if(EXISTS "${dir}/Source/PostTabs.cpp")
+        target_sources(${target} PRIVATE "${dir}/Source/PostTabs.cpp")
+    endif()
     file(GLOB view_sources CONFIGURE_DEPENDS "${dir}/Source/Views/*.cpp")
     target_sources(${target} PRIVATE ${view_sources})
 
@@ -108,6 +111,7 @@ target_sources(BiltroyScope PRIVATE
     "${SCOPE_PRE}/PluginEditor.cpp"
     "${SCOPE_POST}/PluginProcessor.cpp"
     "${SCOPE_POST}/PluginEditor.cpp"
+    "${SCOPE_POST}/PostTabs.cpp"
     ${scope_post_views})
 target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
 
