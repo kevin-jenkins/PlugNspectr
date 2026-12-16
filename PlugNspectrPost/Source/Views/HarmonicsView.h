@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -62,6 +63,22 @@ private:
 
     // ── Drawing helpers ───────────────────────────────────────────────────
     void drawSpectrumArea (juce::Graphics&, juce::Rectangle<float> area);
+    // The spectrum plot: margins round it, and its frame and axes.
+    static constexpr float kSpecML = 52.0f, kSpecMR = 8.0f, kSpecMT = 28.0f, kSpecMB = 22.0f;
+    struct SpecPlot
+    {
+        double sr = 0.0;
+        float  px = 0, py = 0, pw = 0, ph = 0;
+        float  fund = 0, xMin = 0, xMax = 0, logMin = 0, logMax = 0;
+        float  x (float hz) const;   // log frequency
+        float  y (float db) const;   // dBFS, kMinDb..kMaxDb
+    };
+    std::optional<SpecPlot> specPlot (juce::Rectangle<float> area) const;
+    void       drawSpectrumGrid (juce::Graphics&, const SpecPlot&, float areaX) const;
+    juce::Path spectrumPath     (const SpecPlot&, const std::vector<float>& spec) const;
+    void       drawSpectra      (juce::Graphics&, const SpecPlot&) const;
+    void       drawHarmonicDots (juce::Graphics&, const SpecPlot&);
+    void       drawHarmonicTip  (juce::Graphics&, const SpecPlot&) const;
     void drawReadouts     (juce::Graphics&, juce::Rectangle<float> area);
     // The readout sections, top to bottom; each takes the row it starts on
     // and returns the next.
