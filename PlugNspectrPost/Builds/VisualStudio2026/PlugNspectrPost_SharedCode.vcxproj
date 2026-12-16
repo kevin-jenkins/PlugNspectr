@@ -146,6 +146,8 @@
   <ItemGroup>
     <ClCompile Include="..\..\Source\PluginProcessor.cpp"/>
     <ClCompile Include="..\..\Source\PluginEditor.cpp"/>
+    <ClCompile Include="..\..\Source\PostTabs.cpp"/>
+    <ClCompile Include="..\..\Source\Views\Plot.cpp"/>
     <ClCompile Include="..\..\Source\Views\SpectrumView.cpp"/>
     <ClCompile Include="..\..\Source\Views\DynamicsView.cpp"/>
     <ClCompile Include="..\..\Source\Views\OscilloscopeView.cpp"/>
@@ -3007,8 +3009,12 @@
     <ClInclude Include="..\..\Source\SharedMemoryBlock.h"/>
     <ClInclude Include="..\..\Source\PluginProcessor.h"/>
     <ClInclude Include="..\..\Source\PluginEditor.h"/>
+    <ClInclude Include="..\..\Source\PostTabs.h"/>
+    <ClInclude Include="..\..\Source\LagTracker.h"/>
     <ClInclude Include="..\..\Source\Views\ViewOptions.h"/>
     <ClInclude Include="..\..\Source\Views\ViewCommon.h"/>
+    <ClInclude Include="..\..\Source\Views\Plot.h"/>
+    <ClInclude Include="..\..\Source\Views\PlotAxis.h"/>
     <ClInclude Include="..\..\Source\Views\SpectrumView.h"/>
     <ClInclude Include="..\..\Source\Views\DynamicsView.h"/>
     <ClInclude Include="..\..\Source\Views\OscilloscopeView.h"/>

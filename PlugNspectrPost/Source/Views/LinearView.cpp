@@ -126,11 +126,11 @@ juce::String LinearView::curveName (int i) const
     return {};
 }
 
-juce::Colour LinearView::curveColour (int i)
+juce::Colour LinearView::curveColour (int i) const
 {
     // Curve 0 keeps the Post colour; curve 1 a soft magenta (amber is reserved
     // for the test-signal warning).
-    return i == 0 ? PnsTheme::kColorPost : juce::Colour (232, 121, 249);
+    return i == 0 ? m_style.post : juce::Colour (232, 121, 249);
 }
 
 void LinearView::doFreeze()
@@ -242,11 +242,16 @@ double LinearView::topHz() const
     return m_sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_sampleRate) : 20000.0;
 }
 
-float LinearView::freqToX (double f, juce::Rectangle<float> r) const
+// One of the three stacked panels: its margins and tick places are 1.x's.
+pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const
 {
-    constexpr double lo = 20.0, hi = 20000.0;
-    const double t = std::log10 (juce::jlimit (lo, hi, f) / lo) / std::log10 (hi / lo);
-    return r.getX() + (float) t * r.getWidth();
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 46.0f; geo.marginR = 12.0f; geo.marginT = 15.0f; geo.marginB = 14.0f;
+    geo.dottedGrid = false;
+    geo.xLabelGap = 1.0f; geo.xLabelH = 11.0f;
+    geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
+    geo.truncateLabelY = true; geo.zeroLabelBright = false; geo.outline = true;
+    return { m_style, geo, r, pns::plot::Axis::frequency(), pns::plot::Axis::linear (vMin, vMax) };
 }
 
 void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int L,
@@ -377,18 +382,19 @@ void LinearView::update()
     m_gdLo = gdLo - pad; m_gdHi = gdHi + pad;
 }
 
-// Hairline cursor: hover to read values; click to lock/unlock.
-static bool linearCursorInPlot (juce::Component& c, juce::Point<float> p)
+// Hairline cursor: hover to read values; click to lock/unlock. Live across
+// the three panels' width, as the panels' own plot geometry places them.
+bool LinearView::cursorInPlot (juce::Point<float> p) const
 {
-    auto a = c.getLocalBounds().toFloat().reduced (8.0f);
+    const auto well = magPlotRectForTest();
+    auto a = getLocalBounds().toFloat().reduced (8.0f);
     a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    const float px = a.getX() + 46.0f, pw = a.getWidth() - 46.0f - 12.0f;
-    return (p.x >= px && p.x <= px + pw && p.y >= a.getY());
+    return (p.x >= well.getX() && p.x <= well.getRight() && p.y >= a.getY());
 }
 
 void LinearView::mouseMove (const juce::MouseEvent& e)
 {
-    if (m_cursor.move (e.position, linearCursorInPlot (*this, e.position))) repaint();
+    if (m_cursor.move (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::mouseExit (const juce::MouseEvent&)
@@ -398,90 +404,54 @@ void LinearView::mouseExit (const juce::MouseEvent&)
 
 void LinearView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, linearCursorInPlot (*this, e.position))) repaint();
+    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                             Quantity q, float vMin, float vMax) const
 {
-    constexpr float kML = 46.0f, kMR = 12.0f, kMT = 15.0f, kMB = 14.0f;
-    const float px = r.getX() + kML, py = r.getY() + kMT;
-    const float pw = r.getWidth() - kML - kMR, ph = r.getHeight() - kMT - kMB;
-    if (pw <= 0 || ph <= 0) return;
-
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
+    const auto p = panelPlot (r, vMin, vMax);
+    if (! p.isValid()) return;
+    p.drawWell (g);
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
         const juce::String t (title);
-        PnsTheme::drawPanelTitle (g, r.withHeight (13.0f), t.upToFirstOccurrenceOf ("|", false, false),
-                                  t.fromFirstOccurrenceOf ("|", false, false));
+        p.drawTitle (g, t.upToFirstOccurrenceOf ("|", false, false), t.fromFirstOccurrenceOf ("|", false, false));
     }
 
-    auto valToY = [&] (float v) { return py + ph * (vMax - v) / (vMax - vMin); };
-
-    const juce::Rectangle<float> plot (px, py, pw, ph);
+    // Five level lines, top to bottom; the octave-ish frequency set.
+    std::vector<pns::plot::Tick> yTicks, xTicks;
     const int dec = (std::abs (vMax - vMin) <= 8.0f) ? 1 : 0;
     for (int i = 0; i <= 4; ++i)
     {
-        const float v  = vMax - (vMax - vMin) * (float) i / 4.0f;
-        const float gy = valToY (v);
-        g.setColour (std::abs (v) < 1.0e-3f ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
-        g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
-        g.setColour (PnsTheme::kGridLabel);
-        g.drawText (dec > 0 ? juce::String (v, dec) : juce::String (juce::roundToInt (v)), (int) r.getX(), (int) gy - 6,
-                    (int) kML - 4, 12, juce::Justification::centredRight);
+        const float v = vMax - (vMax - vMin) * (float) i / 4.0f;
+        yTicks.push_back ({ v, dec > 0 ? juce::String (v, dec) : juce::String (juce::roundToInt (v)) });
     }
+    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+        xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
+    p.drawYGrid (g, yTicks);
+    p.drawXGrid (g, xTicks);
 
-    const double vfreqs[] = { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 };
-    for (double f : vfreqs)
-    {
-        const float gx = freqToX (f, plot);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawVerticalLine (juce::roundToInt (gx), py, py + ph);
-        g.setColour (PnsTheme::kGridLabel);
-        const juce::String lbl = (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k"
-                                               : juce::String ((int) f);
-        g.drawText (lbl, juce::roundToInt (gx) - 14, juce::roundToInt (py + ph) + 1,
-                    28, 11, juce::Justification::centred);
-    }
-
-    const double sr = m_sampleRate, top = topHz();
     // Up to 32k bins onto a few hundred pixels: one point per pixel column.
     // Level and group delay average the bins in the column (a light smoothing
     // where bins crowd, at the top); phase takes the column's first bin, since
     // an average across the ±180° wrap would draw a false midpoint. With `coh`,
     // columns whose mean coherence is under 0.5 (noise, not the plugin) break
     // the path, so only the trustworthy part is drawn bright.
+    const double top = topHz();
     auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh,
                           double rate) -> juce::Path
     {
-        juce::Path path;
-        if (rate <= 0.0 || N <= 0) return path;
-        bool started = false;
-        int col = INT_MIN, cnt = 0;
-        double sx = 0.0, sv = 0.0, sc = 0.0, first = 0.0;
-        auto emit = [&]
-        {
-            if (cnt == 0) return;
-            const float x = (float) (sx / cnt);
-            const float val = (float) (q == QPhase ? first : sv / cnt);
-            const float y = juce::jlimit (py, py + ph, valToY (juce::jlimit (vMin, vMax, val)));
-            if (coh != nullptr && sc / cnt < 0.5) started = false;
-            else if (! started) { path.startNewSubPath (x, y); started = true; }
-            else                  path.lineTo (x, y);
-        };
-        for (size_t k = 1; k < v.size(); ++k)
-        {
-            const double f = (double) k * rate / N;
-            if (f < 20.0) continue;
-            if (f > top) break;
-            const float x = freqToX (f, plot);
-            const int   c = (int) std::floor (x);
-            if (c != col) { emit(); col = c; cnt = 0; sx = sv = sc = 0.0; first = v[k]; }
-            sx += x; sv += v[k]; sc += (coh != nullptr && k < coh->size()) ? (*coh)[k] : 1.0; ++cnt;
-        }
-        emit();
-        return path;
+        if (rate <= 0.0 || N <= 0 || v.size() < 2) return {};
+        // Bins 1.. up to the top frequency; the plot skips those under 20 Hz.
+        int count = 1;
+        while (count < (int) v.size() && (double) count * rate / N <= top) ++count;
+        return pns::plot::curvePath (p, count,
+            [&] (int k) { return k == 0 ? 0.0 : (double) k * rate / N; },
+            [&] (int k) { return (double) v[(size_t) k]; },
+            [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
+            q == QPhase ? pns::plot::Reduce::First : pns::plot::Reduce::Mean,
+            coh != nullptr ? 0.5 : -1.0);
     };
     auto pick = [q] (const Curve& c, bool frozen) -> const std::vector<float>&
     {
@@ -494,10 +464,8 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // Frozen reference first (dimmed), then the live curves over it.
     if (m_hasFrozen)
         for (int i = 0; i < nCurves; ++i)
-        {
-            g.setColour ((nCurves == 1 ? PnsTheme::kTextSecondary : curveColour (i)).withAlpha (0.4f));
-            g.strokePath (buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr), juce::PathStrokeType (1.0f));
-        }
+            p.strokeLine (g, buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr),
+                          (nCurves == 1 ? m_style.reference : curveColour (i)).withAlpha (0.4f), 1.0f, false);
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
@@ -505,18 +473,23 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         for (int i = nCurves - 1; i >= 0; --i)
         {
             const auto& v = pick (m_curve[i], false);
-            g.setColour (curveColour (i).withAlpha (0.3f));
-            g.strokePath (buildPath (v, m_n, nullptr, sr), juce::PathStrokeType (1.0f));
-            PnsTheme::drawGlowLine (g, buildPath (v, m_n, &m_curve[i].coh, sr), curveColour (i), 1.5f);
+            p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate), curveColour (i).withAlpha (0.3f), 1.0f, false);
+            p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate), curveColour (i), 1.5f, m_style.glow);
         }
 
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (px, py, pw, ph, 1.0f);
+    p.drawOutline (g);
+}
+
+juce::Rectangle<float> LinearView::magPlotRectForTest() const
+{
+    auto area = getLocalBounds().toFloat().reduced (8.0f);
+    area.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
+    return panelPlot (area.removeFromTop (area.getHeight() / 3.0f), -48.0f, 12.0f).rect();
 }
 
 void LinearView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
+    g.fillAll (m_style.background);
 
     auto area = getLocalBounds().toFloat().reduced (8.0f);
     area.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);   // room for Measure button
@@ -535,11 +508,9 @@ void LinearView::paint (juce::Graphics& g)
     // ── Cursor readout — hairline across all panels + dot + value chip ─────
     if (m_frames > 0 && m_cursor.x >= 0.0f && m_sampleRate > 0.0 && m_curve[0].magDb.size() > 1)
     {
-        constexpr float kML = 46.0f, kMR = 12.0f, kMT = 15.0f, kMB = 14.0f;
-        const float px = magR.getX() + kML, pw = magR.getWidth() - kML - kMR;
-        const float cx = juce::jlimit (px, px + pw, m_cursor.x);
-        const double t  = (double) (cx - px) / pw;
-        const double f  = 20.0 * std::pow (1000.0, t);                 // inverse of freqToX
+        const auto  magP = panelPlot (magR, -48.0f, 12.0f);
+        const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
+        const double f  = magP.xValueAt (cx);
         const double sr = m_sampleRate;
         const int    N  = m_n;
         const auto   k  = (size_t) juce::jlimit (1, (int) m_curve[0].magDb.size() - 1,
@@ -555,16 +526,11 @@ void LinearView::paint (juce::Graphics& g)
         };
         for (const auto& p : panels)
         {
-            const float pyTop = p.r.getY() + kMT, ph2 = p.r.getHeight() - kMT - kMB;
-            g.setColour (PnsTheme::kAccentPrimary.withAlpha (0.45f));
-            g.drawVerticalLine (juce::roundToInt (cx), pyTop, pyTop + ph2);
+            const auto pp = panelPlot (p.r, p.vMin, p.vMax);
+            std::vector<pns::plot::Plot::CursorDot> dots;
             for (int c = 0; c < nCurves; ++c)
-            {
-                const float v = value (c, p.q);
-                const float y = pyTop + ph2 * (p.vMax - juce::jlimit (p.vMin, p.vMax, v)) / (p.vMax - p.vMin);
-                g.setColour (curveColour (c));
-                g.fillEllipse (cx - 3.0f, y - 3.0f, 6.0f, 6.0f);
-            }
+                dots.push_back ({ pp.y (value (c, p.q)), curveColour (c) });
+            pp.drawCursorLine (g, cx, dots);
         }
 
         const juce::String fStr = (f >= 1000.0) ? juce::String (f / 1000.0, 2) + " kHz"
@@ -584,26 +550,8 @@ void LinearView::paint (juce::Graphics& g)
             "mag  "  + both (QMag,    1, "dB"),
             "phase " + both (QPhase, -1, "deg"),
             "gd   "  + both (QGroup,  2, "ms") };
-        const float boxW = nCurves == 2 ? 158.0f : 100.0f, boxH = 60.0f;
-        float bx = cx + 10.0f;
-        if (bx + boxW > magR.getRight()) bx = cx - 10.0f - boxW;
-        const float by = magR.getY() + kMT + 4.0f;
-        g.setColour (PnsTheme::kBgDark.withAlpha (0.92f));
-        g.fillRoundedRectangle (bx, by, boxW, boxH, 6.0f);
-        g.setColour (PnsTheme::kAccentPrimary.withAlpha (0.7f));
-        g.drawRect (bx, by, boxW, boxH, 1.0f);
-        g.setFont (PnsTheme::fontLabel());
-        for (int i = 0; i < 4; ++i)
-        {
-            g.setColour (i == 0 ? PnsTheme::kTextPrimary : PnsTheme::kTextSecondary);
-            g.drawText (rows[i], juce::roundToInt (bx) + 6, juce::roundToInt (by) + 4 + i * 13,
-                        (int) boxW - 10, 12, juce::Justification::centredLeft);
-        }
-        if (m_cursor.locked)
-        {
-            g.setColour (PnsTheme::kAccentPrimary);
-            g.fillEllipse (bx + boxW - 12.0f, by + 4.0f, 5.0f, 5.0f);
-        }
+        magP.drawCursorBox (g, cx, magP.rect().getY() + 4.0f, nCurves == 2 ? 158.0f : 100.0f,
+                            juce::StringArray (rows, 4), m_cursor.locked, magR.getRight());
     }
 
     // Measured latency readout (de-rotated out of the phase/group-delay above),

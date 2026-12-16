@@ -5,6 +5,7 @@
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
+#include "Plot.h"
 #include "ViewCommon.h"
 #include "../PnsState.h"
 
@@ -48,6 +49,33 @@ public:
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
                     repaint(); return true; }
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
+    const HoverCursor& cursorForTest() const noexcept { return m_cursor; }
+    juce::Rectangle<float> magPlotRectForTest() const;   // the level panel's well
+
+    // The plots' look (1.x's by default; Scope passes the Biltroy theme's).
+    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+
+    // Test seam: a known one-curve result at the given rate and FFT size, as if
+    // measured (a gentle shelf, a phase ramp, a group-delay bump, coherence
+    // dropping out at the top), so a render is the same every time.
+    void fillForTest (double sampleRate, int n)
+    {
+        m_sampleRate = sampleRate; m_n = n; m_frames = 20; m_curves = CurvesOne;
+        auto& c = m_curve[0];
+        const size_t bins = (size_t) (n / 2 + 1);
+        c.magDb.resize (bins); c.phaseDeg.resize (bins); c.groupMs.resize (bins); c.coh.resize (bins);
+        for (size_t k = 0; k < bins; ++k)
+        {
+            const double f = (double) k * sampleRate / n;
+            const double s = f / (f + 1000.0);
+            c.magDb[k]    = (float) (6.0 * s - 3.0 + std::sin ((double) k * 0.37));
+            c.phaseDeg[k] = (float) std::fmod (f * 0.05, 360.0) - 180.0f;
+            c.groupMs[k]  = (float) (2.0 * std::exp (-std::pow (std::log10 (f + 1.0) - 3.0, 2.0) * 4.0));
+            c.coh[k]      = f > 15000.0 ? 0.2f : 0.95f;
+        }
+        m_gdLo = -2.0f; m_gdHi = 10.0f;
+        repaint();
+    }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -73,7 +101,8 @@ private:
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
-    float freqToX (double f, juce::Rectangle<float> r) const;
+    pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const;
+    bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void doFreeze();
     void selectCurves (int c);
@@ -84,7 +113,7 @@ private:
     void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency,
                       std::vector<float>& gdTrusted) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
-    static juce::Colour curveColour (int i);
+    juce::Colour curveColour (int i) const;
 
     PlugNspectrPostProcessor& m_proc;
 
@@ -107,6 +136,7 @@ private:
 
     // Frozen reference (A/B compare), per curve (in Curve)
     bool m_hasFrozen = false;
+    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
 
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };

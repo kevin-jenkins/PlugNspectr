@@ -21,6 +21,9 @@
       <GROUP id="{6B1E3A52-7C4D-4E8F-9A21-5D3C0B7E1F42}" name="Views">
         <FILE id="pnsv01" name="ViewOptions.h" compile="0" resource="0" file="Source/Views/ViewOptions.h"/>
         <FILE id="pnsv02" name="ViewCommon.h" compile="0" resource="0" file="Source/Views/ViewCommon.h"/>
+        <FILE id="pnsv40" name="PlotAxis.h" compile="0" resource="0" file="Source/Views/PlotAxis.h"/>
+        <FILE id="pnsv41" name="Plot.h" compile="0" resource="0" file="Source/Views/Plot.h"/>
+        <FILE id="pnsv42" name="Plot.cpp" compile="1" resource="0" file="Source/Views/Plot.cpp"/>
         <FILE id="pnsv03" name="SpectrumView.h" compile="0" resource="0" file="Source/Views/SpectrumView.h"/>
         <FILE id="pnsv04" name="SpectrumView.cpp" compile="1" resource="0" file="Source/Views/SpectrumView.cpp"/>
         <FILE id="pnsv05" name="DynamicsView.h" compile="0" resource="0" file="Source/Views/DynamicsView.h"/>
