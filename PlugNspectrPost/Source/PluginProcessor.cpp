@@ -70,7 +70,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
         m_thdPct.fill (0.0f); m_thdValid.fill (0); m_thdFresh.fill (0); m_thdPos = 0;
     }
     resetStereo();
-    prepareHarmonics (sampleRate);
+    m_harm.prepare (sampleRate);
     m_stPrePos = m_stPostPos = 0;
     std::fill (m_alignRing.begin(),  m_alignRing.end(),  0.0f);
     std::fill (m_alignRingL.begin(), m_alignRingL.end(), 0.0f);
@@ -877,172 +877,6 @@ void PlugNspectrPostProcessor::injectThdSweepBlock (const float* post, int n, do
     pushThdSweepSamples (post, n, fundamentalHz);
 }
 
-//==============================================================================
-// Harmonics: coherent averaging on the audio thread, FFT on the reader's.
-void PlugNspectrPostProcessor::prepareHarmonics (double sampleRate)
-{
-    juce::ScopedLock sl (m_harmLock);   // m_harmRequestedHz is the editor's
-    const int maxN = pns::analysis::harmonicsMaxFftSize (sampleRate);
-    const double req = m_harmRequestedHz > 0.0 ? m_harmRequestedHz : 1000.0;
-    const int n    = pns::analysis::harmonicsFftSize (sampleRate, req);
-    m_harmPendingN.store (n);
-    for (auto* ch : { &m_harmPre, &m_harmPost })
-    {
-        ch->frame.assign ((size_t) maxN, 0.0f);
-        ch->avg  .assign ((size_t) maxN, 0.0);
-        ch->n = n; ch->pos = 0; ch->frames = 0; ch->skip = kHarmWarmup; ch->dirty = false;
-    }
-    // A new rate moves the odd bins: re-snap the tone, and tell the editor
-    // (harmonicsToneRevision) so it sends Pre the new frequency.
-    if (m_harmRequestedHz > 0.0)
-    {
-        const double hz = pns::analysis::coherentToneHz (m_harmRequestedHz, sampleRate, n);
-        if (hz != m_harmToneHz) { m_harmToneHz = hz; ++m_harmToneRev; }
-    }
-    m_harmResetReq.store (false);
-    ++m_harmGen;
-}
-
-double PlugNspectrPostProcessor::harmonicsToneHz (double requestedHz) const
-{
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    if (sr <= 0.0) return requestedHz;
-    return pns::analysis::coherentToneHz (requestedHz, sr,
-                                          pns::analysis::harmonicsFftSize (sr, requestedHz));
-}
-
-double PlugNspectrPostProcessor::setHarmonicsTone (double requestedHz, double levelDb, bool measuring)
-{
-    const double sr    = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    const double toneHz = harmonicsToneHz (requestedHz);
-    const bool wasOn = m_harmMeasuring.load();
-    bool restart = false;
-    {
-        juce::ScopedLock sl (m_harmLock);
-        m_harmRequestedHz = requestedHz;
-        restart = measuring && (! wasOn || toneHz != m_harmToneHz || levelDb != m_harmLevelDb);
-        m_harmToneHz  = toneHz;
-        m_harmLevelDb = levelDb;
-        if (sr > 0.0)
-            m_harmPendingN.store (juce::jmin (pns::analysis::harmonicsFftSize (sr, requestedHz),
-                                              (int) m_harmPost.frame.size()));
-    }
-    if (restart) resetHarmonics();
-    m_harmMeasuring.store (measuring);
-    return toneHz;
-}
-
-void PlugNspectrPostProcessor::resetHarmonics()
-{
-    {
-        // frames = 0 is enough: the next frame overwrites the average (a = 1).
-        juce::ScopedLock sl (m_harmLock);
-        for (auto* ch : { &m_harmPre, &m_harmPost }) ch->frames = 0;
-    }
-    // The frame being filled belongs to the audio thread: ask it to restart.
-    // It clears frames again when it does, so a frame it finished in between
-    // (old tone or level) cannot stay in the new average.
-    m_harmResetReq.store (true);
-    ++m_harmGen;
-}
-
-void PlugNspectrPostProcessor::pushHarmonicsSamples (HarmChannel& ch, const float* x, int n)
-{
-    const int N = ch.n;
-    if (x == nullptr || N == 0) return;
-    for (int i = 0; i < n; ++i)
-    {
-        ch.frame[(size_t) ch.pos] = x[i];
-        if (++ch.pos < N) continue;
-        ch.pos = 0;
-        // Drop the first frames after a (re)start: they hold the tone's onset
-        // (and Pre's switch over IPC), whose splatter would sit in the average
-        // long after. Drop a frame with a gap in it too (pushHarmonicsGap).
-        if (ch.skip > 0) { --ch.skip; continue; }
-        if (ch.dirty)    { ch.dirty = false; continue; }
-
-        // Never wait on the reader here: if it holds the lock, lose the frame.
-        const juce::ScopedTryLock sl (m_harmLock);
-        if (! sl.isLocked()) continue;
-        // Running mean over the first kHarmAvg frames, then exponential with the
-        // same weight, so a long run keeps tracking a plugin being adjusted.
-        const double a = 1.0 / (double) juce::jmin (ch.frames + 1, kHarmAvg);
-        for (int k = 0; k < N; ++k)
-            ch.avg[(size_t) k] += (ch.frame[(size_t) k] - ch.avg[(size_t) k]) * a;
-        ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
-        ++m_harmGen;
-    }
-}
-
-// Samples of a channel that never arrived (Pre's block was missed or short).
-// The frame grid keeps time, so later frames stay in phase with the tone; the
-// frames the gap touches are dropped.
-void PlugNspectrPostProcessor::pushHarmonicsGap (HarmChannel& ch, int n)
-{
-    const int N = ch.n;
-    if (N == 0 || n <= 0) return;
-    const long total = (long) ch.pos + n;
-    if (total < N) { ch.pos = (int) total; ch.dirty = true; return; }
-    long completed = total / N;            // frames that ended inside the gap: lost
-    ch.pos   = (int) (total % N);
-    ch.dirty = ch.pos > 0;                 // the frame now filling started in the gap
-    // A warm-up frame lost to the gap still counts as dropped.
-    ch.skip  = (int) juce::jmax (0L, (long) ch.skip - completed);
-}
-
-void PlugNspectrPostProcessor::takeHarmonicsReset()
-{
-    if (! m_harmResetReq.exchange (false)) return;
-    const int n = juce::jmin (m_harmPendingN.load(), (int) m_harmPost.frame.size());
-    const juce::ScopedTryLock sl (m_harmLock);   // getHarmonics reads n
-    if (! sl.isLocked()) { m_harmResetReq.store (true); return; }   // next block
-    for (auto* ch : { &m_harmPre, &m_harmPost })
-    {
-        ch->n = n; ch->pos = 0; ch->skip = kHarmWarmup; ch->dirty = false;
-        ch->frames = 0;
-    }
-    ++m_harmGen;
-}
-
-void PlugNspectrPostProcessor::injectHarmonicsBlock (const float* pre, const float* post, int n)
-{
-    takeHarmonicsReset();
-    pushHarmonicsSamples (m_harmPre,  pre,  n);
-    pushHarmonicsSamples (m_harmPost, post, n);
-}
-
-void PlugNspectrPostProcessor::getHarmonics (HarmResult& out) const
-{
-    int n = 0;
-    {
-        juce::ScopedLock sl (m_harmLock);
-        n              = m_harmPost.n;
-        out.toneHz     = m_harmToneHz;
-        out.frames     = m_harmPost.frames;
-        out.preFrames  = m_harmPre.frames;
-        m_harmSnapPre .assign (m_harmPre .avg.begin(), m_harmPre .avg.begin() + n);
-        m_harmSnapPost.assign (m_harmPost.avg.begin(), m_harmPost.avg.begin() + n);
-    }
-    out.fftSize    = n;
-    out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
-    out.pre = out.post = {};
-    out.specPreDb.assign  ((size_t) (n / 2 + 1), -300.0f);
-    out.specPostDb.assign ((size_t) (n / 2 + 1), -300.0f);
-    if (n == 0 || out.sampleRate <= 0.0) return;
-
-    std::vector<double> amp;
-    auto run = [&] (const std::vector<double>& frame, int frames, std::vector<float>& db,
-                    pns::analysis::Harmonics& h)
-    {
-        if (frames == 0) return;
-        pns::analysis::amplitudeSpectrum (frame.data(), n, amp);   // first n of the max-size buffer
-        for (size_t k = 0; k < amp.size(); ++k)
-            db[k] = (float) (20.0 * std::log10 (juce::jmax (amp[k], 1.0e-15)));
-        h = pns::analysis::measureHarmonics (amp, n, out.sampleRate, out.toneHz);
-    };
-    run (m_harmSnapPre,  out.preFrames, out.specPreDb,  out.pre);
-    run (m_harmSnapPost, out.frames,    out.specPostDb, out.post);
-}
 
 //==============================================================================
 void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
@@ -1186,15 +1020,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
                         m_postAccum, m_postAccumPos, m_postSpectrum);
 
     // ── Harmonics: coherent averaging, only while the test tone is on ─────
-    if (m_harmMeasuring.load())
-    {
-        takeHarmonicsReset();
-        pushHarmonicsSamples (m_harmPost, m_anaPost.data(), numSmp);
-        if (preSmp > 0)
-            pushHarmonicsSamples (m_harmPre, m_anaPre.data(), preSmp);
-        // Pre's block missed or short: keep its frame grid on Post's clock.
-        pushHarmonicsGap (m_harmPre, numSmp - preSmp);
-    }
+    // Pre's block missed or short: its frame grid keeps Post's clock.
+    if (m_harm.measuring())
+        m_harm.pushBlock (m_anaPost.data(), numSmp, m_anaPre.data(), preSmp);
 
     // ── Pre aligned to Post for the measurement engines ──────────────────
     // Written every block, Pre or not, so the ring stays on Post's clock.
@@ -1784,6 +1612,7 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("version",     kStateVersion,     nullptr);
     root.setProperty ("channelMode", getChannelMode(),  nullptr);
     root.setProperty ("eqFftSize",   getEqFftSize(),    nullptr);
+    root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
     root.appendChild (getUiState(), nullptr);
     if (auto xml = root.createXml())
         copyXmlToBinary (*xml, dest);
@@ -1799,6 +1628,15 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
 
     if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
     if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
+    {
+        // The project's band; one saved before #64, or one this build doesn't
+        // know, is the default (not whatever the instance had: a preset
+        // recall into a live instance must not carry it over).
+        int band = 0;
+        for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+            if (root["thdnBand"].toString() == pns::analysis::kThdnBands[b].key) band = b;
+        setThdnBand (band);
+    }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
     juce::ScopedLock sl (m_stateLock);   // new tree and generation together:
