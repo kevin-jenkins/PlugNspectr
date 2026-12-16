@@ -87,7 +87,7 @@ Two complementary kinds of analysis:
    C:\Program Files\Common Files\VST3\
    ```
 
-   **macOS** — copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
+   **macOS** — either run `PlugNspectr-<version>-macOS.pkg`, which installs every plugin for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`. It isn't signed yet, so macOS blocks it the first time: open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, from the zip, copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
    `.component` (AU) bundles to `~/Library/Audio/Plug-Ins/Components/`:
    ```
    ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPre.vst3
@@ -95,8 +95,9 @@ Two complementary kinds of analysis:
    ~/Library/Audio/Plug-Ins/Components/PlugNspectrPre.component
    ~/Library/Audio/Plug-Ins/Components/PlugNspectrPost.component
    ```
-   > Since the Mac builds aren't notarized yet, macOS may quarantine them — clear it with
-   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them.
+   > Since the Mac builds aren't notarized yet, macOS may quarantine the copied bundles — clear it with
+   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them. Use the `.pkg` or the zip, not both:
+   > two copies of a plugin can load the older one.
 
 2. Open your DAW and perform a full plugin rescan.
 
@@ -468,7 +469,7 @@ cmake --build build --config Release
 # -> build/PlugNspectr{Pre,Post}_artefacts/Release/{VST3,AU}/...
 ```
 
-A manually-triggered GitHub Actions workflow (`.github/workflows/macos.yml`) builds the universal Mac VST3/AU and validates them with [pluginval](https://github.com/Tracktion/pluginval); run it from the Actions tab or `gh workflow run "macOS build"`.
+The **macOS release** workflow (`.github/workflows/macos.yml`) runs on a version tag (`v1.4.0`) or by hand (`gh workflow run "macOS release" -f version=1.4.0`). It builds universal (arm64 + x86_64) VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS twin of `make-release.ps1`. The script checks each bundle's version, that it is universal, its VST3 class ID and its AU codes, and makes `PlugNspectr-<version>-macOS.zip` and `.pkg`. The workflow then installs the `.pkg` on the runner, checks that every plugin landed in `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates each installed AU with `auval -v` and each VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip and `.pkg` are the run's artifact, kept 90 days: attach them to the GitHub release. They are unsigned for now. Release tags can't be moved or deleted, so bump `project(... VERSION ...)` in `CMakeLists.txt` and merge that before you push the tag; the workflow fails at once on a tag that doesn't match. The plugins support macOS 11 and later (`CMAKE_OSX_DEPLOYMENT_TARGET`), and the script checks every binary against it.
 
 ### Windows (Projucer / Visual Studio) — alternative
 
