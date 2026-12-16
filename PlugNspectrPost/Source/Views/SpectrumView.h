@@ -42,6 +42,19 @@ public:
         }
         repaint();
     }
+    // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
+    // marker near 5 kHz fully shown, so their stems, dots and pills draw.
+    void addPeakMarkersForTest()
+    {
+        m_warmupN = kWarmupFrames;
+        const float binsPerHz = (float) PlugNspectrPostProcessor::kFftSize / 48000.0f;
+        for (auto [hz, boost] : { std::pair { 1000.0f, false }, std::pair { 5000.0f, true } })
+        {
+            const int bin = juce::roundToInt (hz * binsPerHz);
+            m_peakMarkers.push_back ({ bin, (float) bin, 1.0f, true, 1.0f, boost });
+        }
+        repaint();
+    }
 
 private:
     PlugNspectrPostProcessor& m_proc;
