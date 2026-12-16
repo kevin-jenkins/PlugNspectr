@@ -48,16 +48,20 @@ namespace pns
 //
 // Every window is centred on the linear response's peak, so latency left
 // after alignment (an uncompensated look-ahead, or alignment overshooting)
-// doesn't move one harmonic into its neighbour's window. That delay is
-// reported, and taken out of the phases. Up to half way to H2 either side
-// is found (L ln 2 / 2: 35 ms for the 1 s sweep, 173 ms for the 4 s one).
-// A response that rings longer than that before its peak (a long
-// linear-phase filter) reaches H2's window: use a longer sweep.
+// doesn't move one harmonic into its neighbour's window. The peak is
+// searched up to half way to H2 either side (L ln 2 / 2: 35 ms for the 1 s
+// sweep, 173 ms for the 4 s one) and reported. It moves only the windows:
+// phases stay referenced to Pre as aligned, as on the Linear tab, since a
+// filter's peak is not its latency (a low-pass peaks after its start).
+// Limits: a response that rings longer than that before its peak (a long
+// linear-phase filter) reaches H2's window, so use a longer sweep. Where the
+// largest sample in reach isn't the direct sound (a wet echo louder than
+// the dry, a plugin with no fundamental), the windows follow it instead.
 struct SweepResult
 {
     bool     valid = false;         // false too when Pre was silent: nothing to divide by
     uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
-    int      delaySamples = 0;      // the linear response's peak, from Pre's alignment
+    int      delaySamples = 0;      // where the linear response peaks, from Pre's alignment (windows only)
     sweep::Plan plan;
     std::vector<double> freqHz;
     std::vector<std::complex<double>> linear;
@@ -332,8 +336,8 @@ private:
 
     // The linear response: from half way back to H2's response (which sits
     // L ln 2 earlier) to the end of the gap, in the full-length frame for
-    // fine low-frequency resolution; all of it `delay` later, and the delay
-    // taken out.
+    // fine low-frequency resolution; all of it `delay` later. Phase from
+    // Pre as aligned.
     static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, int delay, SweepResult& out)
     {
         const int before = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
@@ -344,20 +348,25 @@ private:
         fft (re, im);
         out.linear.resize (out.freqHz.size());
         for (size_t i = 0; i < out.freqHz.size(); ++i)
-            out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) / lowCut (p, out.freqHz[i]);
+        {
+            const double ph = -2.0 * 3.14159265358979323846 * out.freqHz[i] * delay / p.sampleRate;
+            out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) * std::polar (1.0, ph) / lowCut (p, out.freqHz[i]);
+        }
     }
 
     // The n-th harmonic's response: half way to its neighbours' either side
-    // of where it lands (`delay` later than in theory), its sample at index 0
-    // and the fraction of a sample left put back in the phase.
+    // of where it lands (`delay` later than in theory), that sample at index
+    // 0 (a smooth spectrum to interpolate), and the offset to its theoretical
+    // place put back in the phase: phase from Pre as aligned, like the
+    // linear response's.
     static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, int delay,
                                   SweepResult& out)
     {
-        const double c = sweep::harmonicDelaySamples (p, n) + delay;
-        const double left  = 0.5 * (sweep::harmonicDelaySamples (p, n) - sweep::harmonicDelaySamples (p, n + 1));
-        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) + delay - c);
-        const int zero = (int) std::lround (c), start = (int) std::ceil (c - left);
-        const int len  = (int) std::floor (c + right) - start + 1;
+        const double c = sweep::harmonicDelaySamples (p, n);
+        const double left  = 0.5 * (c - sweep::harmonicDelaySamples (p, n + 1));
+        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) - c);
+        const int zero = (int) std::lround (c + delay), start = (int) std::ceil (c + delay - left);
+        const int len  = (int) std::floor (c + delay + right) - start + 1;
         const int m    = sweep::nextPow2 (4 * len);
         std::vector<double> re, im;
         cutWindow (h, start, len, zero, 0.25 * len, 0.25 * len, m, re);

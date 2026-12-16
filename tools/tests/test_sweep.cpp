@@ -246,17 +246,57 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
         pns::SweepEngine::analyseCycle (p, pre, post, r);
         REQUIRE (r.valid);
         CHECK (r.delaySamples == delay);
-        double worst2 = 0.0, worst3 = 0.0, worstPh = 0.0;
+        double worst2 = 0.0, worst3 = 0.0, worstPh = 0.0, worstPh2 = 0.0;
         for (int i = 0; i < sw::kGridPoints; ++i)
         {
-            if (r.harmonicOk (2, i)) worst2 = std::max (worst2, std::abs (r.harmonicDb (2, i) - h2));
+            if (r.harmonicOk (2, i))
+            {
+                worst2 = std::max (worst2, std::abs (r.harmonicDb (2, i) - h2));
+                // H2 at -90 deg plus the delay's ramp at 2f
+                const double w2 = 2.0 * kPi * 2.0 * r.freqHz[(size_t) i] * delay / p.sampleRate;
+                const auto  h   = r.harmonic[0][(size_t) i] * std::polar (1.0, w2) * std::polar (1.0, kPi / 2.0);
+                worstPh2 = std::max (worstPh2, std::abs (std::arg (h)) * 180.0 / kPi);
+            }
             if (r.harmonicOk (3, i)) worst3 = std::max (worst3, std::abs (r.harmonicDb (3, i) - h3));
-            if (r.freqHz[(size_t) i] < 15000.0) worstPh = std::max (worstPh, std::abs (r.phaseDeg (i)));
+            const double w = 2.0 * kPi * r.freqHz[(size_t) i] * delay / p.sampleRate;   // the delay's phase
+            if (r.freqHz[(size_t) i] < 15000.0)
+                worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] * std::polar (1.0, w))) * 180.0 / kPi);
         }
         CHECK (worst2 < 0.2);
         CHECK (worst3 < 0.2);
-        CHECK (worstPh < 2.0);   // the delay taken out of the phase
+        CHECK (worstPh < 2.0);   // phase from Pre as aligned: the delay's own ramp
+        CHECK (worstPh2 < 2.0);  // and the harmonics' too
     }
+}
+
+TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
+{
+    // Two 200 Hz low-pass sections (4th order): no latency, but the impulse
+    // response peaks ~100 samples in. The windows follow the peak; the
+    // phase must still be the filter's own, not the peak taken out.
+    const auto p = sw::planFor (48000.0, 2.0);
+    auto s1 = Biquad::lowPass (p.sampleRate, 200.0, 0.7071), s2 = s1;
+    const auto ref = s1;
+    std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
+    for (int i = 0; i < p.cycleSamples; ++i)
+    {
+        const double x = 0.5 * sw::sample (p, i);
+        pre [(size_t) i] = (float) x;
+        post[(size_t) i] = (float) s2.process (s1.process (x));
+    }
+    pns::SweepResult r;
+    pns::SweepEngine::analyseCycle (p, pre, post, r);
+    REQUIRE (r.valid);
+    CHECK (r.delaySamples > 50);
+    double worst = 0.0, worstPh = 0.0;
+    for (int i = 0; i < sw::kGridPoints && r.freqHz[(size_t) i] <= 1000.0; ++i)
+    {
+        const auto want = ref.response (r.freqHz[(size_t) i], p.sampleRate) * ref.response (r.freqHz[(size_t) i], p.sampleRate);
+        worst   = std::max (worst, std::abs (r.linearDb (i) - 20.0 * std::log10 (std::abs (want))));
+        worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] / want)) * 180.0 / kPi);
+    }
+    CHECK (worst < 0.2);
+    CHECK (worstPh < 2.0);
 }
 
 TEST_CASE ("Sweep: silent Pre gives no result, not NaN")

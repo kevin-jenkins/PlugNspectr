@@ -16,7 +16,7 @@ inline int binAt (double f, int fftSize)
 
 inline double radToDeg (double r) { return r * 180.0 / 3.14159265358979323846; }
 
-// RBJ cookbook biquad (peaking or high shelf), double precision, with its
+// RBJ cookbook biquad (peaking, high shelf or low-pass), double precision, with its
 // exact response: the "plugin under test" for the EQ and sweep tests.
 struct Biquad
 {
@@ -30,6 +30,15 @@ struct Biquad
         Biquad b;
         b.b0 = (1.0 + al * A) / a0; b.b1 = -2.0 * std::cos (w) / a0; b.b2 = (1.0 - al * A) / a0;
         b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al / A) / a0;
+        return b;
+    }
+    static Biquad lowPass (double sr, double f0, double q)
+    {
+        constexpr double pi = 3.14159265358979323846;
+        const double w = 2.0 * pi * f0 / sr, cw = std::cos (w), al = std::sin (w) / (2.0 * q), a0 = 1.0 + al;
+        Biquad b;
+        b.b0 = (1.0 - cw) / 2.0 / a0; b.b1 = (1.0 - cw) / a0; b.b2 = b.b0;
+        b.a1 = -2.0 * cw / a0; b.a2 = (1.0 - al) / a0;
         return b;
     }
     static Biquad highShelf (double sr, double f0, double gainDb)   // shelf slope S = 1
