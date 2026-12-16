@@ -459,11 +459,12 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     CHECK (f.headlineText().question.startsWith ("TEST"));
-    CHECK (f.toneFreqForTest().isVisible());
+    CHECK (f.knobForTest (0).isVisible());   // TONE
+    CHECK (f.knobForTest (1).isVisible());   // LEVEL, beside Measure
     CHECK (f.measureButtonForTest().isVisible());
 
     // A knob turn reaches the tabs' tone.
-    f.toneFreqForTest().setValue (2000.0, juce::sendNotificationSync);
+    f.knobForTest (0).setValue (2000.0, juce::sendNotificationSync);
     CHECK (f.contentForTest().toneFreq() == doctest::Approx (2000.0));
 }
 
@@ -532,12 +533,12 @@ TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's action
         const bool isTest = i >= PostTabIds::kFirstMeasTab;
         // TEST: the test-signal panel, naming the tab's signal. LISTEN: none of it.
         CHECK (f.measureButtonForTest().isVisible() == isTest);
-        CHECK (f.measureButtonForTest().signal() == juce::String (PostTabs::testSignalName (i)));
+        CHECK (f.measureButtonForTest().signal() == f.contentForTest().testPanel (i).signal);
         CHECK (f.measureButtonForTest().signal().isNotEmpty() == isTest);
         if (! isTest)
         {
-            CHECK_FALSE (f.toneFreqForTest().isVisible());
-            CHECK_FALSE (f.toneLevelForTest().isVisible());
+            CHECK_FALSE (f.knobForTest (0).isVisible());
+            CHECK_FALSE (f.knobForTest (1).isVisible());
         }
     }
 }
@@ -552,8 +553,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
 
     f.tabForTest (PostTabIds::kFirstMeasTab).onClick();
     const auto measureAt = f.measureButtonForTest().getBounds();
-    const auto levelAt   = f.toneLevelForTest().getBounds();
-    const auto toneAt    = f.toneFreqForTest().getBounds();
+    const auto slot0At   = f.knobForTest (0).getBounds();
+    const auto slot1At   = f.knobForTest (1).getBounds();
     CHECK (measureAt.getRight() == f.layoutForTest().dock.getRight() - biltroy::theme::size::margin);   // far right
     for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
     {
@@ -561,8 +562,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
         f.tabForTest (i).onClick();
         CHECK (f.measureButtonForTest().isVisible());
         CHECK (f.measureButtonForTest().getBounds() == measureAt);
-        if (f.toneLevelForTest().isVisible()) CHECK (f.toneLevelForTest().getBounds() == levelAt);
-        if (f.toneFreqForTest().isVisible())  CHECK (f.toneFreqForTest().getBounds() == toneAt);
+        CHECK (f.knobForTest (0).getBounds() == slot0At);
+        CHECK (f.knobForTest (1).getBounds() == slot1At);
         // The views' own Measure buttons are hidden: the dock's is the only one.
         CHECK (countShownButtons (f.contentForTest(), "Measure") == 0);
         CHECK (countShownButtons (f, "Measure") == 1);
@@ -694,4 +695,41 @@ TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
     CHECK (f.contentForTest().activeTab() == PostTabIds::TabEnvelope);
     CHECK (f.tabForTest (PostTabIds::TabEnvelope).isActive());
     CHECK (f.measureButtonForTest().signal() == "Tone bursts");
+}
+
+TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last beside Measure (#94)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        auto panel = f.contentForTest().testPanel (i);
+        CHECK (panel.signal.isNotEmpty());
+        const int n = (int) panel.knobs.size();
+        REQUIRE (n <= PostTabs::kMaxTestKnobs);
+        for (int slot = 0; slot < PostTabs::kMaxTestKnobs; ++slot)
+        {
+            CAPTURE (slot);
+            const int k = slot - (PostTabs::kMaxTestKnobs - n);
+            auto& knob = f.knobForTest (slot);
+            CHECK (knob.isVisible() == (k >= 0));
+            if (k < 0) continue;
+            auto& spec = panel.knobs[(size_t) k];
+            CHECK (knob.getTitle() == spec.label);
+            CHECK (knob.getValue() == doctest::Approx (spec.get()));
+            CHECK (knob.getMinimum() == doctest::Approx (spec.range.start));
+            CHECK (knob.getMaximum() == doctest::Approx (spec.range.end));
+            // A turn of the dock's knob reaches the tab.
+            const double to = spec.range.convertFrom0to1 (0.25);
+            knob.setValue (to, juce::sendNotificationSync);
+            CHECK (spec.get() == doctest::Approx (to).epsilon (0.01));
+        }
+    }
+    CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).signal.isEmpty());
+    CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).knobs.empty());
 }

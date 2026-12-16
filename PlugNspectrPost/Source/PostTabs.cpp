@@ -211,16 +211,31 @@ bool PostTabs::isStimulusActive() const
     return false;
 }
 
-const char* PostTabs::testSignalName (int tab)
+PostTabs::TestPanel PostTabs::testPanel (int tab)
 {
+    // The shared tone's knobs, as each tab that uses them shows them.
+    auto toneKnob = [this]
+    {
+        auto r = toneHzRange();
+        r.setSkewForCentre (1000.0);
+        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); },
+                          [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
+                                               : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
+                                                              : juce::String (juce::roundToInt (f)) + " Hz"; } };
+    };
+    auto levelKnob = [this]
+    {
+        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); },
+                          [] (double db) { return juce::String (db, 1) + " dB"; } };
+    };
     switch (tab)
     {
-        case TabHarmonics: return "Sine";
-        case TabLinear:    return "Pink noise";
-        case TabTransfer:  return "Level ramp";
-        case TabEnvelope:  return "Tone bursts";
-        case TabThd:       return "Sine sweep";
-        default:           return "";
+        case TabHarmonics: return { "Sine",        { toneKnob(), levelKnob() } };
+        case TabLinear:    return { "Pink noise",  {} };
+        case TabTransfer:  return { "Level ramp",  {} };
+        case TabEnvelope:  return { "Tone bursts", {} };
+        case TabThd:       return { "Sine sweep",  { levelKnob() } };
+        default:           return {};
     }
 }
 

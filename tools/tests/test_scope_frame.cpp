@@ -28,8 +28,8 @@ std::vector<std::vector<Named>> siblingGroups (const Layout& L)
 {
     std::vector<Named> tabs;
     for (const auto& t : L.tab) tabs.push_back ({ "tab", t });
-    tabs.push_back ({ "toneFreq", L.toneFreq });
-    tabs.push_back ({ "toneLevel", L.toneLevel });
+    tabs.push_back ({ "knob0", L.knob[0] });
+    tabs.push_back ({ "knob1", L.knob[1] });
     tabs.push_back ({ "measure", L.measure });
     return {
         { { "titleBar", L.titleBar }, { "headline", L.headline }, { "toolbar", L.toolbar },

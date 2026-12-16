@@ -111,8 +111,7 @@ public:
     PostTabs&                    contentForTest()            { return m_content; }
     const frame::Layout&         layoutForTest() const       { return m_layout; }
     FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
-    juce::Slider&                toneFreqForTest()           { return m_toneFreq; }
-    juce::Slider&                toneLevelForTest()          { return m_toneLevel; }
+    juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     juce::Button&                channelButtonForTest (int i);
     juce::Component&             aboutButtonForTest();
@@ -125,6 +124,8 @@ private:
     void onTabChanged();
     void onStimulusChanged();
     void moveTabFocus (int from, int step);
+    const PostTabs::TestKnob* knobSpec (int slot) const;   // the knob in this slot, or none
+    void syncKnobs();
     void syncChannelButtons();
     void updateChannelEnable();
     void updateSetupWarning();
@@ -138,7 +139,9 @@ private:
     frame::Layout             m_layout;
 
     juce::OwnedArray<FrameTab> m_tabs;
-    juce::Slider              m_toneFreq, m_toneLevel;
+    static constexpr int kKnobSlots = PostTabs::kMaxTestKnobs;
+    std::array<juce::Slider, kKnobSlots> m_knobs;   // the TEST tab's knobs, right-aligned to Measure
+    PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     juce::TextButton          m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
     std::unique_ptr<InfoButton>   m_infoBtn;

@@ -44,14 +44,6 @@ int textWidth (const juce::Font& f, const juce::String& t)
     return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
 }
 
-// "440 Hz", "1.2 kHz", "15 kHz": as the 1.x dock showed the tone.
-juce::String hzText (double f)
-{
-    if (f >= 10000.0) return juce::String (juce::roundToInt (f / 1000.0)) + " kHz";
-    return f >= 1000.0 ? juce::String (f / 1000.0, 1) + " kHz"
-                       : juce::String (juce::roundToInt (f)) + " Hz";
-}
-
 void styleKnob (juce::Slider& s)
 {
     s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -251,24 +243,20 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         addAndMakeVisible (t);
     }
 
+    for (int j = 0; j < kKnobSlots; ++j)
     {
-        const auto r = PostTabs::toneHzRange();
-        m_toneFreq.setRange (r.start, r.end, r.interval);
-        m_toneFreq.setSkewFactorFromMidPoint (1000.0);
+        auto& k = m_knobs[(size_t) j];
+        styleKnob (k);
+        addChildComponent (k);
+        k.onValueChange = [this, j]
+        {
+            if (auto* spec = knobSpec (j))
+            {
+                spec->set (m_knobs[(size_t) j].getValue());
+                repaint (m_layout.dock);
+            }
+        };
     }
-    {
-        const auto r = PostTabs::toneDbRange();
-        m_toneLevel.setRange (r.start, r.end, r.interval);
-    }
-    for (auto* s : { &m_toneFreq, &m_toneLevel })
-    {
-        styleKnob (*s);
-        addAndMakeVisible (*s);
-    }
-    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
-    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
-    m_toneFreq .onValueChange = [this] { m_content.setToneFreq  (m_toneFreq.getValue());  repaint (m_layout.dock); };
-    m_toneLevel.onValueChange = [this] { m_content.setToneLevel (m_toneLevel.getValue()); repaint (m_layout.dock); };
 
     // The dock's Measure stands in for each TEST view's own.
     m_content.setViewMeasureButtonsShown (false);
@@ -354,8 +342,7 @@ void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
     syncChannelButtons();
-    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
-    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
+    syncKnobs();
     // The window size only when the window opens: a preset load must not
     // resize an open window.
     if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
@@ -427,14 +414,41 @@ void ScopeFrame::onTabChanged()
     // the tab's own knobs, then Measure at the far right. Hidden rather than
     // greyed: a dimmed control still asks to be touched.
     const bool isTest = index >= kFirstMeasTab;
-    m_toneFreq .setVisible (isTest && PostTabs::toneFreqOn (index));
-    m_toneLevel.setVisible (isTest && PostTabs::toneLevelOn (index));
+    m_panel = m_content.testPanel (index);
+    jassert ((int) m_panel.knobs.size() <= kKnobSlots);
+    for (int j = 0; j < kKnobSlots; ++j)
+    {
+        auto& k = m_knobs[(size_t) j];
+        if (auto* spec = knobSpec (j))
+        {
+            k.setNormalisableRange (spec->range);
+            k.setTitle (spec->label);
+            k.setVisible (isTest);
+        }
+        else
+            k.setVisible (false);
+    }
+    syncKnobs();
     m_measureBtn.setVisible (isTest);
-    m_measureBtn.setSignal (PostTabs::testSignalName (index));
+    m_measureBtn.setSignal (m_panel.signal);
     // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
     if (! isTest && m_content.toneActive())
         m_content.setToneActive (false);
     onStimulusChanged();
+}
+
+const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
+{
+    // Knobs fill the slots from the right, so the last sits beside Measure.
+    const int i = slot - (kKnobSlots - (int) m_panel.knobs.size());
+    return (i >= 0 && i < (int) m_panel.knobs.size()) ? &m_panel.knobs[(size_t) i] : nullptr;
+}
+
+void ScopeFrame::syncKnobs()
+{
+    for (int j = 0; j < kKnobSlots; ++j)
+        if (auto* spec = knobSpec (j))
+            m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
 }
 
 void ScopeFrame::moveTabFocus (int from, int step)
@@ -559,7 +573,7 @@ void ScopeFrame::paintDock (juce::Graphics& g)
     g.fillRect (L.dockDividerX, L.tabs.getY() + 8, tk::size::hairline, L.tabs.getHeight() - 16);
 
     // Each knob's name and value, beside it.
-    auto readout = [&] (const juce::Slider& s, juce::Rectangle<int> col, const char* name, const juce::String& value)
+    auto readout = [&] (const juce::Slider& s, juce::Rectangle<int> col, const juce::String& name, const juce::String& value)
     {
         if (! s.isVisible()) return;
         auto text = col.withTrimmedLeft (tk::size::knob + tk::size::gapSmall).withSizeKeepingCentre (
@@ -571,8 +585,9 @@ void ScopeFrame::paintDock (juce::Graphics& g)
         g.setColour (colour (tk::colour::text::primary));
         g.drawText (value, text, juce::Justification::centredLeft, true);
     };
-    readout (m_toneFreq,  L.toneFreq,  "TONE",  hzText (m_content.toneFreq()));
-    readout (m_toneLevel, L.toneLevel, "LEVEL", juce::String (m_content.toneLevel(), 1) + " dB");
+    for (int j = 0; j < kKnobSlots; ++j)
+        if (auto* spec = knobSpec (j))
+            readout (m_knobs[(size_t) j], L.knob[(size_t) j], spec->label, spec->text (spec->get()));
 }
 
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
@@ -613,8 +628,8 @@ void ScopeFrame::resized()
     {
         return col.withWidth (tk::size::knob).withSizeKeepingCentre (tk::size::knob, tk::size::knob);
     };
-    m_toneFreq .setBounds (knobIn (L.toneFreq));
-    m_toneLevel.setBounds (knobIn (L.toneLevel));
+    for (int j = 0; j < kKnobSlots; ++j)
+        m_knobs[(size_t) j].setBounds (knobIn (L.knob[(size_t) j]));
     m_measureBtn.setBounds (L.measure);
 
     auto ch = L.channels;
