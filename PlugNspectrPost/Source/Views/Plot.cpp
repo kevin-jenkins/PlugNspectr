@@ -167,27 +167,48 @@ void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::
     }
 }
 
+namespace
+{
+constexpr float kLegSwatch = 14.0f, kLegGap = 6.0f, kLegItemGap = 14.0f, kLegPad = 8.0f, kLegRowH = 14.0f;
+float legendTextWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+} // namespace
+
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const
+{
+    drawLegend (g, items, { m_rect.getX(), m_rect.getY() + kLegPad, m_rect.getWidth() - kLegPad, kLegRowH });
+}
+
+float Plot::legendWidth (const std::vector<LegendItem>& items) const
+{
+    float w = 0.0f;
+    for (const auto& it : items)
+        w += legendTextWidth (m_style.legendFont, it.name) + kLegGap + kLegSwatch + kLegItemGap;
+    return items.empty() ? 0.0f : w - kLegItemGap;
+}
+
+void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items, juce::Rectangle<float> row) const
 {
     if (items.empty()) return;
     g.setFont (m_style.legendFont);
-    constexpr float kSwatch = 14.0f, kGap = 6.0f, kItemGap = 14.0f, kPad = 8.0f, kRowH = 14.0f;
-    float xr = m_rect.getRight() - kPad;
-    const float yy = m_rect.getY() + kPad;
+    float xr = row.getRight();
+    const float yy = row.getCentreY() - kLegRowH / 2.0f;
     for (auto it = items.rbegin(); it != items.rend(); ++it)
     {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (m_style.legendFont, it->name, 0.0f, 0.0f);
-        const float tw = std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-        const float x0 = xr - tw - kGap - kSwatch;
+        const float tw = legendTextWidth (m_style.legendFont, it->name);
+        const float x0 = xr - tw - kLegGap - kLegSwatch;
         g.setColour (it->colour);
-        const float my = yy + kRowH / 2.0f;
-        if (it->dashed) dashedLine (g, { x0, my, x0 + kSwatch, my }, kRefDash, 2, 2.0f);
-        else            g.fillRect (x0, my - 1.0f, kSwatch, 2.0f);
+        const float my = yy + kLegRowH / 2.0f;
+        if (it->dashed) dashedLine (g, { x0, my, x0 + kLegSwatch, my }, kRefDash, 2, 2.0f);
+        else            g.fillRect (x0, my - 1.0f, kLegSwatch, 2.0f);
         g.setColour (m_style.legendText);
-        g.drawText (it->name, juce::Rectangle<float> (x0 + kSwatch + kGap, yy, tw + 1.0f, kRowH),
+        g.drawText (it->name, juce::Rectangle<float> (x0 + kLegSwatch + kLegGap, yy, tw + 1.0f, kLegRowH),
                     juce::Justification::centredLeft, false);
-        xr = x0 - kItemGap;
+        xr = x0 - kLegItemGap;
     }
 }
 

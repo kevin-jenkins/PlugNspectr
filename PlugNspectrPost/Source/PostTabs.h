@@ -106,6 +106,12 @@ public:
         m_linearView.setPlotStyle (s);
         m_transferView.setPlotStyle (s);
     }
+    // Scope's layouts for the TEST tabs that have one (Compression so far);
+    // off, every tab keeps 1.x's.
+    void setScopeLayout (bool on)
+    {
+        m_transferView.setScopeLayout (on);
+    }
 
     LinearView&       linearView()       noexcept { return m_linearView; }
     TransferView&     transferView()     noexcept { return m_transferView; }

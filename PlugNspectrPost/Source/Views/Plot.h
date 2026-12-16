@@ -90,6 +90,10 @@ public:
     void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
+    // The same, right-aligned in a row of the caller's (a plot's header, say),
+    // and the width it needs there.
+    void  drawLegend  (juce::Graphics&, const std::vector<LegendItem>&, juce::Rectangle<float> row) const;
+    float legendWidth (const std::vector<LegendItem>&) const;
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
 

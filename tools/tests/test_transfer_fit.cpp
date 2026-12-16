@@ -1,6 +1,7 @@
 // What the Compression tab reads off its transfer curves (PnsTransferFit.h,
-// kevin-jenkins/biltroy-bench-backlog#108): the knee and ratio, limiting and
-// no compression, over the range the ramp played.
+// kevin-jenkins/biltroy-bench-backlog#108): the knee and ratio, limiting, no
+// compression, and hysteresis between the ramp's ways up and down, over the
+// range the ramp played.
 
 #include "doctest.h"
 #include "PnsTransferFit.h"
@@ -54,6 +55,7 @@ TEST_CASE ("Transfer fit: a 4:1 compressor at -20 dB reads its knee and ratio")
     CHECK (f.kneeDb == doctest::Approx (-19.0));   // the bin before 1 dB of reduction
     CHECK_FALSE (f.limiting);
     CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.1));
+    CHECK_FALSE (f.hysteresis);
 }
 
 TEST_CASE ("Transfer fit: make-up gain doesn't read as compression")
@@ -89,4 +91,40 @@ TEST_CASE ("Transfer fit: only the ramp's range counts")
     CHECK_FALSE (f.compresses);
     f = pns::fitTransfer (c, -30.0, -90.0);   // either way round
     CHECK (f.fromDb == doctest::Approx (-90.0));
+}
+
+TEST_CASE ("Transfer fit: a gate that opens at -40 dB and closes at -50 dB shows hysteresis there")
+{
+    E::Curves c {};
+    auto gate = [] (double threshold) { return [=] (double x) { return x < threshold ? x - 40.0 : x; }; };
+    fill (c, E::AllWindows, -80.0, 0.0, gate (-45.0));
+    fill (c, E::Rising,     -80.0, 0.0, gate (-40.0));
+    fill (c, E::Falling,    -80.0, 0.0, gate (-50.0));
+    const auto f = pns::fitTransfer (c, -80.0, 0.0);
+    REQUIRE (f.hysteresis);
+    CHECK (f.hystFromDb == doctest::Approx (-50.0));
+    CHECK (f.hystToDb   == doctest::Approx (-40.5));
+    CHECK (f.hystMaxDb  == doctest::Approx (40.0));
+}
+
+TEST_CASE ("Transfer fit: ways up and down within 1 dB, or apart in under 3 bins, are not hysteresis")
+{
+    E::Curves c {};
+    fill (c, E::Rising,  -60.0, 0.0, [] (double x) { return x; });
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return x - 0.9; });
+    CHECK_FALSE (pns::fitTransfer (c).hysteresis);
+
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return (x >= -30.0 && x <= -29.5) ? x - 6.0 : x; });   // 2 bins
+    CHECK_FALSE (pns::fitTransfer (c).hysteresis);
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return (x >= -30.0 && x <= -29.0) ? x - 6.0 : x; });   // 3 bins
+    CHECK (pns::fitTransfer (c).hysteresis);
+}
+
+TEST_CASE ("Transfer fit: hysteresis outside the ramp's range doesn't count")
+{
+    E::Curves c {};
+    fill (c, E::Rising,  -100.0, 0.0, [] (double x) { return x; });
+    fill (c, E::Falling, -100.0, 0.0, [] (double x) { return x < -70.0 ? x - 10.0 : x; });
+    CHECK (pns::fitTransfer (c, -100.0, 0.0).hysteresis);
+    CHECK_FALSE (pns::fitTransfer (c, -60.0, 0.0).hysteresis);
 }
