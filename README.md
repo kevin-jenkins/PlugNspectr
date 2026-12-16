@@ -512,6 +512,16 @@ powershell -File tools/tests/run-tests.ps1
 
 A tracked **pre-push hook** runs the suites before every push; enable it once per clone with `powershell -File tools/tests/install-hooks.ps1`. See [tools/tests/README.md](tools/tests/README.md) for details.
 
+### Contributing: draft, review, ready
+
+CI runs the suites once per reviewed pull request, not on every push:
+
+1. Open the pull request as a **draft**. Drafts run no CI, and the required check stays pending, so a draft's commits can't count as tested. The pre-push hook has already run the suites locally.
+2. Review it and push the fixes while it is still a draft.
+3. Mark it **ready for review**. That runs the Windows suite (`Unit tests` / `windows`, the check `main` requires). Pushes to a ready PR run it again, cancelling the older run.
+
+A PR that changes only docs (`*.md`, `docs/`, `LICENSE`) skips the suite: the required check passes in a few seconds on a Linux runner, so it can merge. Keep build inputs out of `docs/`.
+
 ### Key technical details
 
 | Detail | Value |
