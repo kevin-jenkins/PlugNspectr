@@ -112,6 +112,16 @@ TEST_CASE ("Sweep distortion: a waveshaper's THD and H2..H5, 20 Hz to a quarter 
         const double hi = std::min (0.25 * sr, sw::gridHiHz (p));
         CHECK (d.freqHz.front() == doctest::Approx (20.0));
         CHECK (d.freqHz.back() <= 0.25 * sr);
+        // Each point names the highest harmonic its THD covers: all of H2..H5
+        // until H5 passes the sweep's top, then fewer.
+        const double top = sw::harmonicTopHz (p);
+        for (int i = 0; i < d.size(); ++i)
+        {
+            if (! d.thdOk[(size_t) i]) { CHECK (d.thdTop[(size_t) i] == 0); continue; }
+            int expect = 0;
+            for (int n = 2; n <= 5; ++n) if (n * d.freqHz[(size_t) i] <= top) expect = n;
+            CHECK (d.thdTop[(size_t) i] == expect);
+        }
         CHECK (d.freqHz.back() > hi / 1.02);
         // THD from 20 Hz with the 4 s sweep, and as far up as H2 is read.
         CHECK (d.thdOk[0] != 0);
@@ -186,6 +196,30 @@ TEST_CASE ("Sweep distortion: nothing from a sweep that couldn't be read")
     CHECK (d.freqHz.empty());
 }
 
+TEST_CASE ("Sweep distortion: no fundamental at the output (Post silent, the device muting) reads nothing")
+{
+    // Pre plays; Post carries the sweep at `gain` (0: silence). Below
+    // kMinGain (-100 dB) there is no fundamental to divide by, and a sweep
+    // with no point read is no result, so the last curve stays up.
+    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    auto run = [&p] (double gain)
+    {
+        std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
+        for (int i = 0; i < p.cycleSamples; ++i)
+        {
+            pre [(size_t) i] = (float) (0.5 * sw::sample (p, i));
+            post[(size_t) i] = (float) (gain * pre[(size_t) i]);
+        }
+        pns::SweepResult r;
+        pns::SweepEngine::analyseCycle (p, pre, post, r);
+        return pns::distortionFrom (r);
+    };
+    CHECK_FALSE (run (0.0).valid);
+    CHECK_FALSE (run (1.0e-6).valid);                 // -120 dB
+    const auto quiet = run (1.0e-4);                  // -80 dB: read
+    CHECK (quiet.valid);
+}
+
 TEST_CASE ("Sweep distortion: each harmonic within 1 dB of the single-tone Harmonics tab")
 {
     // Acceptance. The waveshaper, then a 2 kHz low-pass at half gain: its
@@ -239,16 +273,19 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
     CHECK_FALSE (a.analysePending());                 // the same capture again: nothing
     CHECK (a.generation() == 1u);
 
-    // A capture that can't be read (silent Pre) is published as nothing,
-    // so the last result doesn't stand in for it.
+    // A capture that can't be read (silent Pre) moves the generation but
+    // leaves the last good result published, for a reader that comes later
+    // (an editor reopened).
     const auto p = e.plan();
     std::vector<float> zero ((size_t) p.cycleSamples, 0.0f);
     for (int pos = 0; pos < p.cycleSamples; pos += 4096)
         e.push (zero.data() + pos, zero.data() + pos, std::min (4096, p.cycleSamples - pos), pos, true);
     CHECK (a.analysePending());
+    CHECK (a.generation() == 2u);
     a.read (d);
-    CHECK_FALSE (d.valid);
-    CHECK (d.capture == 2u);
+    CHECK (d.valid);
+    CHECK (d.capture == 1u);
+    CHECK_FALSE (a.analysePending());                 // and it isn't analysed again
 }
 
 TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it doesn't")

@@ -99,9 +99,7 @@ void ThdSweepView::update()
     if (m_proc.sweepDistortionGeneration() != m_gen)
     {
         m_gen = m_proc.sweepDistortionGeneration();
-        pns::SweepDistortion d;
-        m_proc.getSweepDistortion (d);
-        if (d.valid) m_dist = std::move (d);   // an unreadable capture leaves the last curve up
+        m_proc.getSweepDistortion (m_dist);   // the last good result: an unreadable capture doesn't replace it
         changed = true;
     }
     if (changed) repaint();
@@ -118,6 +116,7 @@ void ThdSweepView::doFreeze()
             m_frozenThd.push_back (m_dist.thdPct[(size_t) i]);
         }
     m_hasFrozen = m_frozenHz.size() > 1;
+    m_frozenLegacy = false;
 }
 
 void ThdSweepView::freezeForTest() { doFreeze(); showFreeze(); repaint(); }
@@ -156,7 +155,7 @@ double ThdSweepView::rateShown() const
     return m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
 }
 
-// 20 Hz to fs/4 across; a log-% scale three decades tall, topped one decade
+// 20 Hz to fs/4 across (the grid's 20 kHz above 80 kHz rates); a log-% scale three decades tall, topped one decade
 // above the highest reading (live or frozen) and never above 100%.
 ThdSweepView::Axes ThdSweepView::axes() const
 {
@@ -166,7 +165,7 @@ ThdSweepView::Axes ThdSweepView::axes() const
     Axes a;
     a.plot = { area.getX() + kML, area.getY() + kMT, area.getWidth() - kML - kMR, area.getHeight() - kMT - kMB };
     a.loHz = pns::sweepdist::kLoHz;
-    a.hiHz = pns::sweepdist::hiHz (rateShown());
+    a.hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
     float peak = 0.0f;
     for (int i = 0; i < m_dist.size(); ++i)
         if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i]);
@@ -211,6 +210,7 @@ juce::Path ThdSweepView::curve (const Axes& a, const std::vector<double>& hz, co
     for (size_t i = 0; i < hz.size(); ++i)
     {
         if (! ok.empty() && ! ok[i]) { started = false; continue; }   // a gap where it isn't read
+        if (hz[i] < a.loHz || hz[i] > a.hiHz) { started = false; continue; }   // off the axis (a curve frozen at another rate)
         const float x = a.x (hz[i]), y = a.y (pct[i]);
         if (! started) { path.startNewSubPath (x, y); started = true; }
         else             path.lineTo (x, y);
@@ -236,22 +236,41 @@ void ThdSweepView::drawCurves (juce::Graphics& g, const Axes& a) const
     PnsTheme::drawGlowLine (g, curve (a, m_dist.freqHz, m_dist.thdPct, m_dist.thdOk), PnsTheme::kColorPost, 1.5f);
 }
 
+// The frozen curve's name: one from 1.3.0 measured something else (H2..H8
+// from a stepped tone, noise in its peaks), so it says so.
+juce::String ThdSweepView::frozenLabel() const
+{
+    if (! m_hasFrozen) return {};
+    return m_frozenLegacy ? "Frozen (1.3.0, H2-H8)" : "Frozen";
+}
+
 void ThdSweepView::drawLegend (juce::Graphics& g, const Axes& a) const
 {
-    if (! m_dist.valid) return;
-    const std::pair<const char*, juce::Colour> items[] = { { "THD", PnsTheme::kColorPost },
-                                                          { "H2", kColH2 }, { "H3", kColH3 } };
-    float x = a.plot.getRight() - 150.0f;
-    const float y = a.plot.getY() + 6.0f;
+    std::vector<std::pair<juce::String, juce::Colour>> items;
+    if (m_dist.valid)
+        items = { { "THD", PnsTheme::kColorPost }, { "H2", kColH2 }, { "H3", kColH3 } };
+    if (m_hasFrozen) items.push_back ({ frozenLabel(), PnsTheme::kTextSecondary.withAlpha (0.5f) });
     g.setFont (PnsTheme::fontSized (11.0f, false));
+    float x = a.plot.getRight() - 8.0f;
+    for (const auto& item : items) x -= 26.0f + (float) item.first.length() * 6.0f;
+    const float y = a.plot.getY() + 6.0f;
     for (const auto& [name, col] : items)
     {
+        const float w = 10.0f + (float) name.length() * 6.0f;
         g.setColour (col);
         g.fillRect (x, y + 5.0f, 12.0f, 2.0f);
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText (name, (int) x + 16, (int) y, 30, 12, juce::Justification::centredLeft);
-        x += 50.0f;
+        g.drawText (name, (int) x + 16, (int) y, (int) w, 12, juce::Justification::centredLeft);
+        x += 26.0f + (float) name.length() * 6.0f;
     }
+}
+
+// "THD", or which harmonics it covers where the top ones are past the sweep.
+juce::String ThdSweepView::thdName (int i) const
+{
+    const int top = m_dist.thdTop[(size_t) i];
+    if (top >= pns::sweepdist::kMaxHarmonic) return "THD";
+    return top <= 2 ? "THD (H2)" : "THD (H2-H" + juce::String (top) + ")";
 }
 
 void ThdSweepView::drawCursor (juce::Graphics& g, const Axes& a) const
@@ -265,7 +284,7 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const Axes& a) const
     if (! m_dist.thdOk[(size_t) i]) return;
     juce::StringArray rows;
     rows.add (hzText (m_dist.freqHz[(size_t) i]));
-    rows.add ("THD " + PnsTheme::fmtPct (m_dist.thdPct[(size_t) i]));
+    rows.add (thdName (i) + " " + PnsTheme::fmtPct (m_dist.thdPct[(size_t) i]));
     for (int n = 2; n <= 3; ++n)
         if (m_dist.ok (n, i)) rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
     drawCursorChip (g, a.plot, cx, a.y (m_dist.thdPct[(size_t) i]), PnsTheme::kColorPost, rows, m_cursor.locked);
@@ -361,7 +380,8 @@ PnsTheme::Summary ThdSweepView::summary() const
 void ThdSweepView::saveState (juce::ValueTree& v) const
 {
     v.setProperty ("frozen", m_hasFrozen, nullptr);
-    if (! m_hasFrozen) { v.removeProperty ("frozenHz", nullptr); v.removeProperty ("frozenThd", nullptr); return; }
+    if (! m_hasFrozen) return;
+    v.setProperty ("frozenFrom130", m_frozenLegacy, nullptr);
     v.setProperty ("frozenHz",  pns::state::encodeFloats (m_frozenHz),  nullptr);
     v.setProperty ("frozenThd", pns::state::encodeFloats (m_frozenThd), nullptr);
 }
@@ -387,13 +407,20 @@ void ThdSweepView::loadState (const juce::ValueTree& v)
     m_frozenHz.clear();
     m_frozenThd.clear();
     bool ok = false;
+    m_frozenLegacy = false;
     if ((bool) v.getProperty ("frozen", false))
     {
         if (v.hasProperty ("frozenHz"))
+        {
             ok = pns::state::decodeFloats (v["frozenHz"].toString(),  m_frozenHz)
               && pns::state::decodeFloats (v["frozenThd"].toString(), m_frozenThd, m_frozenHz.size());
+            m_frozenLegacy = (bool) v.getProperty ("frozenFrom130", false);
+        }
         else
+        {
             ok = loadLegacyFrozen (v, m_frozenHz, m_frozenThd);
+            m_frozenLegacy = true;
+        }
     }
     m_hasFrozen = ok && m_frozenHz.size() > 1 && m_frozenHz.size() == m_frozenThd.size();
     if (! m_hasFrozen) { m_frozenHz.clear(); m_frozenThd.clear(); }

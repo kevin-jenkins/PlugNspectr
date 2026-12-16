@@ -9,7 +9,9 @@
     a worker thread looks for a new capture every kPollMs (one atomic load)
     and runs analysePending(); a reader copies what it published when
     generation() moves. Without it (tests), analysePending() runs where it
-    is called.
+    is called. A capture that gives nothing (Pre or Post silent) moves the
+    generation but leaves the last good result published, so a reader that
+    comes later (an editor reopened) still finds it.
 
     Threads: start(), stop(), read() and analysePending() from any thread but
     the audio thread. The engine's own lock guards the capture; ours guards
@@ -38,7 +40,7 @@ public:
         const juce::ScopedLock sl (m_workerLock);
         if (m_worker != nullptr) return;
         m_worker = std::make_unique<Worker> (*this);
-        m_worker->startThread (juce::Thread::Priority::low);
+        m_worker->startThread (juce::Thread::Priority::normal);   // low can starve on a busy host, and stop() waits for it
     }
     void stop()
     {
@@ -53,8 +55,8 @@ public:
         return m_worker != nullptr;
     }
 
-    // Analyses the engine's latest capture if it is new; publishes it (an
-    // unreadable one, from silent Pre, as invalid). True if it published.
+    // Analyses the engine's latest capture if it is new and publishes it
+    // (an unreadable one moves the generation only). True if it published.
     bool analysePending()
     {
         const juce::ScopedLock busy (m_analyseLock);   // one analysis at a time
@@ -62,11 +64,12 @@ public:
         if (latest == m_analysed) return false;
         SweepResult r;
         const bool ok = m_engine.analyse (r);
-        m_analysed = latest;
+        // The capture analysed, which a newer one may have replaced since
+        // `latest` was read; none at all (forgotten by prepare): `latest`.
+        m_analysed = r.capture != 0 ? r.capture : latest;
         auto d = ok ? distortionFrom (r) : SweepDistortion {};
-        d.capture = latest;
         const juce::ScopedLock sl (m_resultLock);
-        m_result = std::move (d);
+        if (d.valid) m_result = std::move (d);
         m_gen.fetch_add (1);
         return true;
     }

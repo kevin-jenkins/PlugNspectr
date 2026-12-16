@@ -48,6 +48,14 @@ public:
     const std::vector<float>& frozenHzForTest() const  { return m_frozenHz; }
     const std::vector<float>& frozenThdForTest() const { return m_frozenThd; }
     juce::String statusForTest() const { return statusText(); }
+    juce::String frozenLabelForTest() const { return frozenLabel(); }
+    juce::String thdNameForTest (int i) const { return thdName (i); }
+    double axisTopHzForTest() const { return axes().hiHz; }
+    juce::Path frozenPathForTest() const
+    {
+        const std::vector<double> hz (m_frozenHz.begin(), m_frozenHz.end());
+        return curve (axes(), hz, m_frozenThd, {});
+    }
 
 private:
     // The plot's frame, and its axes for the result shown.
@@ -67,6 +75,8 @@ private:
     void drawCursor  (juce::Graphics&, const Axes&) const;
     void drawStatus  (juce::Graphics&, const Axes&) const;
     juce::String statusText() const;
+    juce::String frozenLabel() const;
+    juce::String thdName (int i) const;
     juce::Path curve (const Axes&, const std::vector<double>& hz, const std::vector<float>& pct,
                       const std::vector<uint8_t>& ok) const;
     void doFreeze();
@@ -91,6 +101,7 @@ private:
 
     bool m_hasFrozen = false;
     std::vector<float> m_frozenHz, m_frozenThd;   // the THD curve, where it was read
+    bool m_frozenLegacy = false;                  // converted from 1.3.0's stepped sweep
 
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };
