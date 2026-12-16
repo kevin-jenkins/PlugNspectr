@@ -111,6 +111,10 @@ target_sources(BiltroyScope PRIVATE
     ${scope_post_views})
 target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
 
+# The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
+include("${CMAKE_CURRENT_SOURCE_DIR}/theme/BiltroyTheme.cmake")
+biltroy_theme_tokens(BiltroyScope)
+
 target_compile_definitions(BiltroyScope PRIVATE
     PNS_NO_PLUGIN_ENTRY=1                     # the wrapped Pre and Post leave createPluginFilter to Scope
     PNS_SEGMENT_NAME="BiltroyScopeIPC6"       # its own pair, apart from PlugNspectr 1.x pairs; the digit follows kMagic ('PNS6'), see SharedMemoryBlock.h
