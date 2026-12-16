@@ -247,6 +247,7 @@ public:
     void setNullLagLockedForTest (bool l) { m_content.setNullLagLockedForTest (l); }
     void setNullResultForTest (const pns::NullEngine::Result& r) { m_content.nullView().setResultForTest (r); }
     PnsTheme::Summary summaryForTest() const { return m_content.currentSummary(); }
+    juce::String delayNoteForTest() const { return m_content.delayNote(); }   // the note over the alignment tabs
     juce::Rectangle<int> dockTabBoundsForTest (int i) const { return m_tabs[i]->getBounds(); }
     int  toneControlsLeftForTest() const  { return m_toneFreqSlider.getX(); }
     void freezeTransferForTest()          { m_content.transferView().freezeForTest(); }
