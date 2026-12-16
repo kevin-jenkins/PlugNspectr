@@ -1,10 +1,20 @@
 name: Unit tests
 
-# Runs the doctest suites (tools/tests/run-tests.ps1) on every pull request,
-# the same script the local pre-push hook runs. A failing test, a failed build
-# or a missing test binary fails the check.
+# Runs the doctest suites (tools/tests/run-tests.ps1), the same script the
+# local pre-push hook runs. A failing test, a failed build or a missing test
+# binary fails the check.
+#
+# Runs once per reviewed pull request: a draft runs nothing, and marking it
+# ready for review runs the suite. Later pushes to a ready PR run it again.
+# A PR that changes only docs (*.md, docs/, LICENSE) skips the suite.
+#
+# The `windows` job is the check main's ruleset requires. It is skipped, not
+# removed, in those cases: GitHub reports a skipped job as passing, so a
+# docs-only PR can merge, while a workflow filtered out by `paths-ignore`
+# would leave the required check pending forever.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -12,7 +22,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # Drafts stop here; `windows` is then skipped with it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Does the PR change anything besides docs?
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          code=false
+          [ -z "$files" ] && code=true
+          while IFS= read -r f; do
+            case "$f" in
+              ""|*.md|docs/*|LICENSE) ;;
+              *) echo "Code change: $f"; code=true; break ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "code=$code"
+
   windows:
+    needs: changes
+    # Runs unless the PR is a draft (changes skipped) or docs-only. If the
+    # changes job itself fails, its output is empty and the suite still runs:
+    # a broken docs check must never skip the required one.
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
