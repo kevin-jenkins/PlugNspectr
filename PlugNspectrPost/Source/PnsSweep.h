@@ -1,0 +1,362 @@
+/*
+  ==============================================================================
+    PnsSweep.h - the exponential sine sweep engine (Farina; synchronized, as
+    Novák et al.): one sweep gives the linear response (magnitude and phase)
+    and every harmonic's response against frequency
+    (kevin-jenkins/biltroy-bench-backlog#60).
+
+    The sweep and its plan are in PnsSweepPlan.h. Because its n-th
+    harmonic is the sweep itself L ln n earlier, a distorting plugin's
+    output, deconvolved by the sweep, holds the linear impulse response at
+    t = 0 and each harmonic's at t = -L ln n, apart in time; a window around
+    each gives its response.
+
+    Post deconvolves by the Pre it recorded (aligned for latency), not by a
+    sweep it synthesizes: whatever Pre played, level and fade included, is
+    the reference, so only the plan (f1, L, lengths) has to agree between
+    the two plugins. A cycle is the sweep and then kGapSeconds of silence,
+    for the response to ring out; Pre plays cycles back to back and
+    publishes where in the cycle each block starts.
+
+    Threads: prepare() and arm() off the audio thread. push() on the audio
+    thread: it owns the recording and only try-locks to hand a finished
+    cycle over. analyse() on any other thread (it allocates and runs the
+    FFTs: about a second for a 4 s sweep at 192 kHz).
+  ==============================================================================
+*/
+#pragma once
+
+#include <JuceHeader.h>
+#include "PnsAnalysis.h"
+#include "PnsSweepPlan.h"
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <complex>
+#include <vector>
+
+namespace pns
+{
+//==============================================================================
+// One analysed sweep. Responses are complex gains on the log grid: the
+// linear one (Post over Pre), and for each harmonic n the n-th harmonic's
+// amplitude at the output over the input tone's, for an input at freqHz[i]
+// (so it is read at n freqHz[i]). A harmonic is not valid past the swept
+// range, nor where its window is too short to resolve it
+// (sweep::kMinWindowCycles): the low end of a short sweep.
+struct SweepResult
+{
+    bool     valid = false;
+    uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
+    sweep::Plan plan;
+    std::vector<double> freqHz;
+    std::vector<std::complex<double>> linear;
+    std::array<std::vector<std::complex<double>>, sweep::kNumHarmonics> harmonic;   // H2 .. H7
+    std::array<std::vector<uint8_t>, sweep::kNumHarmonics> harmonicValid;
+
+    static double db (std::complex<double> h) { return 20.0 * std::log10 (std::max (std::abs (h), 1.0e-15)); }
+    double linearDb  (int i) const { return db (linear[(size_t) i]); }
+    double phaseDeg  (int i) const { return std::arg (linear[(size_t) i]) * 180.0 / 3.14159265358979323846; }
+    double harmonicDb (int n, int i) const { return db (harmonic[(size_t) (n - 2)][(size_t) i]); }
+    bool   harmonicOk (int n, int i) const { return harmonicValid[(size_t) (n - 2)][(size_t) i] != 0; }
+};
+
+//==============================================================================
+class SweepEngine
+{
+public:
+    // Off the audio thread: room for the longest cycle at this rate. The
+    // last capture is forgotten (its buffers are sized for this rate now).
+    void prepare (double sampleRate)
+    {
+        const juce::ScopedLock sl (m_lock);
+        m_sampleRate = sampleRate;
+        const auto longest = sweep::planFor (sampleRate, sweep::kLengths[sweep::kNumLengths - 1].seconds);
+        for (auto* v : { &m_recPre, &m_recPost, &m_readyPre, &m_readyPost })
+            v->assign ((size_t) std::max (1, longest.cycleSamples), 0.0f);
+        m_readyPlan = {};
+        m_plan = sweep::planFor (sampleRate, sweep::kLengths[m_length.load()].seconds);
+        m_cycle.store (m_plan.cycleSamples);
+        m_restart.store (true);
+        m_progress.store (0.0f);
+    }
+
+    // Off the audio thread: the length (an index into sweep::kLengths) for
+    // the next cycles; a capture under way is dropped.
+    void setLength (int index)
+    {
+        const int i = juce::jlimit (0, sweep::kNumLengths - 1, index);
+        m_length.store (i);
+        const juce::ScopedLock sl (m_lock);
+        m_plan = sweep::planFor (m_sampleRate, sweep::kLengths[i].seconds);
+        m_cycle.store (m_plan.cycleSamples);
+        m_restart.store (true);
+    }
+    int length() const { return m_length.load(); }
+    // The cycle (sweep and gap) in samples, for the length set (any thread).
+    int cycleSamples() const { return m_cycle.load(); }
+
+    // The plan Pre must play (any thread).
+    sweep::Plan plan() const
+    {
+        const juce::ScopedLock sl (m_lock);
+        return m_plan;
+    }
+
+    // Audio thread: `n` samples of aligned Pre and Post whose first sample
+    // sits at `cyclePos` in Pre's cycle. `valid` false: some of this Pre is
+    // not real (a missed block), and the capture under way is dropped. A
+    // capture starts at position 0 and ends with the cycle.
+    void push (const float* pre, const float* post, int n, int cyclePos, bool valid)
+    {
+        const int cycle = m_cycle.load();
+        if (pre == nullptr || post == nullptr || cycle <= 0 || cycle > (int) m_recPre.size()) return;
+        if (m_restart.exchange (false)) m_recording = false;
+        if (! valid) m_recording = false;
+        for (int i = 0; i < n; ++i)
+        {
+            const int p = (cyclePos + i) % cycle;
+            if (p == 0) { m_recording = valid; m_next = 0; }
+            if (! m_recording || p != m_next) { m_recording = false; continue; }
+            m_recPre [(size_t) p] = pre[i];
+            m_recPost[(size_t) p] = post[i];
+            m_next = p + 1;
+            if (m_next == cycle) { handOver (cycle); m_recording = false; }
+        }
+        m_progress.store (m_recording ? (float) m_next / (float) cycle : 0.0f);
+    }
+
+    // How far the capture under way is (0..1; 0 when none is).
+    float progress() const { return m_progress.load(); }
+    // Finished cycles handed over: moves when there is something new to analyse.
+    uint32_t captures() const { return m_captures.load(); }
+
+    // Any thread but the audio thread: analyses the latest finished cycle.
+    // False (and `out` untouched) if there is none.
+    bool analyse (SweepResult& out) const
+    {
+        std::vector<float> pre, post;
+        sweep::Plan plan;
+        uint32_t capture = 0;
+        {
+            const juce::ScopedLock sl (m_lock);
+            if (! m_readyPlan.valid) return false;
+            plan = m_readyPlan;
+            capture = m_readyCapture;
+            pre .assign (m_readyPre .begin(), m_readyPre .begin() + plan.cycleSamples);
+            post.assign (m_readyPost.begin(), m_readyPost.begin() + plan.cycleSamples);
+        }
+        analyseCycle (plan, pre, post, out);
+        out.capture = capture;
+        return true;
+    }
+
+    // The analysis on its own: Pre and Post of one whole cycle (any length
+    // up to plan.fftSize; the rest is silence).
+    static void analyseCycle (const sweep::Plan& plan, const std::vector<float>& pre,
+                              const std::vector<float>& post, SweepResult& out)
+    {
+        out = {};
+        out.plan = plan;
+        if (! plan.valid) return;
+        const auto h = deconvolve (plan, pre, post);
+        makeGrid (plan, out);
+        linearResponse (plan, h, out);
+        for (int n = 2; n <= sweep::kMaxHarmonic; ++n)
+            harmonicResponse (plan, h, n, out);
+        out.valid = true;
+    }
+
+private:
+    // Audio thread: a finished cycle to the reader (try-lock: lost if busy).
+    // The plan check catches a setLength that lands between push() reading
+    // the cycle and this hand-over (a race no single-threaded test reaches):
+    // a cycle recorded at the old length is not handed over as the new one.
+    void handOver (int cycle)
+    {
+        const juce::ScopedTryLock sl (m_lock);
+        if (! sl.isLocked() || m_plan.cycleSamples != cycle) return;
+        std::swap (m_recPre,  m_readyPre);
+        std::swap (m_recPost, m_readyPost);
+        m_readyPlan = m_plan;
+        m_readyCapture = ++m_captures;
+    }
+
+    static void fft (std::vector<double>& re, std::vector<double>& im) { analysis::fftInPlace (re, im); }
+
+    // Inverse FFT through the forward one: x = conj (FFT (conj X)) / M.
+    static void ifft (std::vector<double>& re, std::vector<double>& im)
+    {
+        for (auto& v : im) v = -v;
+        fft (re, im);
+        const double s = 1.0 / (double) re.size();
+        for (size_t k = 0; k < re.size(); ++k) { re[k] *= s; im[k] = -im[k] * s; }
+    }
+
+    // The band the inverse keeps, applied to every response and divided out
+    // again once each is cut from the rest:
+    // - At the bottom a 2nd-order Butterworth high-pass at f1 (its analog
+    //   response). It is causal, so its ringing (tens of ms) follows each
+    //   response into the time after it, inside that response's window. A
+    //   zero-phase edge would ring both ways for seconds, out of the windows,
+    //   costing the low end and leaking into the harmonics.
+    // - At the top a half-cosine fade over kEdgeOctaves under f2 (it rings for
+    //   about a millisecond), and nothing from f2 up: Pre has no energy there.
+    static std::complex<double> lowCut (const sweep::Plan& p, double f)
+    {
+        const std::complex<double> s (0.0, f / p.f1);
+        return s * s / (s * s + std::sqrt (2.0) * s + 1.0);
+    }
+    static double topFade (const sweep::Plan& p, double f)
+    {
+        if (f >= p.f2) return 0.0;
+        const double t = std::min (1.0, std::log2 (p.f2 / f) / sweep::kEdgeOctaves);
+        return 0.5 * (1.0 - std::cos (3.14159265358979323846 * t));
+    }
+    static std::complex<double> bandWeight (const sweep::Plan& p, double f)
+    {
+        return f <= 0.0 ? std::complex<double>() : lowCut (p, f) * topFade (p, f);
+    }
+
+    // The impulse responses, all in one: Post deconvolved by Pre (a
+    // regularised inverse inside the swept band), M = plan.fftSize samples,
+    // circular (the harmonics' land at the end).
+    static std::vector<double> deconvolve (const sweep::Plan& p, const std::vector<float>& pre,
+                                           const std::vector<float>& post)
+    {
+        const size_t M = (size_t) p.fftSize;
+        std::vector<double> xr (M, 0.0), xi (M, 0.0), yr (M, 0.0), yi (M, 0.0);
+        for (size_t i = 0; i < std::min (M, pre.size());  ++i) xr[i] = pre[i];
+        for (size_t i = 0; i < std::min (M, post.size()); ++i) yr[i] = post[i];
+        fft (xr, xi);
+        fft (yr, yi);
+        double peak = 0.0;
+        for (size_t k = 0; k <= M / 2; ++k) peak = std::max (peak, xr[k] * xr[k] + xi[k] * xi[k]);
+        const double eps = sweep::kRegularise * peak;
+        std::vector<double> hr (M, 0.0), hi (M, 0.0);
+        for (size_t k = 0; k <= M / 2; ++k)
+        {
+            const auto w = bandWeight (p, (double) k * p.sampleRate / (double) M);
+            if (std::norm (w) <= 0.0) continue;
+            const std::complex<double> X (xr[k], xi[k]), Y (yr[k], yi[k]);
+            const auto H = Y * std::conj (X) / (std::norm (X) + eps) * w;
+            hr[k] = H.real(); hi[k] = H.imag();
+            if (k > 0 && k < M / 2) { hr[M - k] = H.real(); hi[M - k] = -H.imag(); }
+        }
+        ifft (hr, hi);
+        return hr;
+    }
+
+    static void makeGrid (const sweep::Plan& p, SweepResult& out)
+    {
+        const double lo = sweep::kGridLoHz, hi = sweep::gridHiHz (p);
+        out.freqHz.resize ((size_t) sweep::kGridPoints);
+        for (int i = 0; i < sweep::kGridPoints; ++i)
+            out.freqHz[(size_t) i] = lo * std::pow (hi / lo, (double) i / (sweep::kGridPoints - 1));
+    }
+
+    // A half-cosine taper: 0 at the far end of `len` samples, 1 from there in.
+    static double taper (double fromEdge, double len)
+    {
+        if (fromEdge >= len) return 1.0;
+        if (fromEdge <= 0.0) return 0.0;
+        return 0.5 * (1.0 - std::cos (3.14159265358979323846 * fromEdge / len));
+    }
+
+    // Samples of `h` from start (may be < 0: circular) for `len`, tapered over
+    // `fadeIn` at the start and `fadeOut` at the end, into an m-point frame
+    // with sample `zero` of h at index 0.
+    static void cutWindow (const std::vector<double>& h, int start, int len, int zero, double fadeIn,
+                           double fadeOut, int m, std::vector<double>& re)
+    {
+        const int M = (int) h.size();
+        re.assign ((size_t) m, 0.0);
+        for (int j = 0; j < len; ++j)
+        {
+            const int t = start + j;
+            const double w = taper (j + 0.5, fadeIn) * taper (len - j - 0.5, fadeOut);
+            re[(size_t) (((t - zero) % m + m) % m)] = w * h[(size_t) ((t % M + M) % M)];
+        }
+    }
+
+    // A response's value at f: its m-point spectrum, linearly interpolated.
+    static std::complex<double> at (const std::vector<double>& re, const std::vector<double>& im,
+                                    double f, double sampleRate)
+    {
+        const int m = (int) re.size();
+        const double b = f * m / sampleRate;
+        const int k = (int) std::floor (b);
+        if (k < 0 || k + 1 > m / 2) return {};
+        const double a = b - k;
+        return std::complex<double> (re[(size_t) k], im[(size_t) k]) * (1.0 - a)
+             + std::complex<double> (re[(size_t) k + 1], im[(size_t) k + 1]) * a;
+    }
+
+    // The linear response: from half way back to H2's response (which sits
+    // L ln 2 earlier) to the end of the gap, in the full-length frame for
+    // fine low-frequency resolution.
+    static void linearResponse (const sweep::Plan& p, const std::vector<double>& h, SweepResult& out)
+    {
+        const int before = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
+        const int after  = p.gapSamples;
+        std::vector<double> re, im;
+        cutWindow (h, -before, before + after, 0, 0.5 * before, 0.1 * after, p.fftSize, re);
+        im.assign (re.size(), 0.0);
+        fft (re, im);
+        out.linear.resize (out.freqHz.size());
+        for (size_t i = 0; i < out.freqHz.size(); ++i)
+            out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) / lowCut (p, out.freqHz[i]);
+    }
+
+    // The n-th harmonic's response: half way to its neighbours' either side,
+    // its sample at index 0 and the fraction of a sample left put back in
+    // the phase.
+    static void harmonicResponse (const sweep::Plan& p, const std::vector<double>& h, int n, SweepResult& out)
+    {
+        const double c = sweep::harmonicDelaySamples (p, n);
+        const double left  = 0.5 * (sweep::harmonicDelaySamples (p, n) - sweep::harmonicDelaySamples (p, n + 1));
+        const double right = 0.5 * (sweep::harmonicDelaySamples (p, n - 1) - c);
+        const int zero = (int) std::lround (c), start = (int) std::ceil (c - left);
+        const int len  = (int) std::floor (c + right) - start + 1;
+        const int m    = sweep::nextPow2 (4 * len);
+        std::vector<double> re, im;
+        cutWindow (h, start, len, zero, 0.25 * len, 0.25 * len, m, re);
+        im.assign (re.size(), 0.0);
+        fft (re, im);
+        const double frac = c - zero;
+        auto& dst = out.harmonic[(size_t) (n - 2)];
+        auto& ok  = out.harmonicValid[(size_t) (n - 2)];
+        dst.assign (out.freqHz.size(), {});
+        ok.assign (out.freqHz.size(), 0);
+        const double top = p.f2 * std::pow (2.0, -sweep::kEdgeOctaves);
+        const double bottom = n * p.f1 + sweep::kMinWindowCycles * p.sampleRate / len;
+        for (size_t i = 0; i < out.freqHz.size(); ++i)
+        {
+            const double fn = n * out.freqHz[i];
+            if (fn > top || fn < bottom) continue;
+            const double ph = 2.0 * 3.14159265358979323846 * fn * frac / p.sampleRate;
+            dst[i] = at (re, im, fn, p.sampleRate) * std::polar (1.0, ph) / lowCut (p, fn);
+            ok[i] = 1;
+        }
+    }
+
+    double            m_sampleRate = 0.0;
+    std::atomic<int>  m_length { 1 };          // index into sweep::kLengths (default 2 s)
+    sweep::Plan       m_plan;                  // m_lock
+    std::atomic<int>  m_cycle { 0 };           // m_plan.cycleSamples, for the audio thread
+    std::atomic<bool> m_restart { false };
+    // Audio thread: the cycle being recorded.
+    std::vector<float> m_recPre, m_recPost;
+    bool              m_recording = false;
+    int               m_next = 0;
+    std::atomic<float> m_progress { 0.0f };
+    // The last finished cycle (m_lock).
+    std::vector<float> m_readyPre, m_readyPost;
+    sweep::Plan       m_readyPlan;
+    uint32_t          m_readyCapture = 0;
+    std::atomic<uint32_t> m_captures { 0 };
+    mutable juce::CriticalSection m_lock;
+};
+
+} // namespace pns

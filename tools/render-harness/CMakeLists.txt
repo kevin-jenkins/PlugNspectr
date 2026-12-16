@@ -118,6 +118,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_null.cpp"
+    "${TESTS_DIR}/test_sweep.cpp"
 )
 target_sources(PnsTests PRIVATE
     "${TESTS_DIR}/test_main.cpp"
