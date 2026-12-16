@@ -348,7 +348,7 @@ TEST_CASE ("Compression: a break in the ramp's positions ends the part")
 // is still what played before the ramp, with no position of its own.
 TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
 {
-    constexpr int kLag = 3000;
+    constexpr int kLag = 6000;   // room for whole windows of what played before
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
     proc.setTestPreActive (true);
@@ -360,6 +360,8 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
     juce::Random rng (7);
     P::PreStimulus off;                                     // programme: noise around -20 dB
+    SUBCASE ("disarmed") {}
+    SUBCASE ("the tone on, Compression still asked for") { off.mode = pns::StimLevelRamp; }   // no cycle
     for (int b = 0; b < 10; ++b)
     {
         for (int k = 0; k < pnst::kBlk; ++k)

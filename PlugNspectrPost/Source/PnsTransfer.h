@@ -134,11 +134,13 @@ private:
         constexpr double kDecay = 0.9;
         if (! std::isfinite (inDb) || ! std::isfinite (outDb)) return;   // NaN from the plugin: no point
         if (inDb < kMinDb || inDb > 0.0) return;
-        if (m_restart.load()) return;   // from before a reset() not yet taken up
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 
         const juce::SpinLock::ScopedTryLockType sl (m_lock);
         if (! sl.isLocked()) return;
+        // From before a reset() not yet taken up. Read under the lock, which
+        // reset() takes after raising the flag.
+        if (m_restart.load()) return;
         auto& o = m_curves.outDb[c][(size_t) b];
         auto& v = m_curves.valid[c][(size_t) b];
         if (v) o = (float) (o * kDecay + outDb * (1.0 - kDecay));

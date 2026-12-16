@@ -1075,8 +1075,11 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
 void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
-    if (dynMode != pns::StimLevelRamp) m_rampPlaying = false;
-    if (dynMode == pns::StimLevelRamp)
+    // Pre reports the mode asked for; with the tone on it plays the tone,
+    // and reports no ramp cycle.
+    const bool rampPlays = dynMode == pns::StimLevelRamp && m_preIn.cycleLength > 0;
+    if (! rampPlays) m_rampPlaying = false;
+    if (rampPlays)
     {
         // Only blocks Pre played with the ramp asked for, once the aligned
         // Pre has caught up with them (alignLag) and a window has passed;
