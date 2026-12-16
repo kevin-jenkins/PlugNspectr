@@ -46,8 +46,13 @@ struct PlotStyle
     // acting on, and the floating panels (legend, readouts) over a plot.
     juce::Colour preAverage, postAverage, gainChange, ceiling, warn;
     float        averageAlpha = 1.0f;   // the averages' opacity over the well
-    juce::Colour panel, panelBorder;
+    juce::Colour panel, panelBorder, panelText;
     float        panelRadius = 6.0f;
+    // Readout chips (a label over a big value), and the cover over a plot with
+    // nothing to show (opaque: each view lays it on at its own strength).
+    juce::Colour chip, chipBorder, highlight, scrim;   // highlight: a value that just changed
+    float        chipRadius = 8.0f;
+    juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
 
     static PlotStyle classic();
 };
@@ -87,7 +92,8 @@ public:
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
     void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
-    void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;
+    void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
+    void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout

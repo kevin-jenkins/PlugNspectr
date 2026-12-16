@@ -127,6 +127,8 @@
     { "text": "text.secondary", "on": "surface.window",   "min": 4.5 },
     { "text": "text.secondary", "on": "surface.bar",      "min": 4.5 },
     { "text": "text.secondary", "on": "surface.control",  "min": 4.5 },
+    { "text": "text.secondary", "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "text.secondary", "on": "surface.plotWell", "min": 4.5 },
     { "text": "text.axis",      "on": "surface.window",   "min": 4.5 },
     { "text": "text.axis",      "on": "surface.plotWell", "min": 4.5 },
     { "text": "text.axis",      "on": "surface.bar",      "min": 4.5 },
@@ -141,6 +143,8 @@
     { "text": "palette.standard.post",      "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.reference", "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.preAverage",  "on": "surface.plotWell", "min": 3.0 },
-    { "text": "palette.standard.postAverage", "on": "surface.plotWell", "min": 3.0 }
+    { "text": "palette.standard.postAverage", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.post",        "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "palette.standard.postAverage", "on": "surface.tooltip",  "min": 4.5 }
   ]
 }

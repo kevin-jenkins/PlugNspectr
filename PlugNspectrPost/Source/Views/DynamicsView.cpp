@@ -406,22 +406,27 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
         return midY - juce::jlimit (-1.0f, 1.0f, a * scale) * ph * 0.5f;
     };
 
+    pns::plot::PlotGeometry geo;
+    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
+    const pns::plot::Plot plot (m_style, geo, area, pns::plot::Axis::linear (0.0, 1.0),
+                                pns::plot::Axis::linear (-1.0, 1.0));
+
     // ── Title ─────────────────────────────────────────────────────────────
-    PnsTheme::drawPanelTitle (g, area.withHeight (16.0f), "LEVEL OVER TIME", "pre vs post waveform");
+    plot.drawTitle (g, area.withHeight (16.0f), "LEVEL OVER TIME", "pre vs post waveform");
 
     // ── Background ────────────────────────────────────────────────────────
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
+    plot.drawWell (g);
 
     // ── Clip lines ── only meaningful when not auto-zoomed (edges = ±1.0) ──
     if (scale < 1.05f)
     {
-        g.setColour (PnsTheme::kClipLine);
+        g.setColour (m_style.ceiling);
         g.drawHorizontalLine (juce::roundToInt (ampToY ( 1.0f)), px, px + pw);
         g.drawHorizontalLine (juce::roundToInt (ampToY (-1.0f)), px, px + pw);
     }
 
     // ── Center line ───────────────────────────────────────────────────────
-    g.setColour (PnsTheme::kZeroLine);
+    g.setColour (m_style.zeroLine);
     g.drawHorizontalLine (juce::roundToInt (midY), px, px + pw);
 
     // ── Y axis labels ─────────────────────────────────────────────────────
@@ -429,8 +434,8 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     // current auto-zoom level is legible (0 dB when not zoomed).
     const float edgeDb = 20.0f * std::log10 (juce::jmax (1.0f / scale, 1.0e-6f));
     const juce::String edgeLbl = juce::String (juce::roundToInt (edgeDb)) + " dB";
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kGridLabel);
+    g.setFont (m_style.tickFont);
+    g.setColour (m_style.tickLabel);
     g.drawText (edgeLbl, juce::roundToInt (area.getX()), juce::roundToInt (py) - 6,
                 juce::roundToInt (kML) - 4, 12, juce::Justification::centredRight);
     g.drawText ("0",  juce::roundToInt (area.getX()), juce::roundToInt (midY) - 6,
@@ -512,17 +517,17 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
             g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
 
             // PRE: lavender at 35% opacity — ghosted behind POST
-            g.setColour (PnsTheme::kColorPre.withAlpha ((uint8_t) 0x59));
+            g.setColour (m_style.pre.withAlpha ((uint8_t) 0x59));
             g.fillPath (buildPath (preTopY, preBotY));
 
             // POST: teal at 85% opacity + glow outline on top edge
-            g.setColour (PnsTheme::kColorPost.withAlpha ((uint8_t) 0xD9));
+            g.setColour (m_style.post.withAlpha ((uint8_t) 0xD9));
             g.fillPath (buildPath (postTopY, postBotY));
-            PnsTheme::drawGlowLine (g, buildTopPath (postTopY), PnsTheme::kColorPost, 1.5f);
+            plot.strokeLine (g, buildTopPath (postTopY), m_style.post, 1.5f, m_style.glow);
 
             // Compression difference fill: subtle teal at 15% — aligned to the
             // same sub-column scroll offset as the paths.
-            g.setColour (PnsTheme::kColorPost.withAlpha ((uint8_t) 0x26));
+            g.setColour (m_style.post.withAlpha ((uint8_t) 0x26));
             for (int col = 0; col < kCols; ++col)
             {
                 const float x = px + ((float) col + 1.0f - m_waveScrollFrac) * colW;
@@ -550,10 +555,10 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
         struct Chip { const char* label; juce::String value; juce::Colour col; };
         const Chip chips[] = {
             { "Cut now",  m_instantGr <= -0.1f ? juce::String (-m_instantGr, 1) + " dB" : juce::String ("0.0 dB"),
-              PnsTheme::kColorGainRed },
-            { "Loudness in",  dbStr (m_smoothPreDb),  PnsTheme::kTextPrimary },
-            { "Loudness out", dbStr (m_smoothPostDb), PnsTheme::kTextPrimary },
-            { "Change",   deltaStr, std::abs (delta) > 0.1f ? PnsTheme::kAccentPrimary : PnsTheme::kTextSecondary },
+              m_style.gainChange },
+            { "Loudness in",  dbStr (m_smoothPreDb),  m_style.panelText },
+            { "Loudness out", dbStr (m_smoothPostDb), m_style.panelText },
+            { "Change",   deltaStr, std::abs (delta) > 0.1f ? m_style.post : m_style.legendText },
         };
 
         constexpr float chipW = 116.0f, chipH = 44.0f, chipGap = 8.0f;
@@ -562,15 +567,15 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
         for (const auto& c : chips)
         {
             const juce::Rectangle<float> r (cx, cy, chipW, chipH);
-            g.setColour (PnsTheme::kBgDark.withAlpha (0.78f));
-            g.fillRoundedRectangle (r, 8.0f);
-            g.setColour (PnsTheme::kBorderSubtle);
-            g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
-            g.setFont (PnsTheme::fontLabel());
-            g.setColour (PnsTheme::kTextSecondary);
+            g.setColour (m_style.chip);
+            g.fillRoundedRectangle (r, m_style.chipRadius);
+            g.setColour (m_style.chipBorder);
+            g.drawRoundedRectangle (r.reduced (0.5f), m_style.chipRadius, 1.0f);
+            g.setFont (m_style.legendFont);
+            g.setColour (m_style.legendText);
             g.drawText (c.label, r.reduced (10.0f, 6.0f).withHeight (13.0f), juce::Justification::centredLeft);
-            g.setFont (PnsTheme::fontSized (16.0f, true));
-            g.setColour (flashing ? juce::Colours::white : c.col);
+            g.setFont (m_style.valueFont);
+            g.setColour (flashing ? m_style.highlight : c.col);
             g.drawText (c.value, r.reduced (10.0f, 6.0f).withTrimmedTop (14.0f), juce::Justification::centredLeft);
             cx += chipW + chipGap;
         }
@@ -578,16 +583,16 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 
         if (juce::Time::getMillisecondCounterHiRes() < m_restartNoteEnd)
         {
-            g.setFont (PnsTheme::fontLabel());
-            g.setColour (PnsTheme::kAccentPrimary);
+            g.setFont (m_style.legendFont);
+            g.setColour (m_style.post);
             g.drawText ("Readings restarted - the plugin's behaviour changed",
                         juce::roundToInt (cx + 4.0f), juce::roundToInt (cy), 320,
                         juce::roundToInt (chipH), juce::Justification::centredLeft);
         }
         else if (m_mouseOverReadout)
         {
-            g.setFont (PnsTheme::fontLabel());
-            g.setColour (PnsTheme::kGridLabel);
+            g.setFont (m_style.legendFont);
+            g.setColour (m_style.tickLabel);
             g.drawText ("Double-click to start over", juce::roundToInt (cx + 4.0f), juce::roundToInt (cy),
                         160, juce::roundToInt (chipH), juce::Justification::centredLeft);
         }
@@ -616,26 +621,32 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
         return py + ph * (-juce::jlimit (kMinGr, kMaxGr, gr)) / (-kMinGr);
     };
 
-    PnsTheme::drawPanelTitle (g, area.withHeight (16.0f), "HOW MUCH IT TURNS DOWN", "gain reduction, dB");
+    pns::plot::PlotGeometry geo;
+    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
+    const pns::plot::Plot plot (m_style, geo, area, pns::plot::Axis::linear (-3.0, 0.0),
+                                pns::plot::Axis::linear (kMinGr, kMaxGr));
 
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
+    plot.drawTitle (g, area.withHeight (16.0f), "HOW MUCH IT TURNS DOWN", "gain reduction, dB");
+
+    plot.drawWell (g);
+    g.setFont (m_style.tickFont);
 
     const int divs = kMinGr >= -6.0f ? 3 : 4;   // whole-dB steps: 1, 2, 3 or 6 dB
     for (int i = 0; i <= divs; ++i)
     {
         const float gr = kMinGr * (float) i / (float) divs;
         const float gy = grToY (gr);
-        g.setColour (gr == 0.0f ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
+        g.setColour (gr == 0.0f ? m_style.zeroLine : m_style.grid);
         g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
 
         const juce::String lbl (juce::roundToInt (gr));
-        g.setColour (PnsTheme::kGridLabel);
+        g.setColour (m_style.tickLabel);
         g.drawText (lbl, juce::roundToInt (area.getX()),
                     juce::roundToInt (gy) - 6,
                     juce::roundToInt (kML) - 4, 12, juce::Justification::centredRight);
     }
 
-    g.setColour (PnsTheme::kGridLabel);
+    g.setColour (m_style.tickLabel);
     g.drawText ("-3s", juce::roundToInt (px), juce::roundToInt (py + ph) + 2,
                 28, 12, juce::Justification::centredLeft);
     g.drawText ("0",   juce::roundToInt (px + pw) - 14, juce::roundToInt (py + ph) + 2,
@@ -654,8 +665,8 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
     fillPath.lineTo (px + pw, zeroY);
     fillPath.closeSubPath();
     {
-        juce::ColourGradient grad (PnsTheme::kColorGainRed.withAlpha (0.30f), px, py,
-                                   PnsTheme::kColorGainRed.withAlpha (0.10f), px, py + ph,
+        juce::ColourGradient grad (m_style.gainChange.withAlpha (0.30f), px, py,
+                                   m_style.gainChange.withAlpha (0.10f), px, py + ph,
                                    false);
         g.setGradientFill (grad);
         g.fillPath (fillPath);
@@ -671,15 +682,15 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
         if (i == 0) curvePath.startNewSubPath (x, y);
         else        curvePath.lineTo (x, y);
     }
-    PnsTheme::drawGlowLine (g, curvePath, PnsTheme::kColorGainRed, 1.5f);
+    plot.strokeLine (g, curvePath, m_style.gainChange, 1.5f, m_style.glow);
 
     // "No Pre signal" overlay
     if (!m_preConnected)
     {
-        g.setColour (PnsTheme::kBgDark.withAlpha ((uint8_t) 0xaa));
+        g.setColour (m_style.scrim.withMultipliedAlpha (0xaa / 255.0f));
         g.fillRect (px, py, pw, ph);
-        g.setFont (PnsTheme::fontPrimary());
-        g.setColour (PnsTheme::kTextSecondary);
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
         g.drawText (juce::String::fromUTF8 (PnsNames::kNoPreSignal),
                     juce::roundToInt (px), juce::roundToInt (py + ph * 0.5f - 8),
                     juce::roundToInt (pw), 16, juce::Justification::centred);
@@ -690,7 +701,7 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
 //──────────────────────────────────────────────────────────────────────────────
 void DynamicsView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
+    g.fillAll (m_style.background);
 
     const float H      = (float) getHeight();
     const float W      = (float) getWidth();

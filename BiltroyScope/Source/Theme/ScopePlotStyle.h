@@ -68,6 +68,14 @@ inline pns::plot::PlotStyle plotStyle()
     s.panel       = colour (tk::colour::surface::tooltip);
     s.panelBorder = colour (tk::colour::surface::hairline);
     s.panelRadius = (float) tk::size::radiusWell;
+    s.panelText   = colour (tk::colour::text::primary);
+    s.chip        = colour (tk::colour::surface::tooltip);    // the mockup's measure boxes
+    s.chipBorder  = colour (tk::colour::surface::hairline);
+    s.chipRadius  = (float) tk::size::radiusWell;
+    s.highlight   = colour (tk::colour::text::primary);
+    s.scrim       = colour (tk::colour::surface::plotWell);
+    s.valueFont   = font (tk::font::measure);
+    s.messageFont = font (tk::font::body);
     return s;
 }
 } // namespace scope::theme
