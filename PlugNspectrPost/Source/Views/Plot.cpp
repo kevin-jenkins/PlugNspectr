@@ -214,12 +214,35 @@ void Plot::strokeLine (juce::Graphics& g, const juce::Path& path, juce::Colour c
 void Plot::fillUnder (juce::Graphics& g, const juce::Path& path, juce::Colour c, float alpha) const
 {
     if (path.isEmpty()) return;
-    juce::Path fill = path;
-    fill.lineTo (m_rect.getRight(), m_rect.getBottom());
-    fill.lineTo (path.getBounds().getX(), m_rect.getBottom());
-    fill.closeSubPath();
+    // Each stretch of a broken curve (a low-coherence gap, say) fills down to
+    // the floor on its own; the last runs on to the right edge, as 1.x's did.
+    std::vector<juce::Path> pieces;
+    std::vector<float> startX, endX;
+    for (juce::Path::Iterator it (path); it.next();)
+    {
+        if (it.elementType == juce::Path::Iterator::startNewSubPath)
+        {
+            pieces.emplace_back();
+            pieces.back().startNewSubPath (it.x1, it.y1);
+            startX.push_back (it.x1);
+            endX.push_back (it.x1);
+        }
+        else if (it.elementType == juce::Path::Iterator::lineTo && ! pieces.empty())
+        {
+            pieces.back().lineTo (it.x1, it.y1);
+            endX.back() = it.x1;
+        }
+    }
+    const float floorY = m_rect.getBottom();
     g.setColour (c.withMultipliedAlpha (alpha));
-    g.fillPath (fill);
+    for (size_t i = 0; i < pieces.size(); ++i)
+    {
+        auto& fill = pieces[i];
+        fill.lineTo (i + 1 == pieces.size() ? m_rect.getRight() : endX[i], floorY);
+        fill.lineTo (startX[i], floorY);
+        fill.closeSubPath();
+        g.fillPath (fill);
+    }
 }
 
 void Plot::strokePre (juce::Graphics& g, const juce::Path& p) const

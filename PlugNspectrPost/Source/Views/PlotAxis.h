@@ -28,9 +28,17 @@ struct Axis
     static Axis log    (double lo, double hi) { return { Scale::Log,    lo, hi }; }
     static Axis frequency()                   { return log (20.0, 20000.0); }
 
-    // 0 at lo, 1 at hi; values outside are clamped to the ends.
+    // A usable range: finite, not empty, and above zero on a log axis.
+    bool isValid() const
+    {
+        return std::isfinite (lo) && std::isfinite (hi) && lo != hi
+            && (scale == Scale::Linear || (lo > 0.0 && hi > 0.0));
+    }
+    // 0 at lo, 1 at hi; values outside are clamped to the ends. A value that
+    // is not finite, or any value on an unusable range, goes to 0, never NaN.
     double toUnit (double v) const
     {
+        if (! isValid() || ! std::isfinite (v)) return 0.0;
         if (scale == Scale::Log)
         {
             v = juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v);
@@ -40,11 +48,16 @@ struct Axis
     }
     double fromUnit (double t) const
     {
+        if (! isValid()) return lo;
         return scale == Scale::Log ? lo * std::pow (hi / lo, t) : lo + t * (hi - lo);
     }
     // Pixel between a (at lo) and b (at hi): for a y axis pass bottom, top.
     float  toPixel   (double v, float a, float b) const { return a + (float) toUnit (v) * (b - a); }
-    double fromPixel (float p, float a, float b) const  { return fromUnit (juce::jlimit (0.0, 1.0, (double) ((p - a) / (b - a)))); }
+    double fromPixel (float p, float a, float b) const
+    {
+        if (a == b || ! std::isfinite (p)) return fromUnit (0.0);
+        return fromUnit (juce::jlimit (0.0, 1.0, (double) ((p - a) / (b - a))));
+    }
 };
 
 //==============================================================================
@@ -109,9 +122,18 @@ inline std::vector<Tick> linearTicks (const Axis& a, int maxCount, bool signedPl
 {
     std::vector<Tick> out;
     const double lo = juce::jmin (a.lo, a.hi), hi = juce::jmax (a.lo, a.hi);
+    if (! a.isValid() || maxCount < 1) return out;
     const double step = niceStep (hi - lo, maxCount);
-    for (double v = std::ceil (lo / step - 1.0e-9) * step; v <= hi + 1.0e-9 * step; v += step)
+    if (! (step > 0.0) || ! std::isfinite (step)) return out;
+    // By index, not by `v += step`: a step under the values' own precision
+    // would never move v. The count is bounded either way.
+    const double first = std::ceil (lo / step - 1.0e-9) * step;
+    for (int i = 0; i <= maxCount + 1; ++i)
+    {
+        const double v = first + (double) i * step;
+        if (v > hi + 1.0e-9 * step) break;
         out.push_back ({ v, valueLabel (v, step, signedPlus) });
+    }
     return out;
 }
 
@@ -141,6 +163,7 @@ public:
     template <typename Emit>
     void add (float x, double v, double weight, Reduce mode, Emit&& emit)
     {
+        if (! std::isfinite (x) || ! std::isfinite (v)) return;   // a NaN point is no point
         if (mode == Reduce::None) { emit (x, v, weight); return; }
         const int c = (int) std::floor (x);
         if (c != m_col) { flush (mode, emit); m_col = c; m_n = 0; m_sx = m_sv = m_sw = 0.0; m_first = v; m_min = m_max = v; }
@@ -156,6 +179,7 @@ public:
         if (mode == Reduce::MinMax && m_n > 1) { emit (x, m_min, w); emit (x, m_max, w); }
         else emit (x, mode == Reduce::First ? m_first : m_sv / m_n, w);
         m_n = 0;
+        m_col = INT_MIN;   // the next point starts a fresh column, even in the same pixel
     }
 
 private:

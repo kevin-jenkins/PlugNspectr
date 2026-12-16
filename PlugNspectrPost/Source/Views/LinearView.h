@@ -102,6 +102,7 @@ private:
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
     pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const;
+    bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void doFreeze();
     void selectCurves (int c);

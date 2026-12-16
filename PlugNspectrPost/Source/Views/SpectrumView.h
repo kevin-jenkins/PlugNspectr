@@ -92,6 +92,16 @@ private:
     bool m_showAvg = true;
     pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
 
+    // The one place Tone's margins and axes live: drawing, clipping,
+    // hit-testing and marker spacing all map through it.
+    static constexpr float kMinFreq = 20.0f, kMaxFreq = 20000.0f;
+    static constexpr float kMinDb   = -90.0f, kMaxDb   = +12.0f;
+    pns::plot::Plot plot() const
+    {
+        return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
+                 pns::plot::Axis::log (kMinFreq, kMaxFreq), pns::plot::Axis::linear (kMinDb, kMaxDb) };
+    }
+
     ViewOptions      m_options;   // smoothing, long-term average, start over
 
     // Interactive hairline

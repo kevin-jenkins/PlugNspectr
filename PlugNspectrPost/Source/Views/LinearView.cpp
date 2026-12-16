@@ -382,18 +382,19 @@ void LinearView::update()
     m_gdLo = gdLo - pad; m_gdHi = gdHi + pad;
 }
 
-// Hairline cursor: hover to read values; click to lock/unlock.
-static bool linearCursorInPlot (juce::Component& c, juce::Point<float> p)
+// Hairline cursor: hover to read values; click to lock/unlock. Live across
+// the three panels' width, as the panels' own plot geometry places them.
+bool LinearView::cursorInPlot (juce::Point<float> p) const
 {
-    auto a = c.getLocalBounds().toFloat().reduced (8.0f);
+    const auto well = magPlotRectForTest();
+    auto a = getLocalBounds().toFloat().reduced (8.0f);
     a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    const float px = a.getX() + 46.0f, pw = a.getWidth() - 46.0f - 12.0f;
-    return (p.x >= px && p.x <= px + pw && p.y >= a.getY());
+    return (p.x >= well.getX() && p.x <= well.getRight() && p.y >= a.getY());
 }
 
 void LinearView::mouseMove (const juce::MouseEvent& e)
 {
-    if (m_cursor.move (e.position, linearCursorInPlot (*this, e.position))) repaint();
+    if (m_cursor.move (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::mouseExit (const juce::MouseEvent&)
@@ -403,7 +404,7 @@ void LinearView::mouseExit (const juce::MouseEvent&)
 
 void LinearView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, linearCursorInPlot (*this, e.position))) repaint();
+    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,

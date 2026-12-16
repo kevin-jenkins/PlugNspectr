@@ -73,16 +73,25 @@ TEST_CASE ("Plot cursor: the readout box sits right of the line, and flips left 
     auto& v = *r.v;
     v.setPlotStyle (scope::theme::plotStyle());   // an opaque box, so its colour reads exactly
     const auto well = v.magPlotRectForTest();
-    for (float cx : { 300.0f, well.getRight() - 20.0f })
+    // The level panel's well, from 1.x's numbers: 8 px inset, 46 / 12 margins, controls row on top.
+    CHECK (well.getX() == doctest::Approx (8.0f + 46.0f));
+    CHECK (well.getRight() == doctest::Approx (1000.0f - 8.0f - 12.0f));
+    const int midY = (int) well.getY() + 4 + 30;   // inside the 4-row box (60 high)
     {
-        CAPTURE (cx);
+        const float cx = 300.0f;                    // room on the right: box at cx+10 .. cx+110
         v.setCursorForTest ((int) cx);
         const auto img = v.createComponentSnapshot (v.getLocalBounds());
-        const auto box = Plot::cursorBoxBounds (cx, well.getY() + 4.0f, 100.0f, 4, (float) v.getWidth() - 8.0f);
-        if (cx < 500.0f) CHECK (box.getX() > cx);
-        else             CHECK (box.getRight() < cx);
-        CHECK (img.getPixelAt ((int) box.getRight() - 3, (int) box.getCentreY()).getARGB() == tk::colour::surface::tooltip);
-        CHECK (img.getPixelAt ((int) cx, (int) well.getBottom() - 4).getARGB() == tk::colour::text::cursor);   // the hairline
+        CHECK (img.getPixelAt ((int) cx + 100, midY).getARGB() == tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx - 60,  midY).getARGB() != tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx, (int) well.getBottom() - 4).getARGB() == tk::colour::text::cursor);
+    }
+    {
+        const float cx = well.getRight() - 20.0f;   // no room: box at cx-110 .. cx-10
+        v.setCursorForTest ((int) cx);
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        CHECK (img.getPixelAt ((int) cx - 100, midY).getARGB() == tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx + 12,  midY).getARGB() != tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx, (int) well.getBottom() - 4).getARGB() == tk::colour::text::cursor);
     }
 }
 
@@ -161,4 +170,141 @@ TEST_CASE ("Plot style: Tone and EQ curve draw in 1.x's look by default and in t
         CHECK (wellPixel (v, v.magPlotRectForTest()) == tk::colour::surface::plotWell);
         CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, v.getHeight() - 2).getARGB() == tk::colour::surface::window);
     }
+}
+
+namespace
+{
+// A plain 1000 x 400 plot over 20 Hz - 20 kHz and -60 .. 0.
+struct PathRig
+{
+    pns::plot::PlotStyle style = pns::plot::PlotStyle::classic();
+    Plot p { style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 1000.0f, 400.0f },
+             pns::plot::Axis::frequency(), pns::plot::Axis::linear (-60.0, 0.0) };
+};
+int subPaths (const juce::Path& path)
+{
+    int n = 0;
+    for (juce::Path::Iterator it (path); it.next();)
+        if (it.elementType == juce::Path::Iterator::startNewSubPath) ++n;
+    return n;
+}
+} // namespace
+
+TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis are left out (#96)")
+{
+    PathRig rig;
+    // 200 log-spaced points from 10 Hz to 30 kHz: some below and above the axis.
+    const int n = 200;
+    auto freq = [] (int i) { return 10.0 * std::pow (3000.0, (double) i / 199.0); };
+    auto val  = [] (int)   { return -30.0; };
+    auto weak = [&] (int i) { const double f = freq (i); return (f > 500.0 && f < 2000.0) ? 0.1 : 1.0; };
+
+    const auto whole  = pns::plot::curvePath (rig.p, n, freq, val, weak, pns::plot::Reduce::Mean);
+    const auto broken = pns::plot::curvePath (rig.p, n, freq, val, weak, pns::plot::Reduce::Mean, 0.5);
+    CHECK (subPaths (whole) == 1);
+    CHECK (subPaths (broken) == 2);
+    const auto b = whole.getBounds();
+    CHECK (b.getX() >= rig.p.x (20.0) - 0.5f);
+    CHECK (b.getRight() <= rig.p.x (20000.0) + 0.5f);
+    // The gap sits where the weak stretch is.
+    CHECK (broken.getBounds().getWidth() == doctest::Approx (b.getWidth()).epsilon (0.01));
+}
+
+TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean (#96)")
+{
+    PathRig rig;
+    // Four points inside one pixel column at 1 kHz: +170, -170, -170, -170 deg style values.
+    const double vals[] = { -10.0, -50.0, -50.0, -50.0 };
+    auto freq = [] (int i) { return 1000.0 * (1.0 + 1.0e-5 * i); };
+    auto val  = [&] (int i) { return vals[i]; };
+    auto one  = [] (int)   { return 1.0; };
+    const auto first = pns::plot::curvePath (rig.p, 4, freq, val, one, pns::plot::Reduce::First);
+    const auto mean  = pns::plot::curvePath (rig.p, 4, freq, val, one, pns::plot::Reduce::Mean);
+    CHECK (first.getBounds().getY() == doctest::Approx (rig.p.y (-10.0)).epsilon (0.001));
+    CHECK (mean.getBounds().getY()  == doctest::Approx (rig.p.y (-40.0)).epsilon (0.001));
+}
+
+TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the gap stays empty (#96)")
+{
+    PathRig rig;
+    juce::Path path;
+    path.startNewSubPath (rig.p.x (50.0),   rig.p.y (-20.0));
+    path.lineTo          (rig.p.x (200.0),  rig.p.y (-20.0));
+    path.startNewSubPath (rig.p.x (2000.0), rig.p.y (-20.0));
+    path.lineTo          (rig.p.x (8000.0), rig.p.y (-20.0));
+    juce::Image img (juce::Image::ARGB, 1000, 400, true);
+    {
+        juce::Graphics g (img);
+        rig.p.fillUnder (g, path, juce::Colours::white, 1.0f);
+    }
+    const int yy = (int) rig.p.y (-40.0);
+    CHECK (img.getPixelAt ((int) rig.p.x (100.0),  yy).getAlpha() == 255);
+    CHECK (img.getPixelAt ((int) rig.p.x (600.0),  yy).getAlpha() == 0);     // the gap
+    CHECK (img.getPixelAt ((int) rig.p.x (4000.0), yy).getAlpha() == 255);
+    // The last stretch runs on to the right edge (a diagonal down to the floor, as 1.x's did).
+    CHECK (img.getPixelAt ((int) rig.p.x (15000.0), (int) rig.p.rect().getBottom() - 2).getAlpha() == 255);
+}
+
+TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
+{
+    const auto s = pns::plot::PlotStyle::classic();
+    CHECK (s.background == PnsTheme::kBgDark);
+    CHECK (s.well == PnsTheme::kBgPanel);
+    CHECK (s.wellBorder == PnsTheme::kBorderSubtle);
+    CHECK (s.grid == PnsTheme::kGridLine);
+    CHECK (s.zeroLine == PnsTheme::kZeroLine);
+    CHECK (s.tickLabel == PnsTheme::kGridLabel);
+    CHECK (s.zeroLabel == PnsTheme::kTextSecondary);
+    CHECK (s.pre == PnsTheme::kColorPre);
+    CHECK (s.post == PnsTheme::kColorPost);
+    CHECK (s.preAlpha == doctest::Approx (PnsTheme::kColorPreAlpha));
+    CHECK (s.preStroke == 1.0f);
+    CHECK (s.postStroke == 2.0f);
+    CHECK (s.postFillAlpha == doctest::Approx (0.10f));
+    CHECK (s.preFillAlpha == doctest::Approx (0.05f));
+    CHECK (s.glow);
+    CHECK (s.tickFont.getHeight() == doctest::Approx (PnsTheme::fontLabel().getHeight()));
+    const pns::plot::PlotGeometry tone;   // the default geometry is Tone's
+    CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
+    CHECK (tone.marginT == 10.0f); CHECK (tone.marginB == 24.0f);
+    CHECK (tone.dottedGrid);
+}
+
+TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style (#96)")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    p.setRateAndBufferSizeDetails (48000.0, 512);   // Tone draws its curves only with a rate
+    SpectrumView v (p);
+    v.setSize (1000, 480);
+    v.fillForTest();
+    const auto style = scope::theme::plotStyle();
+    v.setPlotStyle (style);
+    static_cast<juce::Component&> (v).mouseMove (mouseAt (v, 500.0f, 200.0f));   // hairline and its dots on
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    int oldPre = 0, oldPost = 0, newPre = 0, newPost = 0;
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+        {
+            const auto c = img.getPixelAt (x, y);
+            oldPre  += c == PnsTheme::kColorPre  ? 1 : 0;
+            oldPost += c == PnsTheme::kColorPost ? 1 : 0;
+            newPre  += c == style.pre  ? 1 : 0;
+            newPost += c == style.post ? 1 : 0;
+        }
+    // 1.x's Post cyan and the token's are one value; Pre is where they part.
+    REQUIRE (PnsTheme::kColorPre != style.pre);
+    CHECK (oldPre == 0);
+    (void) oldPost;
+    CHECK (newPre > 10);    // the legend swatch, at least
+    CHECK (newPost > 10);
+    // The hit test follows the plot: just inside the well's left edge hovers, just outside doesn't.
+    static_cast<juce::Component&> (v).mouseMove (mouseAt (v, 44.0f + 1.0f, 200.0f));
+    const auto in = v.createComponentSnapshot (v.getLocalBounds());
+    static_cast<juce::Component&> (v).mouseMove (mouseAt (v, 44.0f - 2.0f, 200.0f));
+    const auto out = v.createComponentSnapshot (v.getLocalBounds());
+    int differ = 0;
+    for (int y = 10; y < 456; ++y)
+        differ += in.getPixelAt (45, y) != out.getPixelAt (45, y) ? 1 : 0;
+    CHECK (differ > 50);   // the hairline is drawn only in the first
 }

@@ -5,6 +5,8 @@
 #include "Views/PlotAxis.h"
 
 #include <chrono>
+#include <cmath>
+#include <limits>
 
 using namespace pns::plot;
 
@@ -154,5 +156,46 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
     const double msPerCurve = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / 10.0;
     MESSAGE ("64k-point reduction: " << msPerCurve << " ms, " << points << " points");
     CHECK (points <= 2 * 2561);
-    CHECK (msPerCurve < 4.0);   // a quarter of a 60 fps frame
+    CHECK (msPerCurve < 16.0);   // inside one 60 fps frame even on a busy shared runner (~1-2 ms here)
+}
+
+TEST_CASE ("Plot axis: an unusable range or a non-finite value maps to 0, never NaN")
+{
+    using namespace pns::plot;
+    CHECK (Axis::linear (5.0, 5.0).toUnit (5.0) == 0.0);
+    CHECK (Axis::log (0.0, 100.0).toUnit (10.0) == 0.0);
+    CHECK (Axis::log (-1.0, 100.0).toUnit (10.0) == 0.0);
+    CHECK (Axis::linear (0.0, 1.0).toUnit (std::nan ("")) == 0.0);
+    CHECK (Axis::frequency().toUnit (std::numeric_limits<double>::infinity()) == 0.0);
+    CHECK (std::isfinite (Axis::linear (0.0, 1.0).fromPixel (5.0f, 3.0f, 3.0f)));
+    CHECK_FALSE (Axis::linear (2.0, 2.0).isValid());
+    CHECK (Axis::frequency().isValid());
+}
+
+TEST_CASE ("Plot axis: linear ticks end on a span below the values' precision, or an empty one")
+{
+    using namespace pns::plot;
+    const auto a = linearTicks (Axis::linear (1.0, std::nextafter (1.0, 2.0)), 5);
+    CHECK (a.size() <= 7);
+    const auto b = linearTicks (Axis::linear (1.0e16, 1.0e16 + 2.0), 5);
+    CHECK (b.size() <= 7);
+    CHECK (linearTicks (Axis::linear (3.0, 3.0), 5).empty());
+}
+
+TEST_CASE ("Plot axis: the reducer starts afresh after a flush, and drops non-finite points")
+{
+    using namespace pns::plot;
+    std::vector<std::pair<float, double>> out;
+    auto emit = [&] (float x, double v, double) { out.push_back ({ x, v }); };
+    ColumnReducer r;
+    r.add (10.2f, 1.0, 1.0, Reduce::Mean, emit);
+    r.add (10.4f, 3.0, 1.0, Reduce::Mean, emit);
+    r.flush (Reduce::Mean, emit);
+    r.add (10.6f, 7.0, 1.0, Reduce::Mean, emit);              // same pixel column, after the flush
+    r.add (10.8f, std::nan (""), 1.0, Reduce::Mean, emit);    // dropped
+    r.flush (Reduce::Mean, emit);
+    REQUIRE (out.size() == 2);
+    CHECK (out[0].second == doctest::Approx (2.0));
+    CHECK (out[1].first  == doctest::Approx (10.6f));
+    CHECK (out[1].second == doctest::Approx (7.0));
 }
