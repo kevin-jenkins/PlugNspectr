@@ -5,6 +5,7 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "PluginEditor.h"   // Post's
+#include "BiltroyThemeTokens.h"
 
 #include <cstring>
 #include <memory>
@@ -154,4 +155,32 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
     REQUIRE (e != nullptr);
     CHECK (e->panelText().detail.contains ("Press play"));
+}
+
+TEST_CASE ("Scope UI: Scope's own panel and role strip wear the Biltroy theme (#92)")
+{
+    namespace tk = biltroy::theme;
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Pre);
+        auto& e = r.open();
+        const auto img = e.createComponentSnapshot (e.getLocalBounds());
+        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+        // Inside the role switch, above its text: the control surface.
+        const auto box = e.roleBoxForTest().getBounds();
+        CHECK (img.getPixelAt (box.getCentreX(), box.getY() + 2).getARGB() == tk::colour::surface::control);
+        // The title is drawn in the primary text colour: some pixel of it is exactly that.
+        bool titleInk = false;
+        for (int y = tk::size::panelPadding; y < tk::size::panelPadding + 34 && ! titleInk; ++y)
+            for (int x = tk::size::panelPadding; x < e.getWidth() / 2 && ! titleInk; ++x)
+                titleInk = img.getPixelAt (x, y).getARGB() == tk::colour::text::primary;
+        CHECK (titleInk);
+    }
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        auto& e = r.open();
+        const auto img = e.createComponentSnapshot (e.getLocalBounds());
+        CHECK (img.getPixelAt (2, e.getHeight() - 3).getARGB() == tk::colour::surface::bar);
+    }
 }

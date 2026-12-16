@@ -9,6 +9,9 @@ set(JUCE_DIR "C:/Program Files/JUCE" CACHE PATH "Path to the JUCE checkout")
 add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE")
 
 set(POST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../PlugNspectrPost")
+
+# The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../theme/BiltroyTheme.cmake")
 set(TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 
 # ---------------------------------------------------------------------------
@@ -213,12 +216,14 @@ target_sources(PnsTestsScope PRIVATE
     ${PNS_PRE_TESTS}
     "${TESTS_DIR}/test_scope_role.cpp"
     "${TESTS_DIR}/test_scope_processor.cpp"
+    "${TESTS_DIR}/test_scope_theme.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp")
 # Post's folder first: the Post tests include "PluginProcessor.h" by name.
 target_include_directories(PnsTestsScope PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
 target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1)
+biltroy_theme_tokens(PnsTestsScope)
 target_link_libraries(PnsTestsScope PRIVATE
     juce::juce_audio_utils juce::juce_dsp
     juce::juce_recommended_config_flags
@@ -239,6 +244,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${POST_DIR}/JuceLibraryCode" "${TESTS_DIR}" "${SCOPE_DIR}")
 target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+biltroy_theme_tokens(PnsTestsScopeUi)
 target_link_libraries(PnsTestsScopeUi PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
