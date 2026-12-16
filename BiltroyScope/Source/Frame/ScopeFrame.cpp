@@ -360,6 +360,14 @@ void ScopeFrame::timerCallback()
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
     m_content.tick();
+    // The warning follows what plays within a frame, whatever started or
+    // stopped it (a view's own button, the transport, a project load).
+    const bool replacing = replacingAudio();
+    if (replacing != m_wasReplacing)
+    {
+        m_wasReplacing = replacing;
+        repaint();
+    }
     ++m_tick;
 }
 
@@ -438,6 +446,11 @@ void ScopeFrame::onTabChanged()
     onStimulusChanged();
 }
 
+bool ScopeFrame::replacingAudio() const
+{
+    return m_content.isStimulusActive() || m_proc.isNullListening();
+}
+
 const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
 {
     // Knobs fill the slots from the right, so the last sits beside Measure.
@@ -471,16 +484,23 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     HeadlineText t;
     const auto& s = m_content.summary();
     const bool  isTest = m_content.activeTab() >= kFirstMeasTab;
+    const auto dot = juce::String::fromUTF8 ("\xe2\x97\x8f  ");
     if (m_content.isStimulusActive())
     {
-        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  TEST SIGNAL PLAYING") + kDot
-                   + "your audio is replaced until you stop playback or leave this tab";
+        t.question = dot + "Test signal playing" + kDot + "your audio is replaced until you stop or leave this tab";
+        t.warn = true;
+    }
+    else if (m_proc.isNullListening())
+    {
+        t.question = dot + "Listening to the difference" + kDot + "your audio is replaced until you stop or leave this tab";
         t.warn = true;
     }
     else if (m_setupWarning.isNotEmpty())
     {
-        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  CHECK YOUR SETUP") + kDot + m_setupWarning;
-        t.warn = true;
+        // Worth reading first, but not amber: amber only ever means Scope is
+        // changing what you hear.
+        t.question = dot + "Check your setup" + kDot + m_setupWarning;
+        t.setup = true;
     }
     else
     {
@@ -522,13 +542,14 @@ void ScopeFrame::paintHeadline (juce::Graphics& g)
     const auto& L = m_layout;
 
     g.setFont (font (tk::font::question));
-    const auto questionInk = t.warn ? tk::colour::accent::warning : tk::colour::text::secondary;
+    const auto questionInk = t.warn  ? tk::colour::accent::warning
+                           : t.setup ? tk::colour::text::primary
+                                     : tk::colour::text::secondary;
     g.setColour (colour (questionInk));
     g.drawText (t.question, L.question, juce::Justification::centredLeft, true);
 
     g.setFont (font (tk::font::headline));
-    const auto findingInk = m_content.summary().warn ? tk::colour::accent::warning : tk::colour::text::primary;
-    g.setColour (colour (findingInk));
+    g.setColour (colour (tk::colour::text::primary));   // a finding that warns says so in words, not amber
     g.drawFittedText (t.finding, L.finding, juce::Justification::centredLeft, 1, 0.8f);
 
     g.setFont (font (tk::font::subline));
@@ -593,8 +614,8 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
-    // The amber frame: a test signal is replacing the audio.
-    if (m_content.isStimulusActive() && ! m_about->isVisible())
+    // The amber frame: a test signal or the difference is replacing the audio.
+    if (replacingAudio() && ! m_about->isVisible())
     {
         g.setColour (colour (tk::colour::accent::warning));
         g.drawRect (getLocalBounds(), tk::size::warningFrame);

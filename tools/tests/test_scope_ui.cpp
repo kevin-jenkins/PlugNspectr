@@ -424,7 +424,8 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK (edge() == tk::colour::accent::warning);
     CHECK (f.headlineText().warn);
-    CHECK (f.headlineText().question.contains ("TEST SIGNAL PLAYING"));
+    CHECK (f.headlineText().question.contains ("Test signal playing"));
+    CHECK (f.headlineText().question.contains ("your audio is replaced until you stop or leave this tab"));
 
     f.measureButtonForTest().triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
@@ -732,4 +733,112 @@ TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last
     }
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).signal.isEmpty());
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).knobs.empty());
+}
+
+TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and only while it plays (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& c = f.contentForTest();
+    auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    c.setNullLagLockedForTest (true);
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edge() != tk::colour::accent::warning);
+
+    c.nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (r.p.postProcessor().isNullListening());
+    CHECK (f.replacingAudio());
+    CHECK (f.headlineText().warn);
+    CHECK (f.headlineText().question.contains ("Listening to the difference"));
+    CHECK (edge() == tk::colour::accent::warning);
+
+    // Gone within one frame of stopping.
+    c.nullView().setListenForTest (false);
+    f.tickForTest();
+    CHECK_FALSE (r.p.postProcessor().isNullListening());
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edge() != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
+
+    for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        f.measureButtonForTest().onClick();
+        f.tickForTest();
+        CHECK (f.headlineText().warn);
+        CHECK (edge() == tk::colour::accent::warning);
+        // Stopped from outside the dock (the transport, a project load).
+        f.contentForTest().disarmAllStimuli();
+        f.tickForTest();
+        CHECK_FALSE (f.headlineText().warn);
+        CHECK_FALSE (f.measureButtonForTest().getToggleState());
+        CHECK (edge() != tk::colour::accent::warning);
+    }
+}
+
+TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    // Nothing plays, so whatever the headline says, it isn't amber.
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    const auto img = e.createComponentSnapshot (e.getLocalBounds());
+    for (int y = 0; y < img.getHeight(); y += 2)
+        for (int x = 0; x < img.getWidth(); x += 2)
+            if (img.getPixelAt (x, y).getARGB() == tk::colour::accent::warning)
+            {
+                FAIL ("amber at " << x << ", " << y << " with nothing playing");
+                return;
+            }
+}
+
+TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is replaced (#95)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    {
+        auto& e = r.open();
+        auto& f = *e.frameForTest();
+        f.tabForTest (PostTabIds::TabLinear).onClick();
+        f.measureButtonForTest().onClick();
+        REQUIRE (f.replacingAudio());
+    }
+    // Closing the window stops every test signal and the difference (as 1.x
+    // does: nothing may play with no window to stop it), so a reopened window
+    // has nothing to warn about, and says so.
+    r.e.reset();
+    CHECK_FALSE (r.p.postProcessor().isNullListening());
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    f.tickForTest();
+    CHECK (f.replacingAudio() == (f.contentForTest().isStimulusActive() || r.p.postProcessor().isNullListening()));
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
 }

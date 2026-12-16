@@ -104,8 +104,12 @@ public:
     juce::Rectangle<int> roleSlot() const { return m_layout.roleBox; }
 
     // What the headline says, for the tab on show (tests read it).
-    struct HeadlineText { juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status; bool warn = false; };
+    // warn: Scope is changing what you hear (amber). setup: a setup problem to fix.
+    struct HeadlineText { juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status; bool warn = false, setup = false; };
     HeadlineText headlineText() const;
+    // A test signal or Null's difference is playing in place of the audio:
+    // the amber frame, the amber question line.
+    bool replacingAudio() const;
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }
@@ -150,7 +154,8 @@ private:
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
     int          m_tick = 0;
-    int          m_shownTab = -1;   // the tab the dock last showed
+    int          m_shownTab = -1;
+    bool         m_wasReplacing = false;   // the tab the dock last showed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };
