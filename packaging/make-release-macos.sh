@@ -21,7 +21,13 @@
 #   PlugNspectr-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components},
 #                                    for all users (system domain only)
 #
-# Unsigned for now; signing and notarization come later.
+# Signing: with SIGN_PLUGIN (a "Developer ID Application" identity) and SIGN_PKG
+# (a "Developer ID Installer" one), both or neither, each bundle is signed
+# (hardened runtime, secure timestamp) before it is zipped or packaged, and the
+# .pkg is signed. packaging/macos/import_signing.sh sets both in CI; then
+# packaging/macos/notarize.sh notarizes and staples the .pkg. Without them the
+# bundles keep the linker's ad-hoc signature, unsigned for distribution.
+# REQUIRE_SIGNING=1 makes their absence an error.
 set -euo pipefail
 
 usage() { echo "usage: $0 <version> [out-dir] [build-dir]" >&2; exit 2; }
@@ -34,6 +40,28 @@ NAME="PlugNspectr-$VERSION-macOS"
 PKG_ID="com.biltroyaudio.plugnspectr"
 
 die() { echo "error: $*" >&2; exit 1; }
+
+[ -z "${SIGN_PLUGIN:-}" ] || [ -n "${SIGN_PKG:-}" ] || die "SIGN_PLUGIN without SIGN_PKG: sign both or neither"
+[ -z "${SIGN_PKG:-}" ] || [ -n "${SIGN_PLUGIN:-}" ] || die "SIGN_PKG without SIGN_PLUGIN: sign both or neither"
+[ -n "${SIGN_PLUGIN:-}" ] || [ "${REQUIRE_SIGNING:-}" != "1" ] || die "REQUIRE_SIGNING=1 and no SIGN_PLUGIN"
+
+# Signs a bundle in place for distribution, then checks it. Retries: the
+# timestamp server is remote and now and then slow.
+sign_bundle() {
+  local b="$1" try shown
+  for try in 1 2 3; do
+    codesign --force --timestamp --options runtime --sign "$SIGN_PLUGIN" "$b" && break
+    [ "$try" = 3 ] && die "codesign failed three times: $b"
+    echo "codesign failed (try $try of 3), again in 5 s: $b" >&2
+    sleep 5
+  done
+  codesign --verify --deep --strict "$b" || die "$b does not verify after signing"
+  shown=$(codesign --display --verbose=2 "$b" 2>&1)   # whole, then matched (pipefail)
+  case "$shown" in *"Authority=Developer ID Application"*) ;; *) die "$b is not Developer ID signed";; esac
+  case "$shown" in *"Timestamp="*) ;; *) die "$b has no secure timestamp";; esac
+  shown=$(codesign --display --verbose=4 "$b" 2>&1)
+  case "$shown" in *"flags="*"runtime"*) ;; *) die "$b lacks the hardened runtime";; esac
+}
 
 # One line per plugin: CMake target, product name, VST3 class ID, AU subtype.
 # The class IDs are the released ones (the same as make-release.ps1
@@ -129,6 +157,21 @@ for entry in "${PLUGINS[@]}"; do
   check_vst3 "$product" "$cid" "$vst3"
   check_au   "$product" "$subtype" "$au"
   echo "$product: version $VERSION, universal, macOS $MIN_MACOS+, VST3 $cid, AU $AU_TYPE/$subtype/$AU_MANUFACTURER"
+  # One copy of each bundle, signed once, then copied into the zip and the
+  # package; the build's own output is left as it is.
+  mkdir -p "$STAGE/signed/vst3" "$STAGE/signed/au"
+  ditto "$vst3" "$STAGE/signed/vst3/$product.vst3"
+  ditto "$au"   "$STAGE/signed/au/$product.component"
+  vst3="$STAGE/signed/vst3/$product.vst3"
+  au="$STAGE/signed/au/$product.component"
+  if [ -n "${SIGN_PLUGIN:-}" ]; then
+    # No extended attributes to land as ._ files inside a sealed bundle. One
+    # that won't clear isn't fatal: codesign --verify below still decides.
+    xattr -cr "$vst3" "$au" || echo "warning: could not clear every extended attribute on $product" >&2
+    sign_bundle "$vst3"
+    sign_bundle "$au"
+    echo "$product: signed as $SIGN_PLUGIN"
+  fi
   ditto "$vst3" "$ZIP_ROOT/VST3/$product.vst3"
   ditto "$au"   "$ZIP_ROOT/AU/$product.component"
   ditto "$vst3" "$STAGE/root/vst3/$product.vst3"
@@ -139,7 +182,10 @@ render_install "$ZIP_ROOT/INSTALL.txt"
 # ---- Zip -------------------------------------------------------------------
 ZIP="$OUT_DIR/$NAME.zip"
 rm -f "$ZIP"
-ditto -c -k --keepParent "$ZIP_ROOT" "$ZIP"   # keeps bundle symlinks and metadata
+# Keeps bundle symlinks; --sequesterRsrc puts any extended attributes in
+# __MACOSX/ instead of ._ files beside the bundle's own, which other unzip
+# tools would leave inside Contents/ and break the signature's seal.
+ditto -c -k --sequesterRsrc --keepParent "$ZIP_ROOT" "$ZIP"
 
 # ---- Installer -------------------------------------------------------------
 # One component package per folder. pkgbuild marks bundles relocatable by
@@ -179,7 +225,15 @@ fi
 grep -q 'hostArchitectures="[^"]*arm64' "$DIST" || die "the installer does not declare arm64"
 PKG="$OUT_DIR/$NAME.pkg"
 rm -f "$PKG"
-productbuild --distribution "$DIST" --package-path "$STAGE/pkgs" --identifier "$PKG_ID" --version "$VERSION" "$PKG" >/dev/null
+sign_args=()
+[ -n "${SIGN_PKG:-}" ] && sign_args=(--sign "$SIGN_PKG" --timestamp)
+productbuild --distribution "$DIST" --package-path "$STAGE/pkgs" --identifier "$PKG_ID" --version "$VERSION" \
+             ${sign_args[@]+"${sign_args[@]}"} "$PKG" >/dev/null
+if [ -n "${SIGN_PKG:-}" ]; then
+  sig=$(pkgutil --check-signature "$PKG" 2>&1) || die "$PKG: pkgutil --check-signature failed: $sig"
+  case "$sig" in *"Developer ID Installer"*) ;; *) die "$PKG is not signed with a Developer ID Installer certificate";; esac
+  echo "$PKG: signed as $SIGN_PKG"
+fi
 
 echo "Created $ZIP ($(du -h "$ZIP" | cut -f1))"
 echo "Created $PKG ($(du -h "$PKG" | cut -f1))"
