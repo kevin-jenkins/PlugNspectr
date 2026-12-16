@@ -301,6 +301,9 @@ TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
     CHECK (s.chipRadius  == doctest::Approx (8.0f));
     CHECK (s.highlight   == juce::Colours::white);
     CHECK (s.scrim       == PnsTheme::kBgDark);                      // each view lays it on at its own strength
+    CHECK (s.readout       == PnsTheme::kBgWidget.withAlpha (0.85f));   // (#104)
+    CHECK (s.readoutBorder == PnsTheme::kBorderSubtle);
+    CHECK (s.threshold     == PnsTheme::kBorderActive);
     CHECK (s.valueFont.getHeight()   == doctest::Approx (PnsTheme::fontSized (16.0f, true).getHeight()));
     CHECK (s.valueFont.isBold());
     CHECK (s.messageFont.getHeight() == doctest::Approx (PnsTheme::fontPrimary().getHeight()));
