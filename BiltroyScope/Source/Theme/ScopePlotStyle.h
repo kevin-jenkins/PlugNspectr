@@ -74,6 +74,9 @@ inline pns::plot::PlotStyle plotStyle()
     s.chipRadius  = (float) tk::size::radiusWell;
     s.highlight   = colour (pal.post);                       // a value that just changed: off the chips' cream
     s.scrim       = colour (tk::colour::surface::plotWell);
+    s.readout       = colour (tk::colour::surface::tooltip);
+    s.readoutBorder = colour (tk::colour::surface::hairline);
+    s.threshold     = colour (tk::colour::surface::zeroLine);
     s.valueFont   = font (tk::font::measure);
     s.messageFont = font (tk::font::body);
     return s;
