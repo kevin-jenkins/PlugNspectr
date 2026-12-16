@@ -5,6 +5,7 @@
 #include "../PluginProcessor.h"
 #include "../PnsNull.h"
 #include "ViewCommon.h"
+#include "Plot.h"
 
 //==============================================================================
 // Null view (kevin-jenkins/biltroy-bench-backlog#53): what the plugin changed,
@@ -47,6 +48,8 @@ public:
 
     void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
     void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; }
+    void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
+    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     static constexpr float kTopDb = 10.0f, kBottomDb = -150.0f;
 
@@ -58,6 +61,7 @@ private:
     pns::NullEngine::Result   m_res;
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
+    pns::plot::PlotStyle      m_style = pns::plot::PlotStyle::classic();
 
     juce::TextButton m_listenBtn { "Listen to difference" };
     juce::TextButton m_resetBtn  { "Start over" };

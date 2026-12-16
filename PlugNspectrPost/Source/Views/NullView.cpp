@@ -59,42 +59,57 @@ void NullView::mouseDown (const juce::MouseEvent& e) { if (m_cursor.down (e.posi
 
 void NullView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
+    g.fillAll (m_style.background);
     const auto plot = plotArea();
     if (plot.getWidth() <= 0.0f || plot.getHeight() <= 0.0f) return;
+    // The view maps its own x (log frequency) and y (Y below); the plot draws
+    // the well, title, trace and cursor.
+    pns::plot::PlotGeometry geo;
+    geo.marginL = geo.marginR = geo.marginT = geo.marginB = 0.0f;
+    const pns::plot::Plot well (m_style, geo, plot, pns::plot::Axis::frequency(),
+                                pns::plot::Axis::linear (kBottomDb, kTopDb));
     const float px = plot.getX(), py = plot.getY(), pw = plot.getWidth(), ph = plot.getHeight();
     auto Y = [&] (float db) { return py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
 
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music (#53).
-    PnsTheme::drawPanelTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
-                              "What the plugin changed",
-                              "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
-    PnsTheme::drawPlotCard (g, plot);
+    well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
+                    "What the plugin changed",
+                    "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
+    well.drawWell (g);
+    g.setFont (m_style.tickFont);
 
     for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
     {
         const float gy = Y (v);
-        g.setColour (v == 0.0f ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
-        g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
-        g.setColour (PnsTheme::kGridLabel);
+        {
+            juce::Graphics::ScopedSaveState inWell (g);
+            well.clipToWell (g);
+            g.setColour (v == 0.0f ? m_style.zeroLine : m_style.grid);
+            g.drawHorizontalLine (well.lineRow (gy), px, px + pw);
+        }
+        g.setColour (m_style.tickLabel);
         g.drawText (juce::String (juce::roundToInt (v)), (int) px - 44, juce::roundToInt (gy) - 6, 40, 12,
                     juce::Justification::centredRight);
     }
     for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
     {
         const float gx = freqToX (f, plot);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawVerticalLine (juce::roundToInt (gx), py, py + ph);
-        g.setColour (PnsTheme::kGridLabel);
+        {
+            juce::Graphics::ScopedSaveState inWell (g);
+            well.clipToWell (g);
+            g.setColour (m_style.grid);
+            g.drawVerticalLine (juce::roundToInt (gx), py, py + ph);
+        }
+        g.setColour (m_style.tickLabel);
         g.drawText (f >= 1000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + "k" : juce::String ((int) f),
                     juce::roundToInt (gx) - 14, juce::roundToInt (py + ph) + 1, 28, 11, juce::Justification::centred);
     }
 
     if (! showing())
     {
-        g.setFont (PnsTheme::fontPrimary());
-        g.setColour (PnsTheme::kTextSecondary);
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
         g.drawText (summary().text, plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
         return;
     }
@@ -125,7 +140,9 @@ void NullView::paint (juce::Graphics& g)
         ++cnt;
     }
     emit();
-    PnsTheme::drawGlowLine (g, path, PnsTheme::kColorPost, 1.5f);
+    juce::Graphics::ScopedSaveState inWell (g);
+    well.clipToWell (g);
+    well.strokeLine (g, path, m_style.post, 1.5f, m_style.glow);
 
     if (m_cursor.x >= 0.0f)
     {
@@ -134,7 +151,9 @@ void NullView::paint (juce::Graphics& g)
         juce::StringArray rows;
         rows.add (PnsTheme::fmtHz (f));
         rows.add (juce::String (v[k], 1) + " dB");
-        drawCursorChip (g, plot, m_cursor.x, Y (v[k]), PnsTheme::kColorPost, rows, m_cursor.locked);
+        const float cx = juce::jlimit (px, px + pw, m_cursor.x);
+        well.drawCursorLine (g, cx, { { Y (v[k]), m_style.post } });
+        well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
     }
 }
 
