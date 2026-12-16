@@ -57,9 +57,9 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 6
+#define PNS_LAYOUT_VERSION 7
 inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
-// 'PNS' then '0' + version: 'PNS6' for 6. Past 9 the last byte stops being a
+// 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.
 static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
 inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
@@ -86,6 +86,21 @@ inline juce::String segmentNameFor (uint32_t layoutVersion)
 // A Pre or Post whose heartbeat is older than this has stopped.
 inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 
+// The EQ Curve's noise level, peak dBFS. The default is today's fixed level
+// (peak 0.25); Pre keeps any other to the range, and plays the default for
+// one that isn't a number.
+inline constexpr double kNoiseLevelMinDb     = -48.0;
+inline constexpr double kNoiseLevelMaxDb     =   0.0;
+inline constexpr double kNoiseLevelDefaultDb = -12.041199826559248;   // 20·log10 (0.25)
+// AudioPayload::noiseLevelDb while Pre plays no noise (outside the range).
+inline constexpr double kNoNoiseDb           = 1.0;
+static_assert (kNoNoiseDb > kNoiseLevelMaxDb, "kNoNoiseDb must be no level Pre can play");
+
+inline double clampNoiseLevelDb (double db)
+{
+    return std::isfinite (db) ? juce::jlimit (kNoiseLevelMinDb, kNoiseLevelMaxDb, db) : kNoiseLevelDefaultDb;
+}
+
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
 struct PNS_CmdBlock
@@ -107,6 +122,9 @@ struct PNS_CmdBlock
     // The exponential sine sweep's length (StimSweep): an index into
     // pns::sweep::kLengths (PnsSweepPlan.h). Its level is testToneLevelDb.
     uint32_t sweepLength       = 0;
+    // The noise stimulus's level (measureActive), peak dBFS: see
+    // clampNoiseLevelDb.
+    double   noiseLevelDb      = kNoiseLevelDefaultDb;
 };
 
 // What dynMeasureMode asks Pre to play, and what Pre reports it is playing
@@ -138,8 +156,9 @@ struct AudioPayload
     uint32_t dynEnvPos     = 0;           // cycle position (level step, sweep) / THD fundamental Hz
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
-    float    preData[kMaxChannels][kMaxSamples] = {};
     uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
+    double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
+    float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
 // MSVC warns (C4324) that alignas pads the struct's tail; that padding is
@@ -162,7 +181,7 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    uint8_t               reservedTail[24];   // up to the 64-byte alignment
+    uint8_t               reservedTail[8];    // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
@@ -345,7 +364,8 @@ public:
 
     // ---- audio payload: Pre writes, Post reads ----
     void writeBlock (const float* const* chans, int numCh, int numSmp,
-                     double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0)
+                     double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
+                     double noiseLevelDb = kNoNoiseDb)
     {
         if (! m_ok) return;
         auto* h = hdr();
@@ -359,6 +379,7 @@ public:
         a.dynEnvPos     = envPos;
         a.dynModeActive = mode;
         a.sweepLength   = sweepLength;
+        a.noiseLevelDb  = noiseLevelDb;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
         std::atomic_thread_fence (std::memory_order_release);
@@ -384,6 +405,7 @@ public:
             out.dynEnvPos     = a.dynEnvPos;
             out.dynModeActive = a.dynModeActive;
             out.sweepLength   = a.sweepLength;
+            out.noiseLevelDb  = a.noiseLevelDb;
             for (int ch = 0; ch < out.numChannels; ++ch)
                 std::memcpy (out.preData[ch], a.preData[ch], (size_t) out.numSamples * sizeof (float));
             std::atomic_thread_fence (std::memory_order_acquire);

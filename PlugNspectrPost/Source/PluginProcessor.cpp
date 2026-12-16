@@ -217,13 +217,13 @@ void PlugNspectrPostProcessor::setEqFftSize (int n)
 // cross-spectrum (H1 estimator) with exponential averaging. Frames overlap by
 // half, so a 16k frame (0.34 s at 48 kHz) updates every 0.17 s.
 void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
-                                                       const float* post, int n, bool inlineFft)
+                                                       const float* post, int n, bool inlineFft, uint32_t gen)
 {
     if (pre == nullptr || post == nullptr) return;
     const int N = m_eqN;
 
-    // A reset from the UI: the frame being filled is ours, restart it here.
-    const uint32_t gen = m_measGen.load();
+    // A reset from the UI (`gen`, read by the caller before it decided to
+    // push this block): the frame being filled is ours, restart it here.
     if (gen != m_measSeenGen) { m_measSeenGen = gen; m_measPos = 0; }
 
     for (int i = 0; i < n; ++i)
@@ -276,6 +276,7 @@ void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const 
     m_eqFft->performRealOnlyForwardTransform (m_measPostFft.data(), true);
 
     juce::ScopedLock sl (m_measLock);
+    if (gen != m_measGen.load()) return;   // reset during the FFTs: this frame is from before it
     for (int k = 0; k < bins; ++k)
     {
         const double pr = m_measPreFft [(size_t) (k * 2)], pi = m_measPreFft [(size_t) (k * 2 + 1)];
@@ -395,7 +396,7 @@ void PlugNspectrPostProcessor::resetMeasurement()
 void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const float* post, int n)
 {
     juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
-    if (resize.isLocked()) pushMeasurementSamples (pre, post, n, true);
+    if (resize.isLocked()) pushMeasurementSamples (pre, post, n, true, m_measGen.load());
 }
 
 //==============================================================================
@@ -413,14 +414,14 @@ PlugNspectrPostProcessor::MimoAccum::MimoAccum (int bins)
 
 void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, const float* preR,
                                                              const float* postL, const float* postR, int n,
-                                                             bool inlineFft)
+                                                             bool inlineFft, uint32_t gen)
 {
     if (preL == nullptr || preR == nullptr || postL == nullptr || postR == nullptr) return;
     const float* src[4] = { preL, preR, postL, postR };
     const int N = m_eqN;
 
-    // A reset from the UI: the frame being filled is ours, restart it here.
-    const uint32_t gen = m_mimoGen.load();
+    // A reset from the UI (`gen`, as in pushMeasurementSamples): the frame
+    // being filled is ours, restart it here.
     if (gen != m_mimoSeenGen) { m_mimoSeenGen = gen; m_mimoPos = 0; }
 
     for (int i = 0; i < n; ++i)
@@ -464,6 +465,7 @@ void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, ui
             m_eqFft->performRealOnlyForwardTransform (m_mimoFft[c].data(), true);
         }
         juce::ScopedLock sl (m_mimoLock);
+        if (gen != m_mimoGen.load()) return;   // reset during the FFTs: this frame is from before it
         for (int k = 0; k < bins; ++k)
         {
             using C = std::complex<double>;
@@ -582,9 +584,19 @@ void PlugNspectrPostProcessor::resetStereoMeasurement()
         std::swap (m_mimo, fresh);
         m_mimoFrames  = 0;
         m_mimoLatency = 0;
+        ++m_mimoGen;                      // the audio thread restarts its frame; frames in flight are dropped
     }
-    ++m_mimoGen;                          // the audio thread restarts its frame; frames in flight are dropped
 }                                         // (and the old vectors are freed here, unlocked)
+
+void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
+{
+    db = pns::clampNoiseLevelDb (db);
+    if (m_noiseLevelDb.exchange (db) == db) return;
+    ++m_noiseLevelGen;   // the audio thread waits again, whatever Pre reports next
+    // Start the curves over rather than average two levels into one.
+    resetMeasurement();
+    resetStereoMeasurement();
+}
 
 void PlugNspectrPostProcessor::setChannelMode (int m)
 {
@@ -603,7 +615,7 @@ void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, 
                                                              const float* postL, const float* postR, int n)
 {
     juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
-    if (resize.isLocked()) pushStereoMeasurementSamples (preL, preR, postL, postR, n, true);
+    if (resize.isLocked()) pushStereoMeasurementSamples (preL, preR, postL, postR, n, true, m_mimoGen.load());
 }
 
 //==============================================================================
@@ -1036,23 +1048,37 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
     // Linear transfer function: only while the noise stimulus is armed, so
     // pausing Measure holds the last curve instead of drifting onto program.
     const int measN = juce::jmin (in.preSmp, in.numSmp);
-    if (m_linearMeasuring.load())
+    // The averages' generations first, then whether this block is at the
+    // level asked for: a level change between the two restarts the frame
+    // with the block left out rather than in.
+    const uint32_t measGen = m_measGen.load(), mimoGen = m_mimoGen.load();
+    int frame = kEqFftMax;   // the frame length, read as the EQ engines read it (never mid-resize)
+    {
+        juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
+        if (resize.isLocked()) frame = m_eqN;
+    }
+    const double playing = m_preIn.noiseLevelDb;
+    const uint32_t levelGen = m_noiseLevelGen.load();
+    const bool atLevel = m_noiseMatch.accept (playing != pns::kNoNoiseDb, playing, m_noiseLevelDb.load(),
+                                              in.alignLag + frame, measN, levelGen != m_noiseLevelSeen);
+    m_noiseLevelSeen = levelGen;
+    if (m_linearMeasuring.load() && atLevel)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);   // skip while resizing
         if (resize.isLocked())
-            pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN, false);
+            pushMeasurementSamples (m_anaPreAligned.data(), m_anaPost.data(), measN, false, measGen);
     }
     // Two-curve EQ: raw L/R in and out (needs a stereo bus on both sides).
     if (m_stereoMeasuring.load() && measN > 0)
         m_stereoMeasBlocked.store (in.numCh < 2 || in.preCh < 2);
     else if (! m_stereoMeasuring.load())
         m_stereoMeasBlocked.store (false);
-    if (m_stereoMeasuring.load() && in.numCh > 1 && in.preCh > 1)
+    if (m_stereoMeasuring.load() && atLevel && in.numCh > 1 && in.preCh > 1)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqResizeLock);
         if (resize.isLocked())
             pushStereoMeasurementSamples (m_anaPreAlignedL.data(), m_anaPreAlignedR.data(),
-                                          buffer.getReadPointer (0), buffer.getReadPointer (1), measN, false);
+                                          buffer.getReadPointer (0), buffer.getReadPointer (1), measN, false, mimoGen);
     }
     pushDynamicsBlock (in, measN);
 }
@@ -1243,6 +1269,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
         m_preIn.dynModeActive = stim.mode;
         m_preIn.dynEnvPos     = stim.position + (uint32_t) block;
         m_preIn.sweepLength   = stim.sweepLength;
+        m_preIn.noiseLevelDb  = stim.noiseLevelDb;
         for (int c = 0; c < ch; ++c)
             std::copy_n (pre.getReadPointer (c, block), len, m_preIn.preData[c]);
         for (int start = 0; start < len; start += kAnaBlock)
