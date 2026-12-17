@@ -281,3 +281,16 @@ TEST_CASE ("References (#55): a slot a tab can't draw is counted and can be clea
     v.slotsForTest().choose (ReferenceSlots::kClearAll);
     CHECK (r.store().count (refs::Tab::Distortion) == 0);
 }
+
+TEST_CASE ("References (#55): storing a curve while a name is being typed keeps the name")
+{
+    Rig r;
+    auto& s = r.tabs().thdView().slotsForTest();
+    s.capture = [] { return std::optional<refs::Curve> (someCurve (1.0f)); };
+    s.storeForTest();
+    s.beginRename (0);
+    s.renameEditorForTest()->setText ("Mine", false);
+    s.storeForTest();
+    CHECK (r.store().slot (refs::Tab::Distortion, 0)->name == "Mine");
+    CHECK (r.store().count (refs::Tab::Distortion) == 2);
+}

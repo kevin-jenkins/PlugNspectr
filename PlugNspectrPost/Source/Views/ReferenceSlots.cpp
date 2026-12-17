@@ -36,6 +36,7 @@ ReferenceSlots::ReferenceSlots (pns::refs::Store& s, pns::refs::Tab t, int first
 void ReferenceSlots::storeNow()
 {
     if (! capture) return;
+    endRename (true);   // a name being typed is kept, before the store moves under it
     if (auto c = capture())
         m_store.add (m_tab, std::move (*c));
     refresh (m_storeBtn.isEnabled());
