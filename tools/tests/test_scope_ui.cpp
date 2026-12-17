@@ -1494,14 +1494,26 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     }
     b->giveAwayKeyboardFocus();
 
+    // JUCE asks the OS which window is at the click's screen point: this one
+    // must be on top there, whatever else is open on the desktop.
+    e.setAlwaysOnTop (true);
+    e.toFront (false);
     auto* peer = e.getPeer();
     REQUIRE (peer != nullptr);
     const auto at = e.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
+    if (! e.contains (at.toInt()))   // another always-on-top window covers it (a test run in parallel)
+    {
+        MESSAGE ("another window covers the click point on this desktop: skipped");
+        return;
+    }
+    juce::int64 t = juce::Time::currentTimeMillis();
     auto mouse = [&] (juce::ModifierKeys m)
     {
-        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at, m,
+        // A touch source of its own: the main mouse source follows the real
+        // pointer on this desktop, which would take the click elsewhere.
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at, m,
                                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                juce::Time::currentTimeMillis());
+                                juce::Time::currentTimeMillis(), {}, 7);
     };
     auto edge = [b] { return snap (*b).getPixelAt (b->getWidth() / 2, 0).getARGB(); };
 
