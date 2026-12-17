@@ -68,7 +68,21 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     {
         const bool owner = m_ipc.claimPre (m_instanceId, 500u);
         m_idle.store (m_ipc.isOpen() && ! owner);
-        if (! owner) return;
+        if (! owner) { m_sending.store (false); return; }
+    }
+
+    // The incoming audio's level, for the window, before a stimulus replaces it.
+    {
+        float sum = 0.0f;
+        const int n = buffer.getNumSamples(), chans = buffer.getNumChannels();
+        for (int ch = 0; ch < chans; ++ch)
+        {
+            const float r = buffer.getRMSLevel (ch, 0, n);
+            sum += r * r;
+        }
+        const float rms = chans > 0 ? std::sqrt (sum / (float) chans) : 0.0f;
+        if (rms > m_inputLevel.load (std::memory_order_relaxed))
+            m_inputLevel.store (rms, std::memory_order_relaxed);
     }
 
     // Snapshot the current command (torn-free via the seqlock); tests inject directly.
@@ -76,6 +90,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.readCommand (m_cmd);
 
     generateStimulus (buffer);
+    m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0);
 
     // ── Publish the captured block + heartbeat to the IPC segment ─────────────
     // (skipped under test injection so the unit tests never touch the real segment)

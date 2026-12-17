@@ -27,6 +27,13 @@ juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
 }
 } // namespace
 
+namespace
+{
+// Every Scope instance in this process, for the Pre panel's "Show the main view".
+juce::CriticalSection& liveLock()                    { static juce::CriticalSection l; return l; }
+juce::Array<BiltroyScopeProcessor*>& liveInstances() { static juce::Array<BiltroyScopeProcessor*> a; return a; }
+}
+
 BiltroyScopeProcessor::BiltroyScopeProcessor()
     : AudioProcessor (BusesProperties()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
@@ -35,10 +42,39 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    const juce::ScopedLock sl (liveLock());
+    liveInstances().add (this);
+}
+
+BiltroyScopeProcessor* BiltroyScopeProcessor::postPartner() const
+{
+    const juce::ScopedLock sl (liveLock());
+    for (auto* p : liveInstances())
+        if (p != this && p->activeRole() == scope::Role::Post)
+            return p;
+    return nullptr;
+}
+
+bool BiltroyScopeProcessor::showPostWindow() const
+{
+    auto* p = postPartner();
+    auto* ed = p != nullptr ? p->getActiveEditor() : nullptr;
+    if (ed == nullptr) return false;
+    if (auto* top = ed->getTopLevelComponent())
+    {
+        if (auto* peer = top->getPeer())
+            if (peer->isMinimised()) peer->setMinimised (false);
+        top->toFront (true);
+    }
+    return true;
 }
 
 BiltroyScopeProcessor::~BiltroyScopeProcessor()
 {
+    {
+        const juce::ScopedLock sl (liveLock());
+        liveInstances().removeAllInstancesOf (this);
+    }
     m_detect.release();
     m_roleRegion.close();
 }

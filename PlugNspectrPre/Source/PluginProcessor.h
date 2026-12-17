@@ -47,6 +47,13 @@ public:
     // nothing until the other one stops.
     bool isIdle() const { return m_idle.load(); }
 
+    // For the window. True while this Pre plays a test signal in place of the
+    // audio (the last block's command asked for one). Any thread.
+    bool isSendingTestSignal() const { return m_sending.load(); }
+    // The loudest block of incoming audio since the last call, as RMS (linear,
+    // 0 for silence), before any test signal replaces it. Resets it. Any thread.
+    float takeInputLevel() { return m_inputLevel.exchange (0.0f); }
+
     //==========================================================================
     const juce::String getName() const override { return JucePlugin_Name; }
 
@@ -91,6 +98,8 @@ private:
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
+    std::atomic<bool>  m_sending { false };
+    std::atomic<float> m_inputLevel { 0.0f };
     int                m_loadedStateVersion = 0;
 
     // Sine test-tone generator state

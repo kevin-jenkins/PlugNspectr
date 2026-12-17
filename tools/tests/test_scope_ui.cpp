@@ -36,10 +36,18 @@ struct Rig
     }
     BiltroyScopeEditor& open()
     {
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
+        close();   // the old window goes first
+        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditorIfNeeded()));   // as a host opens it
         REQUIRE (e != nullptr);
         return *e;
     }
+    // Closes the window as a host does: the processor hears of it first.
+    void close()
+    {
+        if (e != nullptr) p.editorBeingDeleted (e.get());
+        e.reset();
+    }
+    ~Rig() { close(); }
 };
 
 // Paints the whole editor, as a host would, and checks it isn't blank.
@@ -71,7 +79,7 @@ TEST_CASE ("Scope UI: the Post role shows the window frame, with the role switch
     CHECK (rendersSomething (e));
 }
 
-TEST_CASE ("Scope UI: the Pre role shows the small 'Sending to Scope' panel")
+TEST_CASE ("Scope UI: the Pre role shows the small Pre panel")
 {
     Rig r;
     r.p.setRoleSetting (Setting::Pre);
@@ -80,8 +88,9 @@ TEST_CASE ("Scope UI: the Pre role shows the small 'Sending to Scope' panel")
     CHECK (e.frameForTest() == nullptr);
     CHECK (e.getWidth()  == BiltroyScopeEditor::kPanelW);
     CHECK (e.getHeight() == BiltroyScopeEditor::kPanelH);
-    CHECK (e.panelText().title.startsWith ("Sending to Scope"));
-    CHECK (e.panelText().status.startsWith ("Waiting for a Scope after the plugin"));
+    CHECK (e.panelText().bar == "BEFORE THE PLUGIN");
+    CHECK (e.panelText().title == "No Scope after your plugin yet");
+    CHECK (e.showMainButtonForTest().isVisible());
     CHECK (rendersSomething (e));
 }
 
@@ -133,7 +142,7 @@ TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
     CHECK (e.frameForTest() == nullptr);
-    CHECK_FALSE (r.p.postProcessor().isNullListening());
+    CHECK_FALSE (post.isNullListening());
     CHECK_FALSE (r.p.postProcessor().isNullActive());
 }
 
@@ -177,13 +186,14 @@ TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme (#92)")
         r.p.setRoleSetting (Setting::Pre);
         auto& e = r.open();
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
-        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::bar);   // the title bar
+        CHECK (img.getPixelAt (2, tk::size::titleBar + 4).getARGB() == tk::colour::surface::window);
         // Inside the role switch, above its text: the control surface.
         const auto box = e.roleBoxForTest().getBounds();
         CHECK (img.getPixelAt (box.getCentreX(), box.getY() + 2).getARGB() == tk::colour::surface::control);
         // The title is drawn in the primary text colour: some pixel of it is exactly that.
         bool titleInk = false;
-        for (int y = tk::size::panelPadding; y < tk::size::panelPadding + 34 && ! titleInk; ++y)
+        for (int y = tk::size::titleBar + tk::size::panelPadding; y < tk::size::titleBar + tk::size::panelPadding + 34 && ! titleInk; ++y)
             for (int x = tk::size::panelPadding; x < e.getWidth() / 2 && ! titleInk; ++x)
                 titleInk = img.getPixelAt (x, y).getARGB() == tk::colour::text::primary;
         CHECK (titleInk);
@@ -345,7 +355,7 @@ TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.setSize (960, 600);   // CI runners are 1024 x 768: a size every display restores exactly
-        r.e.reset();   // closing the window hands its size to the project
+        r.close();   // closing the window hands its size to the project
         r.p.getStateInformation (saved);
     }
     Rig r;
@@ -373,7 +383,7 @@ TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.setSize (960, 600);
-        r.e.reset();
+        r.close();
         r.p.setRoleSetting (Setting::Auto);
         r.p.getStateInformation (saved);
     }
@@ -607,7 +617,7 @@ TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's sav
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.frameForTest()->channelChipForTest().choose (3);   // Right
-        r.e.reset();
+        r.close();
         r.p.getStateInformation (saved);
     }
     {
@@ -839,7 +849,7 @@ TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.frameForTest()->tabForTest (PostTabIds::TabEnvelope).onClick();
-        r.e.reset();
+        r.close();
         r.p.getStateInformation (saved);
     }
     Rig r;
@@ -1106,10 +1116,10 @@ TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is 
         CHECK (f.replacingAudio());
         CHECK (edgeOf (e) == tk::colour::accent::warning);
     }
-    // Closing the window stops every test signal and the difference, as 1.x
-    // does (nothing may play with no window to stop it), so a reopened
-    // window has nothing to warn about.
-    r.e.reset();
+    // Closing the window stops every test signal and the difference (as 1.x
+    // does: nothing may play with no window to stop it), so a reopened window
+    // has nothing to warn about, and says so.
+    r.close();
     CHECK_FALSE (post.isNullListening());
     auto& e = r.open();
     auto& f = *e.frameForTest();
@@ -1748,7 +1758,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
     // that's gone.
     REQUIRE (visibleMenus() > baseline);
     e.removeFromDesktop();
-    r.e.reset();
+    r.close();
     // At once, not on the menu's own timer: by then it has drawn with a
     // look that's gone.
     CHECK (visibleMenus() == baseline);
@@ -1793,4 +1803,114 @@ TEST_CASE ("Scope UI: choosing a channel tells the host the project changed (#97
     e.frameForTest()->channelChipForTest().choose (2);
     CHECK (watch.changes == 1);
     r.p.removeListener (&watch);
+
+TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level (#99)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    auto& e = r.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+    auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
+
+    // Not linked.
+    e.setPreStatusForTest (false, false, 0.0f);
+    auto t = e.panelText();
+    CHECK (t.bar == "BEFORE THE PLUGIN");
+    CHECK_FALSE (t.linked);
+    CHECK (t.title == "No Scope after your plugin yet");
+    CHECK (t.sendingText == "Your audio");
+    CHECK (t.levelValue == juce::String::fromUTF8 ("\xe2\x80\x94"));   // silence: a dash
+    CHECK (edge() != tk::colour::accent::warning);
+
+    // Linked, your audio at -18 dBFS RMS.
+    e.setPreStatusForTest (true, false, juce::Decibels::decibelsToGain (-18.4f));
+    t = e.panelText();
+    CHECK (t.linked);
+    CHECK (t.title == "Linked to the Scope after your plugin");
+    CHECK (t.levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "18.4"));
+    CHECK_FALSE (t.sending);
+    CHECK (edge() != tk::colour::accent::warning);
+
+    // The level falls slowly, so a reading can be read; it rises at once.
+    e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "19.9"));
+    e.setPreStatusForTest (true, false, juce::Decibels::decibelsToGain (-6.0f));
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "6.0"));
+
+    // Sending a test signal: says so, and the amber frame shows, as in the main view.
+    e.setPreStatusForTest (true, true, 0.1f);
+    t = e.panelText();
+    CHECK (t.sending);
+    CHECK (t.sendingText == "Test signal");
+    CHECK (edge() == tk::colour::accent::warning);
+
+    e.setPreStatusForTest (true, false, 0.1f);
+    CHECK (edge() != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in (#99)")
+{
+    PlugNspectrPreProcessor pre;
+    pre.prepareToPlay (48000.0, 512);
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    auto fill = [&b] (float amp)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / 48000.0f));
+    };
+
+    pns::PNS_CmdBlock c {};
+    pre.setTestCommand (c);
+    fill (0.5f);
+    pre.processBlock (b, midi);
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.5f / std::sqrt (2.0f)).epsilon (0.02));
+    CHECK (pre.takeInputLevel() == 0.0f);   // taken: reset
+
+    // The level read is the audio coming in, before a test signal replaces it.
+    c.measureActive = 1;
+    pre.setTestCommand (c);
+    fill (0.1f);
+    pre.processBlock (b, midi);
+    CHECK (pre.isSendingTestSignal());
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.1f / std::sqrt (2.0f)).epsilon (0.02));
+
+    c.measureActive = 0;
+    c.testToneActive = 1;
+    pre.setTestCommand (c);
+    pre.processBlock (b, midi);
+    CHECK (pre.isSendingTestSignal());
+
+    c.testToneActive = 0;
+    pre.setTestCommand (c);
+    pre.processBlock (b, midi);
+    CHECK_FALSE (pre.isSendingTestSignal());
+}
+
+TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forward, or says how (#99)")
+{
+    Rig pre;
+    pre.p.setRoleSetting (Setting::Pre);
+    auto& e = pre.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+
+    // No Scope after the plugin in this process: the panel says what to do.
+    CHECK (pre.p.postPartner() == nullptr);
+    e.showMainButtonForTest().onClick();
+    CHECK (e.panelText().status.contains ("from your host"));
+
+    // A Scope after the plugin, its window closed: still only the host can open it.
+    Rig post;
+    post.p.setRoleSetting (Setting::Post);
+    CHECK (pre.p.postPartner() == &post.p);
+    CHECK_FALSE (pre.p.showPostWindow());
+
+    // Its window open: brought forward, and the hint goes.
+    post.open();
+    CHECK (pre.p.showPostWindow());
+    e.showMainButtonForTest().onClick();
+    CHECK (e.panelText().status.isEmpty());
 }
