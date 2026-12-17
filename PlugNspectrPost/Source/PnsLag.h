@@ -34,7 +34,10 @@ namespace pns::analysis
     // the note is the slow decay it sounds like (#116). A slow decay matches
     // almost as well kCoarseApartMs either side, so the sharp-peak test then
     // gives no answer for a window holding only the note, where the mix's
-    // hits still peak sharply.
+    // hits still peak sharply; a tremolo repeats, so a second peak nearly as
+    // good gives none either. Where the smoothed envelopes match nothing at
+    // all (a fast limiter flattens the energy), the peak envelopes, under
+    // the same tests, get the say.
     // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
     // kFineSpanBins envelope bins of the coarse answer, by magnitude so a
     // polarity-inverting plugin still lines up. PHAT-weighted (each bin's
@@ -77,6 +80,9 @@ namespace pns::analysis
         // tremolo slips at 0.03; 0.1 refuses most windows the mix passes through).
         static constexpr int    kCoarseApartMs    = 10;
         static constexpr float  kCoarseMargin     = 0.05f;
+        static constexpr float  kCoarseRival      = 0.03f;  // another peak this close: no answer (0.02-0.05 measured alike)
+        static constexpr float  kPeakMinSd        = 1.0e-4f;
+        static constexpr float  kSmoothedMinSd    = 1.0e-5f;
 
         inline int envelopeSamples (double sampleRate)
         {
@@ -109,6 +115,89 @@ namespace pns::analysis
                 if (k > 0 && k % B == 0)
                     out[(size_t) (k / B - 1)] = (float) std::sqrt (std::max (0.0, acc / W));
             }
+        }
+
+        // Each bin's peak, the envelope before #116: it keeps the onsets a
+        // fast limiter lets through, which the smoothed energy loses.
+        inline void peakEnvelope (const float* x, int bins, int B, std::vector<float>& out)
+        {
+            out.assign ((size_t) bins, 0.0f);
+            for (int b = 0; b < bins; ++b)
+            {
+                float pk = 0.0f;
+                for (int i = 0; i < B; ++i) pk = std::max (pk, std::abs (x[b * B + i]));
+                out[(size_t) b] = pk;
+            }
+        }
+
+        enum class Coarse { Found, NoMatch, Ambiguous };
+
+        // Slides Post's last kLagWindowMs envelope bins against Pre's over
+        // 0..kMaxLagMs. Found: the best Pearson match is over 0.7, a sharp
+        // peak (kCoarseMargin over the match kCoarseApartMs either side), and
+        // no other peak in the range comes within kCoarseRival of it: a held
+        // note's tremolo repeats, and each repeat matches about as well. The
+        // range's ends don't count as rival peaks, only as neighbours.
+        // `W` > 0: the smoothed envelope of that many samples; 0: the peaks.
+        inline Coarse coarseMatch (const float* pre, const float* post, int n, int B, int W, int& bins)
+        {
+            constexpr int N = kLagWindowMs, L = kMaxLagMs;
+            std::vector<float> ePre, ePost;
+            if (W > 0)
+            {
+                envelope (pre  + (n - (N + L) * B), N + L, B, W, ePre);
+                envelope (post + (n -  N      * B), N,     B, W, ePost);
+            }
+            else
+            {
+                peakEnvelope (pre  + (n - (N + L) * B), N + L, B, ePre);
+                peakEnvelope (post + (n -  N      * B), N,     B, ePost);
+            }
+            // Too steady or quiet to locate anything. Smoothing leaves the
+            // energy's spread several times smaller than the peaks'.
+            const float minSd = W > 0 ? kSmoothedMinSd : kPeakMinSd;
+
+            auto meanSd = [] (const float* x, int m, float& mean, float& sd)
+            {
+                double s = 0.0, s2 = 0.0;
+                for (int i = 0; i < m; ++i) { s += x[i]; s2 += (double) x[i] * x[i]; }
+                mean = (float) (s / m);
+                sd   = (float) std::sqrt (std::max (0.0, s2 / m - (s / m) * (s / m)));
+            };
+            float pm, ps;
+            meanSd (ePost.data(), N, pm, ps);
+            if (ps < minSd) return Coarse::NoMatch;
+
+            std::vector<float> rAt ((size_t) L + 1, -1.0f);
+            float bestR = 0.0f; int best = -1;
+            for (int lag = 0; lag <= L; ++lag)
+            {
+                const float* x = ePre.data() + (L - lag);   // Pre, `lag` ms earlier than Post
+                float xm, xs;
+                meanSd (x, N, xm, xs);
+                if (xs < minSd) continue;
+                double c = 0.0;
+                for (int i = 0; i < N; ++i) c += (double) (x[i] - xm) * (ePost[(size_t) i] - pm);
+                const float r = (float) (c / N) / (xs * ps);
+                rAt[(size_t) lag] = r;
+                if (r > bestR) { bestR = r; best = lag; }
+            }
+            if (best < 0 || bestR <= 0.7f) return Coarse::NoMatch;
+
+            float beside = -1.0f;   // the match kCoarseApartMs to either side
+            if (best - kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (best - kCoarseApartMs)]);
+            if (best + kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (best + kCoarseApartMs)]);
+            if (bestR - beside < kCoarseMargin) return Coarse::Ambiguous;   // a broad match: a held note alone
+
+            for (int lag = 1; lag < L; ++lag)
+            {
+                const float r = rAt[(size_t) lag];
+                if (std::abs (lag - best) > 2 * kCoarseApartMs && r >= rAt[(size_t) lag - 1]
+                    && r >= rAt[(size_t) lag + 1] && r >= bestR - kCoarseRival)
+                    return Coarse::Ambiguous;                                  // a repeat matches as well
+            }
+            bins = best;
+            return Coarse::Found;
         }
 
         // What a correlation peak must show to be an answer.
@@ -227,46 +316,18 @@ namespace pns::analysis
     {
         if (sampleRate <= 0.0 || n < requiredLagSamples (sampleRate)) return -1;
         const int B = std::max (1, (int) std::lround (sampleRate / 1000.0));
-        constexpr int N = kLagWindowMs, L = kMaxLagMs;
 
-        // Envelopes over the newest (N + L) bins of Pre and N bins of Post.
-        const int W = lag::envelopeSamples (sampleRate);
-        std::vector<float> ePre, ePost;
-        lag::envelope (pre  + (n - (N + L) * B), N + L, B, W, ePre);
-        lag::envelope (post + (n -  N      * B), N,     B, W, ePost);
-
-        auto meanSd = [] (const float* x, int m, float& mean, float& sd)
-        {
-            double s = 0.0, s2 = 0.0;
-            for (int i = 0; i < m; ++i) { s += x[i]; s2 += (double) x[i] * x[i]; }
-            mean = (float) (s / m);
-            sd   = (float) std::sqrt (std::max (0.0, s2 / m - (s / m) * (s / m)));
-        };
-        float pm, ps;
-        meanSd (ePost.data(), N, pm, ps);
-        if (ps < 1.0e-4f) return -1;   // too steady or quiet to locate anything
-
-        std::vector<float> rAt ((size_t) L + 1, -1.0f);
-        float bestR = 0.0f; int bestBins = -1;
-        for (int lag = 0; lag <= L; ++lag)
-        {
-            const float* x = ePre.data() + (L - lag);   // Pre, `lag` ms earlier than Post
-            float xm, xs;
-            meanSd (x, N, xm, xs);
-            if (xs < 1.0e-4f) continue;
-            double c = 0.0;
-            for (int i = 0; i < N; ++i) c += (double) (x[i] - xm) * (ePost[(size_t) i] - pm);
-            const float r = (float) (c / N) / (xs * ps);
-            rAt[(size_t) lag] = r;
-            if (r > bestR) { bestR = r; bestBins = lag; }
-        }
-        if (bestBins < 0 || bestR <= 0.7f) return -1;
-        float beside = -1.0f;   // the match kCoarseApartMs to either side
-        if (bestBins - lag::kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (bestBins - lag::kCoarseApartMs)]);
-        if (bestBins + lag::kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (bestBins + lag::kCoarseApartMs)]);
-        if (bestR - beside < lag::kCoarseMargin) return -1;   // a broad match: a held note alone
-
-        return lag::fineLag (pre, post, n, sampleRate, bestBins * B, B);
+        // The smoothed envelopes decide. Where they match nothing (a limiter
+        // fast enough to flatten the energy), the peaks may still show the
+        // onsets it lets through. A held note's smoothed envelope does match,
+        // broadly, so it never reaches the peaks, whose ripple misled.
+        int coarse = -1;
+        const auto smoothed = lag::coarseMatch (pre, post, n, B, lag::envelopeSamples (sampleRate), coarse);
+        if (smoothed == lag::Coarse::Ambiguous) return -1;
+        if (smoothed == lag::Coarse::NoMatch
+            && lag::coarseMatch (pre, post, n, B, 0, coarse) != lag::Coarse::Found)
+            return -1;
+        return lag::fineLag (pre, post, n, sampleRate, coarse * B, B);
     }
 
     //==========================================================================

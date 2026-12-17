@@ -320,6 +320,23 @@ std::vector<float> heldNotes (double f0, double tremHz = 0.0)
     return x;
 }
 
+// A feed-forward compressor: peak follower with the given attack and
+// release, gain above `threshold` at `ratio`.
+std::vector<float> compress (const std::vector<float>& x, double attackMs, double releaseMs, double threshold, double ratio)
+{
+    std::vector<float> y (x.size());
+    const double a = std::exp (-1.0 / (attackMs * 1.0e-3 * kSR)), r = std::exp (-1.0 / (releaseMs * 1.0e-3 * kSR));
+    double env = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double v = std::abs (x[i]);
+        env = v > env ? a * env + (1.0 - a) * v : r * env + (1.0 - r) * v;
+        const double g = env > threshold ? std::pow (env / threshold, 1.0 / ratio - 1.0) : 1.0;
+        y[i] = (float) (x[i] * g);
+    }
+    return y;
+}
+
 // The run's estimates more than 2 samples off `truth`.
 int wrongEstimates (const LagRun& run, int truth)
 {
@@ -353,18 +370,20 @@ TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't mov
 
 TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple (#116)")
 {
-    // A 6.7 Hz tremolo is a real envelope that repeats; a 49 Hz sub's
-    // half-cycles repeat every 10 ms. Both locked whole periods off.
-    SUBCASE ("tremolo")
+    // A tremolo is a real envelope that repeats, each repeat matching about
+    // as well; a 49 Hz sub's half-cycles repeat every 10 ms. Both locked
+    // whole periods off.
+    for (double tremHz : { 6.7, 12.0 })
     {
-        const auto x   = heldNotes (440.0, 6.7);
+        CAPTURE (tremHz);
+        const auto x   = heldNotes (440.0, tremHz);
         const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
         CHECK (run.heldChanges <= 1);
         CHECK (wrongEstimates (run, kTrueDelay) <= 5);
     }
-    SUBCASE ("sub")
     {
+        INFO ("sub");
         auto x = pnst::programme ((int) (60.0 * kSR), 9, kSR);
         for (size_t i = 0; i < x.size(); ++i)
             x[i] = (float) (0.5 * std::sin (2.0 * kPi * 49.0 * (double) i / kSR)) + 0.3f * x[i];
@@ -372,6 +391,28 @@ TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
         CHECK (run.heldChanges <= 1);
         CHECK (wrongEstimates (run, kTrueDelay) <= 5);
+    }
+}
+
+TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay (#116)")
+{
+    // Smoothed energy can't see through a limiter that releases in tens of
+    // milliseconds, and its spread is smaller than the peaks' at any level:
+    // the peaks still find these.
+    const auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    SUBCASE ("limiter, 0.2 ms attack, 50 ms release, 30:1")
+    {
+        const auto run = estimateOverTime (x, delayed (compress (x, 0.2, 50.0, 0.03, 30.0), kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+    }
+    SUBCASE ("the mix 56 dB down")
+    {
+        auto quiet = x;
+        for (auto& v : quiet) v *= (float) std::pow (10.0, -56.0 / 20.0);
+        const auto run = estimateOverTime (quiet, delayed (quiet, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
     }
 }
 
