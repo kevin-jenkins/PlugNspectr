@@ -883,3 +883,45 @@ TEST_CASE ("Before/after: a limiter flattening one loud hit doesn't drop the mat
     const size_t from = blockAt (5.3), to = blockAt (7.5);
     CHECK (rmsOf (out, from, to) == doctest::Approx (std::pow (10.0f, db / 20.0f) * rmsOf (pre, from, to)).epsilon (0.02).scale (0.0));
 }
+
+TEST_CASE ("Before/after: the match in force is the valid one, or after a drop the last one")
+{
+    // Matched at -6 dB, then the plugin's trim is pulled down 50 dB: the
+    // match is dropped, but the gains still use -6 dB, and the readout says so.
+    const size_t n = 48000 * 10, at = 48000 * 5;
+    const auto x = programme (n, 59);
+    std::vector<float> y = scaled (x, 0.5f);
+    for (size_t i = at; i < n; ++i) y[i] *= 0.00316f;
+    auto p = monitoringProcessor();
+    float valid = 0.0f, inForce = 0.0f, matched = 0.0f;
+    run (*p, x, y, [&] (size_t s) {
+        if (s == blockAt (1))
+        {
+            // Nothing yet: neither.
+            CHECK_FALSE (p->getLoudnessMatchDb (valid));
+            CHECK_FALSE (p->getMatchInForceDb (inForce));
+            p->getMatchReadout (valid, inForce);
+            CHECK (std::isnan (valid));
+            CHECK (std::isnan (inForce));
+        }
+        if (s == blockAt (4.5))
+        {
+            REQUIRE (p->getLoudnessMatchDb (matched));
+            CHECK (matched == doctest::Approx (-6.02).epsilon (0.01).scale (0.0));
+            REQUIRE (p->getMatchInForceDb (inForce));
+            CHECK (inForce == matched);
+        }
+    });
+    // Dropped: no valid match, the last one in force, and one read agrees.
+    CHECK_FALSE (p->getLoudnessMatchDb (valid));
+    REQUIRE (p->getMatchInForceDb (inForce));
+    CHECK (inForce == matched);
+    p->getMatchReadout (valid, inForce);
+    CHECK (std::isnan (valid));
+    CHECK (inForce == matched);
+
+    // A new session forgets it.
+    p->prepareToPlay (kSr, 512);
+    CHECK_FALSE (p->getMatchInForceDb (inForce));
+    CHECK_FALSE (p->getLoudnessMatchDb (valid));
+}

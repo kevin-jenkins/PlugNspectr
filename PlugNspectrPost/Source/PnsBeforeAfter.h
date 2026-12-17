@@ -150,6 +150,9 @@ public:
     // How much louder Post is than Pre (dB); valid once both have been heard
     // for a whole window above the gate.
     bool  matchValid() const { return m_matchValid; }
+    // A match the gains use: made since forgetMatch(), valid or dropped.
+    // matchDb() is it.
+    bool  matchInForce() const { return m_hasMatch; }
     float matchDb()    const { return m_matchDb; }
 
     // Pre is being heard: a change of what "aligned Pre" means (the lag, the
