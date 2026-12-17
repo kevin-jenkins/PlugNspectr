@@ -17,6 +17,7 @@
 #include "SharedMemoryBlock.h"
 #include "PluginProcessor.h"
 #include "helpers.h"
+#include "ScopeRole.h"
 
 #include <cstring>
 
@@ -95,7 +96,7 @@ TEST_CASE ("Segment name: test builds' names stay inside macOS's limit")
 {
     constexpr juce::uint64 kMacMaxPid = 99999;   // kern.maxproc's pid range
     constexpr uint32_t kCases = 36u * 36u * 36u - 1u;   // three base-36 digits
-    for (const auto* base : { pns::kSegmentName, "BiltroyScopeRole3", "PlugNspectrIPC" })
+    for (const auto* base : { pns::kSegmentName, scope::kRoleSegmentName, "PlugNspectrIPC" })
         CHECK (("/" + juce::String (base) + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
     CHECK (("/" + otherVersionName() + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
     // Distinct for distinct runs and cases.
