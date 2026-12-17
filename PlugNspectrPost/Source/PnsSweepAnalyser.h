@@ -70,10 +70,20 @@ public:
         m_analysed = r.capture != 0 ? r.capture : latest;
         auto d = distortionFrom (r);
         if (! ok) d.status = SweepStatus::PreSilent;
-        m_status.store ((int) d.status);
         const juce::ScopedLock sl (m_resultLock);
-        if (d.valid) m_result = std::move (d);
-        if (ok && m_family.add (r)) m_familyGen.fetch_add (1);
+        if (m_familyOn)
+        {
+            // The sweep is stepping through the drive levels: the THD result
+            // and its status stay what the user's own level gave. A capture
+            // taken before the family started over is not filed.
+            if (ok && r.capture > m_familyFrom && m_family.add (r, d.status == SweepStatus::Read))
+                m_familyGen.fetch_add (1);
+        }
+        else
+        {
+            m_status.store ((int) d.status);
+            if (d.valid) m_result = std::move (d);
+        }
         m_gen.fetch_add (1);
         return true;
     }
@@ -90,15 +100,28 @@ public:
         out = m_result;
     }
 
-    // The response at several drive levels (backlog #62): every capture is
-    // filed under the level Pre played it at (PnsDriveFamily.h). A new set
-    // of levels forgets the curves; false, nothing changed, for a set
-    // DriveFamily refuses.
+    // The response at several drive levels (backlog #62). While on, every
+    // capture is filed under the level Pre played it at (PnsDriveFamily.h)
+    // and the THD result is left alone. Turning it on, clearing it or a new
+    // set of levels starts the curves over, and a capture taken before
+    // that (an analysis under way, a cycle already recorded) isn't filed.
+    void setDriveFamilyOn (bool on)
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        if (on && ! m_familyOn) startFamilyOver();
+        m_familyOn = on;
+    }
+    bool driveFamilyOn() const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        return m_familyOn;
+    }
+    // False, nothing changed, for a set DriveFamily refuses.
     bool setDriveLevels (const std::vector<float>& levels)
     {
         const juce::ScopedLock sl (m_resultLock);
         if (! m_family.setLevels (levels)) return false;
-        m_familyGen.fetch_add (1);
+        startFamilyOver();
         return true;
     }
     std::vector<float> driveLevels() const
@@ -114,8 +137,7 @@ public:
     void clearDriveFamily()
     {
         const juce::ScopedLock sl (m_resultLock);
-        m_family.clear();
-        m_familyGen.fetch_add (1);
+        startFamilyOver();
     }
     // Moves whenever a curve is filed or the curves are forgotten.
     uint32_t driveGeneration() const { return m_familyGen.load(); }
@@ -126,6 +148,13 @@ public:
     }
 
 private:
+    void startFamilyOver()   // m_resultLock
+    {
+        m_family.clear();
+        m_familyFrom = m_engine.captures();
+        m_familyGen.fetch_add (1);
+    }
+
     class Worker : public juce::Thread
     {
     public:
@@ -149,6 +178,8 @@ private:
     mutable juce::CriticalSection m_resultLock;
     SweepDistortion               m_result;          // m_resultLock
     DriveFamily                   m_family;          // m_resultLock
+    bool                          m_familyOn = false;   // m_resultLock
+    uint32_t                      m_familyFrom = 0;  // m_resultLock: captures up to this one are not filed
     std::atomic<uint32_t>         m_familyGen { 0 };
     std::atomic<uint32_t>         m_gen { 0 };
     std::atomic<int>              m_status { (int) SweepStatus::None };

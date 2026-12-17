@@ -11,7 +11,14 @@
     not from what was asked for, so a capture that straddles a change of
     level, or one played at a level no longer listed, can't land under the
     wrong curve. Each curve is the linear response's magnitude in dB on the
-    sweep's grid; a linear device gives the same curve at every level.
+    sweep's grid; a linear device gives the same curve at every level. A
+    capture where Post isn't heard (a gate shut at a low level, a routing
+    mistake: SweepStatus other than Read) is filed as that level heard
+    nothing, with no point read, and the steps go on.
+
+    The level is Pre's output: a trim or fader between Pre and the device
+    shifts the real drive, and the labels don't follow it (as every
+    measurement here is referenced to Pre).
 
     No threads of its own: the owner (SweepAnalyser) locks.
   ==============================================================================
@@ -40,6 +47,9 @@ namespace drive
     // A point less than 10 dB over the noise the response holds is the
     // noise's, not the device's (as the Harmonics tab).
     constexpr double kClearOfFloor = 3.1623;
+    // Where the floor couldn't be measured, a point is read when its gain is
+    // at least this (-100 dB, as the THD sweep): a silent output isn't.
+    constexpr double kMinGain = 1.0e-5;
     inline const std::vector<float>& defaultLevels()
     {
         static const std::vector<float> levels { -30.0f, -18.0f, -6.0f };
@@ -51,6 +61,7 @@ struct DriveCurve
 {
     float    levelDb = 0.0f;        // what it is played at (one of the levels set)
     bool     valid   = false;       // a capture at this level has been analysed
+    bool     heard   = false;       // and Post was heard in it (else no point is read)
     uint32_t capture = 0;           // the sweep capture it is from
     std::vector<float>   gainDb;    // |linear response| in dB on freqHz
     std::vector<uint8_t> ok;        // clear of the noise the response holds there
@@ -94,24 +105,29 @@ public:
     // the list (the quietest first).
     float nextLevelDb() const { return m_levels[(size_t) m_next]; }
 
-    // Files an analysed capture under the level it was played at. False
-    // (nothing filed) if it isn't a reading or matches no level.
-    bool add (const SweepResult& r)
+    // Files an analysed capture under the level it was played at; `heard`
+    // false: Post held nothing of the sweep (its SweepStatus wasn't Read).
+    // False (nothing filed) if it isn't a reading or matches no level.
+    bool add (const SweepResult& r, bool heard)
     {
         if (! r.valid || r.freqHz.empty() || r.linear.size() != r.freqHz.size()) return false;
         int at = -1;
         for (int i = 0; i < (int) m_levels.size(); ++i)
             if (std::abs (r.preLevelDb - m_levels[(size_t) i]) <= drive::kMatchDb) at = i;
         if (at < 0) return false;
-        // Another rate or grid: the other curves can't be drawn with it.
-        if (r.plan.sampleRate != m_result.sampleRate || r.freqHz != m_result.freqHz)
+        // Another rate, grid or sweep length (its windows, so its low end and
+        // its floor): the other curves can't be compared with it.
+        if (r.plan.sampleRate != m_result.sampleRate || r.freqHz != m_result.freqHz
+            || r.plan.cycleSamples != m_cycleSamples)
         {
             clearCurves();
             m_result.sampleRate = r.plan.sampleRate;
             m_result.freqHz = r.freqHz;
+            m_cycleSamples = r.plan.cycleSamples;
         }
         auto& c = m_result.curves[(size_t) at];
         c.valid   = true;
+        c.heard   = heard;
         c.capture = r.capture;
         c.gainDb.resize (r.freqHz.size());
         c.ok.resize (r.freqHz.size());
@@ -119,7 +135,8 @@ public:
         {
             c.gainDb[i] = (float) SweepResult::db (r.linear[i]);
             const double floor = i < r.linearFloor.size() ? r.linearFloor[i] : 0.0;
-            c.ok[i] = std::abs (r.linear[i]) >= drive::kClearOfFloor * floor ? 1 : 0;   // NaN: no
+            const double gain = std::abs (r.linear[i]);
+            c.ok[i] = heard && gain >= drive::kMinGain && gain >= drive::kClearOfFloor * floor ? 1 : 0;   // NaN: no
         }
         m_next = (at + 1) % (int) m_levels.size();
         return true;
@@ -130,6 +147,7 @@ public:
     void clear()
     {
         m_result = {};
+        m_cycleSamples = 0;
         clearCurves();
         m_next = 0;
     }
@@ -143,6 +161,7 @@ private:
 
     std::vector<float> m_levels;
     DriveFamilyResult  m_result;
+    int                m_cycleSamples = 0;   // the sweep the curves are from
     int                m_next = 0;
 };
 } // namespace pns

@@ -8,6 +8,7 @@
 #include "PnsDriveFamily.h"
 #include "PluginProcessor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -23,16 +24,27 @@ constexpr int kLength = 0;   // the 1 s sweep
 using Device = std::function<double (int at, double x, double amp)>;
 
 // One whole cycle at the level Post's command asks Pre for, through
-// `device`, then analysed. Returns the level it was played at.
-float playNext (P& p, const Device& device)
+// `device`, at sweep length `length` (Post set to it too), recorded and,
+// with `analyse`, analysed. Returns the level it was played at.
+float playNext (P& p, const Device& device, bool analyse = true, int length = kLength)
 {
+    p.setSweepLength (length);
     const float db = p.withSweepCommand ({}).testToneLevelDb;
-    auto feed = pnst::feedFor (kLength);
+    auto feed = pnst::feedFor (length);
     feed.amp = std::pow (10.0, db / 20.0);
     feed.device = [&device, &feed] (int at, double x) { return device (at, x, feed.amp); };
     feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
-    p.analyseSweepPendingForTest();
+    if (analyse) p.analyseSweepPendingForTest();
     return db;
+}
+
+const Device dry = [] (int, double x, double) { return x; };
+
+pns::DriveFamilyResult familyOf (const P& p)
+{
+    pns::DriveFamilyResult r;
+    p.getDriveFamily (r);
+    return r;
 }
 
 std::unique_ptr<P> familyPost()
@@ -82,46 +94,147 @@ TEST_CASE ("Drive family (#62): three to five levels, set by the user, quietest 
     CHECK (f.levels().size() == 5);
 
     // Through the processor too.
-    P p;
-    CHECK (p.getDriveLevels() == pns::drive::defaultLevels());
-    CHECK (p.setDriveLevels ({ -36.0f, -24.0f, -12.0f, -3.0f }));
-    CHECK (p.getDriveLevels() == std::vector<float> { -36.0f, -24.0f, -12.0f, -3.0f });
-    CHECK_FALSE (p.setDriveLevels ({ -12.0f }));
-    CHECK (p.getDriveLevels().size() == 4);
+    auto p = std::make_unique<P>();
+    CHECK (p->getDriveLevels() == pns::drive::defaultLevels());
+    CHECK (p->setDriveLevels ({ -36.0f, -24.0f, -12.0f, -3.0f }));
+    CHECK (p->getDriveLevels() == std::vector<float> { -36.0f, -24.0f, -12.0f, -3.0f });
+    CHECK_FALSE (p->setDriveLevels ({ -12.0f }));
+    CHECK (p->getDriveLevels().size() == 4);
 }
 
 TEST_CASE ("Drive family (#62): the sweep steps through the levels, each capture filed under the level played")
 {
     auto p = familyPost();
-    const Device dry = [] (int, double x, double) { return x; };
     std::vector<float> played;
     for (int k = 0; k < 4; ++k) played.push_back (playNext (*p, dry));
     CHECK (played == std::vector<float> { -30.0f, -18.0f, -6.0f, -30.0f });
 
-    pns::DriveFamilyResult r;
-    p->getDriveFamily (r);
+    auto r = familyOf (*p);
     REQUIRE (r.curves.size() == 3);
     CHECK (r.validCount() == 3);
     CHECK (r.sampleRate == pnst::kSR);
-    for (const auto& c : r.curves) CHECK (c.gainDb.size() == r.freqHz.size());
+    for (const auto& c : r.curves)
+    {
+        CHECK (c.heard);
+        CHECK (c.gainDb.size() == r.freqHz.size());
+    }
 
-    // Off: the sweep plays at its own level, and a capture there (not a
-    // level listed) is filed nowhere.
-    p->clearDriveFamily();
+    // It moves on only when a capture is filed: asking again, or an
+    // analysis with no new capture, leaves it where it is.
+    const float next = p->withSweepCommand ({}).testToneLevelDb;
+    CHECK (p->getDriveNextLevelDb() == next);
+    CHECK (p->withSweepCommand ({}).testToneLevelDb == next);
+    p->analyseSweepPendingForTest();
+    CHECK (p->withSweepCommand ({}).testToneLevelDb == next);
+}
+
+TEST_CASE ("Drive family (#62): off, the sweep plays at its own level and nothing is filed; on again, it starts over")
+{
+    auto p = familyPost();
+    playNext (*p, dry);
+    playNext (*p, dry);
+    CHECK (familyOf (*p).validCount() == 2);
+
     p->setDriveFamilyOn (false);
-    p->setSweepLevelDb (-12.0f);
+    p->setSweepLevelDb (-18.0f);   // a listed level, but the family is off
     const auto gen = p->driveFamilyGeneration();
-    CHECK (playNext (*p, dry) == -12.0f);
-    p->getDriveFamily (r);
-    CHECK (r.validCount() == 0);
+    CHECK (playNext (*p, dry) == -18.0f);
+    CHECK (familyOf (*p).validCount() == 2);
     CHECK (p->driveFamilyGeneration() == gen);
 
-    // A capture played at a listed level is filed under it, on or off.
-    p->setSweepLevelDb (-18.0f);
+    p->setDriveFamilyOn (true);
+    CHECK (familyOf (*p).validCount() == 0);
+    CHECK (p->withSweepCommand ({}).testToneLevelDb == -30.0f);
+}
+
+TEST_CASE ("Drive family (#62): the THD result keeps the user's own level while the family steps")
+{
+    auto p = pnst::sweepPost (kLength);
+    p->setSweepLevelDb (-12.0f);
     playNext (*p, dry);
-    p->getDriveFamily (r);
+    pns::SweepDistortion before;
+    p->getSweepDistortion (before);
+    REQUIRE (before.valid);
+
+    p->setDriveFamilyOn (true);
+    for (int k = 0; k < 3; ++k) playNext (*p, dry);
+    pns::SweepDistortion after;
+    p->getSweepDistortion (after);
+    CHECK (after.capture == before.capture);
+    CHECK (familyOf (*p).validCount() == 3);
+}
+
+TEST_CASE ("Drive family (#62): a level where Post is silent is filed as heard nothing, and the steps go on")
+{
+    // A gate shut below -20 dBFS: nothing at all comes out at -30.
+    auto p = familyPost();
+    const Device gate = [] (int, double x, double amp) { return amp < 0.1 ? 0.0 : x; };
+    for (int k = 0; k < 3; ++k) playNext (*p, gate);
+    CHECK (p->withSweepCommand ({}).testToneLevelDb == -30.0f);   // round again
+
+    const auto r = familyOf (*p);
+    REQUIRE (r.validCount() == 3);
+    CHECK_FALSE (r.curves[0].heard);
+    CHECK (std::none_of (r.curves[0].ok.begin(), r.curves[0].ok.end(), [] (uint8_t k) { return k != 0; }));
+    CHECK (r.curves[1].heard);
+    CHECK (r.curves[2].heard);
+}
+
+TEST_CASE ("Drive family (#62): a capture taken before the curves start over isn't filed")
+{
+    auto p = familyPost();
+    playNext (*p, dry, false);   // recorded, its analysis not yet run
+    p->clearDriveFamily();
+    p->analyseSweepPendingForTest();
+    CHECK (familyOf (*p).validCount() == 0);
+
+    playNext (*p, dry, false);
+    CHECK (p->setDriveLevels ({ -40.0f, -30.0f, -20.0f }));
+    p->analyseSweepPendingForTest();
+    CHECK (familyOf (*p).validCount() == 0);
+
+    playNext (*p, dry);
+    CHECK (familyOf (*p).validCount() == 1);
+}
+
+TEST_CASE ("Drive family (#62): a new sweep length starts the curves over")
+{
+    auto p = familyPost();
+    playNext (*p, dry);
+    playNext (*p, dry);
+    CHECK (familyOf (*p).validCount() == 2);
+    playNext (*p, dry, true, 1);   // the 2 s sweep
+    const auto r = familyOf (*p);
     CHECK (r.validCount() == 1);
-    CHECK (r.curves[1].valid);
+    CHECK (r.curves[2].valid);
+}
+
+TEST_CASE ("Drive family (#62): the levels and on/off are saved with the project")
+{
+    juce::MemoryBlock saved;
+    {
+        auto p = std::make_unique<P>();
+        REQUIRE (p->setDriveLevels ({ -36.0f, -24.0f, -12.0f, -3.0f }));
+        p->setDriveFamilyOn (true);
+        p->getStateInformation (saved);
+    }
+    auto q = std::make_unique<P>();
+    q->setStateInformation (saved.getData(), (int) saved.getSize());
+    CHECK (q->getDriveLevels() == std::vector<float> { -36.0f, -24.0f, -12.0f, -3.0f });
+    CHECK (q->isDriveFamilyOn());
+
+    // One saved before them: the defaults, off (not what the instance had).
+    juce::MemoryBlock old;
+    std::make_unique<P>()->getStateInformation (old);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (old.getData(), (int) old.getSize());
+    REQUIRE (xml != nullptr);
+    xml->removeAttribute ("driveLevels");
+    xml->removeAttribute ("driveFamily");
+    juce::MemoryBlock stripped;
+    juce::AudioProcessor::copyXmlToBinary (*xml, stripped);
+    q->setStateInformation (stripped.getData(), (int) stripped.getSize());
+    CHECK (q->getDriveLevels() == pns::drive::defaultLevels());
+    CHECK_FALSE (q->isDriveFamilyOn());
 }
 
 TEST_CASE ("Drive family (#62): a linear EQ gives the same curve at every level, within 0.1 dB")
