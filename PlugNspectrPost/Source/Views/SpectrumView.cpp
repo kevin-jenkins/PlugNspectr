@@ -885,15 +885,15 @@ void SpectrumView::paint (juce::Graphics& g)
             const float postTextW = strW (postLine);
             const float pillX     = ttx + ttPad + postTextW + 6.0f;
             const float pillY     = postLineY + (lineH - pillH) * 0.5f;
-            const juce::Rectangle<float> pill (pillX, pillY, pillW, pillH);
+            const juce::Rectangle<float> pillRect (pillX, pillY, pillW, pillH);
             const float pillRadius = pillH * 0.5f;
 
             g.setColour (pillColour.withAlpha (0.20f));
-            g.fillRoundedRectangle (pill, pillRadius);
+            g.fillRoundedRectangle (pillRect, pillRadius);
             g.setColour (pillColour.withAlpha (0.70f));
-            g.drawRoundedRectangle (pill, pillRadius, 1.0f);
+            g.drawRoundedRectangle (pillRect, pillRadius, 1.0f);
             g.setColour (pillColour);
-            g.drawText (deltaStr, pill.toNearestInt(), juce::Justification::centred);
+            g.drawText (deltaStr, pillRect.toNearestInt(), juce::Justification::centred);
         }
 
         // Pre dB value
