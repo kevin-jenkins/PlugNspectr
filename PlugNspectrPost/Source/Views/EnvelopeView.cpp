@@ -162,7 +162,7 @@ juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
     bool started = false;
     for (int b = 0; b < kBins; ++b)
     {
-        if (! m_env.valid[(size_t) b]) continue;
+        if (! m_env.valid[(size_t) b] || ! std::isfinite (m_env.grDb[(size_t) b])) continue;
         const float x = p.x (binMs (b));
         const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -m_env.grDb[(size_t) b]));
         if (! started) { path.startNewSubPath (x, y); started = true; }
@@ -207,9 +207,24 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
 
 // The readout at the cursor's time: the time, then the gain reduction in
 // its bin.
-juce::StringArray EnvelopeView::readoutRows (float ms) const
+// The bin read at a time: its own, or where it was never read (some rates
+// leave bins empty every cycle; the curve joins over them) the nearest one
+// that was; -1 if none was.
+int EnvelopeView::binAt (float ms) const
 {
     const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
+    for (int d = 0; d < kBins; ++d)
+    {
+        if (b - d >= 0    && m_env.valid[(size_t) (b - d)]) return b - d;
+        if (b + d < kBins && m_env.valid[(size_t) (b + d)]) return b + d;
+    }
+    return -1;
+}
+
+juce::StringArray EnvelopeView::readoutRows (float ms) const
+{
+    const int b = binAt (ms);
+    if (b < 0) return {};
     juce::StringArray rows;
     rows.add (juce::String (juce::roundToInt (ms)) + " ms");
     rows.add ("GR " + juce::String (m_env.grDb[(size_t) b], 2) + " dB");
@@ -222,8 +237,8 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
     const auto r = p.rect();
     const float cx = juce::jlimit (r.getX(), r.getRight(), m_cursor.x);
     const float ms = (float) p.xValueAt (cx);
-    const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
-    if (! m_env.valid[(size_t) b]) return;
+    const int b = binAt (ms);
+    if (b < 0) return;
     const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (-m_env.grDb[(size_t) b]));
     p.drawCursorLine (g, cx, { { dotY, m_style.post } });
     const auto rows = readoutRows (ms);

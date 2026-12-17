@@ -14,6 +14,7 @@
 #include "BiltroyThemeTokens.h"
 
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <memory>
 
@@ -220,7 +221,32 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
             subpaths += it.elementType == juce::Path::Iterator::startNewSubPath ? 1 : 0;
         CHECK (subpaths == 1);
         CHECK (r.v->messageForTest().isEmpty());
+        // The cursor over a bin never read reads the nearest one that was.
+        // 301 ms is bin 75, never read at either rate: every 2nd reads bin
+        // 74 (the earlier of two equally near), every 4th bin 76.
+        const float ms = 301.0f;
+        const auto rows = r.v->readoutForTest (ms);
+        REQUIRE (rows.size() == 2);
+        CHECK (rows[0] == "301 ms");
+        CHECK (rows[1] == "GR " + juce::String (e.grDb[every == 2 ? 74u : 76u], 2) + " dB");
+        auto style = pns::plot::PlotStyle::classic();
+        const juce::Colour boxFill (0xFF0000FFu);
+        style.cursorBox = boxFill;
+        r.v->setPlotStyle (style);
+        r.v->setCursorForTest ((int) std::lround (well.getX() + well.getWidth() * ms / 1000.0f));
+        CHECK (countExact (r.snap(), boxFill) > 60 * 30);
     }
+}
+
+TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109)")
+{
+    EnvRig r;
+    auto e = envResult();
+    e.grDb[100] = std::numeric_limits<float>::quiet_NaN();
+    r.v->setResultForTest (e);
+    const auto box  = r.v->curveForTest().getBounds();
+    const auto well = r.v->plotRectForTest();
+    CHECK (box.getBottom() < well.getBottom() - 10.0f);   // no spike to the floor
 }
 
 TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box (#109)")

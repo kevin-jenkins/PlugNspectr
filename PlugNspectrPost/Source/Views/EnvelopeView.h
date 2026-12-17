@@ -82,6 +82,7 @@ private:
     void rescale();
     int  validBins() const;
     std::vector<pns::plot::LegendItem> legend() const;
+    int  binAt (float ms) const;
     juce::StringArray readoutRows (float ms) const;
     std::vector<pns::plot::Tick> gainTicks() const;
     juce::Path curve (const pns::plot::Plot&) const;
