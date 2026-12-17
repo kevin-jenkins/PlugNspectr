@@ -125,6 +125,9 @@ public:
     // and the width it needs there.
     void  drawLegend  (juce::Graphics&, const std::vector<LegendItem>&, juce::Rectangle<float> row) const;
     float legendWidth (const std::vector<LegendItem>&) const;
+    // Where drawLegend (top right, inside the well) puts the items: labels a
+    // view draws in the well keep clear of it. Empty with no items.
+    juce::Rectangle<float> legendBounds (const std::vector<LegendItem>&) const;
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
     void drawZoomBand (juce::Graphics&, juce::Rectangle<float>) const;       // the rectangle being dragged to zoom (#57)

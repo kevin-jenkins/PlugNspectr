@@ -55,6 +55,13 @@ public:
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String barLabelForTest (int h) const { return barLabel (h); }
     juce::String floorLabelForTest() const { return floorLabel(); }
+    // Where each label over a bar goes (h, text, box): over its bar, or under
+    // the legend where the bar reaches the legend's row; on a panel where it
+    // would sit on its own bar.
+    struct BarLabel { int h; juce::String text; juce::Rectangle<float> box; bool onPanel; };
+    std::vector<BarLabel>  barLabelsForTest() const     { return barLabels (plot()); }
+    juce::Rectangle<float> floorLabelBoxForTest() const { return floorLabelBox (plot()); }
+    juce::Rectangle<float> legendBoxForTest() const     { return plot().legendBounds (legend()); }
     juce::String wellMessageForTest() const { return wellMessage(); }
     juce::String thdPostTextForTest() const;   // the panel's THD Post row
     static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
@@ -152,6 +159,10 @@ private:
     void drawStored    (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBars      (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBarLabels (juce::Graphics&, const pns::plot::Plot&) const;
+    std::vector<BarLabel>  barLabels (const pns::plot::Plot&) const;
+    // The floor's label, under its line; empty when the line sits too near
+    // the well's bottom for it (the panel's Floor row reads it then).
+    juce::Rectangle<float> floorLabelBox (const pns::plot::Plot&) const;
     void drawFloor     (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBadge     (juce::Graphics&, const pns::plot::Plot&) const;
     void drawHover     (juce::Graphics&, const pns::plot::Plot&) const;

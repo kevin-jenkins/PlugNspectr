@@ -64,6 +64,9 @@ public:
     // Test seams.
     void setResultForTest (const PlugNspectrPostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    juce::Rectangle<float> stepDownNameBoxForTest() const;
+    juce::Rectangle<float> attackLabelBoxForTest() const { return attackLabelBox (plot()); }
+    juce::Rectangle<float> legendBoxForTest() const      { return plot().legendBounds (legend()); }
     pns::plot::Axis gainAxisForTest() const { return plot().yAxis(); }
     juce::StringArray readoutForTest (float ms) const { return readoutRows (ms); }
     std::vector<pns::plot::Tick> gainTicksForTest() const { return gainTicks(); }
@@ -119,6 +122,13 @@ private:
     juce::String attackLabel() const;   // "Attack 8 ms": where it reached 90 % of the cut
     juce::String wellMessage() const;   // nothing measured: what Measure does
     void drawStep   (juce::Graphics&, const pns::plot::Plot&, float ms, const char* name) const;
+    // Where a step's name goes: right of its mark, or left of it, or under
+    // the legend, whichever first keeps clear of the legend; empty when the
+    // mark is zoomed out of view (#57).
+    juce::Rectangle<float> stepNameBox (const pns::plot::Plot&, float ms, const char* name) const;
+    // "Attack 8 ms" beside its dot; empty with no attack read or the dot
+    // zoomed out of view.
+    juce::Rectangle<float> attackLabelBox (const pns::plot::Plot&) const;
     void drawCurve  (juce::Graphics&, const pns::plot::Plot&) const;
     void drawAttack (juce::Graphics&, const pns::plot::Plot&) const;
     void drawCursor (juce::Graphics&, const pns::plot::Plot&) const;

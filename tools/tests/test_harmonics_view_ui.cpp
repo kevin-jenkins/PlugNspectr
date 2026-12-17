@@ -631,3 +631,79 @@ TEST_CASE ("Harmonics (#66): aliasing when the tone's folds hide, when it's all 
         }
     CHECK (found);
 }
+
+TEST_CASE ("Harmonics: the floor's label never sits on the labels over the bars, a floor near the axis's bottom included")
+{
+    // A floor 1 dB over the axis's bottom (-200, its deepest): no room under
+    // the line, where its label goes. It used to be pushed up onto the line,
+    // over the "<fl", "n/a" and aliasing labels sitting there.
+    HarmRig r;
+    for (double floorDb : { -205.0, -203.0, -130.0 })
+    {
+        CAPTURE (floorDb);
+        r.v->setResultForTest (harmResult (floorDb, floorDb));
+        const auto labels = r.v->barLabelsForTest();
+        REQUIRE (labels.size() >= 4);
+        const auto box = r.v->floorLabelBoxForTest();
+        for (const auto& l : labels)
+        {
+            CAPTURE (l.text);
+            CHECK_FALSE (box.intersects (l.box));
+        }
+        CHECK (box.getBottom() <= r.v->plotRectForTest().getBottom());
+        if (floorDb > -150.0) CHECK_FALSE (box.isEmpty());   // with room: under its line
+    }
+}
+
+TEST_CASE ("Harmonics: a bar reaching the legend's row puts its label under the legend, loud or zoomed (#57)")
+{
+    HarmRig r;
+    auto res = harmResult();
+    r.v->setResultForTest (res);
+    // A harmonic in a column under the legend, 2 dB below the tone.
+    int under = -1;
+    for (const auto& l : r.v->barLabelsForTest())
+        if (l.h < HarmonicsView::kAliasCol && r.v->legendBoxForTest().getHorizontalRange().contains (l.box.getCentreX()))
+            under = l.h;
+    REQUIRE (under > 0);
+    res.post.amp[under] = belowTone (0.5, -2.0);
+    res.post.inBand[under] = true;
+    r.v->setResultForTest (res);
+    auto check = [&r]
+    {
+        const auto legend = r.v->legendBoxForTest();
+        REQUIRE_FALSE (legend.isEmpty());
+        for (const auto& l : r.v->barLabelsForTest())
+        {
+            CAPTURE (l.h);
+            CHECK_FALSE (l.box.intersects (legend));
+            CHECK (r.v->plotRectForTest().contains (l.box));
+        }
+    };
+    check();
+    bool moved = false;
+    for (const auto& l : r.v->barLabelsForTest()) moved = moved || (l.h == under && l.onPanel);
+    CHECK (moved);
+
+    // Zoomed to -60..-20: every bar over -20 runs off the top.
+    r.v->zoomForTest().setY (std::make_pair (-60.0, -20.0));
+    check();
+
+    // Zoomed to -60..-45: the 2nd (-38 dB) runs off the top, its label held
+    // on the bar: on a panel, to read over it.
+    r.v->zoomForTest().setY (std::make_pair (-60.0, -45.0));
+    check();
+    bool second = false;
+    for (const auto& l : r.v->barLabelsForTest()) second = second || (l.h == 1 && l.onPanel);
+    CHECK (second);
+}
+
+TEST_CASE ("Harmonics: THD with no harmonic over the floor reads <fl, as the rows do, not -300 dB")
+{
+    HarmRig r;
+    auto res = harmResult();
+    res.post.amp[1] = res.post.amp[2] = 0.0;
+    res.post.thdPct = 0.0;
+    r.v->setResultForTest (res);
+    CHECK (r.v->thdPostTextForTest() == "<fl");
+}

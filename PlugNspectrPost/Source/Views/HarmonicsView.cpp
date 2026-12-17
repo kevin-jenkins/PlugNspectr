@@ -9,6 +9,13 @@
 
 namespace
 {
+float textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+
 // The legend's names: Pre's capture is the tone with nothing in between.
 const char* const kPreName  = "Test tone alone";
 const char* const kPostName = "Through your plugin";
@@ -58,6 +65,7 @@ juce::String fmtThdn (const pns::analysis::Thdn& t)
 juce::String fmtThd (double pct, bool valid)
 {
     if (! valid) return "---";
+    if (pct <= 0.0)   return "<fl";   // no harmonic stood over the floor: as their rows read
     if (pct >= 0.001) return juce::String (pct, pct < 0.1 ? 4 : 2) + " %";
     return juce::String (juce::roundToInt (20.0 * std::log10 (juce::jmax (pct / 100.0, 1.0e-15)))) + " dB";
 }
@@ -475,23 +483,41 @@ juce::String HarmonicsView::barLabel (int h) const
     return (db > 0 ? "+" : "") + juce::String (db);   // over the tone: signed, so it isn't read as below it
 }
 
-void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) const
+std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const pns::plot::Plot& p) const
 {
-    g.setFont (m_style.tickFont);
-    g.setColour (m_style.legendText);
+    std::vector<BarLabel> out;
+    const auto legendBox = p.legendBounds (legend());
     const float floorDb = postRead() ? floorRelDb (m_res.post) : (float) p.yAxis().lo;
     for (int h = 1; h < kCols; ++h)
     {
         const auto text = barLabel (h);
         if (text.isEmpty()) continue;
         const bool alias = h == kAliasCol;
-        g.setColour (alias ? m_style.warn : m_style.legendText);
         const float db  = alias ? (m_res.post.numAlias > 0 && ! m_res.post.aliasBlind ? (float) m_res.post.aliasDb() : floorDb)
                                 : m_res.post.amp[h] > 0.0 ? relDb (m_res.post, h) : floorDb;
         const auto bar  = barRect (p, h, true, db);
-        const auto r = juce::Rectangle<float> (bar.getCentreX() - 24.0f, bar.getY() - 16.0f, 48.0f, 14.0f)
-                           .constrainedWithin (p.rect());
-        g.drawText (text, r, juce::Justification::centred, false);
+        const float w   = textWidth (m_style.tickFont, text) + 6.0f;
+        auto r = juce::Rectangle<float> (bar.getCentreX() - w / 2.0f, bar.getY() - 16.0f, w, 14.0f)
+                     .constrainedWithin (p.rect());
+        // A bar up into the legend's row (a loud harmonic, or zoomed in,
+        // #57): its label under the legend. Either way, a label held down
+        // onto its own bar (one running off the top) reads on a panel.
+        const bool underLegend = r.intersects (legendBox);
+        if (underLegend) r.setY (legendBox.getBottom() + 3.0f);
+        const bool onPanel = underLegend || r.intersects (bar.withTrimmedTop (1.0f));
+        out.push_back ({ h, text, r, onPanel });
+    }
+    return out;
+}
+
+void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    g.setFont (m_style.tickFont);
+    for (const auto& l : barLabels (p))
+    {
+        if (l.onPanel) p.drawFrostedPanel (g, l.box);
+        g.setColour (l.h == kAliasCol ? m_style.warn : m_style.legendText);
+        g.drawText (l.text, l.box, juce::Justification::centred, false);
     }
 }
 
@@ -507,12 +533,28 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
     const float dash[] = { 4.0f, 4.0f };
     g.setColour (m_style.markLine);
     g.drawDashedLine ({ r.getX(), fy, r.getRight(), fy }, dash, 2, 1.0f);
-    g.setFont (m_style.legendFont);
-    g.setColour (m_style.markText);
-    // Under the line: the labels over the bars sit on it.
-    g.drawText (floorLabel(),
-                juce::Rectangle<float> (r.getRight() - 188.0f, fy + 3.0f, 180.0f, 14.0f).constrainedWithin (r),
-                juce::Justification::centredRight, false);
+    if (const auto box = floorLabelBox (p); ! box.isEmpty())
+    {
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.markText);
+        g.drawText (floorLabel(), box, juce::Justification::centredRight, false);
+    }
+}
+
+// Under the line: the labels over the bars sit on it, so with no room under
+// it (a floor near the axis's bottom) it goes without; never pushed up onto
+// the line over them.
+juce::Rectangle<float> HarmonicsView::floorLabelBox (const pns::plot::Plot& p) const
+{
+    if (! postRead()) return {};
+    const float db = floorRelDb (m_res.post);
+    const auto r = p.rect();
+    if (db < (float) p.yAxis().lo || (! p.yAxis().clamp && db > (float) p.yAxis().hi)) return {};
+    const float fy = (float) p.lineRow (p.y (db));
+    const auto text = floorLabel();
+    const float w = textWidth (m_style.legendFont, text) + 2.0f;
+    const juce::Rectangle<float> box (r.getRight() - 8.0f - w, fy + 3.0f, w, 14.0f);
+    return box.getBottom() <= r.getBottom() - 1.0f ? box : juce::Rectangle<float> {};
 }
 
 // In the title row, left of the band: the bars reach the well's top.
