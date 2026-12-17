@@ -53,8 +53,8 @@ void OscilloscopeView::addTrimSlider()
     m_trimSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, kTrimTextW, kSegmentH);
     m_trimSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     m_trimSlider.updateText();   // in the words above, from the start
-    m_trimSlider.setTooltip ("At 0, each moment is lined up on its own audio. Otherwise each output sample is paired "
-                             "with the input this many samples past your plugin's delay found");
+    m_trimSlider.setTooltip ("Pairs each output sample with the input this many samples past your plugin's delay found. "
+                             "The curve says when another trim pairs the moment thinner");
     m_trimSlider.onValueChange = [this]
     {
         const int t = juce::roundToInt (m_trimSlider.getValue());
@@ -159,7 +159,7 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
     {
         pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
         if (const auto note = curveNote(); note.isNotEmpty())
-            pns::waveshaper::drawNote (g, p, m_style, note);
+            pns::waveshaper::drawNote (g, m_style, noteBox (p), note);
         return;
     }
     p.drawWell (g);
@@ -168,20 +168,34 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
 
 // With no confirmed delay a pair would set an output sample against the
 // wrong input and draw a loop that isn't there; a silenced output has no curve.
-// With a line-up off the delay found, how far: a moment that pairs thinner
-// there (a latency changed since, or a tone's phase through a filter).
 juce::String OscilloscopeView::curveTitleTech() const
 {
     return titleTech() + ": out against in, sample by sample";
 }
 
-// Another trim pairs the moment clearly thinner: said over the curve, with
-// both causes, since the moment alone can't tell them apart.
+// Another trim pairs the moment clearly thinner: said over the curve. At the
+// delay found, with both causes, since the moment alone can't tell them
+// apart; with a trim set, against that trim.
 juce::String OscilloscopeView::curveNote() const
 {
-    if (! curveReady() || m_thinnerTrim == m_trim) return {};
+    if (! hasThinnerTrim()) return {};
     const int s = m_thinnerTrim;
-    return juce::String (PnsNames::kCurveThinnerAt) + (s > 0 ? "+" : "") + juce::String (s) + PnsNames::kCurveThinnerWhy;
+    return juce::String (PnsNames::kCurveThinnerAt) + (s > 0 ? "+" : "") + juce::String (s)
+         + (m_trim == 0 ? PnsNames::kCurveThinnerWhy : PnsNames::kCurveThinnerThanSet);
+}
+
+// The note's box: the well's corner that hides the fewest dots.
+juce::Rectangle<float> OscilloscopeView::noteBox (const pns::plot::Plot& p) const
+{
+    std::array<juce::Rectangle<float>, 4> corners;
+    for (size_t i = 0; i < corners.size(); ++i)
+        corners[i] = pns::waveshaper::noteCorner (p, m_style, (int) i);
+    auto hidden = [&] (const juce::Rectangle<float>& box)
+    {
+        return std::count_if (m_dots.begin(), m_dots.end(), [&] (const auto& d) { return box.intersects (d); });
+    };
+    return *std::min_element (corners.begin(), corners.end(),
+                              [&] (const auto& a, const auto& b) { return hidden (a) < hidden (b); });
 }
 
 juce::String OscilloscopeView::curveMessage() const
@@ -202,7 +216,7 @@ pns::exporting::Table OscilloscopeView::curveTable() const
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
                    { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
                    { "Plugin delay found (samples)", juce::String (m_heldLag) },
-                   { "Pairs thinner at trim (samples)", juce::String (m_thinnerTrim) },
+                   { "Pairs thinner at trim (samples)", hasThinnerTrim() ? juce::String (m_thinnerTrim) : juce::String() },
                    { "Trim (samples)", juce::String (m_trim) },
                    { "Samples per point", juce::String (pns::waveshaper::strideFor (shownCount())) } };
     t.xName = "Into your plugin";

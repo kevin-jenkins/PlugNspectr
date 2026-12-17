@@ -46,6 +46,7 @@ public:
     // none clearly does), and what the curve says about it (empty: nothing).
     int     thinnerTrimForTest() const noexcept { return m_thinnerTrim; }
     juce::String curveNote() const;
+    juce::Rectangle<float> noteBoxForTest() const { return noteBox (curvePlot()); }
     const std::vector<pns::waveshaper::Point>& curvePoints() const noexcept { return m_points; }
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
@@ -203,6 +204,8 @@ private:
     PairingKey m_checked;
     int      m_thinnerTrim = 0;
     void checkPairing (int n, int first, bool leftOnly);
+    bool hasThinnerTrim() const noexcept { return curveReady() && m_thinnerTrim != m_trim; }
+    juce::Rectangle<float> noteBox (const pns::plot::Plot& p) const;
     uint64_t curveFrom() const noexcept { return std::max (m_lockedSince, m_gapEnd); }
     std::vector<pns::waveshaper::Point> m_points;   // left's pairs, then right's
     size_t   m_rightFrom = 0;         // the first of right's (m_points.size(): none)

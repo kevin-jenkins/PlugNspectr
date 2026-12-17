@@ -764,6 +764,15 @@ TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired
     CHECK (worstFrom (r.v->curvePoints(), saturate) / fullScale <= 0.01);
 }
 
+// How many of the curve's dots the note's box covers.
+long hiddenByNote (const OscilloscopeView& v)
+{
+    const auto box = v.noteBoxForTest();
+    long n = 0;
+    for (const auto& p : v.curvePoints()) n += box.contains (v.curveDotForTest (p)) ? 1 : 0;
+    return n;
+}
+
 TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on the moment itself")
 {
     constexpr int kLag = 300;
@@ -779,6 +788,8 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) > 0.01);   // the pairing isn't moved
         CHECK (r.v->thinnerTrimForTest() == 10);
         CHECK (r.v->curveNote().contains ("trim +10"));
+        CHECK (r.v->curveNote().endsWith (PnsNames::kCurveThinnerWhy));
+        CHECK (hiddenByNote (*r.v) == 0);   // in a corner the curve doesn't cross
         // Trimmed there, the curve is the saturator's and the note goes.
         r.v->trimSliderForTest().setValue (10.0, juce::sendNotificationSync);
         CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) <= 0.01);
@@ -810,6 +821,11 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         showCurve (*r.v);
         REQUIRE (r.v->curveReady());
         CHECK (r.v->thinnerTrimForTest() == 7);
+        CHECK (hiddenByNote (*r.v) == 0);   // a falling curve: the other corners
+        // A trim set two short of it: the note weighs it against the trim, not the plugin.
+        r.v->trimSliderForTest().setValue (5.0, juce::sendNotificationSync);
+        CHECK (r.v->thinnerTrimForTest() == 7);
+        CHECK (r.v->curveNote() == juce::String (PnsNames::kCurveThinnerAt) + "+7" + PnsNames::kCurveThinnerThanSet);
         r.v->trimSliderForTest().setValue (7.0, juce::sendNotificationSync);
         CHECK (worstFrom (r.v->curvePoints(), [] (float x) { return -std::tanh (3.0f * x); }) / std::tanh (3.0 * 0.8) <= 0.01);
     }
@@ -1157,7 +1173,7 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
         return juce::String();
     };
     CHECK (setting ("Plugin delay found (samples)") == "300");
-    CHECK (setting ("Pairs thinner at trim (samples)") == "0");
+    CHECK (setting ("Pairs thinner at trim (samples)").isEmpty());   // nothing thinner: no finding
     CHECK (setting ("Trim (samples)") == "0");
     CHECK (setting ("Samples per point") == "1");
 }

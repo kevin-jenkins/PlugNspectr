@@ -80,14 +80,25 @@ void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::
     g.setColour (style.legendText);
     g.drawFittedText (text, p.rect().toNearestInt().reduced (12), juce::Justification::centred, 3);
 }
-void drawNote (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
+// A memoryless curve crosses two opposite quadrants (rising or falling), so
+// one corner of the other two is always clear of it.
+juce::Rectangle<float> noteCorner (const pns::plot::Plot& p, const pns::plot::PlotStyle& style, int corner)
+{
+    const auto well = juce::Rectangle<float>::leftTopRightBottom (p.x (p.xAxis().lo), p.y (p.yAxis().hi),
+                                                                  p.x (p.xAxis().hi), p.y (p.yAxis().lo)).reduced (6.0f);
+    const float w = well.getWidth() * 0.46f, h = juce::jmin (well.getHeight() * 0.46f, style.legendFont.getHeight() * 5.2f);
+    const float x = (corner % 2 == 0) ? well.getX() : well.getRight() - w;
+    const float y = (corner < 2) ? well.getY() : well.getBottom() - h;
+    return { x, y, w, h };
+}
+
+void drawNote (juce::Graphics& g, const pns::plot::PlotStyle& style, juce::Rectangle<float> box,
                const juce::String& text)
 {
-    auto box = p.rect().reduced (10.0f, 8.0f).removeFromTop (style.legendFont.getHeight() * 2.6f);
     g.setColour (style.background.withAlpha (0.85f));
     g.fillRoundedRectangle (box, 4.0f);
     g.setFont (style.legendFont);
     g.setColour (style.legendText);
-    g.drawFittedText (text, box.toNearestInt().reduced (6, 2), juce::Justification::centred, 2);
+    g.drawFittedText (text, box.toNearestInt().reduced (6, 2), juce::Justification::centred, 4);
 }
 } // namespace pns::waveshaper

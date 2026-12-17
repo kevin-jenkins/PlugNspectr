@@ -30,8 +30,10 @@ void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::Pl
 void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
                   const juce::String& text);
 
-// A note along the top of the plot, over the curve.
-void drawNote (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
+// A box for a note in one corner of the well (0 top left, 1 top right,
+// 2 bottom left, 3 bottom right), and the note drawn in it.
+juce::Rectangle<float> noteCorner (const pns::plot::Plot& p, const pns::plot::PlotStyle& style, int corner);
+void drawNote (juce::Graphics& g, const pns::plot::PlotStyle& style, juce::Rectangle<float> box,
                const juce::String& text);
 
 // The dot's centre for a point, as drawn.
