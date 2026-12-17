@@ -62,6 +62,7 @@ struct Layout
     std::array<Rect, 3> knob {};   // the test signal's knob columns; [2] is beside Measure
     std::array<Rect, kTabCount> tab {};
     int  dockDividerX = 0;   // between the LISTEN and TEST groups
+    bool dockTight = false;  // the dock tightened its spacing for labels that don't fit
 };
 
 // What each dock tab's label asks for: the label's width at its design size,
@@ -182,27 +183,50 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
     // ── Dock ─────────────────────────────────────────────────────────────────
     L.dock = { 0, h - sz::dock, w, sz::dock };
     {
-        auto row = L.dock.reduced (m, 0);
+        // The dock's spacing. Where the labels don't fit at their design size
+        // (a narrow window, or a platform whose fonts run wide, as macOS's
+        // do at 960 px), the dock tightens its own spacing before any label
+        // shrinks: the left margin, the gaps either side of the knobs and the
+        // divider's. Where the labels fit, nothing moves.
+        struct Spacing { int left, afterMeasure, beforeKnobs, divider; };
+        const Spacing normal { m, sz::gap, sz::gap * 2, sz::gap };
+        const Spacing tight  { sz::gapSmall, sz::gapSmall, sz::gap, sz::gapSmall };
+        const int fixedRight = sz::measureW + 3 * kKnobColumnW;
+        auto tabRoom = [&] (const Spacing& sp)
+        {
+            return w - sp.left - m - fixedRight - sp.afterMeasure - sp.beforeKnobs - sp.divider;
+        };
+        bool squeezed = false;
+        if (tabNeeds != nullptr)
+        {
+            int sumNeed = 0;
+            for (int i = 0; i < kTabCount; ++i) sumNeed += tabNeeds->need (i);
+            squeezed = sumNeed > tabRoom (normal);
+        }
+        const Spacing& sp = squeezed ? tight : normal;
+        L.dockTight = squeezed;
+
+        auto row = L.dock.withTrimmedLeft (sp.left).withTrimmedRight (m);
         const int y = L.dock.getY() + (sz::dock - sz::tabH) / 2;
         L.measure   = row.removeFromRight (sz::measureW).withY (L.dock.getY() + (sz::dock - sz::measureH) / 2)
                                                         .withHeight (sz::measureH);
-        row.removeFromRight (sz::gap);
+        row.removeFromRight (sp.afterMeasure);
         L.knob[2] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         L.knob[1] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         L.knob[0] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
-        row.removeFromRight (sz::gap * 2);
+        row.removeFromRight (sp.beforeKnobs);
         L.tabs = row.withY (y).withHeight (sz::tabH);
 
-        // Tabs share what's left (see tabWidths); the divider takes one gap
+        // Tabs share what's left (see tabWidths); the divider takes its gap
         // between the groups.
-        const auto widths = tabWidths (L.tabs.getWidth() - sz::gap, tabNeeds);
+        const auto widths = tabWidths (L.tabs.getWidth() - sp.divider, tabNeeds);
         int x = L.tabs.getX();
         for (int i = 0; i < kTabCount; ++i)
         {
             if (i == kListenTabs)
             {
-                L.dockDividerX = x + sz::gap / 2;
-                x += sz::gap;
+                L.dockDividerX = x + sp.divider / 2;
+                x += sp.divider;
             }
             L.tab[(size_t) i] = { x, y, widths[(size_t) i], sz::tabH };
             x += widths[(size_t) i];
