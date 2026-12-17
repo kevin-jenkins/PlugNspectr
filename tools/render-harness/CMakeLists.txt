@@ -34,6 +34,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_cpu_meter.cpp"
     "${TESTS_DIR}/test_waveshaper.cpp"
     "${TESTS_DIR}/test_loudest_moment.cpp"
+    "${TESTS_DIR}/test_moment_ring.cpp"
     "${TESTS_DIR}/test_segment_name.cpp"
     "${TESTS_DIR}/test_seqlock.cpp"
     "${TESTS_DIR}/test_transport.cpp"

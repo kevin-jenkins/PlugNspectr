@@ -36,6 +36,9 @@ const char* const kDisplayValues[] { "Time", "Curve" };
 OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p, Clock clock)
     : m_clock (std::move (clock)), m_proc (p)
 {
+    jassert (m_clock != nullptr);
+    if (m_clock == nullptr) m_clock = &juce::Time::getMillisecondCounterHiRes;   // never an empty call in the timer
+
     for (int i = 0; i < kNumWindows; ++i)
     {
         auto& b = m_windowBtn[(size_t) i];
@@ -47,7 +50,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p, Clock clock)
                            | (i + 1 < kNumWindows ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i]
         {
-            if (! m_windowBtn[(size_t) i].getToggleState() || i == m_window) return;
+            if (! m_windowBtn[(size_t) i].getToggleState() || i == window()) return;
             selectWindow (i);
             if (onEdited) onEdited();
         };
@@ -81,7 +84,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p, Clock clock)
 void OscilloscopeView::syncButtons()
 {
     for (int i = 0; i < kNumWindows; ++i)
-        m_windowBtn[(size_t) i].setToggleState (i == m_window, juce::dontSendNotification);
+        m_windowBtn[(size_t) i].setToggleState (i == window(), juce::dontSendNotification);
     m_levelBtn[0].setToggleState (m_matchLevels,   juce::dontSendNotification);
     m_levelBtn[1].setToggleState (! m_matchLevels, juce::dontSendNotification);
     m_freezeBtn.setToggleState (m_frozen, juce::dontSendNotification);
@@ -97,9 +100,8 @@ void OscilloscopeView::syncButtons()
 void OscilloscopeView::selectWindow (int i)
 {
     i = juce::jlimit (0, kNumWindows - 1, i);
-    if (i != m_window)
+    if (i != window())
     {
-        m_window = i;
         m_moment.setWindowMs (kWindowsMs[i]);
         if (m_moment.hasMoment()) pairShown();   // the same moment, a longer or shorter slice of it
     }
@@ -135,7 +137,7 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
     if (v.hasProperty (kWindowKey))
     {
         const int ms = v[kWindowKey].toString().getIntValue();
-        int nearest = m_window, best = std::numeric_limits<int>::max();
+        int nearest = window(), best = std::numeric_limits<int>::max();
         for (int i = 0; ms > 0 && i < kNumWindows; ++i)
             if (std::abs (kWindowsMs[i] - ms) < best) { best = std::abs (kWindowsMs[i] - ms); nearest = i; }
         selectWindow (nearest);

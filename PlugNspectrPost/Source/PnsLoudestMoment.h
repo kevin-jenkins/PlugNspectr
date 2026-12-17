@@ -25,11 +25,13 @@
 #include <JuceHeader.h>
 #include "PnsAnalysis.h"
 #include "PnsInvalidOutput.h"
+#include "PnsLag.h"
 #include "PnsMomentRing.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace pns
@@ -40,7 +42,7 @@ class LoudestMoment
 public:
     using Channel = MomentRing::Channel;
     static constexpr double kLookBackSeconds = 2.0;   // the loudest moment is looked for this far back
-    static constexpr double kMaxLagSeconds = 0.25;    // the LagTracker's longest delay
+    static constexpr double kMaxLagSeconds = analysis::kMaxLagMs / 1000.0;   // the LagTracker's longest delay
     static constexpr double kRefreshMs = 250.0;       // how often the look-back is scanned
     static constexpr float  kSilentPeak = 0.002f;     // a peak at or under this (about -54 dBFS) is silence
     static constexpr float  kLoudInputPeak = 0.02f;   // an input this loud (-34 dBFS) silenced is worth showing
@@ -85,7 +87,7 @@ public:
     // last confirmed one is confirmed.
     bool setLag (int lag, bool aligned, bool locked)
     {
-        if (aligned && ! m_aligned) m_lastScanMs = 0.0;
+        if (aligned && ! m_aligned) m_lastScanMs = kNeverMs;
         m_lag = juce::jmax (0, lag);
         m_aligned = aligned;
         bool newDelay = false;
@@ -94,13 +96,13 @@ public:
             newDelay = m_lag != m_lockedLag;
             m_lockedSince = m_ring.written();
             m_lockedLag = m_lag;
-            m_lastScanMs = 0.0;
+            m_lastScanMs = kNeverMs;
         }
         m_locked = locked;
         return newDelay;
     }
 
-    void rescanNow() noexcept { m_lastScanMs = 0.0; }
+    void rescanNow() noexcept { m_lastScanMs = kNeverMs; }
 
     // The slice on show changes: its shapes are measured again.
     void setWindowMs (int ms)
@@ -194,7 +196,9 @@ private:
     int      m_heldLag = 0;
     analysis::Shape m_shapePre, m_shapePost;   // of the window on show
 
-    double   m_lastScanMs = 0.0;
+    // Never looked: the first tick looks, whatever the clock reads.
+    static constexpr double kNeverMs = -std::numeric_limits<double>::infinity();
+    double   m_lastScanMs = kNeverMs;
     double   m_rawLoudMs = -1.0e9;   // when the raw output was last heard
     int      m_lag = 0;
     bool     m_aligned = false;

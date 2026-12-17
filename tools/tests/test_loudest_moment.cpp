@@ -377,3 +377,24 @@ TEST_CASE ("loudest moment: a test's moment is all window, both channels alike, 
     m.setMomentForTest ({ 0.1f }, { 0.2f });   // one sample is no moment
     CHECK_FALSE (m.hasMoment());
 }
+
+TEST_CASE ("loudest moment: the first look, and a look asked for, happen at once whatever the clock reads")
+{
+    auto m = primed();
+    m.setLag (0, true, true);
+    const int n = (int) kSr;
+    auto a = bursts (n, 0, { { n / 2, 0.5f } });
+    push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
+    REQUIRE (m.tick (0.0, kLoudDb, false, false));    // a clock that starts at zero
+    auto b = bursts (n, 0, { { n / 2, 0.9f } });
+    push (m, b.pre.data(), b.post.data(), n, (uint64_t) n);
+    CHECK_FALSE (m.tick (1.0, kLoudDb, false, false));
+    m.rescanNow();
+    REQUIRE (m.tick (2.0, kLoudDb, false, false));
+    CHECK (m.shapePost().peak == 0.9f);
+}
+
+TEST_CASE ("loudest moment: its ring reaches the tracker's longest delay")
+{
+    CHECK (M::kMaxLagSeconds * 1000.0 == (double) pns::analysis::kMaxLagMs);
+}

@@ -12,6 +12,7 @@
 #include "PlotZoom.h"
 #include "WaveshaperPlot.h"
 
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -146,8 +147,10 @@ private:
     Clock m_clock;
     int  shownCount() const { return m_moment.shownCount(); }   // the window within the held moment
     int  shownFirst() const { return m_moment.shownFirst(); }
+    // The window's button: the length the moment slices, its one source.
+    int  window() const noexcept
+    { return (int) (std::find (std::begin (kWindowsMs), std::end (kWindowsMs), windowMs()) - std::begin (kWindowsMs)); }
 
-    int    m_window = kDefaultWindow;
     bool   m_frozen = false;
     bool   m_toneOn = false;
 
