@@ -1135,3 +1135,113 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
     CHECK (seen == 1 + about.linkCountForTest());
     CHECK (seen == 4);   // close, Manual, biltroyaudio.com, Support
 }
+
+TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it back on close (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+
+    auto focused = [] { return juce::Component::getCurrentlyFocusedComponent(); };
+    auto pressKey = [&e] (juce::KeyPress k) { REQUIRE (e.getPeer() != nullptr); return e.getPeer()->handleKeyPress (k); };
+
+    // The desktop gives focus here at all? (Some CI desktops don't.)
+    f.aboutButtonForTest().grabKeyboardFocus();
+    if (! f.aboutButtonForTest().hasKeyboardFocus (false))
+    {
+       #if JUCE_WINDOWS
+        FAIL ("no keyboard focus on the desktop");
+       #else
+        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
+       #endif
+        return;
+    }
+    f.aboutButtonForTest().giveAwayKeyboardFocus();
+
+    // Opened by mouse: the close button holds the keyboard, not the card.
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+    CHECK (about.closeButtonForTest().hasKeyboardFocus (false));
+    CHECK_FALSE (about.getWantsKeyboardFocus());
+
+    // Tab and Shift-Tab, through the window, never leave About.
+    for (int i = 0; i < 9; ++i)
+    {
+        CAPTURE (i);
+        pressKey (juce::KeyPress (juce::KeyPress::tabKey, i % 3 == 2 ? juce::ModifierKeys::shiftModifier : juce::ModifierKeys(), 0));
+        REQUIRE (focused() != nullptr);
+        CHECK (about.isParentOf (focused()));
+    }
+
+    // Escape, through the window, from whichever control holds the keyboard.
+    CHECK (pressKey (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK_FALSE (about.isVisible());
+    // Opened by mouse, so nothing in Scope keeps the keyboard afterwards.
+    CHECK ((focused() == nullptr || ! (focused() == &f || f.isParentOf (focused()))));
+
+    // Opened from the keyboard: closing hands it back to the About button.
+    f.aboutButtonForTest().grabKeyboardFocus();
+    REQUIRE (f.aboutButtonForTest().hasKeyboardFocus (false));
+    f.aboutButtonForTest().onClick();
+    CHECK (about.closeButtonForTest().hasKeyboardFocus (false));
+    about.closeButtonForTest().onClick();
+    CHECK_FALSE (about.isVisible());
+    CHECK (f.aboutButtonForTest().hasKeyboardFocus (false));
+}
+
+TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+
+    auto h = about.createAccessibilityHandler();
+    REQUIRE (h != nullptr);
+    CHECK (h->getRole() == juce::AccessibilityRole::dialogWindow);
+    CHECK (h->getTitle() == "About Biltroy Scope");
+    const auto d = h->getDescription();
+    CHECK (d.contains (about.info().version));
+    CHECK (d.contains (about.info().format));
+    CHECK (d.contains (scope::ScopeAbout::copyrightLine()));
+    CHECK (d.contains ("support@biltroyaudio.com"));
+
+    // Everything under the scrim is out of the screen reader's way, and back after.
+    for (auto* c : f.getChildren())
+        if (c != &about) { CAPTURE (c->getName()); CHECK_FALSE (c->isAccessible()); }
+    about.close();
+    for (auto* c : f.getChildren())
+        if (c != &about) { CAPTURE (c->getName()); CHECK (c->isAccessible()); }
+}
+
+TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipboard and says so (#98)")
+{
+    CHECK (juce::String (scope::ScopeAbout::kSupportUrl) == juce::String ("mailto:") + scope::ScopeAbout::kSupportAddress);
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& about = e.frameForTest()->aboutForTest();
+    e.frameForTest()->aboutButtonForTest().onClick();
+    juce::URL opened;
+    about.launch = [&opened] (const juce::URL& u) { opened = u; return false; };   // no mail client
+    about.linkButtonForTest (2).onClick();
+    CHECK (opened.toString (false) == scope::ScopeAbout::kSupportUrl);
+    CHECK (juce::SystemClipboard::getTextFromClipboard() == scope::ScopeAbout::kSupportAddress);
+    CHECK (about.noteForTest().contains (scope::ScopeAbout::kSupportAddress));
+
+    // A link that opens says nothing.
+    about.launch = [] (const juce::URL&) { return true; };
+    about.close();
+    e.frameForTest()->aboutButtonForTest().onClick();
+    about.linkButtonForTest (1).onClick();
+    CHECK (about.noteForTest().isEmpty());
+}

@@ -288,7 +288,16 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         m_chSide.setTooltip ("Analyse what differs between left and right (L - R)");
     }
 
-    m_infoBtn->onClick = [this] { m_about->setVisible (true); m_about->toFront (true); };
+    m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
+    m_about->onClosed = [this] (bool byKeyboard)
+    {
+        // Back where it came from: the About button for a keyboard user, else
+        // nowhere in Scope, so the host keeps its keys and no ring shows.
+        if (byKeyboard && m_infoBtn->isShowing())
+            m_infoBtn->grabKeyboardFocus();
+        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && (fc == this || isParentOf (fc)))
+            fc->giveAwayKeyboardFocus();
+    };
     addAndMakeVisible (*m_infoBtn);
     // The version is the build's, from the CMake project version: the one
     // place it is defined. A build with no plugin wrapper (the tests) says so.
@@ -323,14 +332,19 @@ ScopeFrame::~ScopeFrame()
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
 {
-    if (&c == m_about.get() && onAboutShown)
-        onAboutShown (m_about->isVisible());
+    if (&c != m_about.get()) return;
+    // Under the scrim, the rest of Scope is out of the screen reader's way too.
+    const bool shown = m_about->isVisible();
+    for (auto* child : getChildren())
+        if (child != m_about.get())
+            child->setAccessible (! shown);
+    if (onAboutShown) onAboutShown (shown);
 }
 
 void ScopeFrame::showAboutForTest (bool on)
 {
     if (on) m_infoBtn->onClick();
-    else    m_about->setVisible (false);
+    else    m_about->close();
 }
 
 juce::Button& ScopeFrame::channelButtonForTest (int i)

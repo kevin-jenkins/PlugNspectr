@@ -6,8 +6,13 @@
     scrim with the full mark, the product and maker, the version, format and
     OS, and links to the manual and the website.
 
-    About holds the keyboard while it shows: Tab moves only between its own
-    controls, Escape closes it, and so does a click outside the card.
+    About holds the keyboard while it shows: open() puts the focus on its
+    close button, Tab moves only between its own controls (About is a focus
+    container that doesn't take the focus itself), Escape closes it, and so
+    does a click outside the card. Closing hands the focus back: to the About
+    button if About was opened from the keyboard, else to nothing in Scope,
+    so the host keeps its keys. Screen readers hear it as a dialog with its
+    information as the description.
   ==============================================================================
 */
 
@@ -58,15 +63,16 @@ public:
     // Where About's links go. Defined here once.
     static constexpr const char* kManualUrl  = "https://www.biltroyaudio.com/scope/manual";
     static constexpr const char* kWebsiteUrl = "https://www.biltroyaudio.com";
-    static constexpr const char* kSupportUrl = "mailto:support@biltroyaudio.com";
+    static constexpr const char* kSupportAddress = "support@biltroyaudio.com";
+    static constexpr const char* kSupportUrl     = "mailto:support@biltroyaudio.com";
 
     static constexpr int kCardW = 400, kCardH = 400;
     static constexpr int kLinkMargin = 32, kLinkGap = 12, kLinkPad = 16;   // link text keeps kLinkPad each side
 
     ScopeAbout()
     {
-        setWantsKeyboardFocus (true);
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+        setTitle ("About Biltroy Scope");
 
         m_close.onClick = [this] { close(); };
         addAndMakeVisible (m_close);
@@ -75,7 +81,18 @@ public:
         {
             auto* b = m_linkBtns.add (new LinkButton (l.label));
             const auto url = l.url;
-            b->onClick = [url] { url.launchInDefaultBrowser(); };
+            const bool mail = url.toString (false).startsWith ("mailto:");
+            b->onClick = [this, url, mail]
+            {
+                // No mail client (webmail users): the address goes on the
+                // clipboard, and the card says so.
+                if (! launch (url) && mail)
+                {
+                    juce::SystemClipboard::copyTextToClipboard (kSupportAddress);
+                    m_note = juce::String ("Address copied: ") + kSupportAddress;
+                    repaint();
+                }
+            };
             addAndMakeVisible (b);
         }
     }
@@ -99,7 +116,45 @@ public:
     void setInfo (Info i) { m_info = std::move (i); repaint(); }
     const Info& info() const { return m_info; }
 
-    void close() { setVisible (false); }
+    // Shows About and puts the keyboard on its close button. byKeyboard: it
+    // was opened from the keyboard, so closing hands the focus back.
+    void open (bool byKeyboard)
+    {
+        m_byKeyboard = byKeyboard;
+        m_note = {};
+        setVisible (true);
+        toFront (false);
+        if (isShowing()) m_close.grabKeyboardFocus();
+    }
+    void close()
+    {
+        if (! isVisible()) return;
+        setVisible (false);
+        if (onClosed) onClosed (m_byKeyboard);
+    }
+    // After it closes: whether About had been opened from the keyboard.
+    std::function<void (bool byKeyboard)> onClosed;
+    // How a link opens (a seam: tests stand in for the browser).
+    std::function<bool (const juce::URL&)> launch = [] (const juce::URL& u) { return u.launchInDefaultBrowser(); };
+    const juce::String& noteForTest() const { return m_note; }
+
+    // What a screen reader hears after the title.
+    juce::String accessibleDescription() const
+    {
+        return "Scope by Biltroy Audio. Version " + m_info.version + ". Format " + m_info.format
+             + ". " + m_info.os + ". " + copyrightLine() + ". Support: " + kSupportAddress + ".";
+    }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        struct Handler : juce::AccessibilityHandler
+        {
+            explicit Handler (ScopeAbout& a) : juce::AccessibilityHandler (a, juce::AccessibilityRole::dialogWindow), about (a) {}
+            juce::String getTitle() const override       { return about.getTitle(); }
+            juce::String getDescription() const override { return about.accessibleDescription(); }
+            ScopeAbout& about;
+        };
+        return std::make_unique<Handler> (*this);
+    }
 
     juce::Rectangle<int> cardBounds() const
     {
@@ -156,7 +211,7 @@ public:
 
         g.setColour (colour (tk::colour::text::secondary));
         g.setFont (font (tk::font::legend));
-        g.drawText (copyrightLine(),
+        g.drawText (m_note.isNotEmpty() ? m_note : copyrightLine() + juce::String::fromUTF8 (kFooterDot) + kSupportAddress,
                     cardBounds().reduced (32, 20).removeFromBottom (16), juce::Justification::centred, false);
     }
 
@@ -200,10 +255,6 @@ public:
         return false;
     }
 
-    void visibilityChanged() override
-    {
-        if (isVisible() && isShowing()) m_close.grabKeyboardFocus();
-    }
 
 private:
     class CloseButton : public juce::Button
@@ -242,7 +293,10 @@ private:
         }
     };
 
+    static constexpr const char* kFooterDot = "  \xc2\xb7  ";
     Info m_info;
+    bool m_byKeyboard = false;
+    juce::String m_note;   // replaces the footer after a fallback
     CloseButton m_close;
     juce::OwnedArray<LinkButton> m_linkBtns;
 };
