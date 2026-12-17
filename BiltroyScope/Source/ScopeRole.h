@@ -63,7 +63,7 @@ namespace scope
 enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 
 // Bump both together when the layout changes: on macOS the name outlives the
-// host (PNS_SHM_KEEP_NAME), so a new layout needs a new name, not just a new
+// host (SharedRegion never unlinks it), so a new layout needs a new name, not just a new
 // magic, or it would find the old segment and give up until a reboot.
 inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3'
 inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole3";

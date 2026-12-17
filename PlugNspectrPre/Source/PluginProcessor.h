@@ -2,18 +2,18 @@
   ==============================================================================
     PlugNspectrPre  –  PluginProcessor.h
 
-    Pass-through VST3 plugin inserted *before* the plugin under analysis.
-    On every processBlock it publishes the audio to the "PlugNspectrIPC7"
-    shared-memory segment (pns::Transport, SharedMemoryBlock.h) so
-    PlugNspectrPost can compare the pre-signal against the post-signal, and
-    plays any test stimulus Post requests over the same segment.
+    Biltroy Scope's Pre role: passes the audio through *before* the plugin
+    under analysis. On every processBlock it publishes the audio to Scope's
+    shared-memory segment (pns::Transport, SharedMemoryBlock.h) so the Post
+    role can compare the pre-signal against the post-signal, and plays any
+    test stimulus Post requests over the same segment.
   ==============================================================================
 */
 
 #pragma once
 
 #include <JuceHeader.h>
-#include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
+#include "../../PlugNspectrPost/Source/SharedMemoryBlock.h"   // Scope's IPC, one copy for both roles
 #include "PnsNoise.h"
 #include "PnsLevelRamp.h"
 #include "PnsLevelStep.h"
@@ -29,10 +29,6 @@ public:
     void prepareToPlay   (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
-   #ifndef JucePlugin_PreferredChannelConfigurations
-    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
-   #endif
-
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
@@ -40,7 +36,7 @@ public:
     bool                        hasEditor()    const override { return false; }
     juce::AudioProcessorEditor* createEditor()       override { return nullptr; }
 
-    // Returns true if PlugNspectrPost has set a heartbeat within the last second.
+    // Returns true if the Post role has set a heartbeat within the last second.
     bool isPostConnected() const { return m_ipc.isPostAlive (1000u); }
     bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
 

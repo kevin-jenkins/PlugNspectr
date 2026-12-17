@@ -75,9 +75,9 @@ struct OtherVersionSegment
     }
     ~OtherVersionSegment()
     {
-        region.close();   // the creator unlinks the name...
-       #if ! JUCE_WINDOWS && defined (PNS_SHM_KEEP_NAME)
-        if (planted) ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());   // ...except in builds that keep names
+        region.close();   // close() keeps the name, so unlink it here
+       #if ! JUCE_WINDOWS
+        if (planted) ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());
        #endif
     }
 

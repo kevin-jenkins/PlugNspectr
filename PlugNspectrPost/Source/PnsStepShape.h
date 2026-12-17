@@ -3,8 +3,7 @@
     PnsStepShape.h
     The Attack/Release step's settings, as Pre plays them. Pre and Post both
     keep the command's step fields to this, so they agree on what plays.
-    Pre and Post each have a copy; the two must stay byte-identical
-    (tools/tests/test_shared_abi.cpp checks).
+    Pre and Post both include this one copy.
   ==============================================================================
 */
 
