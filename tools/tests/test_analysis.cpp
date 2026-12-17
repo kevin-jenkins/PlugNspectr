@@ -370,13 +370,13 @@ TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't mov
 
 TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple (#116)")
 {
-    // A tremolo is a real envelope that repeats, each repeat matching about
-    // as well; a 49 Hz sub's half-cycles repeat every 10 ms. Both locked
-    // whole periods off.
-    for (double tremHz : { 6.7, 12.0 })
+    // A 6.7 Hz tremolo is a real envelope that repeats; a 49 Hz sub's
+    // half-cycles repeat every 10 ms. Both locked whole periods off. (From
+    // about 10 Hz a tremolo's repeats match as well as the true lag, and one
+    // can still win, as with peak envelopes.)
     {
-        CAPTURE (tremHz);
-        const auto x   = heldNotes (440.0, tremHz);
+        INFO ("tremolo");
+        const auto x   = heldNotes (440.0, 6.7);
         const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
         CHECK (run.heldChanges <= 1);
@@ -391,6 +391,33 @@ TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
         CHECK (run.heldChanges <= 1);
         CHECK (wrongEstimates (run, kTrueDelay) <= 5);
+    }
+}
+
+TEST_CASE ("Analysis: one element repeating every 16th still gives the delay (#116)")
+{
+    // A soloed gated pad, arpeggio or click track repeats exactly within the
+    // coarse search: each repeat matches nearly as well as the true lag,
+    // which still matches best and must be taken.
+    const int n = (int) (60.0 * kSR);
+    const double step = 0.125;   // 16ths at 120 bpm
+    std::vector<float> pad ((size_t) n), arp ((size_t) n), click ((size_t) n, 0.0f);
+    const double notes[] = { 220.0, 277.18, 329.63, 440.0 };
+    for (int i = 0; i < n; ++i)
+    {
+        const double t  = std::fmod ((double) i / kSR, step);
+        const double on = t < step / 2.0 ? std::min (1.0, std::min (t, step / 2.0 - t) / 0.005) : 0.0;
+        double chord = 0.0;
+        for (int k = 0; k < 3; ++k) chord += std::sin (2.0 * kPi * notes[k] * i / kSR);
+        pad[(size_t) i] = (float) (0.15 * on * chord);
+        arp[(size_t) i] = (float) (0.3 * std::exp (-t * 20.0) * std::sin (2.0 * kPi * notes[(i / (int) (step * kSR)) % 4] * i / kSR));
+        if (t < 0.01) click[(size_t) i] = (float) (0.5 * std::sin (2.0 * kPi * 1000.0 * i / kSR));
+    }
+    for (const auto* x : { &pad, &arp, &click })
+    {
+        const auto run = estimateOverTime (*x, delayed (*x, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
     }
 }
 

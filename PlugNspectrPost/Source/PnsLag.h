@@ -34,8 +34,7 @@ namespace pns::analysis
     // the note is the slow decay it sounds like (#116). A slow decay matches
     // almost as well kCoarseApartMs either side, so the sharp-peak test then
     // gives no answer for a window holding only the note, where the mix's
-    // hits still peak sharply; a tremolo repeats, so a second peak nearly as
-    // good gives none either. Where the smoothed envelopes match nothing at
+    // hits still peak sharply. Where the smoothed envelopes match nothing at
     // all (a fast limiter flattens the energy), the peak envelopes, under
     // the same tests, get the say.
     // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
@@ -80,7 +79,6 @@ namespace pns::analysis
         // tremolo slips at 0.03; 0.1 refuses most windows the mix passes through).
         static constexpr int    kCoarseApartMs    = 10;
         static constexpr float  kCoarseMargin     = 0.05f;
-        static constexpr float  kCoarseRival      = 0.03f;  // another peak this close: no answer (0.02-0.05 measured alike)
         static constexpr float  kPeakMinSd        = 1.0e-4f;
         static constexpr float  kSmoothedMinSd    = 1.0e-5f;
 
@@ -133,11 +131,12 @@ namespace pns::analysis
         enum class Coarse { Found, NoMatch, Ambiguous };
 
         // Slides Post's last kLagWindowMs envelope bins against Pre's over
-        // 0..kMaxLagMs. Found: the best Pearson match is over 0.7, a sharp
-        // peak (kCoarseMargin over the match kCoarseApartMs either side), and
-        // no other peak in the range comes within kCoarseRival of it: a held
-        // note's tremolo repeats, and each repeat matches about as well. The
-        // range's ends don't count as rival peaks, only as neighbours.
+        // 0..kMaxLagMs. Found: the best Pearson match is over 0.7 and a sharp
+        // peak (kCoarseMargin over the match kCoarseApartMs either side).
+        // A repeat elsewhere in the range that matches nearly as well (a
+        // gated pad, a click, a held note's tremolo) is not refused: the best
+        // is right for steady rhythms, though a tremolo of 10 Hz or more on
+        // a held note can pick a repeat, as the peak envelopes did.
         // `W` > 0: the smoothed envelope of that many samples; 0: the peaks.
         inline Coarse coarseMatch (const float* pre, const float* post, int n, int B, int W, int& bins)
         {
@@ -188,14 +187,6 @@ namespace pns::analysis
             if (best - kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (best - kCoarseApartMs)]);
             if (best + kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (best + kCoarseApartMs)]);
             if (bestR - beside < kCoarseMargin) return Coarse::Ambiguous;   // a broad match: a held note alone
-
-            for (int lag = 1; lag < L; ++lag)
-            {
-                const float r = rAt[(size_t) lag];
-                if (std::abs (lag - best) > 2 * kCoarseApartMs && r >= rAt[(size_t) lag - 1]
-                    && r >= rAt[(size_t) lag + 1] && r >= bestR - kCoarseRival)
-                    return Coarse::Ambiguous;                                  // a repeat matches as well
-            }
             bins = best;
             return Coarse::Found;
         }
