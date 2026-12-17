@@ -6,8 +6,21 @@
 
 #include "PluginProcessor.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <limits>
+
+namespace
+{
+// A NaN or Inf from the plugin, or a level so huge the FFT overflows (#138).
+// A frame holding one is left out of an average, which would otherwise stay
+// NaN for good (decay * NaN is NaN).
+bool allFinite (const float* v, size_t n)
+{
+    return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
+}
+} // namespace
 
 //==============================================================================
 PlugNspectrPostProcessor::PlugNspectrPostProcessor()
@@ -188,7 +201,12 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             m_window.multiplyWithWindowingTable (m_fftWorkBuf.data(), kFftSize);
             m_fft.performRealOnlyForwardTransform (m_fftWorkBuf.data(), true);
 
-            juce::ScopedLock sl (m_specLock);
+            // A channel change still waiting to land, or the editor copying
+            // the spectra: skip publishing this frame rather than label it
+            // wrong or wait for the lock on the audio thread (#139).
+            if (m_specChangePending) continue;
+            const juce::ScopedTryLock sl (m_specLock);
+            if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)
             {
                 const float re = m_fftWorkBuf[k * 2];
@@ -301,6 +319,8 @@ void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const 
     m_eqWindow->multiplyWithWindowingTable (m_measPostFft.data(), (size_t) N);
     m_eqFft->performRealOnlyForwardTransform (m_measPreFft.data(),  true);
     m_eqFft->performRealOnlyForwardTransform (m_measPostFft.data(), true);
+    if (! allFinite (m_measPreFft.data(), (size_t) (2 * N)) || ! allFinite (m_measPostFft.data(), (size_t) (2 * N)))
+        return;
 
     juce::ScopedLock sl (m_measLock);
     if (gen != m_measGen.load()) return;   // reset during the FFTs: this frame is from before it
@@ -490,6 +510,7 @@ void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, ui
             std::fill (m_mimoFft[c].begin() + N, m_mimoFft[c].end(), 0.0f);
             m_eqWindow->multiplyWithWindowingTable (m_mimoFft[c].data(), (size_t) N);
             m_eqFft->performRealOnlyForwardTransform (m_mimoFft[c].data(), true);
+            if (! allFinite (m_mimoFft[c].data(), (size_t) (2 * N))) return;
         }
         juce::ScopedLock sl (m_mimoLock);
         if (gen != m_mimoGen.load()) return;   // reset during the FFTs: this frame is from before it
@@ -885,9 +906,22 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 // (#29). Audio thread owns the accumulators; spectra under the lock.
 void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
 {
-    if (mode == m_specMode) return;
+    if (mode == m_specMode)
+    {
+        // Switched back before a pending change landed: the partial frames
+        // hold the other channel.
+        if (m_specChangePending) m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+        m_specChangePending = false;
+        return;
+    }
+    // The partial frames are the audio thread's own: restart them now, so no
+    // frame mixes two channels. If the editor holds the lock, the change lands
+    // on a later block and nothing is published until it does, rather than
+    // wait for the lock on the audio thread (#139).
     m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
-    juce::ScopedLock sl (m_specLock);
+    const juce::ScopedTryLock sl (m_specLock);
+    m_specChangePending = ! sl.isLocked() || m_spectraBusyForTest;
+    if (m_specChangePending) return;
     m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
     m_preSpectrum.fill (0.0f);
     m_postSpectrum.fill (0.0f);
@@ -1186,8 +1220,7 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
         preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
         preValid = true;
     }
-    juce::ScopedLock sl (m_rmsLock);
-    m_lastRms = { preDb, postDb, preValid };
+    publishRms ({ preDb, postDb, preValid });
 }
 
 // Post's level before the channel is derived: the loudest of its raw
@@ -1240,8 +1273,10 @@ void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer,
         const float d = listenSample (buffer, i, mixTo, gateTo, step, rel, rise);
         for (int c = 0; c < outCh; ++c)
         {
+            // A NaN or Inf from the plugin is played as silence (#138).
             float* x = buffer.getWritePointer (c);
-            x[i] += m_listenMix * (d - x[i]);
+            const float post = std::isfinite (x[i]) ? x[i] : 0.0f;
+            x[i] = post + m_listenMix * (d - post);
         }
     }
 }
@@ -1257,11 +1292,18 @@ float PlugNspectrPostProcessor::listenSample (const juce::AudioBuffer<float>& bu
     // the way back always fades in from 0.
     m_listenGate = m_anaReal[(size_t) i] ? toward (m_listenGate, m_anaGateOk[(size_t) i] ? gateTo : 0.0f)
                                          : 0.0f;
-    float d = m_listenGate * m_anaNull[(size_t) i];
+    // A NaN or Inf from the plugin counts as silence (#138): one Inf would
+    // hold the envelopes at Inf, and the cap open, for good.
+    const float n = m_anaNull[(size_t) i];
+    const float d = std::isfinite (n) ? m_listenGate * n : 0.0f;
     // Peak envelopes, instant attack: Post's loudest channel, and the
     // difference. The cap drops at once, recovers slowly.
     float pk = 0.0f;
-    for (int c = 0; c < buffer.getNumChannels(); ++c) pk = juce::jmax (pk, std::abs (buffer.getReadPointer (c)[i]));
+    for (int c = 0; c < buffer.getNumChannels(); ++c)
+    {
+        const float x = buffer.getReadPointer (c)[i];
+        if (std::isfinite (x)) pk = juce::jmax (pk, std::abs (x));
+    }
     m_listenEnvPost = juce::jmax (pk, m_listenEnvPost * rel);
     m_listenEnvDiff = juce::jmax (std::abs (d), m_listenEnvDiff * rel);
     const float capTo = m_listenEnvDiff > m_listenEnvPost ? m_listenEnvPost / m_listenEnvDiff : 1.0f;
@@ -1445,8 +1487,7 @@ void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>
                           n, preN);
     }
     {
-        juce::ScopedLock sl (m_rmsLock);
-        m_lastRms = { preDb, postDb, true };
+        publishRms ({ preDb, postDb, true });
     }
 }
 
@@ -1472,8 +1513,30 @@ int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& o
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const
 {
-    juce::ScopedLock sl (m_rmsLock);
-    return m_lastRms;
+    return unpackRms (m_lastRms.load (std::memory_order_relaxed));
+}
+
+static_assert (std::atomic<uint64_t>::is_always_lock_free, "the audio thread publishes the levels without a lock");
+
+uint64_t PlugNspectrPostProcessor::packRms (const RmsPair& r) noexcept
+{
+    const float pre = r.preValid ? r.preDb : std::numeric_limits<float>::quiet_NaN();
+    uint32_t a = 0, b = 0;
+    std::memcpy (&a, &pre, sizeof a);
+    std::memcpy (&b, &r.postDb, sizeof b);
+    return (uint64_t) a << 32 | b;
+}
+
+PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t bits) noexcept
+{
+    const auto a = (uint32_t) (bits >> 32), b = (uint32_t) bits;
+    RmsPair r;
+    float pre = 0.0f;
+    std::memcpy (&pre, &a, sizeof pre);
+    std::memcpy (&r.postDb, &b, sizeof r.postDb);
+    r.preValid = ! std::isnan (pre);
+    if (r.preValid) r.preDb = pre;
+    return r;
 }
 
 //==============================================================================
@@ -1497,6 +1560,8 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
 
     forward (l, m_stWorkA);
     forward (r, m_stWorkB);
+    if (! allFinite (m_stWorkA.data(), m_stWorkA.size()) || ! allFinite (m_stWorkB.data(), m_stWorkB.size()))
+        return;
 
     // Exponential forgetting so the display tracks the material instead of
     // averaging the whole session. ~2 s at 2048-sample frames.
@@ -1544,9 +1609,12 @@ void PlugNspectrPostProcessor::pushStereoSamples (
         lr += (double) l[i] * r[i];
     }
     const double inv = 1.0 / juce::jmax (1, n);
-    bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
-    bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
-    bb.lr = bb.lr * kBbDecay + (lr * inv) * (1.0 - kBbDecay);
+    if (std::isfinite (ll) && std::isfinite (rr) && std::isfinite (lr))   // a NaN or Inf: skip the block (#138)
+    {
+        bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
+        bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
+        bb.lr = bb.lr * kBbDecay + (lr * inv) * (1.0 - kBbDecay);
+    }
 
     for (int i = 0; i < n; ++i)
     {

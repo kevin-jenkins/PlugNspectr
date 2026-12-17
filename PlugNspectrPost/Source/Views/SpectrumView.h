@@ -8,6 +8,9 @@
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
+#include <tuple>
+#include <optional>
 
 //==============================================================================
 // Spectrum analyzer view
@@ -49,6 +52,10 @@ public:
     }
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
+    bool lockedForTest() const noexcept { return m_mouseLocked; }
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
@@ -119,8 +126,14 @@ private:
     pns::plot::Plot plot() const
     {
         return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
-                 pns::plot::Axis::log (kMinFreq, kMaxFreq), pns::plot::Axis::linear (kMinDb, kMaxDb) };
+                 m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
+    pns::plot::Zoom m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    // The lock before the last press that took: a drag, or a double-click,
+    // puts it back (#57).
+    std::optional<std::pair<bool, float>> m_lockBefore;
+    void undoPress();
 
     ViewOptions      m_options;   // smoothing, long-term average, start over
 
@@ -132,6 +145,10 @@ private:
     void mouseMove  (const juce::MouseEvent&) override;
     void mouseExit  (const juce::MouseEvent&) override;
     void mouseDown  (const juce::MouseEvent&) override;
+    void mouseDrag  (const juce::MouseEvent&) override;
+    void mouseUp    (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     // ── Fluctuation markers ────────────────────────────────────────────────
     static constexpr int   kMarkerUpdateFrames = 150;           // 5 s update cadence at 30 fps

@@ -284,7 +284,7 @@ double LinearView::topHz() const
 }
 
 // One of the two stacked panels: its title over the well, a row of its own.
-pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const
+pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const
 {
     pns::plot::PlotGeometry geo;
     geo.marginL = 46.0f; geo.marginR = 12.0f; geo.marginT = kPanelTitleH; geo.marginB = 14.0f;
@@ -292,8 +292,18 @@ pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, flo
     geo.xLabelGap = 1.0f; geo.xLabelH = 11.0f;
     geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
     geo.truncateLabelY = true; geo.zeroLabelBright = false;
-    return { m_style, geo, r, pns::plot::Axis::frequency(), pns::plot::Axis::linear (vMin, vMax) };
+    const auto& z = m_zoom[(size_t) panel];
+    return { m_style, geo, r, z.x (pns::plot::Axis::frequency()), z.y (pns::plot::Axis::linear (vMin, vMax)) };
 }
+
+pns::plot::Plot LinearView::panelPlotOf (int panel) const
+{
+    const auto pn = panels();
+    return panel == 0 ? panelPlot (pn.mag, kMagLo, kMagHi, 0) : panelPlot (pn.phase, kPhaseLo, kPhaseHi, 1);
+}
+
+pns::plot::Axis LinearView::freqAxisForTest() const { return panelPlotOf (0).xAxis(); }
+pns::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAxis(); }
 
 void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int L) const
 {
@@ -409,13 +419,49 @@ void LinearView::mouseExit (const juce::MouseEvent&)
 
 void LinearView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+    m_zoom.down (e.position, [this] (int i) { return panelPlotOf (i); });
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+}
+
+void LinearView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void LinearView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto before = panelPlotOf (0);   // the cursor's x is the panels' shared frequency
+    if (! m_zoom.up (e.position, [this] (int i) { return panelPlotOf (i); })) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
+}
+
+void LinearView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    const auto before = panelPlotOf (0);
+    if (! m_zoom.wheel (e.position, w, [this] (int i) { return panelPlotOf (i); })) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
+}
+
+// Back to the full range: the frequency on both panels, the level on this one.
+void LinearView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = panelPlotOf (0);
+    if (m_zoom.doubleClick (e.position, [this] (int i) { return panelPlotOf (i); }))
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
 }
 
 void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                             Quantity q, float vMin, float vMax) const
 {
-    const auto p = panelPlot (r, vMin, vMax);
+    const int panel = q == QMag ? 0 : 1;
+    const auto p = panelPlot (r, vMin, vMax, panel);
     if (! p.isValid()) return;
     p.drawWell (g);
 
@@ -425,9 +471,14 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     }
 
     // Level lines on the panel's own round step; the octave-ish frequency set.
-    std::vector<pns::plot::Tick> yTicks = levelTicks (q, vMin, vMax, p.rect().getHeight()), xTicks;
-    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
-        xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
+    // Zoomed (#57), the plot's own ticks for the range shown.
+    std::vector<pns::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
+                                                           : pns::plot::linearTicks (p.yAxis(), 6), xTicks;
+    if (p.xAxis().clamp)
+        for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+            xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
+    else
+        xTicks = pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
     p.drawYGrid (g, yTicks);
     p.drawXGrid (g, xTicks);
 
@@ -464,12 +515,14 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // The stored curves first, dashed, each slot in its own pattern; then the
     // live curves over them.
     auto& cache = m_refPaths[(size_t) q];
+    auto same = [] (const pns::plot::Axis& a, const pns::plot::Axis& b)
+    { return a.lo == b.lo && a.hi == b.hi && a.clamp == b.clamp && a.scale == b.scale; };
     if (cache.rev != m_slots.revision() || cache.rect != p.rect() || cache.curves != m_curves
-        || cache.top != top || cache.lo != vMin || cache.hi != vMax)
+        || ! same (cache.x, p.xAxis()) || ! same (cache.y, p.yAxis()) || cache.top != top)
     {
         cache = {};
         cache.rev = m_slots.revision(); cache.rect = p.rect(); cache.curves = m_curves;
-        cache.top = top; cache.lo = vMin; cache.hi = vMax;
+        cache.top = top; cache.x = p.xAxis(); cache.y = p.yAxis();
         int slot = 0;
         for (const auto& ref : m_slots.slots())
         {
@@ -500,6 +553,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate), curveColour (i), 1.5f, m_style.glow);
         }
 
+    m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
 }
 
@@ -617,12 +671,12 @@ juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) con
 
 juce::Rectangle<float> LinearView::magPlotRectForTest() const
 {
-    return panelPlot (panels().mag, kMagLo, kMagHi).rect();
+    return panelPlot (panels().mag, kMagLo, kMagHi, 0).rect();
 }
 
 juce::Rectangle<float> LinearView::phasePlotRectForTest() const
 {
-    return panelPlot (panels().phase, kPhaseLo, kPhaseHi).rect();
+    return panelPlot (panels().phase, kPhaseLo, kPhaseHi, 1).rect();
 }
 
 void LinearView::paint (juce::Graphics& g)
@@ -645,7 +699,7 @@ void LinearView::paint (juce::Graphics& g)
     // Two curves: the crosstalk at the right of the level panel's title row.
     if (const auto xt = crosstalkNote(); xt.isNotEmpty())
     {
-        const auto magP = panelPlot (pn.mag, kMagLo, kMagHi);
+        const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
         g.setFont (m_style.legendFont);
         g.setColour (m_style.legendText);
         g.drawText (xt, juce::Rectangle<float> (magP.rect().getX(), pn.mag.getY(), magP.rect().getWidth(), kPanelTitleH - 2.0f),
@@ -654,7 +708,7 @@ void LinearView::paint (juce::Graphics& g)
 
     // Cursor: a hairline down both panels, a dot on each curve, the readout box.
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    const auto magP = panelPlot (pn.mag, kMagLo, kMagHi);
+    const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
     if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
     {
         const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
@@ -663,16 +717,17 @@ void LinearView::paint (juce::Graphics& g)
         {
             const auto cb = cursorBins (f, fLo, fHi);
             const auto k  = cb.k;
-            struct P { juce::Rectangle<float> r; float lo, hi; Quantity q; };
-            for (const auto& pp : { P { pn.mag, kMagLo, kMagHi, QMag }, P { pn.phase, kPhaseLo, kPhaseHi, QPhase } })
+            struct P { juce::Rectangle<float> r; float lo, hi; Quantity q; int panel; };
+            for (const auto& pp : { P { pn.mag, kMagLo, kMagHi, QMag, 0 }, P { pn.phase, kPhaseLo, kPhaseHi, QPhase, 1 } })
             {
-                const auto plot = panelPlot (pp.r, pp.lo, pp.hi);
+                const auto plot = panelPlot (pp.r, pp.lo, pp.hi, pp.panel);
+                const auto& ya = plot.yAxis();   // zoomed, the range shown
                 std::vector<pns::plot::Plot::CursorDot> dots;
                 for (int c = 0; c < nCurves; ++c)
                 {
                     const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
                     if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
-                        dots.push_back ({ plot.y (juce::jlimit (pp.lo, pp.hi, v[k])), curveColour (c) });
+                        dots.push_back ({ plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k])), curveColour (c) });
                 }
                 plot.drawCursorLine (g, cx, dots);
             }

@@ -4,6 +4,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <limits>
 #include <array>
 #include <memory>
 #include <cmath>
@@ -351,4 +352,34 @@ TEST_CASE ("Noise level match: what waits and what doesn't")
         CHECK (! m.accept (true, kAsked, kAsked, 100, 100, true));
         CHECK (m.accept (true, kAsked, kAsked, 100, 100));
     }
+}
+
+// A NaN or Inf from the plugin (#138): its frame is left out of the average,
+// which otherwise stays NaN for good (decay * NaN is NaN).
+TEST_CASE ("Linear: a non-finite Post sample doesn't poison the average")
+{
+    PreparedPost p;
+    juce::Random rng (1);
+    std::vector<float> pre ((size_t) blk), post ((size_t) blk);
+
+    p.proc.resetMeasurement();
+    for (int b = 0; b < 400; ++b)
+    {
+        for (int i = 0; i < blk; ++i)
+        {
+            pre[(size_t) i]  = rng.nextFloat() * 2.0f - 1.0f;
+            post[(size_t) i] = pre[(size_t) i] * 0.5f;
+        }
+        if (b == 100) post[7] = std::numeric_limits<float>::quiet_NaN();
+        if (b == 200) post[7] = std::numeric_limits<float>::infinity();
+        p.proc.injectMeasurementBlock (pre.data(), post.data(), blk);
+    }
+
+    P::MeasResult r;
+    p.proc.getMeasurement (r);
+    const int k = pnst::binAt (1000.0, N);
+    REQUIRE (r.frames > 0);
+    INFO ("mag@1k=" << r.magDb[k] << "  coh@1k=" << r.coh[k]);
+    CHECK (std::abs (r.magDb[k] - (-6.02f)) < 0.3f);
+    CHECK (r.coh[k] > 0.98f);
 }

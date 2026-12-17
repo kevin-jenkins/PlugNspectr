@@ -8,6 +8,7 @@
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
 
 #include <vector>
 
@@ -69,6 +70,18 @@ public:
     juce::TextButton& freezeButtonForTest()       { return m_freezeBtn; }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
+    pns::plot::Axis timeAxisForTest() const { return plot().xAxis(); }
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+
+    // Zoom (#57): drag, wheel, double-click.
+    void mouseDown (const juce::MouseEvent& e) override        { m_zoom.down (e.position, plot()); }
+    void mouseDrag (const juce::MouseEvent& e) override        { if (m_zoom.drag (e.position)) repaint(); }
+    void mouseUp   (const juce::MouseEvent& e) override        { if (m_zoom.up (e.position, plot())) repaint(); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (m_zoom.doubleClick (e.position, plot())) repaint(); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (m_zoom.wheel (e.position, w, plot())) repaint();
+    }
     // A held moment without audio, Pre then Post, centred on its peak; the
     // window on show is its middle.
     void setSnapshotForTest (const std::vector<float>& pre, const std::vector<float>& post);
@@ -79,6 +92,7 @@ public:
     std::vector<float> shownForTest (bool post) const;
 
 private:
+    pns::plot::Zoom m_zoom;
     // The ring: the look-back, plus the longest window, plus the longest lag,
     // at the host's rate. A new rate starts it again.
     std::vector<float> m_ringPre, m_ringPost;

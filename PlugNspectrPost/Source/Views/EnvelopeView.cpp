@@ -133,7 +133,41 @@ void EnvelopeView::mouseExit (const juce::MouseEvent&)
 
 void EnvelopeView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
+    m_zoom.down (e.position, plot());
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, plot().contains (e.position))) repaint();
+}
+
+void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void EnvelopeView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto before = plot();
+    if (! m_zoom.up (e.position, before)) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
+}
+
+void EnvelopeView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    const auto before = plot();
+    if (! m_zoom.wheel (e.position, w, before)) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
+}
+
+void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = plot();
+    if (m_zoom.doubleClick (e.position, before))
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
 }
 
 //==============================================================================
@@ -146,8 +180,8 @@ pns::plot::Plot EnvelopeView::plot() const
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    return { m_style, geo, area, pns::plot::Axis::linear (0.0, kCycleMs),
-             pns::plot::Axis::linear (-m_range.span, m_range.step) };
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.0, kCycleMs)),
+             m_zoom.y (pns::plot::Axis::linear (-m_range.span, m_range.step)) };
 }
 
 std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
@@ -188,6 +222,7 @@ void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float 
     p.drawMark (g, ms, {});
     const auto r = p.rect();
     const float gx = p.x (ms);
+    if (gx < r.getX() || gx > r.getRight()) return;   // zoomed out of view (#57): no mark, no name
     g.setFont (m_style.legendFont);
     g.setColour (m_style.markText);
     g.drawText (name, juce::Rectangle<float> (gx + 4.0f, r.getY() + 4.0f, textWidth (m_style.legendFont, name) + 2.0f, 14.0f),
@@ -311,7 +346,8 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
     const float ms = (float) p.xValueAt (cx);
     const auto gr = grAt (ms, true);
     if (! gr) return;
-    const float dotY = p.y (-*gr);
+    const auto& ya = p.yAxis();   // zoomed, a gain off the axis is shown at its end
+    const float dotY = p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) -*gr));
     p.drawCursorLine (g, cx, { { dotY, m_style.post } });
     const auto rows = readoutRows (ms);
     float w = 0.0f;
@@ -332,19 +368,27 @@ void EnvelopeView::paint (juce::Graphics& g)
     if (! p.isValid()) return;
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
-    p.drawYGrid (g, gainTicks());
+    // Zoomed (#57), round ticks for the range shown.
+    p.drawYGrid (g, p.yAxis().clamp ? gainTicks() : pns::plot::linearTicks (p.yAxis(), 6));
     std::vector<pns::plot::Tick> ticks;
-    for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
-        ticks.push_back ({ (double) ms, juce::String (ms) });
+    if (p.xAxis().clamp)
+        for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
+            ticks.push_back ({ (double) ms, juce::String (ms) });
+    else
+        ticks = pns::plot::linearTicks (p.xAxis(), 8);
     p.drawXGrid (g, ticks);
-    if (validBins() >= 2)   // empty, the well says what the steps are
     {
-        drawStep (g, p, 0.0f, kStepUp);
-        drawStep (g, p, kStepDownMs, kStepDown);
+        const pns::plot::Plot::WellClip clip (p, g);
+        if (validBins() >= 2)   // empty, the well says what the steps are
+        {
+            drawStep (g, p, 0.0f, kStepUp);
+            drawStep (g, p, kStepDownMs, kStepDown);
+        }
+        drawStored (g, p);
+        drawCurve (g, p);
+        drawAttack (g, p);
     }
-    drawStored (g, p);
-    drawCurve (g, p);
-    drawAttack (g, p);
+    m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawCursor (g, p);
 

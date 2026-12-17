@@ -88,6 +88,16 @@ public:
     bool  contains (juce::Point<float> p) const { return p.x >= m_rect.getX() && p.x <= m_rect.getRight() && p.y >= m_rect.getY() && p.y <= m_rect.getBottom(); }
     const Axis& xAxis() const noexcept { return m_x; }
     const Axis& yAxis() const noexcept { return m_y; }
+    double yValueAt (float py) const { return m_y.fromPixel (py, m_rect.getBottom(), m_rect.getY()); }
+    // A zoomed axis (#57) puts values past the well's edges: the series
+    // strokes and fills below clip to the well then.
+    bool  zoomed() const noexcept { return ! m_x.clamp || ! m_y.clamp; }
+    // For a scope: what's drawn in it is clipped to the well while zoomed.
+    struct WellClip
+    {
+        WellClip (const Plot& p, juce::Graphics& g) : save (g) { if (p.zoomed()) p.clipToWell (g); }
+        juce::Graphics::ScopedSaveState save;
+    };
 
     void drawWell    (juce::Graphics&) const;
     // For views that draw inside the well themselves. The rounded well keeps
@@ -113,6 +123,7 @@ public:
     float legendWidth (const std::vector<LegendItem>&) const;
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
+    void drawZoomBand (juce::Graphics&, juce::Rectangle<float>) const;       // the rectangle being dragged to zoom (#57)
 
     // Series
     void strokePre       (juce::Graphics&, const juce::Path&) const;
@@ -159,16 +170,31 @@ juce::Path curvePath (const Plot& p, int count, XOf&& xValueOf, VOf&& valueOf, W
     ColumnReducer r;
     auto emit = [&] (float x, double v, double w)
     {
-        const float yy = juce::jlimit (top, bottom, p.y (juce::jlimit (vlo, vhi, v)));
+        // On a zoomed level axis the line runs on past the well, which clips it.
+        const float yy = ya.clamp ? juce::jlimit (top, bottom, p.y (juce::jlimit (vlo, vhi, v))) : p.y (v);
         if (w < minWeight) started = false;
         else if (! started) { path.startNewSubPath (x, yy); started = true; }
         else                  path.lineTo (x, yy);
     };
+    // Points off the x axis are left out; on a zoomed one, the last before it
+    // and the first after it are kept, so the line reaches the well's edges.
+    const double xlo = juce::jmin (p.xAxis().lo, p.xAxis().hi), xhi = juce::jmax (p.xAxis().lo, p.xAxis().hi);
+    const bool edges = ! p.xAxis().clamp;
+    int before = -1;
     for (int i = 0; i < count; ++i)
     {
         const double xv = xValueOf (i);
-        if (xv < juce::jmin (p.xAxis().lo, p.xAxis().hi)) continue;
-        if (xv > juce::jmax (p.xAxis().lo, p.xAxis().hi)) break;
+        if (xv < xlo) { before = i; continue; }
+        if (edges && before >= 0)
+        {
+            r.add (p.x (xValueOf (before)), valueOf (before), weightOf (before), mode, emit);
+            before = -1;
+        }
+        if (xv > xhi)
+        {
+            if (edges) r.add (p.x (xv), valueOf (i), weightOf (i), mode, emit);
+            break;
+        }
         r.add (p.x (xv), valueOf (i), weightOf (i), mode, emit);
     }
     r.flush (mode, emit);

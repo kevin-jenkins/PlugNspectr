@@ -55,7 +55,51 @@ juce::Rectangle<float> NullView::plotArea() const
 
 void NullView::mouseMove (const juce::MouseEvent& e) { if (m_cursor.move (e.position, plotArea().contains (e.position))) repaint(); }
 void NullView::mouseExit (const juce::MouseEvent&)   { if (m_cursor.exit()) repaint(); }
-void NullView::mouseDown (const juce::MouseEvent& e) { if (m_cursor.down (e.position, plotArea().contains (e.position))) repaint(); }
+void NullView::mouseDown (const juce::MouseEvent& e)
+{
+    m_zoom.down (e.position, nullPlot());
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, plotArea().contains (e.position))) repaint();
+}
+void NullView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+void NullView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto before = nullPlot();
+    if (! m_zoom.up (e.position, before)) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
+}
+void NullView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = nullPlot();
+    if (m_zoom.doubleClick (e.position, before))
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
+}
+void NullView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    const auto before = nullPlot();
+    if (! m_zoom.wheel (e.position, w, before)) return;
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
+}
+
+// The well is plotArea() itself; its area, for the wheel on the labels, takes
+// in the labels' gutters left and below.
+pns::plot::Plot NullView::nullPlot() const
+{
+    const auto plot = plotArea();
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 44.0f; geo.marginR = 0.0f; geo.marginT = 0.0f; geo.marginB = 20.0f;
+    return { m_style, geo, { plot.getX() - 44.0f, plot.getY(), plot.getWidth() + 44.0f, plot.getHeight() + 20.0f },
+             m_zoom.x (pns::plot::Axis::frequency()), m_zoom.y (pns::plot::Axis::linear (kBottomDb, kTopDb)) };
+}
 
 void NullView::paint (juce::Graphics& g)
 {
@@ -64,16 +108,16 @@ void NullView::paint (juce::Graphics& g)
     if (plot.getWidth() <= 0.0f || plot.getHeight() <= 0.0f) return;
     // The view maps its own x (log frequency) and y (Y below); the plot draws
     // the well, title, trace and cursor.
-    pns::plot::PlotGeometry geo;
-    geo.marginL = geo.marginR = geo.marginT = geo.marginB = 0.0f;
-    const pns::plot::Plot well (m_style, geo, plot, pns::plot::Axis::frequency(),
-                                pns::plot::Axis::linear (kBottomDb, kTopDb));
+    const auto well = nullPlot();
+    const bool zoomed = well.zoomed();   // #57: zoomed, the plot's axes map both, unclamped
     const float px = plot.getX(), py = plot.getY(), pw = plot.getWidth(), ph = plot.getHeight();
-    auto Y = [&] (float db) { return py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
+    auto Y = [&] (float db) { return zoomed ? well.y (db)
+                                            : py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
+    auto X = [&] (double f) { return zoomed ? well.x (f) : freqToX (f, plot); };
     // The trace and its cursor dot: half the stroke inside the well, so a
     // perfect null (at the floor) or a level past the top is drawn whole.
     auto inside = [&] (float y, float r) { r = juce::jmin (r, 0.5f * ph); return juce::jlimit (py + r, py + ph - r, y); };
-    auto traceY = [&] (float db) { return inside (Y (db), 0.5f * m_style.postStroke); };
+    auto traceY = [&] (float db) { return zoomed ? Y (db) : inside (Y (db), 0.5f * m_style.postStroke); };
 
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music (#53).
@@ -83,7 +127,12 @@ void NullView::paint (juce::Graphics& g)
     well.drawWell (g);
     g.setFont (m_style.tickFont);
 
-    for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
+    if (zoomed)   // round ticks for the range shown
+    {
+        well.drawYGrid (g, pns::plot::linearTicks (well.yAxis(), 6));
+        well.drawXGrid (g, pns::plot::frequencyTicks (well.xAxis(), pw, 36.0f));
+    }
+    else for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
     {
         const float gy = Y (v);
         {
@@ -96,7 +145,7 @@ void NullView::paint (juce::Graphics& g)
         g.drawText (juce::String (juce::roundToInt (v)), (int) px - 44, juce::roundToInt (gy) - 6, 40, 12,
                     juce::Justification::centredRight);
     }
-    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+    if (! zoomed) for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
     {
         const float gx = freqToX (f, plot);
         {
@@ -142,7 +191,7 @@ void NullView::paint (juce::Graphics& g)
         const double f = (double) k * binHz;
         if (f < kLoHz) continue;
         if (f > juce::jmin (kHiHz, 0.5 * m_res.sampleRate)) break;
-        const int c = (int) (freqToX (f, plot) - px);
+        const int c = (int) std::floor (X (f) - px);
         if (c != col) { emit(); col = c; cnt = 0; sp = 0.0; }
         sp += std::pow (10.0, v[k] / 10.0);
         ++cnt;
@@ -152,6 +201,7 @@ void NullView::paint (juce::Graphics& g)
         juce::Graphics::ScopedSaveState inWell (g);
         well.clipToWell (g);
         well.strokePost (g, path);   // the style's Post width and glow
+        m_zoom.drawBand (g, well);
     }
     if (m_cursor.x < 0.0f || v.size() < 2) return;
 
@@ -159,7 +209,7 @@ void NullView::paint (juce::Graphics& g)
     // (its last column at the right edge), clipped to the well. The dot and
     // the box are drawn whole over it, the dot kept its radius inside.
     const float mx = juce::jlimit (px, px + pw, m_cursor.x);
-    const double f = xToFreq (mx, plot);
+    const double f = zoomed ? well.xValueAt (mx) : xToFreq (mx, plot);
     const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
     const float cx = (float) well.lineCol (mx);
     {

@@ -9,6 +9,7 @@
 #include "ViewCommon.h"
 #include "../PnsState.h"
 #include "Plot.h"
+#include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "ExportTable.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
@@ -120,6 +121,13 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest (int plot) noexcept { return m_zoom[(size_t) plot]; }   // 0 level, 1 gain
+    pns::plot::Axis inAxisForTest() const   { return levelPlot().xAxis(); }
+    pns::plot::Axis gainLevelAxisForTest() const { return gainPlot().yAxis(); }
 
 private:
     using Engine = pns::TransferEngine;
@@ -154,6 +162,12 @@ private:
 
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
+    // #57, Scope's look only: level in vs out and the gain change, the input
+    // level shared.
+    pns::plot::ZoomGroup<2> m_zoom;
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    pns::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
+    void keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore);
 
     PlugNspectrPostProcessor& m_proc;
     PlugNspectrPostProcessor::TransferResult m_tr;

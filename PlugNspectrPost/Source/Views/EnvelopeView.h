@@ -8,6 +8,7 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
@@ -54,6 +55,11 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Test seams.
     void setResultForTest (const PlugNspectrPostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
@@ -84,6 +90,8 @@ private:
     // from tab to tab.
     static constexpr int   kRowH = 32, kButtonW = 78;
     HoverCursor m_cursor;
+    pns::plot::Zoom m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     // What the summary reads: the most gain reduction while the level is up,
     // the bin it first reached 90 % of that, and the bin (after the step
