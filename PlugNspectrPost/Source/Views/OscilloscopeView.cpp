@@ -5,10 +5,8 @@
 #include <cmath>
 #include <limits>
 
-namespace
-{
 // Where the plot sits under the toolbar, as on the TEST tabs.
-pns::plot::PlotGeometry geometry()
+pns::plot::PlotGeometry OscilloscopeView::geometry()
 {
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 8.0f; geo.marginT = 22.0f; geo.marginB = 22.0f;
@@ -19,6 +17,8 @@ pns::plot::PlotGeometry geometry()
     return geo;
 }
 
+namespace
+{
 const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 
 
@@ -29,7 +29,6 @@ const char* const kLevelValues[] { "Matched", "As played" };
 // The display and the curve's trim (#68).
 const juce::Identifier kDisplayKey ("opt_Display"), kTrimKey ("opt_Trim");
 const char* const kDisplayValues[] { "Time", "Curve" };
-const char* const kDisplayLabels[] { "Over time", "Out vs in" };
 } // namespace
 
 //==============================================================================
@@ -76,69 +75,6 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_freezeBtn);
     addCurveControls();
     syncButtons();
-}
-
-// Over time | Out vs in, and the curve's trim (#68).
-void OscilloscopeView::addCurveControls()
-{
-    for (int i = 0; i < 2; ++i)
-    {
-        auto& b = m_displayBtn[(size_t) i];
-        b.setButtonText (kDisplayLabels[i]);
-        b.setClickingTogglesState (true);
-        b.setRadioGroupId (0x7303, juce::dontSendNotification);
-        b.setTooltip (i == 0 ? "The moment over time, going in and coming out"
-                             : "Each sample out of your plugin against the one into it: its curve");
-        b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
-        b.onClick = [this, i]
-        {
-            const auto d = i == 0 ? Display::Time : Display::Curve;
-            if (! m_displayBtn[(size_t) i].getToggleState() || d == m_display) return;
-            selectDisplay (d);
-            if (onEdited) onEdited();
-        };
-        addAndMakeVisible (b);
-    }
-    m_trimSlider.setRange (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, 1.0);
-    m_trimSlider.textFromValueFunction = [] (double v)
-    {
-        const int s = juce::roundToInt (v);
-        return "Trim " + juce::String (s > 0 ? "+" : "") + juce::String (s);
-    };
-    m_trimSlider.valueFromTextFunction = [] (const juce::String& t)
-    {
-        return (double) t.retainCharacters ("-+0123456789").getIntValue();
-    };
-    m_trimSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, kTrimTextW, kSegmentH);
-    m_trimSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    m_trimSlider.updateText();   // in the words above, from the start
-    m_trimSlider.setTooltip ("Pairs each output sample with the input this many samples further back, "
-                             "on top of the plugin's delay found: for a delay found a sample or two off");
-    m_trimSlider.onValueChange = [this]
-    {
-        const int t = juce::roundToInt (m_trimSlider.getValue());
-        if (t == m_trim) return;
-        setTrim (t);
-        if (onEdited) onEdited();
-    };
-    addChildComponent (m_trimSlider);
-    m_points.reserve ((size_t) pns::waveshaper::kMaxPoints);
-}
-
-void OscilloscopeView::selectDisplay (Display d)
-{
-    m_display = d;
-    syncButtons();
-    resized();   // the curve's controls take the levels' place
-    repaint();
-}
-
-void OscilloscopeView::setTrim (int samples)
-{
-    m_trim = juce::jlimit (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, samples);
-    if (m_hasDisplay) pairShown();
-    syncButtons();
-    repaint();
 }
 
 void OscilloscopeView::syncButtons()
@@ -252,21 +188,6 @@ pns::plot::Plot OscilloscopeView::plot() const
              m_zoom.x (pns::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (pns::plot::Axis::linear (-r, r)) };
 }
 
-// The curve's square plot (#68): the title's row kept, as over time.
-pns::plot::Plot OscilloscopeView::curvePlot() const
-{
-    return pns::waveshaper::curvePlot (m_style, geometry(), plotArea(), curveRange());
-}
-
-// The smallest of 1 / 0.5 / 0.25 / 0.125 that holds both sides as played, on
-// both axes, so a plugin that changes nothing draws the diagonal.
-float OscilloscopeView::curveRange() const
-{
-    const float tallest = juce::jmax (m_shapePre.peak, m_shapePost.peak);
-    float range = 1.0f;
-    while (range > 0.125f && tallest > 0.0f && tallest < range * 0.45f) range *= 0.5f;
-    return range;
-}
 
 //──────────────────────────────────────────────────────────────────────────────
 void OscilloscopeView::resetRing (double sr)
@@ -281,13 +202,18 @@ void OscilloscopeView::resetRing (double sr)
     m_hasDisplay = false;   // a moment at another rate would be cut and labelled wrong
     m_heldPre.clear();
     m_heldPost.clear();
+    for (auto& r : m_ringRaw) r.assign ((size_t) m_ringLen, 0.0f);
+    for (auto& h : m_heldRaw) h.clear();
     m_points.clear();
+    m_lockedSince = m_gapEnd = 0;
+    m_heldForCurve = false;
 }
 
-void OscilloscopeView::push (float pre, float post)
+void OscilloscopeView::push (float pre, float post, const Raw& raw)
 {
     m_ringPre [(size_t) m_ringWrite] = pre;
     m_ringPost[(size_t) m_ringWrite] = post;
+    for (int c = 0; c < kRawChannels; ++c) m_ringRaw[(size_t) c][(size_t) m_ringWrite] = raw[(size_t) c];
     if (++m_ringWrite == m_ringLen) m_ringWrite = 0;
     if (m_ringAvail < m_ringLen) ++m_ringAvail;
     ++m_totalWritten;
@@ -311,16 +237,29 @@ void OscilloscopeView::consumeCapture (const CaptureChunk& cap)
 
     if (cap.elapsed > (uint64_t) cap.n)
         for (uint64_t k = 0, gap = juce::jmin<uint64_t> (cap.elapsed - (uint64_t) cap.n, (uint64_t) m_ringLen); k < gap; ++k)
-            push (0.0f, 0.0f);
+        {
+            push (0.0f, 0.0f, {});
+            m_gapEnd = m_totalWritten;   // the curve pairs nothing across the silence put in
+        }
 
     const float* prePtr  = cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr;
     const float* postPtr = cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr;
+    // The raw pair (a chunk of the analysis channel alone: it stands for both).
+    auto rawOf = [] (const juce::AudioBuffer<float>& b, int ch)
+    {
+        const int c = b.getNumChannels() > ch ? ch : 0;
+        return b.getNumChannels() > 0 ? b.getReadPointer (c) : nullptr;
+    };
+    const std::array<const float*, kRawChannels> rawPtr {
+        rawOf (cap.pre, PlugNspectrPostProcessor::kCapL),  rawOf (cap.pre, PlugNspectrPostProcessor::kCapR),
+        rawOf (cap.post, PlugNspectrPostProcessor::kCapL), rawOf (cap.post, PlugNspectrPostProcessor::kCapR) };
     // A runaway level from the plugin is kept as silence: the window would
     // centre on it and diagnose clipping that isn't there (#138). The ring
     // already writes NaN and Inf as silence.
     auto keep = [] (const float* p, int i) { return p != nullptr && ! pns::InvalidOutputWatch::invalid (p[i]) ? p[i] : 0.0f; };
     for (int i = 0; i < cap.n; ++i)
-        push (keep (prePtr, i), keep (postPtr, i));
+        push (keep (prePtr, i), keep (postPtr, i),
+              { keep (rawPtr[0], i), keep (rawPtr[1], i), keep (rawPtr[2], i), keep (rawPtr[3], i) });
 }
 
 // Hold the longest window round Post's sample at peakAt, Pre read m_lag earlier.
@@ -328,15 +267,20 @@ void OscilloscopeView::hold (uint64_t peakAt, int count)
 {
     m_heldPre .resize ((size_t) count);
     m_heldPost.resize ((size_t) count);
+    for (auto& h : m_heldRaw) h.resize ((size_t) count);
     const uint64_t first = peakAt - (uint64_t) (count / 2);
     for (int s = 0; s < count; ++s)
     {
-        m_heldPre [(size_t) s] = m_ringPre [(size_t) ringPos (first + (uint64_t) s - (uint64_t) m_lag)];
-        m_heldPost[(size_t) s] = m_ringPost[(size_t) ringPos (first + (uint64_t) s)];
+        const int pre = ringPos (first + (uint64_t) s - (uint64_t) m_lag), post = ringPos (first + (uint64_t) s);
+        m_heldPre [(size_t) s] = m_ringPre [(size_t) pre];
+        m_heldPost[(size_t) s] = m_ringPost[(size_t) post];
+        for (int c = 0; c < kRawChannels; ++c)
+            m_heldRaw[(size_t) c][(size_t) s] = m_ringRaw[(size_t) c][(size_t) (c < kPostL ? pre : post)];
     }
     m_heldAt     = peakAt;
     m_hasDisplay = true;
-    m_heldAligned = m_aligned;   // lined up by the plugin's delay, or (a silent output) not
+    // For the curve: locked, and Pre's first sample heard since the lock and any gap.
+    m_heldForCurve = m_locked && first >= curveFrom() + (uint64_t) m_lag;
     measureShown();
 }
 
@@ -353,12 +297,6 @@ void OscilloscopeView::measureShown()
     m_shapePre  = pns::analysis::measureShape (m_heldPre .data() + first, n);
     m_shapePost = pns::analysis::measureShape (m_heldPost.data() + first, n);
     pairShown();
-}
-
-void OscilloscopeView::pairShown()
-{
-    const int n = shownCount(), first = shownFirst();
-    pns::waveshaper::pairSamples (m_heldPre.data() + first, m_heldPost.data() + first, n, m_trim, m_points);
 }
 
 std::vector<float> OscilloscopeView::shownForTest (bool post) const
@@ -398,6 +336,8 @@ void OscilloscopeView::update()
     const uint64_t back = (uint64_t) (sr * kLookBackSeconds);
     uint64_t lo = oldest() + (uint64_t) before + (uint64_t) lag;
     if (m_totalWritten > back) lo = std::max (lo, m_totalWritten - back);
+    if (m_display == Display::Curve && m_locked)   // the curve's moment: heard since the lock, past any gap
+        lo = std::max (lo, curveFrom() + (uint64_t) before + (uint64_t) lag);
     const uint64_t hi = m_totalWritten - (uint64_t) after;   // the last index with a whole window after it
     if (lo > hi) return;
 
@@ -460,7 +400,8 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_ringRate = 0.0;   // no ring: the moment given is the window
     m_heldAt   = m_totalWritten;
     m_hasDisplay = n > 1;
-    m_heldAligned = true;   // a test's moment comes lined up
+    m_heldRaw = { m_heldPre, m_heldPre, m_heldPost, m_heldPost };
+    m_heldForCurve = true;   // a test's moment comes lined up
     if (m_hasDisplay) measureShown();
     repaint();
 }
@@ -511,32 +452,6 @@ void OscilloscopeView::paint (juce::Graphics& g)
         g.setColour (m_style.legendText);
         g.drawText (PnsNames::kOscIdle, p.rect().toNearestInt(), juce::Justification::centred);
     }
-}
-
-// The curve (#68), or why there is none yet: with no delay known, a pair
-// would set an output sample against the wrong input and draw a loop that
-// isn't there.
-void OscilloscopeView::paintCurve (juce::Graphics& g) const
-{
-    const pns::plot::Plot titleRow (m_style, geometry(), plotArea(), plot().xAxis(), plot().yAxis());
-    if (! titleRow.isValid()) return;
-    titleRow.drawTitle (g, "Waveform", "out of your plugin against into it, sample by sample");
-    const auto p = curvePlot();
-    if (! p.isValid()) return;
-    if (curveReady())
-    {
-        pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_points, curveRange());
-        return;
-    }
-    p.drawWell (g);
-    pns::waveshaper::drawMessage (g, p, m_style, curveMessage());
-}
-
-juce::String OscilloscopeView::curveMessage() const
-{
-    if (curveReady()) return {};
-    const bool waiting = ! m_aligned || (m_hasDisplay && ! m_heldAligned);
-    return waiting && m_ringAvail > 0 ? juce::String (PnsNames::kCurveWaiting) : juce::String (PnsNames::kOscIdle);
 }
 
 // Amplitude ticks: ±range, its halves and 0, the edges labelled but unlined (a
@@ -768,17 +683,3 @@ pns::exporting::Table OscilloscopeView::exportTable() const
     return t;
 }
 
-// The curve's points as drawn (#68): into the plugin, then out of it.
-pns::exporting::Table OscilloscopeView::curveTable() const
-{
-    pns::exporting::Table t;
-    t.settings = { { "Window (ms)", juce::String (windowMs()) },
-                   { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
-                   { "Trim (samples)", juce::String (m_trim) } };
-    t.xName = "Into your plugin";
-    if (! curveReady()) return t;
-    for (const auto& p : m_points) t.x.push_back (p.in);
-    auto& out = t.add ("Out of your plugin").values;
-    for (size_t i = 0; i < m_points.size(); ++i) out[i] = m_points[i].out;
-    return t;
-}

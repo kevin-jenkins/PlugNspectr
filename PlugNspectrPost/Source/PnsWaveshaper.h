@@ -5,9 +5,12 @@
 
     Each sample out of the plugin against the sample into it that made it:
     for a plugin without memory (a clipper, a saturator) the points lie on its
-    curve; a filter or compressor spreads them into loops. Pre and Post come
-    in already lined up by the plugin's delay (the LagTracker's); a trim of a
-    few samples either way corrects a delay found one or two samples off.
+    curve; a filter or compressor spreads them into loops. Pairs are taken per
+    raw channel (left with left, right with right): a mix of the two would put
+    a saturator's (f(L) + f(R)) / 2 against (L + R) / 2, which is no curve at
+    all. Pre and Post come in already lined up by the plugin's delay (the
+    LagTracker's); a trim of a few samples either way corrects a delay found a
+    little off.
 
     Message thread only: it reads the Waveform view's held moment, which the
     editor's drain fills. Nothing here runs on, or allocates on, the audio
@@ -23,25 +26,50 @@
 
 namespace pns::waveshaper
 {
-inline constexpr int kMaxPoints = 2048;   // drawn at most: evenly through the window
-inline constexpr int kMaxTrim   = 32;     // samples either way
+// Every sample of the longest window (100 ms) up to 192 kHz is kept, per
+// channel: keeping every n-th would lock to a tone's phase and draw a dotted
+// curve, or drop the peak.
+inline constexpr int kMaxPoints = 19200;
+inline constexpr int kMaxTrim   = 64;      // samples either way: 0.33 ms at 192 kHz
+inline constexpr float kMinRange = 0.125f, kMaxRange = 16.0f;   // the axes' reach, both ways
 
 struct Point { float in = 0.0f, out = 0.0f; };
 
-// Pairs post[i] with pre[i - trim] (a positive trim reads Pre that many
-// samples earlier) over the n samples both have, keeping at most kMaxPoints,
-// evenly spaced. `points` is cleared and refilled; its capacity is kept.
-inline void pairSamples (const float* pre, const float* post, int n, int trim, std::vector<Point>& points)
+// Post samples per point: 1 unless the window holds more than kMaxPoints.
+inline int strideFor (int count) { return count <= kMaxPoints ? 1 : (count + kMaxPoints - 1) / kMaxPoints; }
+
+// Appends post[i] against pre[i - trim] (a positive trim reads Pre that many
+// samples earlier) over the n samples both have. An input of exactly zero is
+// left out: a Pre block that missed its turn arrives as zeros, and its pairs
+// would draw a line up the output axis.
+inline void appendPairs (const float* pre, const float* post, int n, int trim, std::vector<Point>& points)
 {
-    points.clear();
     if (pre == nullptr || post == nullptr || n <= 0) return;
     trim = std::clamp (trim, -kMaxTrim, kMaxTrim);
     const int first = std::max (0, trim), last = std::min (n, n + trim);   // post indices with a pre partner
-    const int count = last - first;
-    if (count <= 0) return;
-    const int stride = (count + kMaxPoints - 1) / kMaxPoints;
+    if (last <= first) return;
+    const int stride = strideFor (last - first);
     for (int i = first; i < last; i += stride)
-        points.push_back ({ pre[i - trim], post[i] });
+        if (pre[i - trim] != 0.0f) points.push_back ({ pre[i - trim], post[i] });
+}
+
+// One channel's pairs: `points` is cleared and refilled; its capacity is kept.
+inline void pairSamples (const float* pre, const float* post, int n, int trim, std::vector<Point>& points)
+{
+    points.clear();
+    appendPairs (pre, post, n, trim, points);
+}
+
+// Both axes' reach: the smallest power of two from kMinRange that holds every
+// point, up to kMaxRange, so a plugin that leaves the sound alone draws the
+// diagonal, and output past full scale isn't flattened into a clip.
+inline float rangeFor (const std::vector<Point>& points)
+{
+    float tallest = 0.0f;
+    for (const auto& p : points) tallest = std::max ({ tallest, std::abs (p.in), std::abs (p.out) });
+    float range = kMinRange;
+    while (range < kMaxRange && tallest > range) range *= 2.0f;
+    return range;
 }
 
 } // namespace pns::waveshaper

@@ -738,6 +738,14 @@ double worstFrom (const std::vector<pns::waveshaper::Point>& pts, float (*f) (fl
 }
 
 void showCurve (V& v) { click (v.displayButtonForTest (1)); }
+
+// A gate closed on a loud input: the output silent throughout.
+Audio closedGateCurve()
+{
+    auto a = shaped ((int) (kSr * 1.0), 0, 0.5f, unity);
+    std::fill (a.post.begin(), a.post.end(), 0.0f);
+    return a;
+}
 } // namespace
 
 TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired by the plugin's delay")
@@ -803,21 +811,91 @@ TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight
     CHECK (onLine >= 13);
 }
 
-TEST_CASE ("Waveform curve (#68): until the plugin's delay is locked it says so, and draws nothing")
+TEST_CASE ("Waveform curve (#68): until the plugin's delay is confirmed it says so, and draws nothing")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
-    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
-    r.feed (a.pre, a.post);
+    const auto a = shaped ((int) (kSr * 2.0), 300, 0.8f, saturate);
+    const std::vector<float> pre1 (a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) kSr), post1 (a.post.begin(), a.post.begin() + (std::ptrdiff_t) kSr);
+    const std::vector<float> pre2 (a.pre.begin() + (std::ptrdiff_t) kSr, a.pre.end()), post2 (a.post.begin() + (std::ptrdiff_t) kSr, a.post.end());
+    r.feed (pre1, post1);
     r.v->update();
     showCurve (*r.v);
     CHECK_FALSE (r.v->curveReady());
     CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
-    // Locked, it draws at the next look.
-    r.v->setLagSamples (300, true);
+    // A kept delay being confirmed (a reopened window): the time view uses it, the curve doesn't.
+    r.v->setLagSamples (300, true, false);
+    r.v->update();
+    CHECK (r.v->hasSnapshot());
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    // Confirmed: audio heard before then isn't paired with it...
+    r.v->setLagSamples (300, true, true);
+    r.v->update();
+    CHECK_FALSE (r.v->curveReady());
+    // ...audio heard since is.
+    r.feed (pre2, post2);
+    r.v->rescanNowForTest();
     r.v->update();
     CHECK (r.v->curveReady());
     CHECK (r.v->curveMessage().isEmpty());
+}
+
+TEST_CASE ("Waveform curve (#68): a silenced output says so, as the time view and the headline do")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);   // a mute: the delay can't be found
+    showCurve (*r.v);
+    const auto a = closedGateCurve();
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kCurveSilent);
+}
+
+TEST_CASE ("Waveform curve (#68): output past full scale widens the axes instead of drawing a clip")
+{
+    ViewRig r;
+    constexpr int kLag = 64;
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.7f, [] (float x) { return 2.0f * x; });   // +6 dB, clean
+    r.v->setLagSamples (kLag, true);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK (r.v->curveRangeForTest() == 2.0f);
+    // 1.4 out is drawn above 1.0 out, inside the plot: not pinned to its edge.
+    const auto top = r.v->curveDotForTest ({ 0.7f, 1.4f }), unit = r.v->curveDotForTest ({ 0.5f, 1.0f });
+    CHECK (top.y < unit.y - 20.0f);
+    CHECK (r.v->curvePlotRectForTest().contains (top));
+}
+
+TEST_CASE ("Waveform curve (#68): nothing is paired across audio lost to a stall")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);
+    showCurve (*r.v);
+    auto a = shaped ((int) (kSr * 1.0), kLag, 0.5f, saturate);
+    // The loudest moment right before the stall: its window would reach the silence put in.
+    a.pre[(size_t) (a.pre.size() - 1 - kLag)] = 0.9f;
+    a.post[a.post.size() - 1] = saturate (0.9f);
+    r.feed (a.pre, a.post);
+    CaptureChunk gap;   // 0.1 s lost, then this chunk
+    gap.pre.setSize (1, 512);
+    gap.post.setSize (1, 512);
+    gap.pre.clear();
+    gap.post.clear();
+    gap.n = 512;
+    gap.elapsed = 512 + 4800;
+    r.v->consumeCapture (gap);
+    const auto b = shaped ((int) (kSr * 0.5), kLag, 0.5f, saturate);
+    r.feed (b.pre, b.post);
+    r.v->rescanNowForTest();
+    r.v->update();
+    REQUIRE (r.v->curveReady());
+    CHECK (worstFrom (r.v->curvePoints(), saturate) < 0.01);
 }
 
 TEST_CASE ("Waveform curve (#68): before any audio it asks for some, as over time")
@@ -919,10 +997,22 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
     CHECK_FALSE (r.v->zoomable());
     const auto t = r.v->exportTable();
     CHECK (t.xName == "Into your plugin");
-    REQUIRE (t.columns.size() == 1);
-    CHECK (t.columns[0].name == "Out of your plugin");
+    REQUIRE (t.columns.size() == 2);
+    CHECK (t.columns[0].name == "Out of your plugin, left");
+    CHECK (t.columns[1].name == "Out of your plugin, right");
     CHECK (t.x.size() == r.v->curvePoints().size());
     CHECK (t.columns[0].values[0] == doctest::Approx (r.v->curvePoints()[0].out));
+    // A mono track: right repeats left, so it isn't drawn or written twice.
+    CHECK (std::isnan (t.columns[1].values[0]));
+    // What made the pairing, so the table can be checked against the audio.
+    auto setting = [&] (const char* name)
+    {
+        for (const auto& s : t.settings) if (s.first == name) return s.second;
+        return juce::String();
+    };
+    CHECK (setting ("Plugin delay (samples)") == "300");
+    CHECK (setting ("Trim (samples)") == "0");
+    CHECK (setting ("Samples per point") == "1");
 }
 
 TEST_CASE ("Waveform curve (#68): render a saturator's curve for a look (PNS_RENDER_DIR)")

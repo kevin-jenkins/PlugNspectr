@@ -69,12 +69,16 @@ void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::Pl
     diagonal.startNewSubPath (p.x (-range), p.y (-range));
     diagonal.lineTo (p.x (range), p.y (range));
     p.strokeReference (g, diagonal);
-    g.setColour (style.post);
+    // One fill for every dot: a window holds up to two channels of 19200.
+    juce::RectangleList<float> dots;
+    dots.ensureStorageAllocated ((int) points.size());
     for (const auto& pt : points)
     {
         const auto c = dotAt (p, pt, range);
-        g.fillRect (c.x - kDot * 0.5f, c.y - kDot * 0.5f, kDot, kDot);
+        dots.addWithoutMerging ({ c.x - kDot * 0.5f, c.y - kDot * 0.5f, kDot, kDot });
     }
+    g.setColour (style.post);
+    g.fillRectList (dots);
 }
 
 void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
