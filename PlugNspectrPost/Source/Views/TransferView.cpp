@@ -43,6 +43,45 @@ TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
         repaint();
     };
     addAndMakeVisible (m_freezeBtn);
+
+    // The ramp's way back and speed (Scope only): two segments each.
+    const char* way[]   { "Up only", "Up and down" };
+    const char* speed[] { "Slow ramp", "Fast ramp" };
+    for (int i = 0; i < 2; ++i)
+    {
+        auto setup = [this, i] (juce::TextButton& b, const char* text, int group)
+        {
+            b.setButtonText (text);
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (group, juce::dontSendNotification);
+            b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            addChildComponent (b);
+        };
+        setup (m_wayBtn[(size_t) i], way[i], 0x7261);
+        setup (m_speedBtn[(size_t) i], speed[i], 0x7262);
+        m_wayBtn[(size_t) i].onClick   = [this, i] { auto r = m_ramp; r.back = i == 1; setRamp (r); };
+        m_speedBtn[(size_t) i].onClick = [this, i] { auto r = m_ramp; r.seconds = i == 0 ? kSlowRampSeconds : kFastRampSeconds; setRamp (r); };
+    }
+    syncRampButtons();
+}
+
+void TransferView::syncRampButtons()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        m_wayBtn[(size_t) i].setToggleState (m_ramp.back == (i == 1), juce::dontSendNotification);
+        const double s = i == 0 ? kSlowRampSeconds : kFastRampSeconds;
+        m_speedBtn[(size_t) i].setToggleState (m_ramp.seconds == s, juce::dontSendNotification);
+    }
+}
+
+void TransferView::setScopeLayout (bool on)
+{
+    m_scope = on;
+    for (auto* b : { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] })
+        b->setVisible (on);
+    resized();
+    repaint();
 }
 
 void TransferView::doFreeze()
@@ -79,6 +118,7 @@ void TransferView::setRamp (const Ramp& asked)
     const Ramp r = sanitize (asked);
     if (r == m_ramp) return;
     m_ramp = r;
+    syncRampButtons();
     if (onRampChanged) onRampChanged();
     repaint();
 }
@@ -107,10 +147,36 @@ void TransferView::mouseDown (const juce::MouseEvent& e)
 
 void TransferView::resized()
 {
-    m_measureBtn.setBounds (getWidth() - 90, PnsTheme::kPaddingSmall,
-                            78, PnsTheme::kButtonHeight);
-    m_freezeBtn .setBounds (getWidth() - 90 - 84, PnsTheme::kPaddingSmall,
-                            78, PnsTheme::kButtonHeight);
+    const int y = PnsTheme::kPaddingSmall, h = PnsTheme::kButtonHeight;
+    if (! m_scope)
+    {
+        m_measureBtn.setBounds (getWidth() - 90, y, 78, h);
+        m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
+        return;
+    }
+    // Right to left along the row, as every TEST tab: Measure (where the view
+    // shows its own), Freeze, then the speed and the way back as segments.
+    auto row = titleRow().toNearestInt();
+    if (m_measureBtn.isVisible())
+    {
+        m_measureBtn.setBounds (row.removeFromRight (kButtonW));
+        row.removeFromRight (kGroupGap);
+    }
+    m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
+    row.removeFromRight (kGroupGap);
+    auto segments = [&] (std::array<juce::TextButton, 2>& b, int w0, int w1)
+    {
+        b[1].setBounds (row.removeFromRight (w1).withSizeKeepingCentre (w1, kSegmentH));
+        b[0].setBounds (row.removeFromRight (w0).withSizeKeepingCentre (w0, kSegmentH));
+        row.removeFromRight (kGroupGap);
+    };
+    segments (m_speedBtn, 84, 84);
+    segments (m_wayBtn, 72, 100);
+}
+
+juce::Rectangle<float> TransferView::titleRow() const
+{
+    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
 }
 
 void TransferView::update()
@@ -253,8 +319,10 @@ pns::plot::PlotGeometry scopeGeometry()
 struct Areas { juce::Rectangle<float> level, gain; };
 Areas scopeAreas (juce::Rectangle<int> bounds)
 {
-    auto a = bounds.toFloat().reduced (8.0f);
-    a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);   // Measure and Freeze, until the dock holds them
+    // Under the TEST tabs' row and its gap, where every tab's plot starts.
+    auto a = bounds.toFloat().reduced (8.0f, 0.0f);
+    a.removeFromTop (TransferView::kRowTop + (float) TransferView::kRowH + TransferView::kRowGap);
+    a.removeFromBottom (8.0f);
     constexpr float kGap = 24.0f;
     const float levelW = juce::jmin (a.getHeight(), (a.getWidth() - kGap) * 0.42f);
     Areas r;
@@ -283,8 +351,12 @@ std::pair<double, double> TransferView::shownRampDb() const
 TransferView::Range TransferView::inRange() const
 {
     const auto r = shownRampDb();
-    float lo = (float) std::floor ((r.first  - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
-    float hi = (float) std::ceil  ((r.second - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
+    double from = r.first - pns::kSineRmsUnderPeakDb, to = r.second - pns::kSineRmsUnderPeakDb;
+    if (m_hasFrozen)   // a stored curve keeps its whole range beside a narrower ramp
+        for (int b = 0; b < kBins; ++b)
+            if (m_frozenValid[(size_t) b]) { from = juce::jmin (from, (double) binDb (b)); to = juce::jmax (to, (double) binDb (b)); }
+    float lo = (float) std::floor (from / 5.0) * 5.0f;
+    float hi = (float) std::ceil  (to   / 5.0) * 5.0f;
     hi = juce::jlimit ((float) kRampMinDb + 10.0f, (float) kRampMaxDb, hi);
     lo = juce::jlimit ((float) kRampMinDb, hi - 10.0f, lo);
     return { lo, hi, gridStep (hi - lo, { 10.0f, 20.0f }, 7.0f) };

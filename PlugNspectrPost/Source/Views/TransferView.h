@@ -10,6 +10,9 @@
 #include "../PnsState.h"
 #include "Plot.h"
 
+#include <array>
+#include <vector>
+
 //==============================================================================
 // Transfer view — measured dynamics transfer curve (output level vs input level)
 //
@@ -34,7 +37,7 @@ public:
     void setMeasure (bool on)         { if (on == isMeasureActive()) return;
                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
-    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); }
+    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     void freezeForTest();
     // Saved state: the ramp settings and the frozen reference, if any.
     bool hasFrozen() const { return m_hasFrozen; }
@@ -51,8 +54,13 @@ public:
 
     // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Scope's layout: two plots side by side over the ramp's range.
-    void setScopeLayout (bool on) { m_scope = on; repaint(); }
+    // Scope's layout: two plots side by side over the ramp's range, under the
+    // TEST tabs' row (#119): the controls at the heights of the frame's look
+    // (#125), the row where every TEST tab has it, so nothing moves between tabs.
+    void setScopeLayout (bool on);
+    static constexpr int   kControlH = 32, kSegmentH = 28;   // a test holds these to the theme's
+    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
     bool isScopeLayout() const noexcept { return m_scope; }
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
@@ -72,6 +80,9 @@ public:
     static constexpr double kRampMinDb = -100.0, kRampMaxDb = 0.0, kRampMinSpanDb = 1.0;
     static constexpr double kRampMinHz = 100.0, kRampMaxHz = 10000.0;
     static constexpr double kRampMinSeconds = 1.0, kRampMaxSeconds = 60.0;
+    // The toolbar's speeds (Scope): Fast is today's ramp, Slow lets a slow
+    // release keep up.
+    static constexpr double kFastRampSeconds = 6.0, kSlowRampSeconds = 20.0;
     static Ramp sanitize (Ramp r);
     const Ramp& ramp() const noexcept { return m_ramp; }
     void setRamp (const Ramp& r);
@@ -83,11 +94,23 @@ public:
     { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
     pns::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
+    juce::Rectangle<float> levelPlotAreaForTest() const { return levelPlot().area(); }   // Scope: the plot with its title
     juce::Rectangle<float> gainPlotRectForTest() const;
     juce::Range<float> inputRangeForTest() const { const auto r = inRange(); return { r.lo, r.hi }; }
     struct AxisForTest { float lo, hi, step; };
     AxisForTest gainAxisForTest() const { const auto r = gainRange(); return { r.lo, r.hi, r.step }; }
     float cursorInputDbForTest() const;
+    // The toolbar (Scope): the way back (0 up only, 1 up and down) and the
+    // speed (0 slow, 1 fast; -1 for a length neither names).
+    bool rampControlsShownForTest() const { return m_wayBtn[0].isVisible(); }
+    int  wayForTest() const   { return m_wayBtn[1].getToggleState() ? 1 : m_wayBtn[0].getToggleState() ? 0 : -1; }
+    int  speedForTest() const { return m_speedBtn[1].getToggleState() ? 1 : m_speedBtn[0].getToggleState() ? 0 : -1; }
+    void clickWayForTest (int i)   { m_wayBtn[(size_t) i].onClick(); }
+    void clickSpeedForTest (int i) { m_speedBtn[(size_t) i].onClick(); }
+    std::vector<juce::TextButton*> rampButtonsForTest() { return { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] }; }
+    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_freezeBtn };
+                                                             if (m_measureBtn.isVisible()) v.push_back (&m_measureBtn);
+                                                             return v; }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
 
     void mouseMove (const juce::MouseEvent&) override;
@@ -133,6 +156,10 @@ private:
 
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };
+    // Scope's toolbar: the ramp's way back and its speed, as segments.
+    std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
+    void syncRampButtons();
+    juce::Rectangle<float> titleRow() const;   // Scope's row above the plots
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransferView)

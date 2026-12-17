@@ -8,6 +8,8 @@
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopePlotStyle.h"
+#include "Theme/ScopeTheme.h"
+#include "Frame/FrameLayout.h"
 #include "Views/TransferView.h"
 
 #include <cstring>
@@ -462,6 +464,177 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
     const auto items = s.v->legendForTest();
     REQUIRE (items.size() == 2);
     CHECK (items[1].name == "Stored");
+}
+
+//==============================================================================
+// The ramp's controls (#69): FROM and TONE in the dock, the way back and the
+// speed in the tab's toolbar. The defaults are today's ramp.
+TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the ramp")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    auto& tabs = r.e->frameForTest()->contentForTest();
+    auto panel = tabs.testPanel (PostTabs::TabTransfer);
+    CHECK (panel.signal == "Level ramp");
+    REQUIRE (panel.knobs.size() == 2);
+    CHECK (panel.knobs[0].label == "FROM");
+    CHECK (panel.knobs[1].label == "TONE");
+    CHECK (panel.knobs[0].get() == -60.0);
+    CHECK (panel.knobs[1].get() == 1000.0);
+    CHECK (panel.knobs[0].range.start == -100.0);
+    CHECK (panel.knobs[0].range.end == -1.0);   // every start sanitize allows below a 0 dBFS end
+    CHECK (panel.knobs[1].range.convertFrom0to1 (0.5) == doctest::Approx (1000.0));
+    CHECK (panel.knobs[0].text (-80.0) == "-80 dB");
+    CHECK (panel.knobs[1].text (2000.0) == "2.0 kHz");
+
+    tv.setMeasureForTest (true);
+    panel.knobs[0].set (-80.0);
+    panel.knobs[1].set (2000.0);
+    CHECK (tv.ramp().startDb == -80.0);
+    CHECK (tv.ramp().toneHz == 2000.0);
+    const auto c = r.p.postProcessor().lastCommandForTest();   // straight to Pre while measuring
+    CHECK (c.rampStartDb == -80.0);
+    CHECK (c.rampToneHz == 2000.0);
+    tv.setMeasureForTest (false);
+}
+
+TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the defaults are today's ramp")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    CHECK (tv.rampControlsShownForTest());
+    CHECK (tv.ramp() == TransferView::Ramp {});
+    CHECK (tv.wayForTest() == 0);     // up only
+    CHECK (tv.speedForTest() == 1);   // fast: 6 s
+
+    tv.clickWayForTest (1);
+    CHECK (tv.ramp().back);
+    tv.clickSpeedForTest (0);
+    CHECK (tv.ramp().seconds == TransferView::kSlowRampSeconds);
+    CHECK (tv.wayForTest() == 1);
+    CHECK (tv.speedForTest() == 0);
+
+    tv.setRamp ({ -60.0, 0.0, 1000.0, 12.0, false });   // a saved length neither names
+    CHECK (tv.speedForTest() == -1);
+    CHECK (tv.wayForTest() == 0);
+}
+
+TEST_CASE ("Compression (#69): 1.x shows no ramp controls")
+{
+    P p;
+    p.prepareToPlay (48000.0, 512);
+    TransferView v (p);
+    v.setSize (900, 500);
+    CHECK_FALSE (v.rampControlsShownForTest());
+    v.setScopeLayout (true);
+    CHECK (v.rampControlsShownForTest());
+}
+
+TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    for (const auto& b : tv.rampButtonsForTest())
+    {
+        CAPTURE (b->getButtonText());
+        // In the font the frame's look draws them in, 8 px in each side
+        // (scope::ControlsLookAndFeel::drawButtonText).
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b->getLookAndFeel().getTextButtonFont (*b, b->getHeight()), b->getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 16.0f <= (float) b->getWidth());
+    }
+}
+
+TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's look (#119, #125)")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    auto& laf = r.e->frameForTest()->controlsLookForTest();
+    CHECK (TransferView::kSegmentH == biltroy::theme::size::segmentHeight);
+    CHECK (TransferView::kControlH == biltroy::theme::size::controlHeight);
+    for (const auto& b : tv.rampButtonsForTest())
+    {
+        CAPTURE (b->getButtonText());
+        CHECK (&b->getLookAndFeel() == &laf);
+        CHECK (b->getHeight() == biltroy::theme::size::segmentHeight);
+    }
+    const auto mid = tv.rampButtonsForTest()[0]->getBounds().getCentreY();
+    for (auto* b : tv.toolbarButtonsForTest())   // Freeze, and Measure where the dock doesn't hold it
+    {
+        CAPTURE (b->getButtonText());
+        CHECK (b->getHeight() == biltroy::theme::size::controlHeight);
+        CHECK (b->getBounds().getCentreY() == mid);
+    }
+
+    // Where Distortion has its row: Freeze doesn't move between the tabs, and
+    // the plots (here two, each under its own title) start at the same height.
+    auto& c = r.e->frameForTest()->contentForTest();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabThd).onClick();
+    const auto distFreeze = c.thdView().freezeButtonForTest().getBounds();
+    const float distTop = c.thdView().plotRectForTest().getY();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabTransfer).onClick();
+    CHECK (tv.toolbarButtonsForTest()[0]->getBounds() == distFreeze);
+    CHECK (tv.levelPlotAreaForTest().getY() == distTop);
+}
+
+TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")
+{
+    namespace tk = biltroy::theme;
+    ScopeRig r;
+    r.open();
+    auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
+    const auto f = scope::theme::font (tk::font::knobValue);
+    const float room = (float) (scope::frame::kKnobColumnW - tk::size::knob - tk::size::gapSmall);
+    for (const auto& k : panel.knobs)
+        for (double t = 0.0; t <= 1.0; t += 0.05)
+        {
+            const auto text = k.text (k.range.convertFrom0to1 (t));
+            CAPTURE (text);
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (f, text, 0.0f, 0.0f);
+            CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= room);
+        }
+}
+
+TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, never resetting it")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    tv.setRamp ({ -80.0, -50.0, 1000.0, 6.0, false });   // a saved end below FROM's top
+    auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
+    for (const double v : { -49.0, -47.0, -30.0, -1.0 })   // a fast drag past the end
+    {
+        CAPTURE (v);
+        panel.knobs[0].set (v);
+        CHECK (tv.ramp().endDb == -50.0);
+        CHECK (tv.ramp().startDb == -51.0);
+    }
+    panel.knobs[0].set (-70.0);
+    CHECK (tv.ramp() == TransferView::Ramp { -70.0, -50.0, 1000.0, 6.0, false });
+}
+
+TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when the ramp narrows")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
+    tv.setTransferForTest (t);
+    tv.freezeForTest();
+    tv.setTransferForTest ({});
+    tv.setRamp ({ -30.0, 0.0, 1000.0, 6.0, false });
+    CHECK (tv.inputRangeForTest().getStart() <= -63.0f);
+}
+
+TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group that toggles on click")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    for (auto* b : tv.rampButtonsForTest())
+    {
+        CHECK (b->getClickingTogglesState());
+        CHECK (b->getRadioGroupId() != 0);
+    }
 }
 
 TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under the ramp, not a knee there")
