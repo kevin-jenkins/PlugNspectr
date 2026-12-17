@@ -59,7 +59,7 @@ juce::Point<float> dotAt (const pns::plot::Plot& p, const Point& pt, float range
 }
 
 void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
-                const pns::plot::PlotGeometry& geo, const std::vector<Point>& points, float range)
+                const pns::plot::PlotGeometry& geo, const juce::RectangleList<float>& dots, float range)
 {
     p.drawWell (g);
     drawGrid (g, p, style, geo, range);
@@ -69,15 +69,7 @@ void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::Pl
     diagonal.startNewSubPath (p.x (-range), p.y (-range));
     diagonal.lineTo (p.x (range), p.y (range));
     p.strokeReference (g, diagonal);
-    // One fill for every dot: a window holds up to two channels of 19200.
-    juce::RectangleList<float> dots;
-    dots.ensureStorageAllocated ((int) points.size());
-    for (const auto& pt : points)
-    {
-        const auto c = dotAt (p, pt, range);
-        dots.addWithoutMerging ({ c.x - kDot * 0.5f, c.y - kDot * 0.5f, kDot, kDot });
-    }
-    g.setColour (style.post);
+    g.setColour (style.post);   // one fill for every dot
     g.fillRectList (dots);
 }
 

@@ -27,7 +27,9 @@ struct Rig
     std::unique_ptr<E> e;
     std::vector<float> preL, preR, postL, postR;
 
-    Rig()
+    // `later` samples of delay from `changeAt` seconds on (a lookahead or
+    // oversampling switched mid-play), over `seconds` of audio.
+    explicit Rig (int later = kLatency, double changeAt = 1.0e9, double seconds = 12.0)
     {
         p.setRateAndBufferSizeDetails (kSr, pnst::kBlk);
         p.prepareToPlay (kSr, pnst::kBlk);
@@ -35,16 +37,18 @@ struct Rig
         p.lagTracker().setWaitForEstimateForTest (true);   // as real time gives each estimate its time
         open();
         // Two channels of different music (a mix, not dual mono), each through the saturator, late.
-        const int n = (int) (12.0 * kSr);
+        const int n = (int) (seconds * kSr);
         preL = pnst::programme (n, 11u, kSr);
         preR = pnst::programme (n, 29u, kSr);
         for (auto* v : { &preL, &preR }) for (auto& s : *v) s *= 0.6f;
         postL.assign ((size_t) n, 0.0f);
         postR.assign ((size_t) n, 0.0f);
-        for (int i = kLatency; i < n; ++i)
+        for (int i = 0; i < n; ++i)
         {
-            postL[(size_t) i] = saturate (preL[(size_t) (i - kLatency)]);
-            postR[(size_t) i] = saturate (preR[(size_t) (i - kLatency)]);
+            const int d = i < (int) (changeAt * kSr) ? kLatency : later;
+            if (i < d) continue;
+            postL[(size_t) i] = saturate (preL[(size_t) (i - d)]);
+            postR[(size_t) i] = saturate (preR[(size_t) (i - d)]);
         }
     }
     void open()
@@ -108,4 +112,27 @@ TEST_CASE ("Waveform curve (#68): reopened, the kept delay isn't trusted until i
     REQUIRE (r.p.lagTracker().locked());
     CHECK (r.view().curveReady());
     CHECK (r.worst() / std::tanh (3.0 * 0.6) <= 0.01);
+}
+
+TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no curve is drawn by the old one")
+{
+    constexpr int kLater = kLatency + 32;   // under the hold's jump band: it takes the tracker seconds to follow
+    Rig r (kLater, 8.0, 24.0);
+    r.play (0.0, 8.0);
+    REQUIRE (r.view().curveReady());
+    // From each tick on: a curve drawn is the saturator's, never a loop paired by the old delay.
+    int drawn = 0, wrong = 0;
+    const int kTick = (int) (kSr / 60.0);
+    for (double s = 8.0; s + 1.0 / 60.0 <= 24.0; s += 1.0 / 60.0)
+    {
+        r.play (s, s + (double) kTick / kSr);
+        if (! r.view().curveReady()) continue;
+        ++drawn;
+        if (r.worst() / std::tanh (3.0 * 0.6) > 0.01) ++wrong;
+    }
+    CHECK (wrong == 0);
+    // And it follows: the new delay locked, the curve is drawn again.
+    CHECK (r.p.lagTracker().lagSamples() == kLater);
+    CHECK (r.view().curveReady());
+    CHECK (drawn > 0);
 }

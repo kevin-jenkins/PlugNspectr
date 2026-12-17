@@ -27,7 +27,7 @@ const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 const juce::Identifier kWindowKey ("opt_Zoom"), kLevelsKey ("opt_Levels");
 const char* const kLevelValues[] { "Matched", "As played" };
 // The display and the curve's trim (#68).
-const juce::Identifier kDisplayKey ("opt_Display"), kTrimKey ("opt_Trim");
+const juce::Identifier kDisplayKey ("opt_Display");
 const char* const kDisplayValues[] { "Time", "Curve" };
 } // namespace
 
@@ -126,7 +126,6 @@ void OscilloscopeView::saveState (juce::ValueTree& v) const
     v.setProperty (kWindowKey, juce::String (windowMs()) + " ms", nullptr);
     v.setProperty (kLevelsKey, kLevelValues[m_matchLevels ? 0 : 1], nullptr);
     v.setProperty (kDisplayKey, kDisplayValues[m_display == Display::Curve ? 1 : 0], nullptr);
-    v.setProperty (kTrimKey, m_trim, nullptr);
 }
 
 void OscilloscopeView::loadState (const juce::ValueTree& v)
@@ -143,8 +142,6 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
         setMatchLevels (v[kLevelsKey].toString() != kLevelValues[1]);
     if (v.hasProperty (kDisplayKey))
         selectDisplay (v[kDisplayKey].toString() == kDisplayValues[1] ? Display::Curve : Display::Time);
-    if (v.hasProperty (kTrimKey))
-        setTrim ((int) v[kTrimKey]);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -157,6 +154,7 @@ void OscilloscopeView::resized()
 {
     // Right to left along the row: Freeze, the window's length, the levels.
     auto row = titleRow().toNearestInt();
+    layoutDots();
     m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
     row.removeFromRight (kGroupGap);
     for (int i = kNumWindows; --i >= 0;)
@@ -281,6 +279,7 @@ void OscilloscopeView::hold (uint64_t peakAt, int count)
     m_hasDisplay = true;
     // For the curve: locked, and Pre's first sample heard since the lock and any gap.
     m_heldForCurve = m_locked && first >= curveFrom() + (uint64_t) m_lag;
+    m_heldLag = m_lag;
     measureShown();
 }
 
@@ -402,6 +401,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_hasDisplay = n > 1;
     m_heldRaw = { m_heldPre, m_heldPre, m_heldPost, m_heldPost };
     m_heldForCurve = true;   // a test's moment comes lined up
+    m_heldLag = m_lag;
     if (m_hasDisplay) measureShown();
     repaint();
 }

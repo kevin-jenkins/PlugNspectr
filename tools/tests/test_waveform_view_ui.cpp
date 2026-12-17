@@ -963,7 +963,7 @@ TEST_CASE ("Waveform curve (#68): the toolbar swaps the levels for the trim, in 
     CHECK (v.levelButtonForTest (0).isVisible());
 }
 
-TEST_CASE ("Waveform curve (#68): the display and the trim survive save and reopen")
+TEST_CASE ("Waveform curve (#68): the display survives save and reopen; the trim, for one delay found, doesn't")
 {
     juce::MemoryBlock blob;
     {
@@ -980,8 +980,97 @@ TEST_CASE ("Waveform curve (#68): the display and the trim survive save and reop
     auto& v = b.open();
     CHECK (v.display() == V::Display::Curve);
     CHECK (v.displayButtonForTest (1).getToggleState());
-    CHECK (v.trim() == -5);
-    CHECK (v.trimSliderForTest().getValue() == -5.0);
+    CHECK (v.trim() == 0);
+    CHECK (v.trimSliderForTest().getValue() == 0.0);
+}
+
+TEST_CASE ("Waveform curve (#68): a new delay found clears the trim set for the old one")
+{
+    ViewRig r;
+    r.v->setLagSamples (297, true);
+    showCurve (*r.v);
+    r.v->trimSliderForTest().setValue (3.0, juce::sendNotificationSync);
+    REQUIRE (r.v->trim() == 3);
+    r.v->setLagSamples (297, true, false);   // an estimate disagreed for a moment...
+    r.v->setLagSamples (297, true, true);    // ...and agrees again: the same delay, trim kept
+    CHECK (r.v->trim() == 3);
+    r.v->setLagSamples (300, true, true);    // the plugin's delay changed
+    CHECK (r.v->trim() == 0);
+    CHECK (r.v->trimSliderForTest().getValue() == 0.0);
+}
+
+TEST_CASE ("Waveform curve (#68): a moment held over time, then shown as the curve, isn't paired across a stall")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);
+    auto a = shaped ((int) (kSr * 1.0), kLag, 0.5f, saturate);
+    a.pre[(size_t) (a.pre.size() - 1 - kLag)] = 0.9f;   // the loudest moment right before the stall
+    a.post[a.post.size() - 1] = saturate (0.9f);
+    r.feed (a.pre, a.post);
+    CaptureChunk gap;
+    gap.pre.setSize (1, 512);
+    gap.post.setSize (1, 512);
+    gap.pre.clear();
+    gap.post.clear();
+    gap.n = 512;
+    gap.elapsed = 512 + 4800;
+    r.v->consumeCapture (gap);
+    const auto b = shaped ((int) (kSr * 0.5), kLag, 0.5f, saturate);
+    r.feed (b.pre, b.post);
+    r.v->update();                                  // over time: the loudest moment, across the stall
+    click (r.v->freezeButtonForTest());             // held as it is
+    showCurve (*r.v);
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kCurveFound);
+}
+
+TEST_CASE ("Waveform curve (#68): the title says when the moment is held from earlier, as over time")
+{
+    ViewRig r;
+    r.v->setLagSamples (300, true);
+    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK (r.v->curveTitleTechForTest().startsWith (r.v->titleTechForTest()));
+    const std::vector<float> quiet ((size_t) (kSr * 2.5), 0.0f);
+    r.feed (quiet, quiet);
+    REQUIRE (r.v->isHeldFromEarlier());
+    CHECK (r.v->curveTitleTechForTest().contains ("held: quiet since"));
+}
+
+TEST_CASE ("Waveform curve (#68): no input to pair says so")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, true);
+    const std::vector<float> none ((size_t) kSr, 0.0f);
+    const auto a = shaped ((int) kSr, 0, 0.5f, unity);
+    r.feed (none, a.post);   // Pre's blocks never came: zeros
+    r.v->update();
+    showCurve (*r.v);
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kCurveNoInput);
+}
+
+TEST_CASE ("Waveform curve (#68): a delay found with nothing heard since says so")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    const auto a = shaped ((int) kSr, 0, 0.5f, unity);
+    const std::vector<float> quietPre ((size_t) kSr, 0.0f);
+    r.feed (a.pre, a.post);
+    r.v->update();   // the delay unknown, the output playing: nothing held yet
+    showCurve (*r.v);
+    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    r.v->setLagSamples (0, true);   // found
+    r.v->update();                  // the moment before it isn't the curve's
+    r.feed (quietPre, quietPre);    // and nothing since
+    r.v->rescanNowForTest();
+    r.v->update();
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
 }
 
 TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve exports its pairs")

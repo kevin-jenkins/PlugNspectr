@@ -45,8 +45,9 @@ public:
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
 
-    // Saved: the window's length, the level matching, the display and the
-    // trim. Freeze is not: a reopened project has nothing held to show.
+    // Saved: the window's length, the level matching and the display. Freeze
+    // is not: a reopened project has nothing held to show. Nor is the trim:
+    // it corrects one delay found, and a reopened project finds it afresh.
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
 
@@ -65,6 +66,7 @@ public:
         m_aligned = aligned;
         if (locked && (! m_locked || m_lag != m_lockedLag))
         {
+            if (m_lag != m_lockedLag && m_trim != 0) setTrim (0);   // it corrected the old delay
             m_lockedSince = m_totalWritten;
             m_lockedLag = m_lag;
             m_lastScanMs = 0.0;
@@ -110,6 +112,7 @@ public:
     juce::Point<float> curveDotForTest (const pns::waveshaper::Point& pt) const
     { return pns::waveshaper::dotAt (curvePlot(), pt, m_curveRange); }
     float curveRangeForTest() const noexcept { return m_curveRange; }
+    juce::String curveTitleTechForTest() const { return curveTitleTech(); }
     void rescanNowForTest() noexcept { m_lastScanMs = 0.0; }   // audio faster than real time: skip the refresh wait
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::String titleTechForTest() const { return titleTech(); }
@@ -183,10 +186,14 @@ private:
     uint64_t m_lockedSince = 0;       // the ring's count when it did
     uint64_t m_gapEnd = 0;            // the ring's count just past the last stall's silence
     bool     m_heldForCurve = false;  // the held moment: locked, all of it heard since, no gap
+    int      m_heldLag = 0;           // the delay the held moment was paired by
     uint64_t curveFrom() const noexcept { return std::max (m_lockedSince, m_gapEnd); }
     std::vector<pns::waveshaper::Point> m_points;   // left's pairs, then right's
     size_t   m_rightFrom = 0;         // the first of right's (m_points.size(): none)
     float    m_curveRange = 1.0f;
+    juce::RectangleList<float> m_dots;   // the points as drawn, kept between paints
+    void layoutDots();            // m_dots for the points and the plot's size now
+    juce::String curveTitleTech() const;
     std::array<juce::TextButton, 2> m_displayBtn;   // Over time, Out vs in
     juce::Slider m_trimSlider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
     void addCurveControls();

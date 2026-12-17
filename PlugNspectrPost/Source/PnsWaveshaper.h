@@ -31,7 +31,9 @@ namespace pns::waveshaper
 // curve, or drop the peak.
 inline constexpr int kMaxPoints = 19200;
 inline constexpr int kMaxTrim   = 64;      // samples either way: 0.33 ms at 192 kHz
-inline constexpr float kMinRange = 0.125f, kMaxRange = 16.0f;   // the axes' reach, both ways
+// The axes' reach, both ways: up to 2^17, past the 1e5 at which a sample
+// counts as invalid (InvalidOutputWatch), so no valid output is pinned.
+inline constexpr float kMinRange = 0.125f, kMaxRange = 131072.0f;
 
 struct Point { float in = 0.0f, out = 0.0f; };
 

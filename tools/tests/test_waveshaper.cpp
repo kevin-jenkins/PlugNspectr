@@ -128,7 +128,9 @@ TEST_CASE ("Waveshaper: the axes reach past full scale rather than flatten it in
     CHECK (rangeFor (pts) == 2.0f);
     pts = { { 0.01f, -0.02f } };
     CHECK (rangeFor (pts) == kMinRange);
-    pts = { { 1.0f, 100.0f } };
+    pts = { { 1.0f, 100.0f } };   // +40 dB: still on the plot
+    CHECK (rangeFor (pts) == 128.0f);
+    pts = { { 1.0f, 1.0e6f } };   // past what counts as valid output: the edge
     CHECK (rangeFor (pts) == kMaxRange);
     CHECK (rangeFor ({}) == kMinRange);
 }

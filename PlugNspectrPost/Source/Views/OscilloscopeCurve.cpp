@@ -99,6 +99,23 @@ void OscilloscopeView::pairShown()
         if (! sameAsLeft) appendPairs (at (kPreR), at (kPostR), n, m_trim, m_points);
     }
     m_curveRange = rangeFor (m_points);
+    layoutDots();
+}
+
+// The view repaints at the editor's rate, the points change at most every
+// refresh: they are placed once per change, not per paint.
+void OscilloscopeView::layoutDots()
+{
+    m_dots.clear();
+    const auto p = curvePlot();
+    if (! p.isValid()) return;
+    m_dots.ensureStorageAllocated ((int) m_points.size());
+    for (const auto& pt : m_points)
+    {
+        const auto c = pns::waveshaper::dotAt (p, pt, m_curveRange);
+        m_dots.addWithoutMerging ({ c.x - pns::waveshaper::kDot * 0.5f, c.y - pns::waveshaper::kDot * 0.5f,
+                                    pns::waveshaper::kDot, pns::waveshaper::kDot });
+    }
 }
 
 // The curve's square plot: the title's row kept, as over time.
@@ -112,12 +129,12 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
 {
     const pns::plot::Plot titleRow (m_style, geometry(), plotArea(), plot().xAxis(), plot().yAxis());
     if (! titleRow.isValid()) return;
-    titleRow.drawTitle (g, "Waveform", titleTech() + ": out against in, sample by sample");
+    titleRow.drawTitle (g, "Waveform", curveTitleTech());
     const auto p = curvePlot();
     if (! p.isValid()) return;
     if (curveReady())
     {
-        pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_points, m_curveRange);
+        pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
         return;
     }
     p.drawWell (g);
@@ -126,12 +143,19 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
 
 // With no confirmed delay a pair would set an output sample against the
 // wrong input and draw a loop that isn't there; a silenced output has no curve.
+juce::String OscilloscopeView::curveTitleTech() const
+{
+    return titleTech() + ": out against in, sample by sample";
+}
+
 juce::String OscilloscopeView::curveMessage() const
 {
     if (curveReady()) return {};
     if (m_hasDisplay && outputSilent()) return PnsNames::kCurveSilent;
-    const bool waiting = m_hasDisplay ? ! m_heldForCurve : ! m_locked;
-    return waiting && m_ringAvail > 0 ? juce::String (PnsNames::kCurveWaiting) : juce::String (PnsNames::kOscIdle);
+    if (m_hasDisplay && m_heldForCurve) return PnsNames::kCurveNoInput;   // every input sample zero
+    if (m_ringAvail == 0) return PnsNames::kOscIdle;
+    if (! m_locked) return PnsNames::kCurveWaiting;
+    return m_hasDisplay ? PnsNames::kCurveFound : PnsNames::kOscIdle;   // held from before the lock, or quiet
 }
 
 // The curve's points as drawn: into the plugin, then out of it, a column per
@@ -141,7 +165,7 @@ pns::exporting::Table OscilloscopeView::curveTable() const
     pns::exporting::Table t;
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
                    { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
-                   { "Plugin delay (samples)", juce::String (m_lag) },
+                   { "Plugin delay (samples)", juce::String (m_heldLag) },
                    { "Trim (samples)", juce::String (m_trim) },
                    { "Samples per point", juce::String (pns::waveshaper::strideFor (shownCount())) } };
     t.xName = "Into your plugin";

@@ -22,8 +22,9 @@ pns::plot::Plot curvePlot (const pns::plot::PlotStyle& style, const pns::plot::P
                            juce::Rectangle<float> area, float range);
 
 // The grid, the diagonal, then the points, inside the well.
+// `dots`: each point's square, placed by dotAt.
 void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
-                const pns::plot::PlotGeometry& geo, const std::vector<Point>& points, float range);
+                const pns::plot::PlotGeometry& geo, const juce::RectangleList<float>& dots, float range);
 
 // What the plot says instead, centred in it.
 void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
