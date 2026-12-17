@@ -526,7 +526,8 @@ public:
 
     // ---- audio payload: Pre writes, Post reads ----
     // Returns false, writing nothing, if another writer has the slot open
-    // (#140). It never waits: it runs on Pre's audio thread.
+    // (#140). It never waits: it runs on Pre's audio thread. A write left
+    // open for kStuckWriteMs is taken over (beginOrRecover).
     bool writeBlock (const float* const* chans, int numCh, int numSmp,
                      double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
                      double noiseLevelDb = kNoNoiseDb, uint32_t stimulusId = 0,
@@ -535,7 +536,7 @@ public:
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        if (! beginWrite (h->audioSeq, s)) return false;
+        if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
         auto& a = h->audio;
         a.numChannels   = juce::jmin (numCh, kMaxChannels);
         a.numSamples    = juce::jmin (numSmp, kMaxSamples);
@@ -590,18 +591,22 @@ public:
 
     // ---- command slot: Post writes, Pre reads ----
     // Two Posts in separate hosts can share the slot. A write another one has
-    // open lasts microseconds, so this retries, for kCmdWriteWaitMs at most;
-    // it returns false if the slot stays open that long (#140). Message thread.
+    // open lasts microseconds, so this retries. A write left open for
+    // kStuckWriteMs is taken over (beginOrRecover), so a stop still reaches
+    // Pre. It returns false if the slot stays busy past that (#140). Message
+    // thread.
     bool writeCommand (const PNS_CmdBlock& c)
     {
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        const double deadline = juce::Time::getMillisecondCounterHiRes() + kCmdWriteWaitMs;
-        while (! beginWrite (h->cmdSeq, s))
+        const double start = juce::Time::getMillisecondCounterHiRes();
+        while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
         {
-            if (juce::Time::getMillisecondCounterHiRes() >= deadline) return false;
-            std::this_thread::yield();
+            const double waited = juce::Time::getMillisecondCounterHiRes() - start;
+            if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
+            if (waited < kCmdWriteWaitMs) std::this_thread::yield();
+            else                          juce::Thread::sleep (1);
         }
         h->cmd = c;
         endWrite (h->cmdSeq, s);
@@ -673,6 +678,10 @@ public:
     // Exposed for the seqlock unit test.
     SharedHeader* header() const { return hdr(); }
 
+    // A write open this long at one sequence value is stuck: its writer died
+    // or stopped mid-write. A live write lasts microseconds (#140).
+    static constexpr uint32_t kStuckWriteMs = 200;
+
 private:
     static constexpr double kCmdWriteWaitMs = 20.0;   // one Windows time slice, with room
 
@@ -691,11 +700,44 @@ private:
         std::atomic_thread_fence (std::memory_order_release);
         return true;
     }
-    // Closes the write beginWrite opened at `s`: the payload, then `seq` even.
+    // Closes the write opened at `s`: the payload, then `seq` even. Only if
+    // the write is still this writer's: one another writer took over as
+    // stuck (beginOrRecover) is not this writer's to close (#140).
     static void endWrite (std::atomic<uint32_t>& seq, uint32_t s)
     {
         std::atomic_thread_fence (std::memory_order_release);
-        seq.store (s + 2, std::memory_order_relaxed);
+        uint32_t open = s + 1;
+        seq.compare_exchange_strong (open, s + 2, std::memory_order_relaxed,
+                                                  std::memory_order_relaxed);
+    }
+
+    // What one writer saw of a write it found open: the odd sequence value,
+    // and since when (now()).
+    struct OpenWrite { uint32_t seq = 0, sinceMs = 0; bool seen = false; };
+
+    // beginWrite, and if a write stays open at one odd value for
+    // kStuckWriteMs as this writer sees it, takes that write over: moves the
+    // value on by 2 in one step, still odd, so the write is this writer's,
+    // and the payload it then writes in full replaces the dead write's.
+    // Without this a writer that died mid-write shuts every reader out for
+    // good, and on macOS the kept segment carries that past a restart (#140).
+    // A value that moves is a live writer, and the watch starts again.
+    bool beginOrRecover (std::atomic<uint32_t>& seq, uint32_t& s, OpenWrite& w) const
+    {
+        if (beginWrite (seq, s)) { w.seen = false; return true; }
+        const uint32_t open = seq.load (std::memory_order_relaxed);
+        if ((open & 1u) == 0u) { w.seen = false; return false; }   // another writer just closed one
+        const uint32_t t = now();
+        if (! w.seen || w.seq != open) { w = { open, t, true }; return false; }
+        if (t - w.sinceMs < kStuckWriteMs) return false;
+        w.seen = false;
+        uint32_t expected = open;
+        if (! seq.compare_exchange_strong (expected, open + 2, std::memory_order_acquire,
+                                                               std::memory_order_relaxed))
+            return false;
+        s = open + 1;                 // open at s + 1, as beginWrite leaves it
+        std::atomic_thread_fence (std::memory_order_release);
+        return true;
     }
     uint32_t now() const { return m_testNow != nullptr ? *m_testNow : juce::Time::getMillisecondCounter(); }
     uint32_t age (const std::atomic<uint32_t>& hb) const
@@ -703,6 +745,8 @@ private:
 
     SharedRegion  m_region;
     const uint32_t* m_testNow = nullptr;   // setClockForTest
+    OpenWrite m_audioOpen;                 // writeBlock's watch: Pre's audio thread
+    OpenWrite m_cmdOpen;                   // writeCommand's watch: message thread
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees

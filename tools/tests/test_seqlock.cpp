@@ -183,6 +183,8 @@ TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
     tx.openForTest (mem.get());
+    const uint32_t now = 100000;            // a write open, but not for long
+    tx.setClockForTest (&now);
     mem->audioSeq.store (7u);
     mem->cmdSeq.store (9u);
 
@@ -192,6 +194,90 @@ TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
     CHECK (mem->audioSeq.load() == 7u);
     CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 9u);
+}
+
+namespace
+{
+pns::PNS_CmdBlock toneCommand()
+{
+    pns::PNS_CmdBlock c;
+    c.testToneActive    = 1u;
+    c.testToneFrequency = 997.0;
+    return c;
+}
+}
+
+// A writer that died (or stopped) mid-write leaves the sequence odd, and every
+// reader refuses an odd sequence. The next writer to find it open at one
+// value for kStuckWriteMs takes the write over (#140).
+TEST_CASE ("Seqlock: a command write left open is taken over once it is stuck (#140)")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    uint32_t now = 100000;
+    tx.setClockForTest (&now);
+    mem->cmdSeq.store (9u);                 // a writer died with its write open
+
+    pns::PNS_CmdBlock out;
+    CHECK_FALSE (tx.readCommand (out));
+    CHECK_FALSE (tx.writeCommand (toneCommand()));     // first seen open now
+    now += pns::Transport::kStuckWriteMs - 1;
+    CHECK_FALSE (tx.writeCommand (toneCommand()));
+    CHECK (mem->cmdSeq.load() == 9u);
+    now += 1;
+    CHECK (tx.writeCommand (toneCommand()));
+    CHECK (mem->cmdSeq.load() == 12u);      // taken over at 11, closed at 12
+    REQUIRE (tx.readCommand (out));
+    CHECK (out.testToneActive == 1u);
+    CHECK (out.testToneFrequency == doctest::Approx (997.0));
+    CHECK (tx.writeCommand (pns::PNS_CmdBlock {}));   // and writes go on as before
+    CHECK (mem->cmdSeq.load() == 14u);
+}
+
+TEST_CASE ("Seqlock: an audio write left open is taken over once it is stuck (#140)")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    uint32_t now = 100000;
+    tx.setClockForTest (&now);
+    mem->audioSeq.store (7u);
+
+    const float chan[4] = { 0.25f, 0.25f, 0.25f, 0.25f };
+    const float* chans[1] = { chan };
+    pns::AudioPayload out {};
+    CHECK_FALSE (tx.readBlock (out));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    now += pns::Transport::kStuckWriteMs - 1;
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK (mem->audioSeq.load() == 7u);
+    now += 1;
+    CHECK (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK (mem->audioSeq.load() == 10u);
+    REQUIRE (tx.readBlock (out));
+    CHECK (out.numSamples == 4);
+    CHECK (out.preData[0][3] == 0.25f);
+}
+
+// A write open at a value that moves is a live writer's, however long the
+// slot stays busy: the watch starts again at each new value.
+TEST_CASE ("Seqlock: a write whose sequence moves is never taken over (#140)")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    uint32_t now = 100000;
+    tx.setClockForTest (&now);
+    mem->cmdSeq.store (9u);
+    CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
+    mem->cmdSeq.store (11u);                // another writer closed it and opened the next
+    now += pns::Transport::kStuckWriteMs;
+    CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
+    CHECK (mem->cmdSeq.load() == 11u);
+    now += pns::Transport::kStuckWriteMs;   // 11 now stuck as long
+    CHECK (tx.writeCommand (pns::PNS_CmdBlock {}));
+    CHECK (mem->cmdSeq.load() == 14u);
 }
 
 // One writer alone never drops a write: every block and command lands.
