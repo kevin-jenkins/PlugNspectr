@@ -125,12 +125,13 @@ public:
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 
     // The cursor: a hairline across the well, a dot per series, and the readout
-    // box beside it, which flips to the left when it would pass flipRight.
+    // box beside it, which flips to the left when it would pass flipRight and
+    // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
-    static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight);
+    static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
 
 private:
     const PlotStyle&       m_style;

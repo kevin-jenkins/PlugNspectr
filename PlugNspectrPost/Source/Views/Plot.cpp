@@ -343,18 +343,20 @@ void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<Cursor
     }
 }
 
-juce::Rectangle<float> Plot::cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight)
+juce::Rectangle<float> Plot::cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left)
 {
     const float boxH = 8.0f + (float) rows * 13.0f;
     float bx = cx + 10.0f;
     if (bx + boxW > flipRight) bx = cx - 10.0f - boxW;
-    return { bx, top, boxW, boxH };
+    // Flipped near the left edge of a narrow plot, it stays inside: over the
+    // cursor line rather than cut off by the axis.
+    return { juce::jmax (bx, left), top, boxW, boxH };
 }
 
 juce::Rectangle<float> Plot::drawCursorBox (juce::Graphics& g, float cx, float top, float boxW,
                                             const juce::StringArray& rows, bool locked, float flipRight) const
 {
-    const auto b = cursorBoxBounds (cx, top, boxW, rows.size(), flipRight);
+    const auto b = cursorBoxBounds (cx, top, boxW, rows.size(), flipRight, m_rect.getX());
     g.setColour (m_style.cursorBox);
     g.fillRoundedRectangle (b, 6.0f);
     g.setColour (m_style.cursorBoxBorder);
