@@ -215,7 +215,7 @@ TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the
     HarmRig r;
     struct Case { double preFloor, postFloor, lo; };
     for (auto c : { Case { -150.0, -130.0, -160.0 },   // the tone alone's floor, 144 dB down
-                    Case { -80.0, -80.0, -100.0 },     // never shallower than -100
+                    Case { -60.0, -60.0, -100.0 },     // never shallower than -100 (else -80)
                     Case { -260.0, -260.0, -200.0 } }) // never deeper than -200
     {
         CAPTURE (c.preFloor);
@@ -263,6 +263,52 @@ TEST_CASE ("Harmonics: the readouts keep their values, drawn in the style's font
     CHECK (r.v->panelForTest().getRight() <= r.v->getWidth());
     CHECK ((float) r.v->panelForTest().getX() >= r.v->plotRectForTest().getRight());
     CHECK (r.v->panelForTest().getBottom() <= r.v->getHeight());
+    // Scope's smallest window leaves the tab 298 px: the whole panel still fits.
+    r.v->setSize (912, 298);
+    CHECK (r.v->panelForTest().getHeight() == HarmonicsView::kPanelH);
+    CHECK (r.v->panelForTest().getBottom() <= r.v->getHeight());
+}
+
+TEST_CASE ("Harmonics: the floor reads below the tone and in dBFS, as the panel does (#106)")
+{
+    HarmRig r;
+    CHECK (r.v->floorLabelForTest() == "floor -124 dB  (-130 dBFS)");
+}
+
+TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars and says why (#106)")
+{
+    HarmRig r;
+    CHECK (r.v->wellMessageForTest().isEmpty());
+    auto res = harmResult();
+    res.post.amp[0] = belowTone (1.0, -125.0);   // 5 dB over its -130 dBFS floor
+    r.v->setResultForTest (res);
+    CHECK (r.v->wellMessageForTest().contains ("isn't coming through your plugin"));
+    CHECK (r.v->barLabelForTest (1).isEmpty());
+    CHECK (r.v->floorLabelForTest().isEmpty());
+    CHECK (r.v->readoutForTest (1)[1] == "Through your plugin  -44 dBFS");   // the level alone
+    auto style = pns::plot::PlotStyle::classic();
+    const juce::Colour post (0xFF00FFFFu);
+    style.post = post;
+    r.v->setPlotStyle (style);
+    const auto bars = r.v->plotRectForTest().toNearestInt().withTrimmedTop (30);   // under the legend
+    CHECK (countExact (r.snap().getClippedImage (bars), post) == 0);
+}
+
+TEST_CASE ("Harmonics: a harmonic over the tone reads signed (#106)")
+{
+    HarmRig r;
+    auto res = harmResult();
+    res.post.amp[1] = belowTone (0.5, 12.0);
+    r.v->setResultForTest (res);
+    CHECK (r.v->barLabelForTest (1) == "+12");
+    CHECK (r.v->readoutForTest (1)[1].startsWith ("Through your plugin  +12 dB"));
+}
+
+TEST_CASE ("Harmonics: the band's segments show labels, not the key a project saves (#106)")
+{
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+        CHECK (HarmonicsView::bandLabel (b).isNotEmpty());
+    CHECK (HarmonicsView::bandLabel (2) != pns::analysis::kThdnBands[2].key);
 }
 
 TEST_CASE ("Harmonics: nothing measured says what to do, in the well (#106)")

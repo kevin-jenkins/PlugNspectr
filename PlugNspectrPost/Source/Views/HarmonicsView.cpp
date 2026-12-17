@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace
 {
@@ -10,7 +11,13 @@ namespace
 const char* const kPreName  = "Test tone alone";
 const char* const kPostName = "Through your plugin";
 
-constexpr int kReadoutRowH = 15;
+constexpr int kReadoutRowH = 14;
+constexpr float kToneClearDb = 20.0f;   // how far over its floor a tone must stand to be measured against
+
+// The segments' text, in kThdnBands' order. Not the band's key: that is what
+// a project saves, and must not move with a label.
+const char* const kBandLabels[] = { "20-20k", "22-22k", "20-Nyq" };
+static_assert (std::size (kBandLabels) == (size_t) pns::analysis::kNumThdnBands, "a label per THD+N band");
 constexpr float kAxisFloorDb = -200.0f, kAxisTopFloorDb = -100.0f;   // the bottom's limits
 constexpr float kAxisDefaultDb = -120.0f;
 
@@ -60,7 +67,7 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
     for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
     {
         auto& btn = m_bandBtn[(size_t) b];
-        btn.setButtonText (pns::analysis::kThdnBands[b].key);
+        btn.setButtonText (bandLabel (b));
         btn.setTooltip (juce::String ("THD+N band ") + pns::analysis::kThdnBands[b].name
                         + ": the noise and distortion counted are those inside it");
         btn.setClickingTogglesState (true);
@@ -75,6 +82,13 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
     m_bandBtn[(size_t) m_proc.thdnBand()].setToggleState (true, juce::dontSendNotification);
     // THD+N's per-frame FFTs on a worker, not the host's message thread.
     m_proc.startHarmonicsBackground();
+}
+
+juce::String HarmonicsView::bandLabel (int band) { return kBandLabels[band]; }
+
+bool HarmonicsView::toneClear (const pns::analysis::Harmonics& h)
+{
+    return h.amp[0] > 0.0 && ampToDb (h.amp[0]) > (float) h.floorDb + kToneClearDb;
 }
 
 void HarmonicsView::setPlotStyle (const pns::plot::PlotStyle& s)
@@ -108,7 +122,7 @@ juce::Rectangle<float> HarmonicsView::titleRow() const
 juce::Rectangle<int> HarmonicsView::panelBounds() const
 {
     const int top = juce::roundToInt (kRowTop + (float) kRowH + kRowGap);
-    return { getWidth() - kReadoutW, top, kReadoutW - kPanelPad, kPanelH };
+    return { getWidth() - kReadoutW, top, kReadoutW - kPanelPad, juce::jmin (kPanelH, getHeight() - top) };
 }
 
 // Right-aligned in the title row: the band's segments, its caption left of them.
@@ -275,7 +289,9 @@ juce::String HarmonicsView::barLabel (int h) const
 {
     if (! postRead() || h == 0) return {};
     const auto s = harmDbStr (m_res.post, h, m_res.frames);
-    return m_res.post.amp[h] > 0.0 ? juce::String (juce::roundToInt (relDb (m_res.post, h))) : s;
+    if (m_res.post.amp[h] <= 0.0) return s;
+    const int db = juce::roundToInt (relDb (m_res.post, h));
+    return (db > 0 ? "+" : "") + juce::String (db);   // over the tone: signed, so it isn't read as below it
 }
 
 void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) const
@@ -300,6 +316,7 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
 {
     if (! postRead()) return;
     const float db = floorRelDb (m_res.post);
+    if (db < (float) p.yAxis().lo) return;   // under the axis's bottom: the "<fl" labels say it
     const float fy = (float) p.lineRow (p.y (db));
     const auto r = p.rect();
     const float dash[] = { 4.0f, 4.0f };
@@ -308,12 +325,20 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
     g.setFont (m_style.legendFont);
     g.setColour (m_style.markText);
     // Under the line: the labels over the bars sit on it.
-    g.drawText ("floor " + juce::String (juce::roundToInt (db)) + " dB",
-                juce::Rectangle<float> (r.getRight() - 120.0f, fy + 3.0f, 112.0f, 14.0f).constrainedWithin (r),
+    g.drawText (floorLabel(),
+                juce::Rectangle<float> (r.getRight() - 188.0f, fy + 3.0f, 180.0f, 14.0f).constrainedWithin (r),
                 juce::Justification::centredRight, false);
 }
 
 // In the title row, left of the band: the bars reach the well's top.
+// Below the tone, and in dBFS as the panel's Floor row reads it.
+juce::String HarmonicsView::floorLabel() const
+{
+    if (! postRead()) return {};
+    return "floor " + juce::String (juce::roundToInt (floorRelDb (m_res.post))) + " dB  ("
+         + juce::String (juce::roundToInt (m_res.post.floorDb)) + " dBFS)";
+}
+
 void HarmonicsView::drawBadge (juce::Graphics& g, const pns::plot::Plot&) const
 {
     const juce::String badge = m_harmonicsPaused ? juce::String ("PAUSED")
@@ -340,7 +365,12 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
     {
         auto v = harmDbStr (s, h, frames);
         if (read && s.amp[h] > 0.0)
-            v = (h == 0 ? juce::String ("0") : juce::String (juce::roundToInt (relDb (s, h)))) + " dB  (" + v + " dBFS)";
+        {
+            const int db = h == 0 ? 0 : juce::roundToInt (relDb (s, h));
+            v = (db > 0 ? "+" : "") + juce::String (db) + " dB  (" + v + " dBFS)";
+        }
+        else if (s.amp[h] > 0.0 && frames > 0 && s.inBand[h])
+            v += " dBFS";   // no tone to measure against: the level alone
         return juce::String (name) + "  " + v;
     };
     rows.add (side (kPostName, m_res.post, m_res.frames, postRead()));
@@ -378,14 +408,13 @@ void HarmonicsView::paint (juce::Graphics& g)
     for (int h = 0; h < kNumH; ++h) ticks.push_back ({ (double) (h + 1), harmonicName (h) });
     p.drawXGrid (g, ticks);
 
-    // Nothing run yet: what to do, in the well.
-    if (! hasResult())
+    // Nothing run yet, or no tone to measure against: say so, in the well.
+    if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
-        g.drawFittedText (juce::String (PnsNames::kStartTone) + " - Pre plays a pure tone through your plugin",
-                          p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
-        return;
+        g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
+        if (! hasResult()) return;
     }
     drawBars (g, p);
     drawFloor (g, p);
@@ -395,6 +424,15 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawHover (g, p);
     p.drawOutline (g);
     drawReadouts (g, p);
+}
+
+juce::String HarmonicsView::wellMessage() const
+{
+    if (! hasResult())
+        return juce::String (PnsNames::kStartTone) + " - Pre plays a pure tone through your plugin";
+    if (m_res.frames > 0 && ! postRead())
+        return "The tone isn't coming through your plugin clearly - there is nothing to measure its harmonics against";
+    return {};
 }
 
 //──────────────────────────────────────────────────────────────────────────────

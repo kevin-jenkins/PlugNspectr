@@ -43,11 +43,14 @@ public:
     pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String barLabelForTest (int h) const { return barLabel (h); }
+    juce::String floorLabelForTest() const { return floorLabel(); }
+    juce::String wellMessageForTest() const { return wellMessage(); }
+    static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
     juce::StringArray readoutForTest (int h) const { return readoutRows (h); }
     void hoverForTest (int h) { m_hovered = h; repaint(); }
 
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
-    static constexpr int kPanelH   = 278;   // its panel: THD, THD+N, harmonics, floor
+    static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
     // then the value, right-aligned from where the mark ends.
     static constexpr int kLabelW = 30, kValueX = 28, kMarkX = 30, kMarkW = 50;
@@ -89,8 +92,13 @@ private:
     // ── Levels, as drawn: dB below each side's own tone.
     static float relDb (const pns::analysis::Harmonics& h, int k);
     float floorRelDb (const pns::analysis::Harmonics& h) const;
-    bool  preRead()  const { return m_res.preFrames > 0 && m_res.pre.amp[0] > 0.0; }
-    bool  postRead() const { return m_res.frames > 0 && m_res.post.amp[0] > 0.0; }
+    // A side is drawn against its tone only where the tone stands clear of its
+    // floor (kToneClearDb): a plugin that mutes or buries it has nothing to
+    // measure the harmonics against, and the view says so.
+    static bool toneClear (const pns::analysis::Harmonics& h);
+    bool  preRead()  const { return m_res.preFrames > 0 && toneClear (m_res.pre); }
+    bool  postRead() const { return m_res.frames > 0 && toneClear (m_res.post); }
+    juce::String wellMessage() const;   // over the well: what to do, or why there are no bars
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -104,6 +112,7 @@ private:
     void drawHover     (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBandCaption (juce::Graphics&) const;
     juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
+    juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout
     juce::Rectangle<float> barRect (const pns::plot::Plot&, int h, bool post, float db) const;
     void drawReadouts     (juce::Graphics&, const pns::plot::Plot&) const;

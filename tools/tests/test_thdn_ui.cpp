@@ -19,7 +19,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
     {
         CAPTURE (b);
         auto& btn = v.bandButtonForTest (b);
-        CHECK (btn.getButtonText() == pns::analysis::kThdnBands[b].key);
+        CHECK (btn.getButtonText() == HarmonicsView::bandLabel (b));
         CHECK (btn.getRadioGroupId() != 0);
         CHECK_FALSE (btn.isVisible());           // nothing to read until the tone runs
     }
