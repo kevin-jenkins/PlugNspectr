@@ -80,7 +80,8 @@ public:
     // signal, a fresh one read at once; once read, a side changes only when
     // kHoldFrames readings running say so, so noise at the floor doesn't
     // make the words come and go. No arrow in it: the boost markers' up
-    // arrow is the only one on the plot.
+    // arrow is the only one on the plot. Never a figure against a side its
+    // row reads "---" for: held or not, at or under the floor it is gone.
     struct Presence { bool pre = false, post = false; int preRun = 0, postRun = 0; bool fresh = true; };
     struct Pill { juce::String text; bool up = false; };
     static Pill changePill (float preDb, float postDb, Presence& held);

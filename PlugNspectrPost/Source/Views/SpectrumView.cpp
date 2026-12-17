@@ -1041,14 +1041,19 @@ SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence
     hold (held.pre, held.preRun, preDb);
     hold (held.post, held.postRun, postDb);
     held.fresh = false;
-    if (held.pre && held.post)
+    // The hold keeps the pill from coming and going; it never puts a figure
+    // against a side its row reads "---" for (at or under the floor, as an
+    // input that stops leaves a tail): that side counts as gone now.
+    if (! std::isfinite (preDb) || ! std::isfinite (postDb)) return {};   // nothing to read
+    auto there = [] (bool present, float db) { return present && db > kValidFloorDb; };
+    const bool pre = there (held.pre, preDb), post = there (held.post, postDb);
+    if (pre && post)
     {
-        if (! std::isfinite (preDb) || ! std::isfinite (postDb)) return {};
         const float deltaDb = postDb - preDb;
         if (std::abs (deltaDb) <= 0.1f) return {};
         return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };
     }
-    if (held.post) return { kAddedText, true };     // content Pre didn't have
-    if (held.pre)  return { kRemovedText, false };  // content Post lost
+    if (post) return { kAddedText, true };     // content Pre didn't have
+    if (pre)  return { kRemovedText, false };  // content Post lost
     return {};
 }

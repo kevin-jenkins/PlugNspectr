@@ -261,6 +261,22 @@ TEST_CASE ("Tone tab in Scope's window: the hairline's pill reads added, removed
     CHECK (r.read (-88.0f, -30.0f, 0.6f).text == "added by your plugin");   // no "+58 dB" over a noise floor
 }
 
+TEST_CASE ("Tone tab in Scope's window: an input that stops leaves no figure against it while the tail plays on")
+{
+    // Locked on a change; the input stops, Post's tail carries on. Pre's row
+    // reads "---" at once, so the pill gives no figure against it, held or not.
+    ToneRig r;
+    CHECK (r.read (-40.0f, -30.0f).text == "+10.0 dB");
+    for (float pre : { -95.0f, -107.0f, -120.0f })
+    {
+        CAPTURE (pre);
+        CHECK (r.read (pre, -30.0f).text == "added by your plugin");
+    }
+    // Both gone at once (the plugin's output stops too): nothing.
+    CHECK (r.read (-40.0f, -30.0f, 0.7f).text == "+10.0 dB");
+    CHECK (r.read (-120.0f, -120.0f, 0.7f).text.isEmpty());
+}
+
 TEST_CASE ("Tone tab in Scope's window: what one place read isn't carried to another, or to the other curves")
 {
     ToneRig r;
@@ -304,9 +320,10 @@ TEST_CASE ("Tone tab in Scope's window: the hairline's pill carries no arrow bes
     ToneRig r;
     r.view().addPeakMarkersForTest();   // a boost marker near 5 kHz: "5.0 kHz" and its up arrow
     const juce::String up = juce::CharPointer_UTF8 ("\xe2\x86\x91");
+    float at = 0.2f;   // each at its own place: a first reading there
     for (auto [pre, post] : { std::pair { -120.0f, -20.0f }, std::pair { -20.0f, -120.0f }, std::pair { -30.0f, -10.0f } })
     {
-        const auto pill = r.read (pre, post);
+        const auto pill = r.read (pre, post, at += 0.2f);
         CAPTURE (pill.text);
         CHECK (pill.text.isNotEmpty());
         CHECK_FALSE (pill.text.contains (up));
