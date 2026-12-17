@@ -298,7 +298,8 @@ public:
     // silent until there is a match. A lag or channel change waits for Pre to
     // fade out, as it does for the difference. Listening to the difference
     // wins over this, and an offline render never plays it. The match on/off
-    // is saved with the project; on/off and the side are not.
+    // is saved with the project; on/off and the side are not, and a load
+    // turns the comparison off and goes back to After.
     void  setBeforeAfterOn (bool b)    { m_baOn.store (b); }
     bool  isBeforeAfterOn () const     { return m_baOn.load(); }
     void  setHearBefore (bool b)       { m_baBefore.store (b); }

@@ -408,6 +408,16 @@ TEST_CASE ("Before/after: the match on/off is saved; old projects match")
     CHECK_FALSE (q->isLoudnessMatchOn());
     CHECK_FALSE (q->isBeforeAfterOn());   // listening is never restored
 
+    // Loaded while hearing Before (a host or preset load): the comparison
+    // stops and goes back to After, so Before never plays unmatched in a
+    // project with the match off.
+    auto h = monitoringProcessor();
+    h->setBeforeAfterOn (true);
+    h->setHearBefore (true);
+    h->setStateInformation (state.getData(), (int) state.getSize());
+    CHECK_FALSE (h->isBeforeAfterOn());
+    CHECK_FALSE (h->isHearingBefore());
+
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
     REQUIRE (xml != nullptr);
     xml->removeAttribute ("loudnessMatch");
