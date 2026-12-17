@@ -9,6 +9,8 @@
 
 #include <cmath>
 #include <functional>
+#include <atomic>
+#include <thread>
 #include <vector>
 
 namespace
@@ -82,7 +84,7 @@ TEST_CASE ("Test waves (#67): nothing past Nyquist folds back, to -100 dB, at 44
             }
 }
 
-TEST_CASE ("Test waves (#67): the series has every harmonic it should, and none past Nyquist")
+TEST_CASE ("Test waves (#67): the series has every harmonic its table holds, and none past them")
 {
     // The table's own spectrum: harmonic k as the series has it, scaled.
     for (uint32_t shape : kWaves)
@@ -97,10 +99,12 @@ TEST_CASE ("Test waves (#67): the series has every harmonic it should, and none 
         pns::analysis::fftInPlace (re, im);
         const int bin = (int) std::lround (onBin (hz, sr) * kN / sr);
         const double h1 = std::hypot (re[(size_t) bin], im[(size_t) bin]);
+        const int held = Wave::tableHarmonics (23);   // 20: the ladder step under 23
+        REQUIRE (held == 20);
         for (int k = 2; k * bin < kN / 2; ++k)
         {
             CAPTURE (k);
-            const double want = std::abs (Wave::seriesAmp (shape, k) / Wave::seriesAmp (shape, 1));
+            const double want = k > held ? 0.0 : std::abs (Wave::seriesAmp (shape, k) / Wave::seriesAmp (shape, 1));
             const double got  = std::hypot (re[(size_t) (k * bin)], im[(size_t) (k * bin)]) / h1;
             if (want > 0.0) CHECK (got == doctest::Approx (want).epsilon (1.0e-3));
             else            CHECK (got < 1.0e-5);
@@ -142,14 +146,15 @@ TEST_CASE ("Test waves (#67): Pre plays the wave the command asks for, at its to
             std::vector<float> x;
             juce::AudioBuffer<float> buf (2, 512);
             juce::MidiBuffer midi;
-            // Its worker makes the table off the audio thread: the fundamental
-            // plays until it's in, then the whole wave from the next block.
-            for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() == 0; ++i)
+            // Its worker makes the table off the audio thread: silence until
+            // it's in, then the whole wave from the next block.
+            for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i)
             {
                 pre.processBlock (buf, midi);
                 juce::Thread::sleep (2);
             }
-            REQUIRE (pre.testWaveHarmonicsForTest() == pns::TestWaveGenerator::harmonicsBelowNyquist (cmd.testToneFrequency, sr));
+            using G = pns::TestWaveGenerator;
+            REQUIRE (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (cmd.testToneFrequency, sr)));
             while ((int) x.size() < kN)
             {
                 buf.clear();
@@ -178,7 +183,7 @@ TEST_CASE ("Test waves (#67): a shape Pre doesn't know plays the sine, and a sto
     CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / 48000.0)).epsilon (1.0e-4));
     cmd.toneShape = pns::ToneSquare;
     pre.setTestCommand (cmd);
-    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() == 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
     REQUIRE (pre.testWaveHarmonicsForTest() > 0);
     cmd.testToneActive = 0;
     pre.setTestCommand (cmd);
@@ -192,40 +197,115 @@ TEST_CASE ("Test waves (#67): a shape Pre doesn't know plays the sine, and a sto
     pre.releaseResources();
 }
 
+TEST_CASE ("Test waves (#67): the tables' harmonics: a ladder one step under what fits")
+{
+    using G = pns::TestWaveGenerator;
+    CHECK (G::tableHarmonics (0) == 0);
+    CHECK (G::tableHarmonics (1) == 1);
+    for (int top = 1; top <= G::kMaxSize / 2; ++top)
+    {
+        CAPTURE (top);
+        const int t = G::tableHarmonics (top);
+        REQUIRE (t >= 1);
+        REQUIRE (t <= top);                                  // band-limited wherever asked
+        if (top >= 16) REQUIRE (t >= 0.84 * top - 1);         // at most two eighth-octaves short
+        REQUIRE (G::tableHarmonics (top + 1) >= t);           // a lower tone never gets fewer
+    }
+    CHECK (G::tableHarmonics (23) == 20);
+}
+
 TEST_CASE ("Test waves (#67): while a new table is made, what plays is still band-limited")
 {
     const double sr = 48000.0;
     Wave w;
     std::vector<float> x (512);
-    // Nothing made yet: the fundamental alone, at the level.
+    // Nothing made yet: silent, so the wave starts at phase 0 when it is.
     w.render (x.data(), 512, pns::ToneSaw, 1000.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 0);
-    CHECK (peakOf (x) == doctest::Approx (0.5).epsilon (1.0e-3));
+    CHECK (w.playingHarmonics() == -1);
+    CHECK (peakOf (x) == 0.0f);
     REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSaw, 1000.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 23);
-    // Down a little: 24 fit now, and the 23 playing still fit. Played on.
+    w.render (x.data(), 512, pns::ToneSaw, 1000.0, sr, 0.5);   // 23 fit: the table has 20
+    CHECK (w.playingHarmonics() == 20);
+    CHECK (std::abs (x[0]) < 1.0e-6f);                           // from phase 0
+    // Down a little: the same step. Played on, nothing to make.
     w.render (x.data(), 512, pns::ToneSaw, 990.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 23);
-    REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSaw, 990.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 24);
-    // Up: the 24th would pass Nyquist. The fundamental until the new one is in.
-    w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 0);
-    // Another wave: never the last one's table.
-    REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSquare, 1100.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 0);
-    // A table made for a tone that has moved on again isn't played if it no longer fits.
-    REQUIRE (w.build());                                         // the square at 1100 Hz: 21
-    w.render (x.data(), 512, pns::ToneSquare, 1200.0, sr, 0.5);  // 19 fit now
-    CHECK (w.playingHarmonics() == 0);
-    // And the same table never made twice.
-    REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSquare, 1200.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == 19);
+    CHECK (w.playingHarmonics() == 20);
     CHECK_FALSE (w.build());
+    // Up a step: 21 fit, the 20 playing still do. Played on while the next is made.
+    w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == 20);
+    REQUIRE (w.build());
+    w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == 19);
+    // A leap up: 11 fit. The fundamental until the new one is in, at the level.
+    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == 0);
+    CHECK (peakOf (x) <= 0.5f);
+    CHECK (peakOf (x) > 0.49f);   // 24 samples a cycle: the nearest lands just under the peak
+    // Another wave: never the last one's table; silent until its own.
+    REQUIRE (w.build());
+    w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == -1);
+    REQUIRE (w.build());
+    w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    // And the same table never made twice.
+    CHECK_FALSE (w.build());
+    // A tone over Nyquist (a low rate): silent, nothing asked for.
+    w.render (x.data(), 512, pns::ToneSquare, 20000.0, 32000.0, 0.5);
+    CHECK (peakOf (x) == 0.0f);
+    CHECK_FALSE (w.build());
+}
+
+TEST_CASE ("Test waves (#67): a turn of TONE plays the wave all the way, never a sine")
+{
+    // 1 Hz a block, 100 to 600 Hz and back, with a table made after each
+    // block (Pre's worker looks every 5 ms; a block at 48 kHz is 10.7 ms).
+    for (uint32_t shape : kWaves)
+    {
+        CAPTURE (waveName (shape));
+        Wave w;
+        std::vector<float> x (512);
+        w.render (x.data(), 512, shape, 100.0, 48000.0, 0.5);
+        w.build();
+        int sine = 0, over = 0;
+        auto step = [&] (double hz)
+        {
+            w.render (x.data(), 512, shape, hz, 48000.0, 0.5);
+            sine += w.playingHarmonics() <= 0;
+            over += peakOf (x) > 0.5f * 1.0001f;
+            w.build();
+        };
+        for (double hz = 100.0; hz <= 600.0; hz += 1.0) step (hz);
+        for (double hz = 600.0; hz >= 100.0; hz -= 1.0) step (hz);
+        CHECK (sine == 0);
+        CHECK (over == 0);
+    }
+}
+
+TEST_CASE ("Test waves (#67): the worker never writes the table playing, and the peak never passes LEVEL")
+{
+    // The worker making tables flat out while the audio thread changes the
+    // wave and its tone every block: a table written as it plays would be
+    // heard unscaled, well over the level.
+    Wave w;
+    std::atomic<bool> stop { false };
+    std::thread worker ([&] { while (! stop.load()) w.build(); });
+    std::vector<float> x (64);
+    const uint32_t shapes[] = { pns::ToneSaw, pns::ToneSquare, pns::ToneTriangle };
+    float worst = 0.0f;
+    long blocks = 0;
+    const auto until = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+    while (juce::Time::getMillisecondCounterHiRes() < until)
+        for (int i = 0; i < 4000; ++i, ++blocks)
+        {
+            w.render (x.data(), 64, shapes[(blocks / 7) % 3], 50.0 + (double) ((blocks * 37) % 3000), 48000.0, 0.5);
+            worst = std::max (worst, peakOf (x));
+        }
+    stop = true;
+    worker.join();
+    CAPTURE (blocks);
+    CHECK (worst <= 0.5f * 1.0001f);
 }
 
 // The Waveform tab's verdict reads Pre's shape against Post's. On a wave it

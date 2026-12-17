@@ -14,15 +14,19 @@
     harmonics, goes as each harmonic's level times (2 pi k / N)^4, which keeps
     it under -110 dB.
 
-    A table depends on the wave and how many harmonics fit under Nyquist, not
-    on the tone itself: most tone changes play on with the same table. A new
-    one takes up to about 2 ms (65536 points, a low tone at 96 kHz), too long
-    for the audio thread, so it is made off it (build(), on Pre's worker) into
-    the table not playing, and handed over with an atomic. Until it is ready
-    the audio thread plays the last table, while that is still band-limited
-    at the new tone (the same wave, no more harmonics than now fit), or else
-    the wave's fundamental alone: a sine at the level, the one harmonic every
-    tone keeps. render() never allocates, locks or builds.
+    A table depends on the wave and how many harmonics it holds, not on the
+    tone itself. The harmonics asked for are on a ladder of eighth-octave
+    steps, one step below the most that fit, so a turn of TONE plays on with
+    the same table, and a turn upward asks for the next one while the one
+    playing still fits. A new table takes up to about 2 ms (65536 points, a
+    low tone at 96 kHz), too long for the audio thread, so it is made off it
+    (build(), on Pre's worker) into the table not playing, and handed over
+    with an atomic. Until it is ready the audio thread plays the last table,
+    while that is still band-limited at the new tone (the same wave, no more
+    harmonics than now fit), or else the wave's fundamental alone: a sine at
+    the level, the one harmonic every tone keeps. A wave not yet made at all
+    is silent, its phase held at 0, so it starts cleanly when its table is
+    ready. render() never allocates, locks or builds.
   ==============================================================================
 */
 
@@ -47,21 +51,25 @@ public:
 
     static bool isWave (uint32_t shape) { return shape == ToneSquare || shape == ToneSaw || shape == ToneTriangle; }
 
-    TestWaveGenerator()
-        : m_re ((size_t) kMaxSize), m_im ((size_t) kMaxSize),
-          m_cos ((size_t) kMaxSize / 2), m_sin ((size_t) kMaxSize / 2)
-    {
-        constexpr double twoPi = juce::MathConstants<double>::twoPi;
-        for (int k = 0; k < kMaxSize / 2; ++k)
-        {
-            m_cos[(size_t) k] = std::cos (twoPi * k / kMaxSize);
-            m_sin[(size_t) k] = std::sin (twoPi * k / kMaxSize);
-        }
-        for (auto& s : m_slot) s.table.assign ((size_t) kMaxSize + 3, 0.0);
-    }
+    // Nothing is allocated until the worker makes the first table: a Pre
+    // that never plays a wave holds none of it.
+    TestWaveGenerator() = default;
 
-    // The next render starts the wave at phase 0.
-    void reset() { m_phase = 0.0; }
+    // Audio thread: the wave stopped. The next render starts at phase 0, and
+    // the worker has nothing to make.
+    void reset() { m_phase = 0.0; m_want.store (0, std::memory_order_release); }
+    // Worker: a wave is playing (or was asked for), so tables may be wanted soon.
+    bool wanted() const { return m_want.load (std::memory_order_acquire) != 0; }
+
+    // The harmonics a table for a wave keeping `top` is made with: the ladder
+    // step one below the highest step at or under `top` (at least 1). Any tone
+    // whose top is at or over it plays that table band-limited.
+    static int tableHarmonics (int top)
+    {
+        if (top <= 1) return std::max (0, top);
+        const double steps = std::floor (8.0 * std::log2 ((double) top) + 1e-9) - 1.0;
+        return std::max (1, (int) std::floor (std::pow (2.0, steps / 8.0) + 1e-9));
+    }
 
     // The harmonics a wave at `hz` keeps at `sampleRate`: all below Nyquist.
     static int harmonicsBelowNyquist (double hz, double sampleRate)
@@ -89,16 +97,32 @@ public:
     // `out`; asks for the table it wants, which build() makes.
     void render (float* out, int n, uint32_t shape, double hz, double sampleRate, double amp)
     {
-        if (! isWave (shape) || ! (sampleRate > 0.0) || ! (hz > 0.0)) { std::fill (out, out + n, 0.0f); reset(); return; }
-        const int top = std::max (1, harmonicsBelowNyquist (hz, sampleRate));
-        ask (shape, top);
-        // A table handed over: played from now if it still fits.
-        const int ready = m_ready.exchange (-1, std::memory_order_acquire);
-        if (ready >= 0) { m_front = ready; m_frontShared.store (ready, std::memory_order_release); }
+        const int top = harmonicsBelowNyquist (hz, sampleRate);
+        // No wave, or a tone over Nyquist (a low rate): nothing it could play is band-limited.
+        if (! isWave (shape) || top < 1) { std::fill (out, out + n, 0.0f); reset(); m_playing = 0; return; }
+        ask (shape, tableHarmonics (top));
+        // A table handed over: played from now if it still fits. The new front
+        // is published before the hand-over is cleared, so build(), which
+        // waits for the clear, never fills the table now playing.
+        const int ready = m_ready.load (std::memory_order_acquire);
+        if (ready >= 0)
+        {
+            m_front = ready;
+            m_frontShared.store (ready, std::memory_order_release);
+            m_ready.store (-1, std::memory_order_release);
+        }
         const Slot& s = m_slot[(size_t) m_front];
         const bool fits = s.size > 0 && s.shape == shape && s.top <= top;
         m_playing = fits ? s.top : 0;
         const double inc = hz / sampleRate;   // cycles a sample
+        if (! fits && ! (s.size > 0 && s.shape == shape))
+        {
+            // This wave's first table isn't made yet: silent, at phase 0.
+            std::fill (out, out + n, 0.0f);
+            m_phase = 0.0;
+            m_playing = -1;
+            return;
+        }
         if (! fits)
         {
             // The fundamental alone, at the level: band-limited, and the wave's own first harmonic.
@@ -134,13 +158,15 @@ public:
         const int front = m_frontShared.load (std::memory_order_acquire);
         if (m_slot[(size_t) front].shape == shape && m_slot[(size_t) front].top == top) return false;
         const int back = 1 - front;
+        allocate();
         fill (m_slot[(size_t) back], shape, top);
         m_ready.store (back, std::memory_order_release);
         return true;
     }
 
-    // What the last render played: the table's harmonics, or 0 for the
-    // fundamental alone while its table was made. For the tests.
+    // What the last render played: the table's harmonics, 0 for the
+    // fundamental alone while a new table was made, -1 for silence while the
+    // wave's first was. For the tests.
     int playingHarmonics() const { return m_playing; }
 
 private:
@@ -172,6 +198,24 @@ private:
     void ask (uint32_t shape, int top)
     {
         m_want.store ((shape << 24) | (uint32_t) std::min (top, 0xffffff), std::memory_order_release);
+    }
+
+    // Worker: the scratch, twiddles and tables, once.
+    void allocate()
+    {
+        if (! m_cos.empty()) return;
+        m_re.assign ((size_t) kMaxSize, 0.0);
+        m_im.assign ((size_t) kMaxSize, 0.0);
+        m_cos.resize ((size_t) kMaxSize / 2);
+        m_sin.resize ((size_t) kMaxSize / 2);
+        constexpr double twoPi = juce::MathConstants<double>::twoPi;
+        for (int k = 0; k < kMaxSize / 2; ++k)
+        {
+            m_cos[(size_t) k] = std::cos (twoPi * k / kMaxSize);
+            m_sin[(size_t) k] = std::sin (twoPi * k / kMaxSize);
+        }
+        // Both now, while neither plays (size 0): render() never reads a table being sized.
+        for (auto& slot : m_slot) slot.table.assign ((size_t) kMaxSize + 3, 0.0);
     }
 
     void fill (Slot& s, uint32_t shape, int top)
@@ -236,7 +280,7 @@ private:
         }
     }
 
-    // build()'s own: the worker's scratch and twiddles.
+    // build()'s own: the worker's scratch and twiddles, made on its first table.
     std::vector<double> m_re, m_im, m_cos, m_sin;
     // Two tables: render() plays m_front; build() fills the other and hands
     // it over in m_ready (-1: none waiting), making no other while one waits,

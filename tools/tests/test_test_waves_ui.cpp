@@ -221,3 +221,67 @@ TEST_CASE ("Test waves in Scope's window (#67): saved with the project, the wave
         CHECK (e2->contentForTest().wave() == pns::ToneSine);
     }
 }
+
+namespace
+{
+// Copies of one knob's set function alive now: a function the frame is
+// running must stay alive until it returns.
+int g_alive = 0;
+int g_aliveInside = -1;   // what the set saw, written through no capture
+struct Alive
+{
+    Alive() { ++g_alive; }
+    Alive (const Alive&) { ++g_alive; }
+    ~Alive() { --g_alive; }
+};
+} // namespace
+
+TEST_CASE ("Test waves in Scope's window (#67): a knob whose set renews the dock's panel runs to its end alive")
+{
+    WaveRig r;
+    auto& panel = r.e->testPanelForTest();
+    REQUIRE (panel.knobs.size() == 3);
+    {
+        Alive token;
+        panel.knobs[2].set = [token, &panel] (double)
+        {
+            (void) token;
+            panel = PostTabs::TestPanel {};   // the panel renewed, as WAVE's setWave does
+            g_aliveInside = g_alive;          // through no capture: this closure may be gone
+        };
+    }
+    REQUIRE (g_alive == 1);   // the one in the panel
+    r.e->knobForTest (2).setValue (r.e->knobForTest (2).getValue() - 3.0, juce::sendNotificationSync);
+    CHECK (g_aliveInside >= 1);  // the frame ran a copy, still alive
+    CHECK (g_alive == 0);
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): the wave's TONE and LEVEL are its own; Harmonics' stay put")
+{
+    WaveRig r;
+    const double hz = r.tabs().toneFreq(), db = r.tabs().toneLevel();
+    CHECK (r.tabs().waveFreq() == 100.0);
+    CHECK (r.tabs().waveLevel() == -6.0);
+    r.e->knobForTest (1).setValue (440.0, juce::sendNotificationSync);
+    r.e->knobForTest (2).setValue (-12.0, juce::sendNotificationSync);
+    CHECK (r.tabs().waveFreq() == 440.0);
+    CHECK (r.tabs().waveLevel() == -12.0);
+    CHECK (r.tabs().toneFreq() == hz);
+    CHECK (r.tabs().toneLevel() == db);
+    // And the other way: Harmonics' knobs leave the wave's.
+    r.e->tabForTest (PostTabs::TabHarmonics).onClick();
+    r.e->knobForTest (1).setValue (2500.0, juce::sendNotificationSync);
+    CHECK (r.tabs().toneFreq() == 2500.0);
+    CHECK (r.tabs().waveFreq() == 440.0);
+
+    // Saved with the project.
+    juce::MemoryBlock saved;
+    r.e->pushStateForTest();
+    r.p->getStateInformation (saved);
+    auto q = prepared();
+    q->setStateInformation (saved.getData(), (int) saved.getSize());
+    auto e = openPostUi (*q);
+    CHECK (e->contentForTest().waveFreq() == 440.0);
+    CHECK (e->contentForTest().waveLevel() == -12.0);
+    CHECK (e->contentForTest().toneFreq() == 2500.0);
+}

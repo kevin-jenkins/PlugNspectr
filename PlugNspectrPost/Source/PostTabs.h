@@ -97,6 +97,10 @@ public:
     static constexpr int kNumWaves = 4;
     void     setWave (uint32_t shape);
     uint32_t wave() const noexcept { return m_wave; }
+    void     setWaveFreq  (double hz);   // its own TONE and LEVEL, saved with it
+    void     setWaveLevel (double db);
+    double   waveFreq()  const noexcept { return m_waveHz; }
+    double   waveLevel() const noexcept { return m_waveDb; }
     static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
@@ -205,6 +209,8 @@ private:
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
     uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape, #67)
+    double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
+    double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
     // The tone playing is the Waveform tab's wave, not the Harmonics tab's
     // signal: it plays m_wave, and no Harmonics reading or scan takes it.
     bool     m_toneIsWave = false;

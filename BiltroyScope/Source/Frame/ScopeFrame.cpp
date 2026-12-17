@@ -253,7 +253,10 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         {
             if (auto* spec = knobSpec (j))
             {
-                spec->set (m_knobs[(size_t) j].getValue());
+                // A copy runs: a set may renew the panel, and with it the
+                // function it is running in (WAVE does, #67).
+                const auto set = spec->set;
+                set (m_knobs[(size_t) j].getValue());
                 // A tab may keep the value to its rules (a ramp's start under
                 // its end): the arc shows what was kept, as the readout does.
                 // The set may have renewed the panel (WAVE names Measure's

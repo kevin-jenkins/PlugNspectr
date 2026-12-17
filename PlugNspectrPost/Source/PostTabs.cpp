@@ -137,6 +137,8 @@ bool PostTabs::pushState (int windowW, int windowH)
     ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
     ui.setProperty ("toneHz", m_toneFreq,  nullptr);
     ui.setProperty ("toneDb", m_toneLevel, nullptr);
+    ui.setProperty ("waveHz", m_waveHz,    nullptr);
+    ui.setProperty ("waveDb", m_waveDb,    nullptr);
     ui.setProperty ("harmShape", kShapeKeys[m_harmShape], nullptr);
     for (int i = 0; i < kNumWaves; ++i)
         if (kWaves[i] == m_wave) ui.setProperty ("wave", kWaveKeys[i], nullptr);
@@ -176,6 +178,10 @@ juce::ValueTree PostTabs::applyHostState()
         setToneFreq ((double) ui["toneHz"]);
     if (ui.hasProperty ("toneDb"))
         setToneLevel ((double) ui["toneDb"]);
+    if (ui.hasProperty ("waveHz"))
+        setWaveFreq ((double) ui["waveHz"]);
+    if (ui.hasProperty ("waveDb"))
+        setWaveLevel ((double) ui["waveDb"]);
     uint32_t shape = pns::ToneSine;   // a project from before IMD: the pure tone
     for (uint32_t i = 0; i < (uint32_t) std::size (kShapeKeys); ++i)
         if (ui["harmShape"].toString() == kShapeKeys[i]) shape = i;
@@ -217,11 +223,32 @@ void PostTabs::setToneLevel (double db)
     writeCmdBlock();
 }
 
+void PostTabs::setWaveFreq (double hz)
+{
+    if (! std::isfinite (hz)) return;
+    m_waveHz = toneHzRange().snapToLegalValue (hz);
+    writeCmdBlock();
+}
+
+void PostTabs::setWaveLevel (double db)
+{
+    if (! std::isfinite (db)) return;
+    m_waveDb = toneDbRange().snapToLegalValue (db);
+    writeCmdBlock();
+}
+
 void PostTabs::setToneActive (bool on)
 {
     // Started on the Waveform tab, it is that tab's wave (#67); the Harmonics
     // views are told of their own tone only.
-    if (on && ! m_toneActive) m_toneIsWave = m_activeTab == TabOscilloscope;
+    // Every start says whose it is: a tone carried onto another tab and
+    // started there again becomes that tab's.
+    if (on)
+    {
+        const bool wave = m_activeTab == TabOscilloscope;
+        if (m_toneActive && wave != m_toneIsWave) setToneViewActive (false);   // the old owner's views let go
+        m_toneIsWave = wave;
+    }
     m_toneActive = on;
     m_harmView.setToneLevel (m_toneLevel);
     setToneViewActive (m_toneActive);   // first: a scan starting picks the tone Pre plays
@@ -291,16 +318,17 @@ void PostTabs::writeCmdBlock()
     const uint32_t shape = m_harmShape;
     // A scan plays its step's tone (#63), not the TONE knob's.
     const double wantHz = shape == pns::ToneSine && m_harmView.scanRunning() ? m_harmView.scanHz() : m_toneFreq;
-    // The Waveform tab's wave is no Harmonics reading: the engine is told the
-    // tone with nothing to measure, and the wave plays at the TONE knob's.
+    // The Waveform tab's wave is no Harmonics reading: the engine is told its
+    // own tone with nothing to measure, and the wave plays at Waveform's own
+    // TONE and LEVEL.
     const bool wave = m_toneActive && m_toneIsWave;
     const double toneHz = m_proc.setHarmonicsTone (wantHz, m_toneLevel, toneOn && ! wave, shape);
     if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
 
     pns::PNS_CmdBlock c;
     c.toneShape         = wave ? m_wave : shape;
-    c.testToneFrequency = wave ? m_toneFreq : toneHz;
-    c.testToneLevelDb   = m_toneLevel;
+    c.testToneFrequency = wave ? m_waveHz : toneHz;
+    c.testToneLevelDb   = wave ? m_waveDb : m_toneLevel;
     c.testToneActive    = toneOn ? 1u : 0u;
     // Noise stimulus only while the Linear tab is showing AND Measure is on,
     // and not by level, which plays the sweep (#62).
@@ -366,19 +394,23 @@ bool PostTabs::isStimulusActive() const
 PostTabs::TestPanel PostTabs::testPanel (int tab)
 {
     // The shared tone's knobs, as each tab that uses them shows them.
-    auto toneKnob = [this]
+    auto hzRange = []
     {
         auto r = toneHzRange();
         r.setSkewForCentre (1000.0);
-        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); edited(); },
-                          [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
-                                               : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
-                                                              : juce::String (juce::roundToInt (f)) + " Hz"; } };
+        return r;
     };
-    auto levelKnob = [this]
+    auto hzText = [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
+                                       : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
+                                                      : juce::String (juce::roundToInt (f)) + " Hz"; };
+    auto dbText = [] (double db) { return juce::String (db, 1) + " dB"; };
+    auto toneKnob = [this, hzRange, hzText]
     {
-        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); edited(); },
-                          [] (double db) { return juce::String (db, 1) + " dB"; } };
+        return TestKnob { "TONE", hzRange(), [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); edited(); }, hzText };
+    };
+    auto levelKnob = [this, dbText]
+    {
+        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); edited(); }, dbText };
     };
     switch (tab)
     {
@@ -387,11 +419,15 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             // The test wave (#67): which, then its tone and level.
             juce::NormalisableRange<double> which (0.0, kNumWaves - 1, 1.0);
             auto index = [] (uint32_t w) { for (int i = 0; i < kNumWaves; ++i) if (kWaves[i] == w) return i; return 0; };
+            // Its own tone and level, not the Harmonics tab's: a turn here
+            // leaves a Harmonics reading as it was. WAVE's set ends with
+            // setWave, which renews this panel: nothing may run after it.
             return { waveName (m_wave),
                      { TestKnob { "WAVE", which, [this, index] { return (double) index (m_wave); },
-                                  [this] (double v) { setWave (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); edited(); },
+                                  [this] (double v) { edited(); setWave (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); },
                                   [] (double v) { return waveName (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); } },
-                       toneKnob(), levelKnob() } };
+                       TestKnob { "TONE", hzRange(), [this] { return m_waveHz; }, [this] (double v) { setWaveFreq (v); edited(); }, hzText },
+                       TestKnob { "LEVEL", toneDbRange(), [this] { return m_waveDb; }, [this] (double v) { setWaveLevel (v); edited(); }, dbText } } };
         }
         case TabHarmonics:
             // A twin tone has its standard's frequencies: LEVEL alone.
