@@ -142,7 +142,7 @@ TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
     CHECK (e.frameForTest() == nullptr);
-    CHECK_FALSE (post.isNullListening());
+    CHECK_FALSE (r.p.postProcessor().isNullListening());
     CHECK_FALSE (r.p.postProcessor().isNullActive());
 }
 
@@ -1803,6 +1803,7 @@ TEST_CASE ("Scope UI: choosing a channel tells the host the project changed (#97
     e.frameForTest()->channelChipForTest().choose (2);
     CHECK (watch.changes == 1);
     r.p.removeListener (&watch);
+}
 
 TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level (#99)")
 {
@@ -1862,10 +1863,12 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
                 b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / 48000.0f));
     };
 
+    // The level is read over 50 ms windows: play a few blocks.
+    auto play = [&] (float amp) { for (int i = 0; i < 6; ++i) { fill (amp); pre.processBlock (b, midi); } };
+
     pns::PNS_CmdBlock c {};
     pre.setTestCommand (c);
-    fill (0.5f);
-    pre.processBlock (b, midi);
+    play (0.5f);
     CHECK_FALSE (pre.isSendingTestSignal());
     CHECK (pre.takeInputLevel() == doctest::Approx (0.5f / std::sqrt (2.0f)).epsilon (0.02));
     CHECK (pre.takeInputLevel() == 0.0f);   // taken: reset
@@ -1873,8 +1876,9 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     // The level read is the audio coming in, before a test signal replaces it.
     c.measureActive = 1;
     pre.setTestCommand (c);
-    fill (0.1f);
-    pre.processBlock (b, midi);
+    play (0.1f);
+    pre.takeInputLevel();   // a window that straddled the change
+    play (0.1f);
     CHECK (pre.isSendingTestSignal());
     CHECK (pre.takeInputLevel() == doctest::Approx (0.1f / std::sqrt (2.0f)).epsilon (0.02));
 
@@ -1936,9 +1940,123 @@ TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forwa
     CHECK (pre.p.postPartner() == &post.p);
     CHECK_FALSE (pre.p.showPostWindow());
 
-    // Its window open: brought forward, and the hint goes.
+    // Its window open: brought forward, and the panel says so (a host may
+    // still keep it hidden, which nothing here can see).
     post.open();
     CHECK (pre.p.showPostWindow());
     e.showMainButtonForTest().onClick();
+    CHECK (e.panelText().status.contains ("Brought"));
+}
+
+TEST_CASE ("Scope UI: the Show hint stays long enough to read, linked or not (#99)")
+{
+    Rig pre;
+    pre.p.setRoleSetting (Setting::Pre);
+    auto& e = pre.open();
+    e.setPreStatusForTest (true, false, 0.0f);   // linked, Post's window not in this process
+    e.showMainButtonForTest().onClick();
+    const auto hint = e.panelText().status;
+    CHECK (hint.contains ("from your host"));
+    for (int i = 0; i < 15 * 5; ++i)   // five seconds of ticks
+        e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().status == hint);
+    for (int i = 0; i < 15 * 2; ++i)
+        e.setPreStatusForTest (true, false, 0.0f);
     CHECK (e.panelText().status.isEmpty());
+}
+
+TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and a runaway sample can't stick (#99)")
+{
+    auto levelAt = [] (int block)
+    {
+        PlugNspectrPreProcessor pre;
+        pre.setRateAndBufferSizeDetails (48000.0, block);
+        pre.prepareToPlay (48000.0, block);
+        pns::PNS_CmdBlock c {};
+        pre.setTestCommand (c);
+        juce::AudioBuffer<float> b (2, block);
+        juce::MidiBuffer midi;
+        int t = 0;
+        for (int n = 0; n < 48000 / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
+        {
+            for (int i = 0; i < block; ++i, ++t)
+                for (int ch = 0; ch < 2; ++ch)
+                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / 48000.0f));
+            pre.processBlock (b, midi);
+        }
+        return juce::Decibels::gainToDecibels (pre.takeInputLevel());
+    };
+    const float small = levelAt (32), large = levelAt (512);
+    CHECK (small == doctest::Approx (-3.01f).epsilon (0.1));
+    CHECK (std::abs (small - large) < 0.3f);
+
+    PlugNspectrPreProcessor pre;
+    pre.setRateAndBufferSizeDetails (48000.0, 512);
+    pre.prepareToPlay (48000.0, 512);
+    pns::PNS_CmdBlock c {};
+    pre.setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 4096);
+    juce::MidiBuffer midi;
+    b.clear();
+    b.setSample (0, 10, std::numeric_limits<float>::infinity());
+    pre.processBlock (b, midi);
+    const float l = pre.takeInputLevel();
+    CHECK (std::isfinite (l));
+    CHECK (l == PlugNspectrPreProcessor::kMaxInputLevel);
+}
+
+TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing is sent, the level still reads (#99)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    auto& e = r.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+    auto& pre = r.p.preProcessor();
+    pns::PNS_CmdBlock c {};
+    c.measureActive = 1;
+    pre.setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    auto fill = [&b] { for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) b.setSample (ch, i, 0.25f); };
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlock (b, midi); }
+    REQUIRE (pre.isSendingTestSignal());
+    pre.takeInputLevel();
+
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlockBypassed (b, midi); }
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (b.getSample (0, 100) == 0.25f);   // passed through
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.25f).epsilon (0.01));
+
+    // Stopped by the host: nothing is being sent.
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlock (b, midi); }
+    REQUIRE (pre.isSendingTestSignal());
+    r.p.releaseResources();
+    CHECK_FALSE (pre.isSendingTestSignal());
+}
+
+TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it was closed (#99)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    r.p.preProcessor().setRateAndBufferSizeDetails (48000.0, 512);
+    pns::PNS_CmdBlock c {};
+    r.p.preProcessor().setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 4096);
+    juce::MidiBuffer midi;
+    for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 4096; ++i) b.setSample (ch, i, 0.9f);
+    r.p.preProcessor().processBlock (b, midi);   // loud, with no window open
+    auto& e = r.open();
+    e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x80\x94"));
+}
+
+TEST_CASE ("Scope UI: with two Scopes after a plugin in one process, Show picks the linked one (#99)")
+{
+    Rig pre, other, linked;
+    pre.p.setRoleSetting (Setting::Pre);
+    other.p.setRoleSetting (Setting::Post);
+    linked.p.setRoleSetting (Setting::Post);
+    other.p.postProcessor().setTestPreAbsent (true);
+    linked.p.postProcessor().setTestPreActive (true);
+    CHECK (pre.p.postPartner() == &linked.p);
 }

@@ -42,7 +42,8 @@ public:
         bool linked = false, sending = false;
         juce::String sendingText, levelValue;
     };
-    PanelText panelText() const;
+    // What the panel shows, as of the last tick.
+    const PanelText& panelText() const { return m_panel; }
 
     // The Pre panel's "Show the main view".
     void showMainView();
@@ -78,7 +79,11 @@ private:
     std::unique_ptr<scope::ScopeFrame> m_frame;
     juce::ComboBox m_roleBox;
     juce::TextButton m_showMain { "Show the main view" };
-    juce::String m_showMainHint;          // set when the main view couldn't be shown
+    juce::String m_showMainHint;          // what "Show the main view" did
+    int   m_hintTicks = 0;                // ticks left before the hint goes
+    static constexpr int kHintTicks = 15 * 6;   // six seconds at 15 Hz
+    PanelText m_panel;
+    PanelText computePanelText() const;
     float m_levelDb = -100.0f;            // shown input level, dBFS, with a slow fall
     bool  m_testStatus = false, m_testLinked = false, m_testSending = false;
     float m_testLevel = 0.0f;

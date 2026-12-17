@@ -50,9 +50,20 @@ public:
     // For the window. True while this Pre plays a test signal in place of the
     // audio (the last block's command asked for one). Any thread.
     bool isSendingTestSignal() const { return m_sending.load(); }
-    // The loudest block of incoming audio since the last call, as RMS (linear,
-    // 0 for silence), before any test signal replaces it. Resets it. Any thread.
+    // The loudest 50 ms of incoming audio since the last call, as RMS (linear,
+    // 0 for silence, at most kMaxInputLevel), before any test signal replaces
+    // it. A fixed window, so the host's buffer size doesn't change the
+    // reading. Resets it. Any thread.
     float takeInputLevel() { return m_inputLevel.exchange (0.0f); }
+    static constexpr float kMaxInputLevel = 100.0f;   // +40 dBFS: a runaway signal reads as huge, not inf
+
+    // Audio thread: a block the host passed through without processing
+    // (bypass). Measures its level; nothing is being sent.
+    void notePassThrough (const juce::AudioBuffer<float>& buffer)
+    {
+        measureInput (buffer);
+        m_sending.store (false);
+    }
 
     //==========================================================================
     const juce::String getName() const override { return JucePlugin_Name; }
@@ -100,6 +111,9 @@ private:
     std::atomic<bool>  m_idle { false };
     std::atomic<bool>  m_sending { false };
     std::atomic<float> m_inputLevel { 0.0f };
+    double             m_levelSum = 0.0;   // audio thread: the window so far
+    int                m_levelCount = 0;
+    void measureInput (const juce::AudioBuffer<float>&);
     int                m_loadedStateVersion = 0;
 
     // Sine test-tone generator state

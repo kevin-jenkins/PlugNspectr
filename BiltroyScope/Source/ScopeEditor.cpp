@@ -47,7 +47,10 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
     m_showMain.onClick = [this] { showMainView(); };
     addChildComponent (m_showMain);
 
+    // A level Pre kept while no window read it is old news.
+    m_proc.preProcessor().takeInputLevel();
     show (m_proc.activeRole());
+    m_panel = computePanelText();
     startTimerHz (15);   // the amber frame within a frame or two of a test signal starting
 }
 
@@ -71,9 +74,13 @@ void BiltroyScopeEditor::timerCallback()
     {
         // The input level: up at once, down slowly, so a reading can be read.
         const float lin = m_testStatus ? m_testLevel : m_proc.preProcessor().takeInputLevel();
-        const float db  = juce::Decibels::gainToDecibels (lin, -100.0f);
+        float db = juce::Decibels::gainToDecibels (lin, -100.0f);
+        if (! std::isfinite (db)) db = juce::Decibels::gainToDecibels (PlugNspectrPreProcessor::kMaxInputLevel);
         m_levelDb = db >= m_levelDb ? db : juce::jmax (db, m_levelDb - 1.5f);
-        if (preLinked()) m_showMainHint = {};
+        // The hint stays long enough to read, linked or not.
+        if (m_hintTicks > 0 && --m_hintTicks == 0) m_showMainHint = {};
+        // The IPC header is read here, once a tick, not on every paint.
+        m_panel = computePanelText();
         repaint();
     }
 }
@@ -153,14 +160,20 @@ bool BiltroyScopeEditor::preLinked() const
 
 bool BiltroyScopeEditor::preSending() const
 {
-    return m_testStatus ? m_testSending : m_proc.preProcessor().isSendingTestSignal();
+    // Bypassed by the host, Pre plays nothing: your audio passes through.
+    if (m_testStatus) return m_testSending;
+    return m_proc.preProcessor().isSendingTestSignal() && ! m_proc.isHostBypassing();
 }
 
 void BiltroyScopeEditor::showMainView()
 {
+    // Said either way: a host may keep its plugin window hidden even when
+    // asked to bring it forward, and nothing here can see that.
     m_showMainHint = m_proc.showPostWindow()
-        ? juce::String()
+        ? juce::String ("Brought the Scope after your plugin to the front. If it isn't showing, open it from your host.")
         : juce::String ("Open the Scope after your plugin from your host: its window shows the results.");
+    m_hintTicks = kHintTicks;
+    m_panel = computePanelText();
     repaint();
 }
 
@@ -190,7 +203,7 @@ BiltroyScopeEditor::PanelLayout BiltroyScopeEditor::panelLayout() const
     return L;
 }
 
-BiltroyScopeEditor::PanelText BiltroyScopeEditor::panelText() const
+BiltroyScopeEditor::PanelText BiltroyScopeEditor::computePanelText() const
 {
     PanelText t;
     auto& pre = m_proc.preProcessor();

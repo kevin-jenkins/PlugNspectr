@@ -49,10 +49,16 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
 BiltroyScopeProcessor* BiltroyScopeProcessor::postPartner() const
 {
     const juce::ScopedLock sl (liveLock());
+    // The linked one first: with several Post-role Scopes in one process (two
+    // projects in one host), the one hearing a Pre is this pair's.
+    BiltroyScopeProcessor* any = nullptr;
     for (auto* p : liveInstances())
         if (p != this && p->activeRole() == scope::Role::Post)
-            return p;
-    return nullptr;
+        {
+            if (p->m_post->isPreActive()) return p;
+            if (any == nullptr) any = p;
+        }
+    return any;
 }
 
 bool BiltroyScopeProcessor::showPostWindow() const
@@ -257,6 +263,8 @@ void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buff
         m_post->processBlockBypassed (buffer, midi);   // Post resets its listen fades here
         return;
     }
+    if (role == scope::Role::Pre)
+        m_pre->notePassThrough (buffer);   // the window still shows the level, and that nothing is sent
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
     fadeOutPost (buffer);
 }
