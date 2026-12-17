@@ -653,3 +653,26 @@ TEST_CASE ("Transfer fit (#121): a soft-knee expander before a compressor keeps 
                 CHECK (f.kneeDb == doctest::Approx (-19.0).epsilon (0.08));
             }
 }
+
+TEST_CASE ("Transfer fit (#121): a gate opening into a compressor already acting keeps both")
+{
+    for (const double gT : { -50.0, -40.0, -30.0 })
+        for (const double below : { 3.0, 10.0 })
+            for (const double range : { 0.0, 20.0, 60.0 })   // 0: a silent gate
+                for (const double nf : { 0.0, -100.0 })      // 0: the engine's -140 dB clamp
+                {
+                    CAPTURE (gT);
+                    CAPTURE (below);
+                    CAPTURE (range);
+                    CAPTURE (nf);
+                    E::Curves c {};
+                    fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                          { const double y = x < gT ? (range > 0.0 ? x - range : -140.0) : comp (gT - below, 4.0) (x);
+                            return nf == 0.0 ? std::max (-140.0, y) : 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); });
+                    const auto f = pns::fitTransfer (c, -100.0, -3.0);
+                    CHECK (f.floor == pns::TransferFit::Floor::Gate);
+                    CHECK (std::abs (f.floorToDb - gT) <= 2.0);
+                    CHECK (f.compresses);
+                    CHECK (std::abs (f.kneeDb - gT) <= 2.5);
+                }
+}

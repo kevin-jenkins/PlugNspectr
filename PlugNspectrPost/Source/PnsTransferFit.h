@@ -172,7 +172,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     //     1 dB running parallel to it). Anything else is more of the knee.
     // One fit of the three segments over the valid bins [i0, n): its
     // readings, and where its floor ends (i0 if it has none).
-    struct Segments { TransferFit g; int floorEnd = 0; bool tracks = false; };
+    struct Segments { TransferFit g; int floorEnd = 0; bool tracks = false; double edgeDb = 0.0; };
     auto segments = [&] (int i0, bool floors)
     {
         Segments out;
@@ -303,6 +303,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                 g.floor = TransferFit::Floor::Raised;
             if (g.floor != TransferFit::Floor::None)
                 g.floorToDb = (float) xs[(size_t) A];
+            const double xA = xs[(size_t) A];
+            out.edgeDb = (ref.a + refB * xA) - (floorLine.a + floorLine.b * xA);   // the step up at the floor's end
         }
         out.floorEnd = A;
         out.tracks = hasTrack;
@@ -325,9 +327,11 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
         const int from = s.floorEnd;
         s = segments (from, true);
         if (s.g.floor == TransferFit::Floor::None) break;
-        // A gate or expander, under a stretch that tracks: measured against
-        // a compression line carried down, a tracking stretch can look like one.
-        if (s.tracks && (s.g.floor == TransferFit::Floor::Gate || s.g.floor == TransferFit::Floor::Expander)) best = s;
+        // A gate or expander under a stretch that tracks, or with a gate's
+        // edge (a step up of kRangeStepDb) into a compressor already acting:
+        // measured against a compression line carried down, a plain tracking
+        // stretch can look like one, but has no edge.
+        if ((s.tracks || s.edgeDb >= kRangeStepDb) && (s.g.floor == TransferFit::Floor::Gate || s.g.floor == TransferFit::Floor::Expander)) best = s;
         if (s.floorEnd <= from) break;
     }
     f.compresses = best.g.compresses;
