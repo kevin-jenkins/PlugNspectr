@@ -299,6 +299,36 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
     }
 }
 
+TEST_CASE ("Analysis: notes held for seconds between bursts of programme don't move the held delay (#116)")
+{
+    // 4 s notes, each a smooth decay over the whole 1.5 s envelope window,
+    // alternating with 1 s of the mix, for a minute: the coarse pass's
+    // envelopes match at many lags in a note, and a guess there moved the
+    // held delay (and restarted the null) many times a minute.
+    struct Note { double f0; bool throughEq; };
+    for (auto [f0, throughEq] : { Note { 880.0, false }, Note { 880.0, true }, Note { 1318.5, false }, Note { 1318.5, true } })
+    {
+        CAPTURE (f0);
+        CAPTURE (throughEq);
+        auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+        double ph = 0.0;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = std::fmod ((double) i / kSR, 5.0);
+            if (t < 1.0) continue;   // the programme
+            ph += 2.0 * kPi * f0 / kSR;
+            double s = 0.0;
+            for (int h = 1; h <= 6; ++h) s += std::sin (h * ph) / h;
+            x[i] = (float) (0.25 * std::exp (-(t - 1.0) / 1.5) * s);
+        }
+        const auto post = throughEq ? pnst::eq (x, kSR) : x;
+        const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
+        CAPTURE (run.heldChanges);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges <= 1);
+    }
+}
+
 TEST_CASE ("Analysis: Post's own noise on a low cut doesn't split the delay estimates")
 {
     // A plugin that adds hiss and cuts the lows: the noise fills the band an

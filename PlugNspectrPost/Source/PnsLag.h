@@ -59,6 +59,12 @@ namespace pns::analysis
         static constexpr double kPhatMinPeakShare = 0.15;   // of the PHAT correlation's energy over the range
         static constexpr double kPlainMinMatch    = 0.5;    // plain peak / the segments' energies (1: a pure delay)
         static constexpr double kNearTie          = 0.9;    // a local peak this close to the highest one ties with it
+        // The coarse match must be a sharp peak: its envelope correlation at
+        // least kCoarseMargin over the match kCoarseApartMs to either side.
+        // A note held through the window is a smooth decay that matches about
+        // as well a few milliseconds off (#116); the mix's hits don't.
+        static constexpr int    kCoarseApartMs    = 10;
+        static constexpr float  kCoarseMargin     = 0.05f;
 
         // What a correlation peak must show to be an answer.
         struct PeakTest
@@ -203,6 +209,7 @@ namespace pns::analysis
         meanSd (ePost.data(), N, pm, ps);
         if (ps < 1.0e-4f) return -1;   // too steady or quiet to locate anything
 
+        std::vector<float> rAt ((size_t) L + 1, -1.0f);
         float bestR = 0.0f; int bestBins = -1;
         for (int lag = 0; lag <= L; ++lag)
         {
@@ -213,9 +220,14 @@ namespace pns::analysis
             double c = 0.0;
             for (int i = 0; i < N; ++i) c += (double) (x[i] - xm) * (ePost[(size_t) i] - pm);
             const float r = (float) (c / N) / (xs * ps);
+            rAt[(size_t) lag] = r;
             if (r > bestR) { bestR = r; bestBins = lag; }
         }
         if (bestBins < 0 || bestR <= 0.7f) return -1;
+        float beside = -1.0f;   // the match kCoarseApartMs to either side
+        if (bestBins - lag::kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (bestBins - lag::kCoarseApartMs)]);
+        if (bestBins + lag::kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (bestBins + lag::kCoarseApartMs)]);
+        if (bestR - beside < lag::kCoarseMargin) return -1;   // a broad match: a held note's decay
 
         return lag::fineLag (pre, post, n, sampleRate, bestBins * B, B);
     }
