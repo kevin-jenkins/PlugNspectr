@@ -31,6 +31,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_envelope.cpp"
     "${TESTS_DIR}/test_channel_rms.cpp"
     "${TESTS_DIR}/test_shared_abi.cpp"
+    "${TESTS_DIR}/test_cpu_meter.cpp"
     "${TESTS_DIR}/test_segment_name.cpp"
     "${TESTS_DIR}/test_seqlock.cpp"
     "${TESTS_DIR}/test_transport.cpp"

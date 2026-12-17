@@ -9,6 +9,7 @@
 
 #include <cstring>
 #include <memory>
+#include <vector>
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
@@ -487,4 +488,159 @@ TEST_CASE ("Scope: a role segment with another magic is closed and tried again o
     p.prepareToPlay (kSr, kBlk);
     CHECK (p.roleSegmentOpenForTest());
     CHECK (holdsSlot (p, *shared));
+}
+
+// The plugin's processing cost (#72), through the real processBlock path:
+// Pre stamps its block's end into the shared segment, Post reads it at the
+// start of its block. The clock and threads are the test's.
+namespace
+{
+// Moves on by `step` ticks at every reading, so a stamp taken at the wrong
+// point in a block reads differently from one taken at the right point.
+struct FakeCpuClock final : pns::cpu::Clock
+{
+    mutable int64_t ticks = 0;
+    int64_t step = 0;
+    pns::cpu::ThreadKey thread { 1, 10 };
+    pns::cpu::Moment now() const override { const auto t = ticks; ticks += step; return { t, thread }; }
+    double ticksPerSecond() const override { return 1.0e6; }
+};
+
+struct TimedChain
+{
+    std::vector<BiltroyScopeProcessor*> order;   // in the host's call order
+    BiltroyScopeProcessor* pre = nullptr;        // whose thread is preThread
+    FakeCpuClock clock;
+    int64_t pluginTicks = 2000;                  // after each Scope set to Pre
+    pns::cpu::ThreadKey preThread { 1, 10 }, postThread { 1, 10 };
+    bool stamps = true;                          // the host gives a timeline position
+
+    void run (int cycles)
+    {
+        juce::MidiBuffer midi;
+        for (int k = 0; k < cycles; ++k)
+        {
+            const uint32_t ms = 5000u + (uint32_t) k * 11u;
+            const uint64_t stamp = stamps ? scope::cycleStamp (true, true, (int64_t) k * kBlk, false, 0) : 0;
+            clock.ticks = 1000000 + (int64_t) k * 20000;
+            for (auto* p : order)
+            {
+                const bool isPre = p->roleSetting() == Setting::Pre;
+                clock.thread = isPre ? preThread : postThread;
+                p->setCpuClockForTest (clock);
+                p->setBlockClockForTest (ms, stamp);
+                auto b = sineBlock (k);
+                p->processBlock (b, midi);
+                if (isPre) clock.ticks += pluginTicks;
+            }
+        }
+    }
+};
+
+std::unique_ptr<BiltroyScopeProcessor> scopeAs (Shared& sh, Setting s)
+{
+    auto p = scopeOn (sh);
+    p->setRoleSetting (s);
+    return p;
+}
+
+pns::cpu::Meter::Reading postReading (BiltroyScopeProcessor& post) { return post.postProcessor().cpuMeter().read(); }
+} // namespace
+
+TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as a share of the buffer (#72)")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    TimedChain c;
+    c.order = { pre.get(), post.get() };
+    c.clock.step = 500;   // each reading of the clock is 500 ticks later
+    c.run (40);
+    const auto r = postReading (*post);
+    REQUIRE (r.state == pns::cpu::Meter::State::Measuring);
+    // Pre reads the clock at its start and its end: its stamp is the end,
+    // 500 ticks after the start, so the gap is the plugin's 2000 plus the
+    // 500 the end reading moved the clock on by.
+    const double budgetTicks = 1.0e6 * kBlk / kSr;   // 10667 ticks
+    CHECK (r.typical == doctest::Approx (2500.0 / budgetTicks));
+    CHECK (r.peak    == doctest::Approx (2500.0 / budgetTicks));
+}
+
+TEST_CASE ("Scope: Pre and Post on different threads read as can't measure, with no number (#72)")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    TimedChain c;
+    c.order = { pre.get(), post.get() };
+    c.preThread = { 1, 11 };
+    c.run (40);
+    const auto r = postReading (*post);
+    CHECK (r.state == pns::cpu::Meter::State::Parallel);
+    CHECK (r.blocks == 0);
+}
+
+TEST_CASE ("Scope: roles set the wrong way round read as can't confirm, not the time between cycles (#72)")
+{
+    // Post is called before Pre each cycle: the Pre end it reads is the
+    // previous cycle's, and the cycle stamps say so.
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    TimedChain c;
+    c.order = { post.get(), pre.get() };
+    c.run (40);
+    const auto r = postReading (*post);
+    CHECK (r.state == pns::cpu::Meter::State::Unconfirmed);
+    CHECK (r.blocks == 0);
+}
+
+TEST_CASE ("Scope: a host with no timeline or host time can't be measured, not guessed (#72)")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    TimedChain c;
+    c.order = { pre.get(), post.get() };
+    c.stamps = false;
+    c.run (40);
+    const auto r = postReading (*post);
+    CHECK (r.state == pns::cpu::Meter::State::Unconfirmed);
+    CHECK (r.blocks == 0);
+}
+
+TEST_CASE ("Scope: a second Pre, turned away, stamps nothing (#72)")
+{
+    // Its own role slots, the same IPC segment: it finds the first Pre
+    // owning the segment and sends nothing, so it must not stamp either.
+    Shared sh, other;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    auto second = scopeAs (other, Setting::Pre);
+    TimedChain c;
+    c.order = { pre.get(), second.get(), post.get() };
+    c.pluginTicks = 1000;   // after each Pre: 2000 in all between the first Pre and Post
+    c.run (40);
+    REQUIRE (second->preProcessor().isIdle());
+    const auto r = postReading (*post);
+    REQUIRE (r.state == pns::cpu::Meter::State::Measuring);
+    const double budgetTicks = 1.0e6 * kBlk / kSr;
+    CHECK (r.typical == doctest::Approx (2000.0 / budgetTicks));
+}
+
+TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can't measure (#72)")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    juce::AudioProcessor::TrackProperties vocal, bus;
+    vocal.name = juce::String ("Vocal");
+    bus.name = juce::String ("Vocal bus");
+    pre->updateTrackProperties (vocal);
+    post->updateTrackProperties (bus);
+    TimedChain c;
+    c.order = { pre.get(), post.get() };
+    c.run (40);
+    CHECK (postReading (*post).state == pns::cpu::Meter::State::OtherTracks);
+    CHECK (postReading (*post).blocks == 0);
+
+    // The same name: one track, measured.
+    post->updateTrackProperties (vocal);
+    post->postProcessor().cpuMeter().reset();
+    c.run (40);
+    CHECK (postReading (*post).state == pns::cpu::Meter::State::Measuring);
 }

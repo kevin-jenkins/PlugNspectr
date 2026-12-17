@@ -37,7 +37,7 @@ const char* const kTabIcons[PostTabIds::TabCount] = {
     "M3 18h4l2-12h6l2 12h4",                                                  // Attack/Rel
     "M3 19c6 0 12-4 18-14" };                                                 // Distortion
 
-const juce::String kDot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+const juce::String& kDot = theme::separatorDot();
 
 int textWidth (const juce::Font& f, const juce::String& t)
 {
@@ -217,7 +217,7 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
 
 //==============================================================================
 ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
-    : m_proc (p), m_content (p),
+    : m_proc (p), m_content (p), m_cpu (p.cpuMeter()),
       m_infoBtn (std::make_unique<AboutButton>()),
       m_about (std::make_unique<ScopeAbout>())
 {
@@ -335,6 +335,8 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
                             [safe] (int id) { if (safe != nullptr) safe->chooseSnapshot (id); });
     };
     addAndMakeVisible (m_snapBtn);
+    m_cpu.resetButton().setLookAndFeel (&m_controlsLaf);
+    addAndMakeVisible (m_cpu);
     // The version is the build's, from the CMake project version: the one
     // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
@@ -388,7 +390,7 @@ ScopeFrame::~ScopeFrame()
     // Unseen, the monitor would go on changing what you hear with no amber
     // to say so: it stops with the window, as the test signals do (#54).
     m_proc.setBeforeAfterOn (false);
-    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn }) b->setLookAndFeel (nullptr);
+    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
@@ -529,6 +531,7 @@ void ScopeFrame::timerCallback()
     if (m_content.hostStateChanged()) applyHostState();
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
+    if (m_tick % 6 == 0) m_cpu.update (m_proc.isPreActive());   // ten times a second
     m_content.tick();
     updateChannelEnable();
     syncBeforeAfter();   // a project load may have changed Match
@@ -966,6 +969,7 @@ void ScopeFrame::resized()
 
     m_infoBtn->setBounds (L.about);
     m_snapBtn.setBounds (L.snapshot);
+    m_cpu.setBounds (L.cpu);
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope

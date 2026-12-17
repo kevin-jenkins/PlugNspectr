@@ -40,4 +40,11 @@ inline juce::Font font (const tokens::FontStyle& s)
     auto o = juce::FontOptions().withName (tokens::familyName (s.family)).withPointHeight (s.size);
     return juce::Font (s.weight >= 600 ? o.withStyle ("Bold") : o);
 }
+
+// The spaced middle dot that separates the parts of a line of text.
+inline const juce::String& separatorDot()
+{
+    static const juce::String dot = juce::String::fromUTF8 ("  \xc2\xb7  ");
+    return dot;
+}
 } // namespace scope::theme

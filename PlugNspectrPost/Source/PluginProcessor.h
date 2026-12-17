@@ -26,6 +26,7 @@
 #include "PnsBeforeAfter.h"
 #include "PnsInvalidOutput.h"
 #include "PnsWakeSemaphore.h"
+#include "PnsCpuMeter.h"
 
 #include <cmath>
 #include <limits>
@@ -534,6 +535,16 @@ public:
     void injectHarmonicsBlock (const float* pre, const float* post, int n) { m_harm.inject (pre, post, n); }
     void injectHarmonicsPreGap (int n) { m_harm.injectPreGap (n); }
 
+    // The plugin's processing cost (#72). Audio thread, before this block's
+    // processing: judges the time since Pre's block ended. A Pre that stops
+    // stamps nothing new, which the meter doesn't judge.
+    void measurePluginTime (const pns::cpu::PostStart& start)
+    {
+        m_cpuMeter.onPostBlock (m_ipc.readPreEnd(), start);
+    }
+    pns::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
+    const pns::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
+
     // Returns true if PlugNspectrPre has set a heartbeat within the last 500ms.
     bool isPreActive() const
     {
@@ -703,6 +714,7 @@ private:
 
     //==========================================================================
     pns::Transport     m_ipc;      // single cross-platform IPC segment
+    pns::cpu::Meter    m_cpuMeter;   // the plugin's processing cost (#72)
     pns::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
