@@ -78,6 +78,7 @@ private:
     bool        m_shownOnce = false;
     std::unique_ptr<scope::ScopeFrame> m_frame;
     juce::ComboBox m_roleBox;
+    int         m_roleBoxSynced = 0;   // the setting's id the role menu last showed from the processor
     juce::TextButton m_showMain { "Show the main view" };
     juce::String m_showMainHint;          // what "Show the main view" did
     int   m_hintTicks = 0;                // ticks left before the hint goes

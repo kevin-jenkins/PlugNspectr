@@ -54,6 +54,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
@@ -168,7 +169,9 @@ public:
         {
             m_lastVoteMs.store (nowMs == 0 ? 1u : nowMs, std::memory_order_relaxed);
             mine.lean.store ((uint32_t) vote, std::memory_order_release);
-            m_agree = (vote == m_vote) ? m_agree + 1 : 1;
+            // The streak only has to reach the lock: held there, it can't
+            // overflow however long the host plays (#141).
+            m_agree = (vote == m_vote) ? std::min (m_agree + 1, kLockBlocks) : 1;
             m_vote  = vote;
             // Both leaning the same way: one of them can't be right.
             m_conflict.store (theyLean == vote, std::memory_order_relaxed);
@@ -217,6 +220,8 @@ public:
     // the host gives nothing to tell cycles apart (stopped), or the two see
     // different times for one cycle.
     uint32_t lastVoteMs()    const { return m_lastVoteMs.load (std::memory_order_relaxed); }
+    // Audio thread (tests): how many blocks in a row have voted the same way.
+    int      streakForTest() const { return m_agree; }
 
 private:
     // The partner's stamp is this cycle: it ran first (Post). It is this

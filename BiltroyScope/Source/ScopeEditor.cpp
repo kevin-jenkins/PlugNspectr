@@ -28,10 +28,16 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
     m_roleBox.addItem ("Role: Auto", 1);
     m_roleBox.addItem ("Role: Pre (before the plugin)", 2);
     m_roleBox.addItem ("Role: Post (after the plugin)", 3);
-    m_roleBox.setSelectedId ((int) m_proc.roleSetting() + 1, juce::dontSendNotification);
+    m_roleBoxSynced = (int) m_proc.roleSetting() + 1;
+    m_roleBox.setSelectedId (m_roleBoxSynced, juce::dontSendNotification);
     m_roleBox.onChange = [this]
     {
-        m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (m_roleBox.getSelectedId() - 1));
+        const int id = m_roleBox.getSelectedId();
+        if (id == (int) m_proc.roleSetting() + 1) return;   // nothing changed: no edit
+        m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (id - 1));
+        m_roleBoxSynced = id;
+        // Saved with the project: a role chosen here is an edit (#141).
+        m_proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
         timerCallback();
     };
     m_roleBox.setColour (juce::ComboBox::backgroundColourId, colour (tk::colour::surface::control));
@@ -66,9 +72,15 @@ void BiltroyScopeEditor::timerCallback()
     if (r != m_shown || ! m_shownOnce)
         show (r);
 
+    // Follow a setting changed elsewhere (a project load). Only then: a pick
+    // from the menu reaches onChange asynchronously, and resyncing on a mere
+    // mismatch would put the old role back before it lands (#141).
     const int sel = (int) m_proc.roleSetting() + 1;
-    if (m_roleBox.getSelectedId() != sel)
+    if (sel != m_roleBoxSynced)
+    {
+        m_roleBoxSynced = sel;
         m_roleBox.setSelectedId (sel, juce::dontSendNotification);
+    }
 
     if (m_frame == nullptr)
     {
