@@ -90,9 +90,14 @@ public:
 inline juce::String number (double v)
 {
     if (! std::isfinite (v)) return {};
-    std::ostringstream s;
-    s.imbue (std::locale::classic());
-    s.precision (7);
+    thread_local std::ostringstream s = []
+    {
+        std::ostringstream o;   // one per thread, set up once: a big table has a million cells
+        o.imbue (std::locale::classic());
+        o.precision (7);
+        return o;
+    }();
+    s.str ({});
     s << v;
     return s.str();
 }

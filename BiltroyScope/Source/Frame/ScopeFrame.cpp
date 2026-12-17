@@ -408,9 +408,9 @@ bool ScopeFrame::copyImage()
 
 void ScopeFrame::chooseSnapshot (int itemId)
 {
-    auto tell = [] (const juce::String& what)
+    auto tell = [this] (const juce::String& what)   // over the plugin's window, even one the host keeps on top
     {
-        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope", what);
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope", what, this);
     };
     if (itemId == snapshot::kCopyImage)
     {
@@ -437,9 +437,12 @@ void ScopeFrame::chooseSnapshot (int itemId)
                                 if (safe == nullptr) return;
                                 const auto f = fc.getResult();
                                 if (f == juce::File()) return;
-                                if (! (png ? safe->savePng (f) : safe->exportCsv (f)))
-                                    juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope",
-                                        f.getFileName() + " couldn't be written: it may be open in another app, or the folder read-only.");
+                                if (png ? safe->savePng (f) : safe->exportCsv (f)) return;
+                                const auto why = ! png && safe->exportTable().empty()
+                                                   ? juce::String ("The tab's numbers were cleared before they could be saved.")
+                                                   : f.getFileName() + " couldn't be written: it may be open in another app, or the folder read-only.";
+                                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope",
+                                                                             why, safe.getComponent());
                             });
 }
 
