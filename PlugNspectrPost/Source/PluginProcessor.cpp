@@ -1151,7 +1151,7 @@ pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock 
     if (! m_sweepMeasuring.load() || other) return c;
     c.dynMeasureMode  = pns::StimSweep;
     c.sweepLength     = (uint32_t) m_sweep.length();
-    c.testToneLevelDb = m_sweepLevelDb.load();
+    c.testToneLevelDb = m_sweepAnalyser.driveFamilyOn() ? m_sweepAnalyser.nextDriveLevelDb() : m_sweepLevelDb.load();
     return c;
 }
 
@@ -1638,6 +1638,8 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("eqFftSize",   getEqFftSize(),    nullptr);
     root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
     root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
+    root.setProperty ("driveLevels", pns::state::encodeFloats (getDriveLevels()), nullptr);
+    root.setProperty ("driveFamily", isDriveFamilyOn(), nullptr);
     root.appendChild (getUiState(), nullptr);
     root.appendChild (m_refs.toTree(), nullptr);
     if (auto xml = root.createXml())
@@ -1669,6 +1671,14 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         for (int i = 0; i < pns::sweep::kNumLengths; ++i)
             if (root["sweepLength"].toString() == pns::sweep::kLengths[i].key) length = i;
         setSweepLength (length);
+    }
+    {
+        // The drive levels (#62): the project's, or the defaults for one
+        // saved before them or holding a set DriveFamily refuses.
+        std::vector<float> levels;
+        if (! (pns::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))
+            setDriveLevels (pns::drive::defaultLevels());
+        setDriveFamilyOn ((bool) root.getProperty ("driveFamily", false));
     }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();

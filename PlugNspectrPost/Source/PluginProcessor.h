@@ -251,6 +251,22 @@ public:
     void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
     pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
+    // The response at several drive levels (backlog #62). While on, the
+    // sweep steps through the levels (withSweepCommand asks Pre for the next
+    // one each time a capture is filed) in place of getSweepLevelDb, each
+    // capture is filed under the level it was played at, and the THD result
+    // keeps what the user's own level gave. Turning it on starts the curves
+    // over. The levels and on/off are saved with the project.
+    void     setDriveFamilyOn (bool b)                                   { m_sweepAnalyser.setDriveFamilyOn (b); }
+    bool     isDriveFamilyOn () const                                    { return m_sweepAnalyser.driveFamilyOn(); }
+    bool     setDriveLevels (const std::vector<float>& levelsDb)         { return m_sweepAnalyser.setDriveLevels (levelsDb); }
+    std::vector<float> getDriveLevels () const                           { return m_sweepAnalyser.driveLevels(); }
+    // The level Pre is asked to play while the family is on: it moves on
+    // only when a capture is filed.
+    float    getDriveNextLevelDb () const                                { return m_sweepAnalyser.nextDriveLevelDb(); }
+    void     clearDriveFamily ()                                         { m_sweepAnalyser.clearDriveFamily(); }
+    uint32_t driveFamilyGeneration () const                              { return m_sweepAnalyser.driveGeneration(); }
+    void     getDriveFamily (pns::DriveFamilyResult& out) const          { m_sweepAnalyser.readDriveFamily (out); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
