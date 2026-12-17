@@ -128,3 +128,31 @@ TEST_CASE ("Transfer fit: hysteresis outside the ramp's range doesn't count")
     CHECK (pns::fitTransfer (c, -100.0, 0.0).hysteresis);
     CHECK_FALSE (pns::fitTransfer (c, -60.0, 0.0).hysteresis);
 }
+
+TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a knee there, with the ratio over the range")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -30.0, 0.0, comp (-40.0, 4.0));
+    auto f = pns::fitTransfer (c, -30.0, 0.0);
+    CHECK (f.compresses);
+    CHECK (f.fromStart);
+    CHECK (f.kneeDb == doctest::Approx (-30.0));
+    CHECK (f.ratio == doctest::Approx (4.0));
+
+    // Uncompressed at the start (1:1): the knee rule as before.
+    E::Curves d {};
+    fill (d, E::AllWindows, -60.0, 0.0, [] (double x) { return x <= -30.0 ? x : -30.0 + (x + 30.0) / 4.0; });
+    f = pns::fitTransfer (d, -60.0, 0.0);
+    CHECK_FALSE (f.fromStart);
+    CHECK (f.kneeDb == doctest::Approx (-29.0));
+}
+
+TEST_CASE ("Transfer fit: a ramp's peak levels read the RMS bins its sine fills")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -23.0, -20.5, [] (double x) { return x; });   // -20..-17 dBFS peak
+    CHECK_FALSE (pns::fitTransfer (c, -20.0, -17.0).measured);
+    const auto f = pns::fitRamp (c, -20.0, -17.0);
+    CHECK (f.measured);
+    CHECK (f.fromDb == doctest::Approx (-23.0));
+}

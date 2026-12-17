@@ -352,6 +352,10 @@ public:
     static constexpr TransferCurve Falling    = pns::TransferEngine::Falling;
     struct TransferResult : pns::TransferEngine::Curves { double sampleRate = 0.0; };
     void getTransfer (TransferResult& out) const;
+    // The ramp the curves average: the last one Measure sent (peak dBFS).
+    // New settings empty the curves only once Measure sends them, so a view
+    // reads the curves over this, not over the settings it shows. Message thread.
+    std::pair<double, double> rampMeasuredDb() const { return { m_rampAsked.rampStartDb, m_rampAsked.rampEndDb }; }
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);
 

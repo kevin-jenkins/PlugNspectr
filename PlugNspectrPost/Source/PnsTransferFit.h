@@ -7,10 +7,16 @@
       • where compression starts (the knee): the first input level whose gain
         reduction, counted from the quietest point so make-up gain doesn't
         read as compression, passes 1 dB; and the ratio above it, or that the
-        output stops rising (limiting);
-      • hysteresis: where the curve on the ramp's way down (Falling) differs
-        from the way up (Rising) by more than 1 dB, as a gate or expander
-        with two thresholds, or a slow release, shows it.
+        output stops rising (limiting). When the curve already rises slower
+        than its input at the quietest point, compression started below the
+        ramp: the knee is its start;
+      • where the curve on the ramp's way down (Falling) differs from the way
+        up (Rising) by more than 1 dB. A gate or expander with two thresholds
+        shows it, and so does a release slower than the ramp: the curves
+        alone can't tell which.
+
+    The curves are binned by RMS level; the ramp is set in peak dBFS, and a
+    sine's RMS is 3 dB under its peak (fitRamp).
 
     Pure functions of the curves: no state, message thread or tests.
   ==============================================================================
@@ -30,11 +36,12 @@ struct TransferFit
     float fromDb = 0.0f, toDb = 0.0f;   // the measured input range
 
     bool  compresses = false;   // a knee was found
+    bool  fromStart  = false;   // ... at the ramp's start: it compresses already there
     float kneeDb   = 0.0f;
     bool  limiting = false;     // the output stops rising above the knee
     float ratio    = 1.0f;      // input dB per output dB above the knee
 
-    bool  hysteresis = false;   // the way down differs from the way up
+    bool  hysteresis = false;   // the way down differs from the way up (or the release lags)
     float hystFromDb = 0.0f, hystToDb = 0.0f;   // the input range where it does
     float hystMaxDb  = 0.0f;                    // the largest difference there
 };
@@ -45,6 +52,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr float kKneeDb = 1.0f;       // gain reduction that counts as compressing
     constexpr float kHystDb = 1.0f;       // a difference between the ways up and down that counts
     constexpr int   kHystBins = 3;        // ... over at least this many bins (1.5 dB of input)
+    constexpr int   kStartBins = 6;       // the start's slope, over 3 dB of input
+    constexpr float kStartSlope = 0.8f;   // ... below this (a ratio above 1.25:1), compressing already
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -85,6 +94,19 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     f.fromDb = inDb (first);
     f.toDb   = inDb (last);
 
+    // Compressing already where the ramp starts: the knee is below it.
+    int s2 = std::min (last, first + kStartBins);
+    while (s2 > first && ! valid[(size_t) s2]) --s2;
+    if (s2 > first && (out[(size_t) s2] - out[(size_t) first]) / (inDb (s2) - inDb (first)) < kStartSlope)
+    {
+        f.compresses = f.fromStart = true;
+        f.kneeDb = inDb (first);
+        const float dOut = out[(size_t) last] - out[(size_t) first];
+        f.limiting = dOut <= 0.1f;
+        f.ratio    = f.limiting ? 0.0f : (inDb (last) - inDb (first)) / dOut;
+        return f;
+    }
+
     const float offset = inDb (first) - out[(size_t) first];
     auto grAt = [&] (int b) { return (inDb (b) - out[(size_t) b]) - offset; };
     int knee = -1;
@@ -101,6 +123,15 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     }
 
     return f;
+}
+
+// A sine's RMS under its peak (dB): the ramp's levels are peaks, the bins RMS.
+inline constexpr double kSineRmsUnderPeakDb = 3.0103;
+
+// The fit over the bins a ramp from startDb to endDb (peak dBFS) fills.
+inline TransferFit fitRamp (const TransferEngine::Curves& c, double startDb, double endDb)
+{
+    return fitTransfer (c, startDb - kSineRmsUnderPeakDb, endDb - kSineRmsUnderPeakDb);
 }
 
 } // namespace pns

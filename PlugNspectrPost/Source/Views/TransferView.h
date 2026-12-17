@@ -51,8 +51,10 @@ public:
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
     // over `seconds`, then back to the start, at once or ramping down as long
-    // when `back`. Kept to what Pre plays: -100..0 dBFS at least 1 dB apart,
-    // 100 Hz..10 kHz, 1..60 s. New settings go to Pre through onRampChanged.
+    // when `back`. Kept to what Pre plays: -100..0 dBFS at least 1 dB apart
+    // (an upside-down range is not a ramp: the default levels), 100 Hz..10 kHz,
+    // 1..60 s. New settings go to Pre through onRampChanged; the curves are
+    // read over the ramp they were measured with until Measure sends them.
     struct Ramp
     {
         double startDb = -60.0, endDb = 0.0, toneHz = 1000.0, seconds = 6.0;
@@ -70,11 +72,17 @@ public:
     std::function<void()> onRampChanged;
 
     // Test seams: the curves as if measured, and where the plots are.
-    void setTransferForTest (const PlugNspectrPostProcessor::TransferResult& t) { m_tr = t; repaint(); }
+    // setTransferForTest's curves read as measured with the current ramp.
+    void setTransferForTest (const PlugNspectrPostProcessor::TransferResult& t)
+    { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
     pns::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
     juce::Rectangle<float> gainPlotRectForTest() const;
     juce::Range<float> inputRangeForTest() const { const auto r = inRange(); return { r.lo, r.hi }; }
+    struct AxisForTest { float lo, hi, step; };
+    AxisForTest gainAxisForTest() const { const auto r = gainRange(); return { r.lo, r.hi, r.step }; }
+    float cursorInputDbForTest() const;
+    std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -85,16 +93,21 @@ private:
     static constexpr int   kBins = Engine::kBins;
     static constexpr float kLoDb = -60.0f, kHiDb = 0.0f;   // 1.x's plot
     void doFreeze();
-    pns::TransferFit fit() const { return pns::fitTransfer (m_tr, m_ramp.startDb, m_ramp.endDb); }
+    pns::TransferFit fit() const;
     bool cursorInPlot (juce::Point<float>) const;
 
     pns::plot::Plot classicPlot() const;
     void paintClassic (juce::Graphics&);
 
     // Scope's two plots and what they show.
-    struct Range { float lo, hi; };
-    Range inRange() const;                  // the ramp's range, out to whole grid steps
+    struct Range { float lo, hi, step; };   // ticks at the step's multiples
+    std::pair<double, double> shownRampDb() const;   // the curves' ramp, or (none yet) the settings'
+    Range inRange() const;                  // the RMS levels the ramp fills, out to 5 dB
     Range gainRange() const;                // the gain change's, from what is measured
+    struct Series { Engine::Curve curve; juce::Colour colour; juce::String name, shortName; };
+    std::vector<Series> shownSeries() const;
+    std::vector<pns::plot::LegendItem> legendItems (const std::vector<Series>&) const;
+    float cursorInputDb() const;            // the input level under the cursor, on the nearer plot
     pns::plot::Plot levelPlot() const;
     pns::plot::Plot gainPlot() const;
     void paintScope (juce::Graphics&);
@@ -105,6 +118,7 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     PlugNspectrPostProcessor::TransferResult m_tr;
+    std::pair<double, double> m_curveRamp { -60.0, 0.0 };   // the ramp m_tr was measured with
     Ramp m_ramp;
 
     bool m_hasFrozen = false;

@@ -1,4 +1,6 @@
 #include "TransferView.h"
+
+#include <limits>
 #include "ViewCommon.h"
 
 #include <algorithm>
@@ -58,6 +60,8 @@ TransferView::Ramp TransferView::sanitize (Ramp r)
     auto ok = [] (double x) { return std::isfinite (x); };
     r.startDb = ok (r.startDb) ? juce::jlimit (kRampMinDb, kRampMaxDb, r.startDb) : d.startDb;
     r.endDb   = ok (r.endDb)   ? juce::jlimit (kRampMinDb, kRampMaxDb, r.endDb)   : d.endDb;
+    // Upside down is not a ramp (Pre plays the default for one).
+    if (r.endDb < r.startDb) { r.startDb = d.startDb; r.endDb = d.endDb; }
     // At least 1 dB apart: the end moves up, and at the top the start moves down.
     if (r.endDb - r.startDb < kRampMinSpanDb)
     {
@@ -111,6 +115,15 @@ void TransferView::resized()
 void TransferView::update()
 {
     m_proc.getTransfer (m_tr);
+    m_curveRamp = m_proc.rampMeasuredDb();
+}
+
+// 1.x reads its -60..0 dB plot; Scope, the bins the curves' ramp filled.
+pns::TransferFit TransferView::fit() const
+{
+    if (! m_scope) return pns::fitTransfer (m_tr, kLoDb, kHiDb);
+    const auto r = shownRampDb();
+    return pns::fitRamp (m_tr, r.first, r.second);
 }
 
 void TransferView::paint (juce::Graphics& g)
@@ -250,21 +263,30 @@ Areas scopeAreas (juce::Rectangle<int> bounds)
     return r;
 }
 
-float gridStep (float span, std::initializer_list<float> steps)
+float gridStep (float span, std::initializer_list<float> steps, float maxLines = 6.0f)
 {
     for (const float s : steps)
-        if (span / s <= 6.0f) return s;
+        if (span / s <= maxLines) return s;
     return *(steps.end() - 1);
 }
 } // namespace
 
+std::pair<double, double> TransferView::shownRampDb() const
+{
+    for (int c = 0; c < Engine::kCurves; ++c)
+        for (const bool v : m_tr.valid[c])
+            if (v) return m_curveRamp;
+    return { m_ramp.startDb, m_ramp.endDb };
+}
+
 TransferView::Range TransferView::inRange() const
 {
-    float lo = (float) std::floor (m_ramp.startDb / 10.0) * 10.0f;
-    float hi = (float) std::ceil  (m_ramp.endDb   / 10.0) * 10.0f;
+    const auto r = shownRampDb();
+    float lo = (float) std::floor ((r.first  - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
+    float hi = (float) std::ceil  ((r.second - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
     hi = juce::jlimit ((float) kRampMinDb + 10.0f, (float) kRampMaxDb, hi);
     lo = juce::jlimit ((float) kRampMinDb, hi - 10.0f, lo);
-    return { lo, hi };
+    return { lo, hi, gridStep (hi - lo, { 10.0f, 20.0f }, 7.0f) };
 }
 
 TransferView::Range TransferView::gainRange() const
@@ -288,7 +310,7 @@ TransferView::Range TransferView::gainRange() const
     const float step = gridStep (juce::jmax (6.0f, mx - mn), { 3.0f, 6.0f, 12.0f });
     float lo = std::floor (mn / step) * step, hi = std::ceil (mx / step) * step;
     if (hi - lo < 2.0f * step) lo = hi - 2.0f * step;   // at least -6 dB with no reduction
-    return { lo, hi };
+    return { lo, hi, step };
 }
 
 pns::plot::Plot TransferView::levelPlot() const
@@ -309,27 +331,10 @@ pns::plot::Plot TransferView::gainPlot() const
 juce::Rectangle<float> TransferView::levelPlotRectForTest() const { return m_scope ? levelPlot().rect() : classicPlot().rect(); }
 juce::Rectangle<float> TransferView::gainPlotRectForTest()  const { return m_scope ? gainPlot().rect()  : juce::Rectangle<float>(); }
 
-void TransferView::paintScope (juce::Graphics& g)
+// What to draw: the ways up and down apart when Pre says which is which,
+// else every window (an older Pre, or the injected test seam).
+std::vector<TransferView::Series> TransferView::shownSeries() const
 {
-    const auto lp = levelPlot(), gp = gainPlot();
-    if (! lp.isValid() || ! gp.isValid()) return;
-    const auto in = inRange();
-    const auto f  = fit();
-
-    auto ticksFor = [] (float lo, float hi, float step)
-    {
-        std::vector<pns::plot::Tick> t;
-        for (float v = lo; v <= hi + 0.01f; v += step)
-            t.push_back ({ (double) v, dbText (v) });
-        return t;
-    };
-    const auto inTicks = ticksFor (in.lo, in.hi, gridStep (in.hi - in.lo, { 10.0f, 20.0f }));
-    const auto gr = gainRange();
-    const auto grTicks = ticksFor (gr.lo, gr.hi, gridStep (juce::jmax (6.0f, gr.hi - gr.lo), { 3.0f, 6.0f, 12.0f }));
-
-    // What to draw: the ways up and down apart when Pre says which is which,
-    // else every window (an older Pre, or the injected test seam).
-    struct Series { Engine::Curve curve; juce::Colour colour; juce::String name, shortName; };
     auto count = [this] (Engine::Curve c)
     {
         int n = 0;
@@ -345,6 +350,49 @@ void TransferView::paintScope (juce::Graphics& g)
     }
     else if (count (Engine::AllWindows) > 1)
         series.push_back ({ Engine::AllWindows, m_style.post, "Your plugin", "" });
+    return series;
+}
+
+std::vector<pns::plot::LegendItem> TransferView::legendItems (const std::vector<Series>& series) const
+{
+    std::vector<pns::plot::LegendItem> legend;
+    if (series.empty() && ! m_hasFrozen) return legend;
+    legend.push_back ({ "No change", m_style.reference, true });
+    if (m_hasFrozen) legend.push_back ({ "Stored", m_style.reference.withAlpha (0.6f), false });
+    for (const auto& s : series) legend.push_back ({ s.name, s.colour, false });
+    return legend;
+}
+
+// Between the plots (a locked cursor after a resize), the nearer one's edge.
+float TransferView::cursorInputDb() const
+{
+    const auto lp = levelPlot(), gp = gainPlot();
+    const float x = m_cursor.x;
+    auto dist = [x] (juce::Rectangle<float> r) { return x < r.getX() ? r.getX() - x : x > r.getRight() ? x - r.getRight() : 0.0f; };
+    const auto& hp = dist (gp.rect()) < dist (lp.rect()) ? gp : lp;
+    return (float) hp.xValueAt (juce::jlimit (hp.rect().getX(), hp.rect().getRight(), x));
+}
+
+float TransferView::cursorInputDbForTest() const { return cursorInputDb(); }
+
+void TransferView::paintScope (juce::Graphics& g)
+{
+    const auto lp = levelPlot(), gp = gainPlot();
+    if (! lp.isValid() || ! gp.isValid()) return;
+    const auto in = inRange();
+    const auto f  = fit();
+
+    auto ticksFor = [] (const Range& r)   // the step's multiples: 0 dB is one whenever it is in range
+    {
+        std::vector<pns::plot::Tick> t;
+        for (float v = std::ceil (r.lo / r.step - 0.001f) * r.step; v <= r.hi + 0.01f; v += r.step)
+            t.push_back ({ (double) v, dbText (v) });
+        return t;
+    };
+    const auto inTicks = ticksFor (in);
+    const auto grTicks = ticksFor (gainRange());
+
+    const auto series = shownSeries();
 
     auto pathOf = [&] (const pns::plot::Plot& p, const std::array<float, kBins>& out,
                        const std::array<bool, kBins>& valid, bool gain)
@@ -366,13 +414,7 @@ void TransferView::paintScope (juce::Graphics& g)
 
     // One legend for both plots, in the gain plot's header (or its well, if
     // the header is too narrow for it beside the title).
-    std::vector<pns::plot::LegendItem> legend;
-    if (! series.empty())
-    {
-        legend.push_back ({ "No change", m_style.reference, true });
-        if (m_hasFrozen) legend.push_back ({ "Stored", m_style.reference.withAlpha (0.6f), false });
-        for (const auto& s : series) legend.push_back ({ s.name, s.colour, false });
-    }
+    const auto legend = legendItems (series);
 
     auto drawOne = [&] (const pns::plot::Plot& p, bool gain, const juce::String& title, const juce::String& tech)
     {
@@ -421,10 +463,7 @@ void TransferView::paintScope (juce::Graphics& g)
     // the wider of the two.
     if (! series.empty() && m_cursor.x >= 0.0f)
     {
-        const bool onGain = m_cursor.x >= gp.rect().getX();
-        const auto& hp = onGain ? gp : lp;
-        const float cx = juce::jlimit (hp.rect().getX(), hp.rect().getRight(), m_cursor.x);
-        const float inDb = (float) hp.xValueAt (cx);
+        const float inDb = cursorInputDb();
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - Engine::kMinDb) / Engine::kBinW));
 
         juce::StringArray rows;
@@ -465,8 +504,7 @@ PnsTheme::Summary TransferView::summary() const
 
     juce::String hyst;
     if (f.hysteresis)
-        hyst = "  -  on the way down it differs by up to " + juce::String (f.hystMaxDb, 1) + " dB, "
-             + dbText (f.hystFromDb) + " to " + dbText (f.hystToDb) + " dB in (hysteresis)";
+        hyst = "  -  up to " + juce::String (f.hystMaxDb, 1) + " dB different coming down (slow release or hysteresis)";
 
     if (! f.compresses)
         return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + hyst,
@@ -474,7 +512,9 @@ PnsTheme::Summary TransferView::summary() const
 
     const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
                                           : "ratio about " + juce::String (f.ratio, 1) + ":1";
-    return { "Starts compressing near " + dbText (f.kneeDb) + " dB  -  " + ratio + hyst,
+    const juce::String where = f.fromStart ? "Already compressing at " + dbText (f.kneeDb) + " dB, where the ramp starts"
+                                           : "Starts compressing near " + dbText (f.kneeDb) + " dB";
+    return { where + "  -  " + ratio + hyst,
              false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
              f.limiting ? "" : ":1" };
 }
@@ -488,32 +528,56 @@ void TransferView::saveState (juce::ValueTree& v) const
     v.setProperty ("rampSeconds", m_ramp.seconds, nullptr);
     v.setProperty ("rampBack",    m_ramp.back,    nullptr);
 
+    // The frozen curve twice: -60..0 dB under 1.x's keys, so 1.x still
+    // finds it, and -100..0 dB under keys of its own.
     v.setProperty ("frozen", m_hasFrozen, nullptr);
-    if (! m_hasFrozen) { v.removeProperty ("frozenCurve", nullptr); v.removeProperty ("frozenValid", nullptr); return; }
-    v.setProperty ("frozenCurve", pns::state::encodeFloats (m_frozenOut.data(), m_frozenOut.size()), nullptr);
-    v.setProperty ("frozenValid", pns::state::encodeBools (m_frozenValid), nullptr);
+    for (const auto* k : { "frozenCurve", "frozenValid", "frozenCurveFull", "frozenValidFull" })
+        v.removeProperty (k, nullptr);
+    if (! m_hasFrozen) return;
+    std::array<bool, kClassicBins> classicValid {};
+    std::copy (m_frozenValid.begin() + kClassicFrom, m_frozenValid.end(), classicValid.begin());
+    v.setProperty ("frozenCurve", pns::state::encodeFloats (m_frozenOut.data() + kClassicFrom, (size_t) kClassicBins), nullptr);
+    v.setProperty ("frozenValid", pns::state::encodeBools (classicValid), nullptr);
+    v.setProperty ("frozenCurveFull", pns::state::encodeFloats (m_frozenOut.data(), m_frozenOut.size()), nullptr);
+    v.setProperty ("frozenValidFull", pns::state::encodeBools (m_frozenValid), nullptr);
 }
 
 void TransferView::loadState (const juce::ValueTree& v)
 {
+    // A number, or NaN (which sanitize turns into the default): a property
+    // that isn't one would otherwise read as 0.
+    auto num = [&v] (const char* key, double def)
+    {
+        if (! v.hasProperty (key)) return def;
+        const auto& x = v[key];
+        if (x.isString())
+        {
+            const auto t = x.toString().trim();
+            if (t.isEmpty() || ! t.containsOnly ("0123456789+-.eE")) return std::numeric_limits<double>::quiet_NaN();
+            return t.getDoubleValue();
+        }
+        return (double) x;
+    };
     const Ramp d;
     Ramp r;
-    r.startDb = (double) v.getProperty ("rampStartDb", d.startDb);
-    r.endDb   = (double) v.getProperty ("rampEndDb",   d.endDb);
-    r.toneHz  = (double) v.getProperty ("rampToneHz",  d.toneHz);
-    r.seconds = (double) v.getProperty ("rampSeconds", d.seconds);
-    r.back    = (bool)   v.getProperty ("rampBack",    d.back);
+    r.startDb = num ("rampStartDb", d.startDb);
+    r.endDb   = num ("rampEndDb",   d.endDb);
+    r.toneHz  = num ("rampToneHz",  d.toneHz);
+    r.seconds = num ("rampSeconds", d.seconds);
+    r.back    = (bool) v.getProperty ("rampBack", d.back);
     setRamp (r);
 
-    // The frozen curve: -100..0 dB now; 1.x saved -60..0 dB (121 bins).
+    // The frozen curve: -100..0 dB under its own keys; 1.x's -60..0 dB alone.
+    const bool full = v.hasProperty ("frozenCurveFull");
     std::vector<float> curve;
-    bool ok = (bool) v.getProperty ("frozen", false) && pns::state::decodeFloats (v["frozenCurve"].toString(), curve);
+    bool ok = (bool) v.getProperty ("frozen", false)
+           && pns::state::decodeFloats (v[full ? "frozenCurveFull" : "frozenCurve"].toString(), curve);
     std::array<float, kBins> out {};
     std::array<bool,  kBins> valid {};
     if (ok && curve.size() == (size_t) kBins)
     {
         std::copy (curve.begin(), curve.end(), out.begin());
-        ok = pns::state::decodeBools (v["frozenValid"].toString(), valid);
+        ok = pns::state::decodeBools (v[full ? "frozenValidFull" : "frozenValid"].toString(), valid);
     }
     else if (ok && curve.size() == (size_t) kClassicBins)
     {

@@ -99,18 +99,19 @@ TEST_CASE ("Compression (#108): PlugNspectr Post keeps its one square plot")
     CHECK (v.gainPlotRectForTest().isEmpty());
 }
 
-TEST_CASE ("Compression (#108): the plots span the ramp's range, out to the grid")
+TEST_CASE ("Compression (#108): the plots span the RMS levels the ramp fills, out to 5 dB")
 {
+    // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
     p.prepareToPlay (48000.0, 512);
     TransferView v (p);
     v.setScopeLayout (true);
     v.setSize (1100, 500);
-    CHECK (v.inputRangeForTest() == juce::Range<float> (-60.0f, 0.0f));
+    CHECK (v.inputRangeForTest() == juce::Range<float> (-65.0f, 0.0f));
     v.setRamp ({ -95.0, -12.0, 1000.0, 6.0, true });
-    CHECK (v.inputRangeForTest() == juce::Range<float> (-100.0f, -10.0f));
+    CHECK (v.inputRangeForTest() == juce::Range<float> (-100.0f, -15.0f));
     v.setRamp ({ -40.5, -39.5, 1000.0, 6.0, false });
-    CHECK (v.inputRangeForTest() == juce::Range<float> (-50.0f, -30.0f));
+    CHECK (v.inputRangeForTest() == juce::Range<float> (-50.0f, -40.0f));
 }
 
 TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one way, in Post's alone")
@@ -178,9 +179,10 @@ TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hyster
     fill (t, E::Falling, -60.0, 0.0, gate (-50.0));
     v.setTransferForTest (t);
     s = v.summary();
-    CHECK (s.text.startsWith ("Starts compressing near -19 dB  -  ratio about 4.0:1  -  on the way down it differs by up to 20.0 dB"));
-    CHECK (s.text.contains ("dB, -50 to -4"));   // the input range where the ways differ
-    CHECK (s.text.endsWith (" dB in (hysteresis)"));
+    CHECK (s.text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  up to 20.0 dB different coming down (slow release or hysteresis)");
+    const auto f = v.fitForTest();   // the input range where the ways differ
+    CHECK (f.hystFromDb == doctest::Approx (-50.0));
+    CHECK (f.hystToDb < -40.0f);
 }
 
 TEST_CASE ("Compression (#69): the ramp's settings are kept to what Pre plays")
@@ -193,7 +195,7 @@ TEST_CASE ("Compression (#69): the ramp's settings are kept to what Pre plays")
     CHECK (s.seconds == 60.0);
     CHECK (s.back);
 
-    s = TransferView::sanitize ({ -30.0, -30.5, 1000.0, 6.0, false });   // the end pushed up, 1 dB apart
+    s = TransferView::sanitize ({ -30.0, -29.5, 1000.0, 6.0, false });   // the end pushed up, 1 dB apart
     CHECK (s.startDb == -30.0);
     CHECK (s.endDb == -29.0);
     s = TransferView::sanitize ({ 0.0, 0.0, 1000.0, 6.0, false });        // at the top, the start moves down
@@ -264,8 +266,8 @@ TEST_CASE ("Compression (#108): a frozen curve saved by 1.x (-60..0 dB) loads in
     juce::ValueTree saved ("Compression");
     v.saveState (saved);
     std::vector<float> curve;
-    REQUIRE (pns::state::decodeFloats (saved["frozenCurve"].toString(), curve, (size_t) E::kBins));
-    const juce::String bits = saved["frozenValid"].toString();
+    REQUIRE (pns::state::decodeFloats (saved["frozenCurveFull"].toString(), curve, (size_t) E::kBins));
+    const juce::String bits = saved["frozenValidFull"].toString();
     const int from = (int) ((-60.0f - E::kMinDb) / E::kBinW);
     CHECK (bits.substring (0, from).containsOnly ("0"));
     for (int b = 0; b < P::kDynBins; ++b)
@@ -304,4 +306,155 @@ TEST_CASE ("Compression (#108): render the Scope tab for a look (PNS_RENDER_DIR)
         juce::FileOutputStream os (f);
         juce::PNGImageFormat().writeImageToStream (img, os);
     }
+}
+
+//==============================================================================
+// Review fixes (#108)
+namespace
+{
+constexpr double kSineRms = 3.0103;   // a sine's RMS under its peak: the ramp is set in peak dBFS, the bins are RMS
+struct ScopeView
+{
+    P p;
+    std::unique_ptr<TransferView> v;
+    ScopeView()
+    {
+        p.prepareToPlay (48000.0, 512);
+        v = std::make_unique<TransferView> (p);
+        v->setScopeLayout (true);
+        v->setSize (1100, 520);
+    }
+};
+} // namespace
+
+TEST_CASE ("Compression review: a ramp's peak levels read as the RMS bins it fills")
+{
+    ScopeView s;
+    s.v->setRamp ({ -20.0, -17.0, 1000.0, 6.0, false });
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -20.0 - kSineRms, -17.0 - kSineRms, [] (double x) { return x; });
+    s.v->setTransferForTest (t);
+    const auto f = s.v->fitForTest();
+    CHECK (f.measured);
+    CHECK (f.fromDb == doctest::Approx (-23.0).epsilon (0.02));
+    CHECK (s.v->summary().text.startsWith ("No compression"));
+}
+
+TEST_CASE ("Compression review: a ramp that starts above the threshold says so, not a knee at its start")
+{
+    ScopeView s;
+    s.v->setRamp ({ -30.0, 0.0, 1000.0, 6.0, false });
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -30.0 - kSineRms, -kSineRms, comp (-40.0, 4.0));
+    s.v->setTransferForTest (t);
+    const auto text = s.v->summary().text;
+    CAPTURE (text);
+    CHECK (text.startsWith ("Already compressing at -33 dB, where the ramp starts"));
+}
+
+TEST_CASE ("Compression review: a way down that differs is named as a slow release or hysteresis")
+{
+    ScopeView s;
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
+    fill (t, E::Rising,     -63.0, -3.0, comp (-20.0, 4.0));
+    fill (t, E::Falling,    -63.0, -3.0, comp (-26.0, 4.0));
+    s.v->setTransferForTest (t);
+    const auto text = s.v->summary().text;
+    CAPTURE (text);
+    CHECK (text.endsWith ("(slow release or hysteresis)"));
+    CHECK (text.length() < 125);   // the headline's supporting line stays short
+}
+
+TEST_CASE ("Compression review: the gain plot's ticks always include 0 dB")
+{
+    ScopeView s;
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -60.0, 0.0, [] (double x) { return x + 3.2 - 17.7 * std::max (0.0, (x + 60.0) / 60.0); });
+    s.v->setTransferForTest (t);
+    const auto a = s.v->gainAxisForTest();
+    CAPTURE (a.lo); CAPTURE (a.hi); CAPTURE (a.step);
+    CHECK (a.lo <= -14.5f);
+    CHECK (a.hi >= 3.2f);
+    CHECK (std::fmod (std::abs (a.lo), a.step) == doctest::Approx (0.0));   // ticks from lo by step land on 0
+}
+
+TEST_CASE ("Compression review: curves are read over the ramp they were measured with, not new settings")
+{
+    // New settings reach Pre (and empty the curves) only when Measure sends
+    // them; a host load or a knob before that leaves the old curves.
+    ScopeView s;
+    std::vector<float> pre (4096), post (4096);
+    for (int k = 0; k < 20; ++k)   // a ramp of blocks, -50 to -12 dBFS peak
+    {
+        const float a = juce::Decibels::decibelsToGain (-50.0f + 2.0f * (float) k);
+        for (size_t i = 0; i < pre.size(); ++i) pre[i] = post[i] = a * (float) std::sin (0.13 * (double) i);
+        s.p.injectDynamicsBlock (pre.data(), post.data(), (int) pre.size());
+    }
+    s.v->update();
+    REQUIRE (s.v->fitForTest().measured);
+    const auto before = s.v->inputRangeForTest();
+
+    s.v->setRamp ({ -30.0, 0.0, 1000.0, 6.0, false });
+    s.v->update();
+    CHECK (s.v->inputRangeForTest() == before);
+    CHECK (s.v->fitForTest().measured);
+}
+
+TEST_CASE ("Compression review: an older build still finds its -60..0 dB frozen curve")
+{
+    ScopeView s;
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -80.0, 0.0, [] (double x) { return x - 1.0; });
+    s.v->setTransferForTest (t);
+    s.v->freezeForTest();
+    juce::ValueTree saved ("Compression");
+    s.v->saveState (saved);
+    std::vector<float> old;
+    CHECK (pns::state::decodeFloats (saved["frozenCurve"].toString(), old, (size_t) P::kDynBins));
+    CHECK (saved["frozenValid"].toString().length() == P::kDynBins);
+
+    TransferView back (s.p);
+    back.loadState (saved);   // and this build reads the whole -100..0 dB one back
+    juce::ValueTree again ("Compression");
+    back.saveState (again);
+    CHECK (again.isEquivalentTo (saved));
+}
+
+TEST_CASE ("Compression review: an upside-down or unreadable saved ramp plays the default")
+{
+    CHECK (TransferView::sanitize ({ -10.0, -50.0, 1000.0, 6.0, false }) == TransferView::Ramp {});
+    ScopeView s;
+    juce::ValueTree t ("Compression");
+    t.setProperty ("rampStartDb", "abc", nullptr);
+    t.setProperty ("rampEndDb", "", nullptr);
+    t.setProperty ("rampToneHz", "x1", nullptr);
+    s.v->loadState (t);
+    CHECK (s.v->ramp() == TransferView::Ramp {});
+}
+
+TEST_CASE ("Compression review: a locked cursor left between the plots by a resize reads the nearer plot")
+{
+    ScopeView s;
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
+    s.v->setTransferForTest (t);
+    const auto l = s.v->levelPlotRectForTest(), g = s.v->gainPlotRectForTest();
+    s.v->setCursorForTest ((int) (g.getX() - 3.0f));   // in the gap, nearer the gain plot
+    CHECK (s.v->cursorInputDbForTest() == doctest::Approx (s.v->inputRangeForTest().getStart()).epsilon (0.01));
+    s.v->setCursorForTest ((int) (l.getRight() + 3.0f));   // nearer the level plot
+    CHECK (s.v->cursorInputDbForTest() == doctest::Approx (s.v->inputRangeForTest().getEnd()).epsilon (0.01));
+}
+
+TEST_CASE ("Compression review: a stored curve alone still gets its legend")
+{
+    ScopeView s;
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
+    s.v->setTransferForTest (t);
+    s.v->freezeForTest();
+    s.v->setTransferForTest ({});
+    const auto items = s.v->legendForTest();
+    REQUIRE (items.size() == 2);
+    CHECK (items[1].name == "Stored");
 }
