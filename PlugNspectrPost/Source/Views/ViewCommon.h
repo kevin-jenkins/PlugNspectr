@@ -40,11 +40,17 @@ struct HoverCursor
     bool down (juce::Point<float> p, bool inPlot)
     {
         if (! inPlot) return false;
+        m_before = { x, locked };
         x = p.x;
         locked = ! locked;
         return true;
     }
+    // The press turned into a zoom drag (#57): it wasn't a click, so the lock
+    // goes back to what it was.
+    void cancelDown() { x = m_before.first; locked = m_before.second; }
     void lockAt (int px) { x = (float) px; locked = true; }
+
+    std::pair<float, bool> m_before { -1.0f, false };   // x and locked before the last down()
 };
 
 //==============================================================================

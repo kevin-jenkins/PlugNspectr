@@ -128,6 +128,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_waveform_view_ui.cpp"
     "${TESTS_DIR}/test_reference_slots_ui.cpp"
     "${TESTS_DIR}/test_snapshot_ui.cpp"
+    "${TESTS_DIR}/test_plot_zoom_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"

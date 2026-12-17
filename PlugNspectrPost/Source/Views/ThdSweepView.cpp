@@ -257,8 +257,8 @@ pns::plot::Plot ThdSweepView::plot() const
     const float top = pctToDb (std::pow (10.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f))));
     const float hi  = juce::jlimit (-kSpanDb / 2.0f, 0.0f, top);
     const double hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
-    return { m_style, geo, area, pns::plot::Axis::log (pns::sweepdist::kLoHz, hiHz),
-             pns::plot::Axis::linear (hi - kSpanDb, hi) };
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::log (pns::sweepdist::kLoHz, hiHz)),
+             m_zoom.y (pns::plot::Axis::linear (hi - kSpanDb, hi)) };
 }
 
 juce::Path ThdSweepView::curve (const pns::plot::Plot& p, const std::vector<double>& hz, const std::vector<float>& pct,
@@ -437,7 +437,11 @@ void ThdSweepView::paint (juce::Graphics& g)
     p.drawWell (g);
     p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
     p.drawXGrid (g, pns::plot::logTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
-    drawCurves (g, p);
+    {
+        const pns::plot::Plot::WellClip clip (p, g);
+        drawCurves (g, p);
+    }
+    m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawStatus (g, p);
     drawCursor (g, p);   // over the status: it's what the mouse asked for
@@ -456,7 +460,30 @@ void ThdSweepView::mouseExit (const juce::MouseEvent&)
 
 void ThdSweepView::mouseDown (const juce::MouseEvent& e)
 {
+    m_zoom.down (e.position, plot());
     if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
+}
+
+void ThdSweepView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void ThdSweepView::mouseUp (const juce::MouseEvent& e)
+{
+    if (m_zoom.up (e.position, plot())) repaint();
+}
+
+void ThdSweepView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (m_zoom.wheel (e.position, w, plot())) repaint();
+}
+
+void ThdSweepView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (m_zoom.doubleClick (e.position, plot())) repaint();
 }
 
 PnsTheme::Summary ThdSweepView::summary() const

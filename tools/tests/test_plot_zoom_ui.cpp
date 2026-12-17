@@ -1,0 +1,245 @@
+// Graph zoom on the shared plot component (kevin-jenkins/biltroy-bench-backlog#57):
+// drag a rectangle, the wheel over the well or an axis's labels, double-click
+// back to the plot's own range; the cursor reads true values while zoomed.
+#include "doctest.h"
+#include "Views/Plot.h"
+#include "Views/PlotZoom.h"
+#include "Views/ThdSweepView.h"
+#include "Theme/ScopePlotStyle.h"
+
+#include <cmath>
+#include <memory>
+
+namespace
+{
+using pns::plot::Axis;
+using pns::plot::Plot;
+using pns::plot::Zoom;
+
+juce::MouseEvent mouseAt (juce::Component& c, float x, float y, int clicks = 1)
+{
+    const juce::Point<float> p (x, y);
+    return { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys(),
+             juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY, &c, &c, juce::Time::getCurrentTime(), p,
+             juce::Time::getCurrentTime(), clicks, false };
+}
+
+juce::MouseWheelDetails notches (float n)
+{
+    juce::MouseWheelDetails w {};
+    w.deltaY = 0.14f * n;
+    return w;
+}
+
+// A bare plot, 400 x 200 in the well, at the given axes.
+struct Bare
+{
+    pns::plot::PlotStyle style = scope::theme::plotStyle();
+    pns::plot::PlotGeometry geo;
+    Bare() { geo.marginL = 40.0f; geo.marginR = 0.0f; geo.marginT = 0.0f; geo.marginB = 20.0f; }
+    Plot plot (const Zoom& z, Axis x = Axis::log (20.0, 20000.0), Axis y = Axis::linear (-60.0, 0.0)) const
+    {
+        return { style, geo, { 0.0f, 0.0f, 440.0f, 220.0f }, z.x (x), z.y (y) };
+    }
+};
+
+// A sweep result: THD falling from 2 % at 30 Hz to 0.05 % by 1 kHz.
+pns::SweepDistortion sweep()
+{
+    pns::SweepDistortion d;
+    d.valid = true;
+    d.status = pns::SweepStatus::Read;
+    d.sampleRate = 48000.0;
+    constexpr int n = 200;
+    for (auto& v : d.harmonicPct) v.assign (n, 0.0f);
+    for (auto& v : d.harmonicOk)  v.assign (n, 0);
+    for (auto& v : d.harmonicFl)  v.assign (n, 0);
+    for (int i = 0; i < n; ++i)
+    {
+        const double f = 20.0 * std::pow (12000.0 / 20.0, (double) i / (n - 1));
+        const float thd = (float) (0.05 + 1.95 * std::pow (30.0 / std::max (f, 30.0), 2.0));
+        d.freqHz.push_back (f);
+        d.thdPct.push_back (thd);
+        d.thdOk.push_back (1);
+        d.thdFl.push_back (0);
+        d.thdFloorPct.push_back (0.002f);
+        d.thdTop.push_back ((uint8_t) pns::sweepdist::kMaxHarmonic);
+        d.harmonicPct[0][(size_t) i] = 0.9f * thd; d.harmonicOk[0][(size_t) i] = 1;
+    }
+    return d;
+}
+
+struct DistRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<ThdSweepView> v;
+    DistRig()
+    {
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        v = std::make_unique<ThdSweepView> (p);
+        v->setPlotStyle (scope::theme::plotStyle());
+        v->setSize (1000, 500);
+        v->setResultForTest (sweep());
+    }
+    void dragOver (juce::Rectangle<float> r)
+    {
+        v->mouseDown (mouseAt (*v, r.getX(), r.getY()));
+        v->mouseDrag (mouseAt (*v, r.getCentreX(), r.getCentreY()));
+        v->mouseDrag (mouseAt (*v, r.getRight(), r.getBottom()));
+        v->mouseUp   (mouseAt (*v, r.getRight(), r.getBottom()));
+    }
+};
+} // namespace
+
+TEST_CASE ("Zoom (#57): a plot no one zooms keeps its own range, clamped as before")
+{
+    Bare b;
+    Zoom z;
+    const auto p = b.plot (z);
+    CHECK_FALSE (p.zoomed());
+    CHECK (p.xAxis().lo == 20.0);
+    CHECK (p.xAxis().hi == 20000.0);
+    CHECK (p.y (-100.0) == doctest::Approx (p.rect().getBottom()));   // off the range: on its end
+}
+
+TEST_CASE ("Zoom (#57): a dragged rectangle zooms both axes to it; a flat one the x axis alone")
+{
+    Bare b;
+    Zoom z;
+    const auto p = b.plot (z);
+    const auto r = p.rect();
+    const juce::Point<float> a (r.getX() + 100.0f, r.getY() + 50.0f), c (r.getX() + 200.0f, r.getY() + 150.0f);
+    const double f0 = p.xValueAt (a.x), f1 = p.xValueAt (c.x);
+    const double v0 = p.yValueAt (c.y), v1 = p.yValueAt (a.y);
+    z.down (a, p);
+    CHECK_FALSE (z.drag (a + juce::Point<float> (1.0f, 1.0f)));   // under kDragPx: still a click
+    CHECK (z.drag (c));
+    CHECK (z.started());
+    CHECK (z.up (c, p));
+    const auto zp = b.plot (z);
+    CHECK (zp.zoomed());
+    CHECK (zp.xAxis().lo == doctest::Approx (f0));
+    CHECK (zp.xAxis().hi == doctest::Approx (f1));
+    CHECK (zp.yAxis().lo == doctest::Approx (v0));
+    CHECK (zp.yAxis().hi == doctest::Approx (v1));
+    // Off its range a value is drawn past the well, not on its edge.
+    CHECK (zp.y (-100.0) > r.getBottom() + 10.0f);
+
+    Zoom flat;
+    const auto q = b.plot (flat);
+    flat.down (a, q);
+    flat.drag ({ c.x, a.y + 2.0f });
+    flat.up ({ c.x, a.y + 2.0f }, q);
+    CHECK (flat.xZoomed());
+    CHECK (b.plot (flat).yAxis().lo == -60.0);
+    CHECK (b.plot (flat).yAxis().hi == 0.0);
+}
+
+TEST_CASE ("Zoom (#57): the wheel zooms about the pointer, on an axis's labels that axis alone, and out no further than the plot's range")
+{
+    Bare b;
+    Zoom z;
+    const auto p = b.plot (z);
+    const auto r = p.rect();
+    const juce::Point<float> at (r.getX() + 300.0f, r.getY() + 60.0f);
+    const double f = p.xValueAt (at.x), v = p.yValueAt (at.y);
+    CHECK (z.wheel (at, notches (2.0f), p));
+    const auto zp = b.plot (z);
+    CHECK (zp.xAxis().hi / zp.xAxis().lo < 1000.0 * 0.8);
+    CHECK (zp.xValueAt (at.x) == doctest::Approx (f).epsilon (1.0e-6));   // the point under the pointer stays put
+    CHECK (zp.yValueAt (at.y) == doctest::Approx (v).epsilon (1.0e-6));
+    CHECK (zp.yAxis().hi - zp.yAxis().lo < 60.0 * 0.8);
+
+    // Out again, a long way: the plot's own range, no further.
+    CHECK (z.wheel (at, notches (-40.0f), b.plot (z)));
+    CHECK_FALSE (z.zoomed());
+
+    // Below the well, on the frequency labels: the x axis only.
+    Zoom zx;
+    CHECK (zx.wheel ({ at.x, r.getBottom() + 10.0f }, notches (2.0f), b.plot (zx)));
+    CHECK (zx.xZoomed());
+    CHECK (b.plot (zx).yAxis().lo == -60.0);
+    // Left of it, on the level labels: the y axis only.
+    Zoom zy;
+    CHECK (zy.wheel ({ r.getX() - 10.0f, at.y }, notches (2.0f), b.plot (zy)));
+    CHECK_FALSE (zy.xZoomed());
+    CHECK (zy.zoomed());
+    // Elsewhere: nothing.
+    Zoom none;
+    CHECK_FALSE (none.wheel ({ r.getRight() + 50.0f, at.y }, notches (2.0f), b.plot (none)));
+}
+
+TEST_CASE ("Zoom (#57): a zoom stays inside the plot's range as it moves, and double-click restores it")
+{
+    Bare b;
+    Zoom z;
+    z.setX (std::make_pair (1000.0, 4000.0));
+    const auto p = b.plot (z, Axis::log (20.0, 2000.0));   // the data now ends at 2 kHz
+    CHECK (p.xAxis().lo == doctest::Approx (1000.0));
+    CHECK (p.xAxis().hi == doctest::Approx (2000.0));
+    CHECK_FALSE (b.plot (z, Axis::log (20.0, 500.0)).zoomed());   // and at 500 Hz: nothing left of the zoom
+
+    const auto full = b.plot (z);
+    CHECK (z.doubleClick (full.rect().getCentre(), full));
+    CHECK_FALSE (z.zoomed());
+    CHECK_FALSE (z.doubleClick (full.rect().getCentre(), b.plot (z)));   // nothing to undo
+}
+
+TEST_CASE ("Zoom (#57): a curve on a zoomed axis runs on to both edges of the well")
+{
+    Bare b;
+    Zoom z;
+    z.setX (std::make_pair (100.0, 1000.0));
+    const auto p = b.plot (z);
+    std::vector<double> hz;
+    for (double f = 20.0; f <= 20000.0; f *= 1.5) hz.push_back (f);
+    const auto path = pns::plot::curvePath (p, (int) hz.size(), [&] (int i) { return hz[(size_t) i]; },
+                                            [] (int) { return -30.0; }, [] (int) { return 1.0; },
+                                            pns::plot::Reduce::None);
+    const auto bounds = path.getBounds();
+    CHECK (bounds.getX() < p.rect().getX());
+    CHECK (bounds.getRight() > p.rect().getRight());
+}
+
+TEST_CASE ("Zoom (#57): on Distortion a drag zooms without locking the cursor, a locked cursor reads true values, double-click goes back")
+{
+    DistRig r;
+    auto& v = *r.v;
+    const auto well = v.plotRectForTest();
+    const auto band = juce::Rectangle<float> (well.getX() + 300.0f, well.getY() + 40.0f, 200.0f, 150.0f);
+    const auto before = v.freqAxisForTest();
+    const double f0 = before.fromPixel (band.getX(), well.getX(), well.getRight());
+    const double f1 = before.fromPixel (band.getRight(), well.getX(), well.getRight());
+    r.dragOver (band);
+    const auto zx = v.freqAxisForTest();
+    CHECK (zx.lo == doctest::Approx (f0));
+    CHECK (zx.hi == doctest::Approx (f1));
+    CHECK (v.levelAxisForTest().hi - v.levelAxisForTest().lo < 100.0);
+    CHECK_FALSE (v.cursorForTest().locked);   // the drag was no click
+
+    // A click locks the cursor; it reads the point at the zoomed axis's value there.
+    const float cx = well.getX() + 450.0f;
+    v.mouseDown (mouseAt (v, cx, well.getCentreY()));
+    v.mouseUp   (mouseAt (v, cx, well.getCentreY()));
+    CHECK (v.cursorForTest().locked);
+    const double want = zx.fromPixel (cx, well.getX(), well.getRight());
+    const auto& hz = v.resultForTest().freqHz;
+    const int i = v.cursorPointForTest();
+    CHECK (want >= f0);
+    CHECK (want <= f1);
+    for (size_t k = 0; k < hz.size(); ++k)   // the nearest point, on a log axis
+        CHECK (std::abs (std::log (hz[k] / want)) >= std::abs (std::log (hz[(size_t) i] / want)) - 1.0e-9);
+
+    // Double-click: back to the plot's own range (and the click pair leaves the lock as it was).
+    v.mouseDown (mouseAt (v, cx, well.getCentreY()));
+    v.mouseUp   (mouseAt (v, cx, well.getCentreY()));
+    v.mouseDown (mouseAt (v, cx, well.getCentreY(), 2));
+    v.mouseDoubleClick (mouseAt (v, cx, well.getCentreY(), 2));
+    v.mouseUp   (mouseAt (v, cx, well.getCentreY(), 2));
+    CHECK (v.freqAxisForTest().lo == doctest::Approx (before.lo));
+    CHECK (v.freqAxisForTest().hi == doctest::Approx (before.hi));
+    CHECK (v.cursorForTest().locked);
+}

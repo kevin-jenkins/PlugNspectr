@@ -79,8 +79,21 @@ int Plot::lineCol (float x) const
     return juce::jmin (col, (int) m_rect.getRight() - 1);
 }
 
-void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
+// The ticks a zoomed axis shows: a fixed list (EQ's octaves, say) runs
+// past its ends (#57). An axis at its own range shows every one, as before.
+static std::vector<Tick> onAxis (const Axis& a, const std::vector<Tick>& ticks)
 {
+    if (a.clamp) return ticks;
+    const double lo = juce::jmin (a.lo, a.hi), hi = juce::jmax (a.lo, a.hi), eps = (hi - lo) * 1.0e-9;
+    std::vector<Tick> in;
+    for (const auto& t : ticks)
+        if (t.value >= lo - eps && t.value <= hi + eps) in.push_back (t);
+    return in;
+}
+
+void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& all) const
+{
+    const auto ticks = onAxis (m_x, all);
     const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
     {
         // The lines stay inside a rounded well: clipped to it, and one on its
@@ -110,8 +123,9 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
     }
 }
 
-void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
+void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& all) const
 {
+    const auto ticks = onAxis (m_y, all);
     const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
     auto isZero = [&] (const Tick& t) { return std::abs (t.value) < 1.0e-3; };
     {
@@ -230,6 +244,15 @@ void Plot::drawFrostedPanel (juce::Graphics& g, juce::Rectangle<float> r) const
     g.drawRoundedRectangle (r, m_style.panelRadius, 1.0f);
 }
 
+void Plot::drawZoomBand (juce::Graphics& g, juce::Rectangle<float> r) const
+{
+    r = r.getIntersection (m_rect);
+    g.setColour (m_style.cursorLine.withMultipliedAlpha (0.12f));
+    g.fillRect (r);
+    g.setColour (m_style.cursorLine);
+    g.drawRect (r, 1.0f);
+}
+
 void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label) const
 {
     const float gx = x (xValue);
@@ -248,6 +271,7 @@ void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label
 //==============================================================================
 void Plot::strokeLine (juce::Graphics& g, const juce::Path& path, juce::Colour c, float width, bool glow) const
 {
+    const WellClip clip (*this, g);
     if (glow)
     {
         // Soft halo only: a crisp line reads as more precise than a neon one.
@@ -263,6 +287,7 @@ void Plot::strokeLine (juce::Graphics& g, const juce::Path& path, juce::Colour c
 void Plot::fillUnder (juce::Graphics& g, const juce::Path& path, juce::Colour c, float alpha) const
 {
     if (path.isEmpty()) return;
+    const WellClip clip (*this, g);
     // Each stretch of a broken curve (a low-coherence gap, say) fills down to
     // the floor on its own; the last runs on to the right edge, as 1.x's did.
     std::vector<juce::Path> pieces;
@@ -314,6 +339,7 @@ void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
 // would bridge a curve's break (a bin not trusted, a harmonic not read).
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c, int dash) const
 {
+    const WellClip clip (*this, g);
     const juce::PathStrokeType stroke (m_style.referenceStroke);
     const auto& pat = refDash (dash);
     juce::Path dashed, part;

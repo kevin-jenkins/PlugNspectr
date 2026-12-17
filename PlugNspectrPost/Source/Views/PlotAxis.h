@@ -23,6 +23,10 @@ struct Axis
 {
     Scale  scale = Scale::Linear;
     double lo = 0.0, hi = 1.0;
+    // A value past an end goes to that end (the plot's own range, which holds
+    // all its data), or, on a zoomed axis, past it: the plot clips it to the
+    // well, so a line leaving the view keeps its slope (#57).
+    bool   clamp = true;
 
     static Axis linear (double lo, double hi) { return { Scale::Linear, lo, hi }; }
     static Axis log    (double lo, double hi) { return { Scale::Log,    lo, hi }; }
@@ -41,10 +45,12 @@ struct Axis
         if (! isValid() || ! std::isfinite (v)) return 0.0;
         if (scale == Scale::Log)
         {
-            v = juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v);
+            v = clamp ? juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v)
+                      : juce::jmax (v, juce::jmin (lo, hi) * 1.0e-6);   // 0 and below: far off the low end
             return std::log10 (v / lo) / std::log10 (hi / lo);
         }
-        return juce::jlimit (0.0, 1.0, (v - lo) / (hi - lo));
+        const double t = (v - lo) / (hi - lo);
+        return clamp ? juce::jlimit (0.0, 1.0, t) : t;
     }
     double fromUnit (double t) const
     {

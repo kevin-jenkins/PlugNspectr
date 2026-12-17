@@ -1,0 +1,171 @@
+/*
+  ==============================================================================
+    PlotZoom.h  -  zoom on the shared plot component
+                   (kevin-jenkins/biltroy-bench-backlog#57)
+
+    One per plot: drag a rectangle in the well to zoom to it, turn the wheel
+    over the well (both axes) or over an axis's labels (that axis alone), and
+    double-click to go back to the plot's own range. Each view keeps its own
+    automatic range and asks x() and y() for the axes to draw with: those
+    are that range where not zoomed, so a plot no one zooms draws exactly as
+    it did. A zoomed range is kept in values and held inside the automatic
+    range, so it stays on what the user picked while the data moves.
+  ==============================================================================
+*/
+
+#pragma once
+
+#include "Plot.h"
+#include <optional>
+
+namespace pns::plot
+{
+class Zoom
+{
+public:
+    static constexpr float  kDragPx  = 4.0f;     // a press moving less is a click
+    static constexpr double kMinSpan = 1.0e-4;   // of the automatic range, in its units
+
+    // The axes to draw with, given the plot's own (automatic) ones.
+    Axis x (const Axis& autoX) const { m_autoX = autoX; return apply (m_x, autoX); }
+    Axis y (const Axis& autoY) const { m_autoY = autoY; return apply (m_y, autoY); }
+    bool zoomed() const noexcept { return m_x.has_value() || m_y.has_value(); }
+    bool xZoomed() const noexcept { return m_x.has_value(); }
+
+    // Back to the automatic range; true if that changed anything.
+    bool reset()
+    {
+        const bool was = zoomed() || m_band;
+        m_x.reset(); m_y.reset(); m_pressed = m_band = false;
+        return was;
+    }
+    // Ranges set directly (a test, a linked panel). An empty optional is the
+    // automatic range.
+    void setX (std::optional<std::pair<double, double>> r) { m_x = r; }
+    void setY (std::optional<std::pair<double, double>> r) { m_y = r; }
+    std::optional<std::pair<double, double>> xRange() const { return m_x; }
+
+    //==========================================================================
+    // The mouse, on a plot drawn with x() and y(). Each returns true when the
+    // view should repaint.
+    bool down (juce::Point<float> p, const Plot& plot)
+    {
+        m_pressed = plot.isValid() && plot.contains (p);
+        m_band = false;
+        m_from = m_to = p;
+        return false;
+    }
+    // A press that moves becomes a rectangle; the view's click (a cursor lock)
+    // is then undone: started() says it just did.
+    bool drag (juce::Point<float> p)
+    {
+        if (! m_pressed) return false;
+        m_to = p;
+        m_started = ! m_band && m_from.getDistanceFrom (p) >= kDragPx;
+        if (m_started) m_band = true;
+        return m_band;
+    }
+    bool started() const noexcept { return m_started; }
+    bool dragging() const noexcept { return m_band; }
+    // Zooms to the rectangle: on an axis it spans less than kDragPx, it
+    // doesn't (a flat rectangle zooms the x axis alone).
+    bool up (juce::Point<float> p, const Plot& plot)
+    {
+        const bool band = m_band;
+        m_pressed = m_band = m_started = false;
+        if (! band) return false;
+        m_to = p;
+        const auto r = juce::Rectangle<float> (m_from, m_to).getIntersection (plot.rect());
+        if (r.getWidth() >= kDragPx)
+            m_x = within (m_autoX, sorted (plot.xValueAt (r.getX()), plot.xValueAt (r.getRight())), m_x);
+        if (r.getHeight() >= kDragPx)
+            m_y = within (m_autoY, sorted (plot.yValueAt (r.getBottom()), plot.yValueAt (r.getY())), m_y);
+        return true;
+    }
+    bool cancel()
+    {
+        const bool band = m_band;
+        m_pressed = m_band = m_started = false;
+        return band;
+    }
+
+    // Each notch in, about 20 % narrower about the pointer; out, wider, back
+    // to the automatic range at most.
+    bool wheel (juce::Point<float> p, const juce::MouseWheelDetails& w, const Plot& plot)
+    {
+        if (! plot.isValid() || w.deltaY == 0.0f) return false;
+        const auto r = plot.rect(), a = plot.area();
+        const bool inX = p.x >= r.getX() && p.x <= r.getRight();
+        const bool inY = p.y >= r.getY() && p.y <= r.getBottom();
+        const bool well  = inX && inY;
+        const bool xBand = inX && p.y > r.getBottom() && p.y <= a.getBottom();   // the x axis's labels
+        const bool yBand = inY && p.x < r.getX()      && p.x >= a.getX();        // the y axis's labels
+        if (! (well || xBand || yBand)) return false;
+        const double f = juce::jlimit (0.25, 4.0, std::exp (-(double) w.deltaY * 1.6));
+        const auto before = std::make_pair (m_x, m_y);
+        if (well || xBand)
+            m_x = scaled (plot.xAxis(), m_autoX, plot.xAxis().toUnit (plot.xValueAt (p.x)), f, m_x);
+        if (well || yBand)
+            m_y = scaled (plot.yAxis(), m_autoY, plot.yAxis().toUnit (plot.yValueAt (p.y)), f, m_y);
+        return before != std::make_pair (m_x, m_y);
+    }
+
+    // In the well or on an axis's labels: back to the automatic range.
+    bool doubleClick (juce::Point<float> p, const Plot& plot)
+    {
+        if (! plot.isValid() || ! plot.area().contains (p)) return false;
+        cancel();
+        const bool was = zoomed();
+        m_x.reset(); m_y.reset();
+        return was;
+    }
+
+    void drawBand (juce::Graphics& g, const Plot& plot) const
+    {
+        if (m_band) plot.drawZoomBand (g, juce::Rectangle<float> (m_from, m_to));
+    }
+
+private:
+    using Range = std::pair<double, double>;   // low, high
+
+    static Range sorted (double a, double b) { return { juce::jmin (a, b), juce::jmax (a, b) }; }
+
+    // The range inside the automatic one; none if it covers all of it, or
+    // is too narrow to draw (then the zoom stays as it was).
+    static std::optional<Range> within (const Axis& a, Range r, std::optional<Range> keep)
+    {
+        if (! a.isValid()) return std::nullopt;
+        const double lo = juce::jmin (a.lo, a.hi), hi = juce::jmax (a.lo, a.hi);
+        r.first = juce::jmax (r.first, lo);
+        r.second = juce::jmin (r.second, hi);
+        if (r.first <= lo && r.second >= hi) return std::nullopt;
+        Axis full = a; full.clamp = false;
+        if (std::abs (full.toUnit (r.second) - full.toUnit (r.first)) < kMinSpan || ! (r.second > r.first)) return keep;
+        return r;
+    }
+    // The current range scaled by f about unit position u of it.
+    static std::optional<Range> scaled (const Axis& now, const Axis& autoAxis, double u, double f, std::optional<Range> keep)
+    {
+        Axis cur = now; cur.clamp = false;
+        return within (autoAxis, sorted (cur.fromUnit (u - u * f), cur.fromUnit (u + (1.0 - u) * f)), keep);
+    }
+    // The axis to draw: the automatic one, or the zoomed range on it (in
+    // the automatic axis's direction), which doesn't clamp.
+    static Axis apply (const std::optional<Range>& r, const Axis& a)
+    {
+        if (! r || ! a.isValid()) return a;
+        const auto in = within (a, *r, std::nullopt);
+        if (! in) return a;
+        Axis z = a;
+        z.clamp = false;
+        if (a.lo <= a.hi) { z.lo = in->first; z.hi = in->second; }
+        else              { z.lo = in->second; z.hi = in->first; }
+        return z;
+    }
+
+    std::optional<Range> m_x, m_y;
+    mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
+    bool m_pressed = false, m_band = false, m_started = false;
+    juce::Point<float> m_from, m_to;
+};
+} // namespace pns::plot

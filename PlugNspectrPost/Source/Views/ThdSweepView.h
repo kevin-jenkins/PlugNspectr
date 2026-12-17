@@ -9,6 +9,7 @@
 #include "ViewCommon.h"
 #include "../PnsState.h"
 #include "Plot.h"
+#include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
@@ -55,6 +56,11 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Tests.
     void freezeForTest();
@@ -74,6 +80,9 @@ public:
     juce::String thdNameForTest (int i) const { return thdName (i); }
     juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
     double axisTopHzForTest() const { return plot().xAxis().hi; }
+    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    const HoverCursor& cursorForTest() const noexcept { return m_cursor; }
+    int cursorPointForTest() const { return pointAt (plot().xValueAt (m_cursor.x)); }   // the reading the cursor shows
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     juce::Path frozenPathForTest() const
@@ -150,6 +159,7 @@ private:
     float    m_progress = 0.0f;
     bool     m_running = false;
     HoverCursor m_cursor;
+    pns::plot::Zoom m_zoom;   // #57
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves (#55)
