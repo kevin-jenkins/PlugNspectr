@@ -124,6 +124,25 @@ bool PlugNspectrPostProcessor::staleWithin (int64_t from, int64_t until) const n
 
 bool PlugNspectrPostProcessor::isStale (int64_t pos) const noexcept { return staleWithin (pos, pos); }
 
+// Per sample of this block's aligned Pre: is it real, and is there stale Pre
+// within one fade ahead (as far as the ring has been written: `alignLag`
+// samples past the read position)? True if every sample is real.
+bool PlugNspectrPostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
+{
+    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
+    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
+    bool allReal = true;
+    for (int i = 0; i < numSmp; ++i)
+    {
+        const int64_t p = firstAligned + i;
+        real[i]   = isStale (p) ? 0 : 1;
+        gateOk[i] = staleWithin (p, p + fade) ? 0 : 1;
+        allReal &= real[i] != 0;
+    }
+    return allReal;
+}
+
 void PlugNspectrPostProcessor::releaseResources()
 {
     // The segment stays mapped: a host may call this off the message thread
@@ -1005,20 +1024,7 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
         m_nullLive = false;
         return;
     }
-    // Per sample: is the aligned Pre real, and is there stale Pre within one
-    // fade ahead (as far as the ring has been written: `alignLag` samples
-    // past the read position)?
-    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
-    bool allReal = true;
-    for (int i = 0; i < numSmp; ++i)
-    {
-        const int64_t p = firstAligned + i;
-        m_anaReal[(size_t) i]   = isStale (p) ? 0 : 1;
-        m_anaGateOk[(size_t) i] = staleWithin (p, p + fade) ? 0 : 1;
-        allReal &= m_anaReal[(size_t) i] != 0;
-    }
+    const bool allReal = alignedRealFlags (numSmp, alignLag, m_anaReal.data(), m_anaGateOk.data());
     m_nullLive = m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
                               allReal, m_anaNull.data(), m_anaReal.data());
 }

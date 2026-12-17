@@ -700,6 +700,7 @@ private:
     void dropStaleBefore (int64_t pos) noexcept;
     bool isStale (int64_t pos) const noexcept;
     bool staleWithin (int64_t from, int64_t until) const noexcept;
+    bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
     std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
