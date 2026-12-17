@@ -420,11 +420,16 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             juce::NormalisableRange<double> which (0.0, kNumWaves - 1, 1.0);
             auto index = [] (uint32_t w) { for (int i = 0; i < kNumWaves; ++i) if (kWaves[i] == w) return i; return 0; };
             // Its own tone and level, not the Harmonics tab's: a turn here
-            // leaves a Harmonics reading as it was. WAVE's set ends with
-            // setWave, which renews this panel: nothing may run after it.
+            // leaves a Harmonics reading as it was. WAVE's setWave renews
+            // this panel and so this function: after it, only the stack.
             return { waveName (m_wave),
                      { TestKnob { "WAVE", which, [this, index] { return (double) index (m_wave); },
-                                  [this] (double v) { edited(); setWave (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); },
+                                  [this] (double v)
+                                  {
+                                      auto* const self = this;
+                                      self->setWave (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]);
+                                      self->edited();   // saved with the new wave
+                                  },
                                   [] (double v) { return waveName (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); } },
                        TestKnob { "TONE", hzRange(), [this] { return m_waveHz; }, [this] (double v) { setWaveFreq (v); edited(); }, hzText },
                        TestKnob { "LEVEL", toneDbRange(), [this] { return m_waveDb; }, [this] (double v) { setWaveLevel (v); edited(); }, dbText } } };

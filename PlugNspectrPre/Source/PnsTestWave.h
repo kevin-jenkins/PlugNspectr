@@ -5,7 +5,7 @@
     the stimulus itself doesn't alias.
 
     Each wave is a single cycle held in a table, made from its Fourier series
-    with only the harmonics below Nyquist (an inverse FFT of exactly those),
+    with harmonics below Nyquist only (an inverse FFT of exactly those),
     then scaled so the wave as played peaks at 1: at the level asked for, Gibbs
     ripple included, and never over it. A double phase accumulator reads it
     with 4-point Lagrange interpolation. The table has kPointsPerCycle points
@@ -16,17 +16,19 @@
 
     A table depends on the wave and how many harmonics it holds, not on the
     tone itself. The harmonics asked for are on a ladder of eighth-octave
-    steps, one step below the most that fit, so a turn of TONE plays on with
-    the same table, and a turn upward asks for the next one while the one
-    playing still fits. A new table takes up to about 2 ms (65536 points, a
+    steps, one step below the most that fit (so the top rung or so under
+    Nyquist is left out), and a turn of TONE plays on with the same table.
+    While TONE rises the table asked for is the one the tone will need by the
+    time it is made, from how fast it rises, so a quick turn upward keeps
+    playing the wave. A new table takes up to about 2 ms (65536 points, a
     low tone at 96 kHz), too long for the audio thread, so it is made off it
     (build(), on Pre's worker) into the table not playing, and handed over
     with an atomic. Until it is ready the audio thread plays the last table,
     while that is still band-limited at the new tone (the same wave, no more
     harmonics than now fit), or else the wave's fundamental alone: a sine at
-    the level, the one harmonic every tone keeps. A wave not yet made at all
-    is silent, its phase held at 0, so it starts cleanly when its table is
-    ready. render() never allocates, locks or builds.
+    the level, the one harmonic every tone keeps. A wave starting with no
+    table of its own yet is silent, its phase held at 0, so it starts cleanly
+    when its table is ready. render() never allocates, locks or builds.
   ==============================================================================
 */
 
@@ -57,7 +59,11 @@ public:
 
     // Audio thread: the wave stopped. The next render starts at phase 0, and
     // the worker has nothing to make.
-    void reset() { m_phase = 0.0; m_want.store (0, std::memory_order_release); }
+    void reset()
+    {
+        m_phase = 0.0; m_started = false; m_lastTop = 0; m_holdLeft = 0;
+        m_want.store (0, std::memory_order_release);
+    }
     // Worker: a wave is playing (or was asked for), so tables may be wanted soon.
     bool wanted() const { return m_want.load (std::memory_order_acquire) != 0; }
 
@@ -100,7 +106,7 @@ public:
         const int top = harmonicsBelowNyquist (hz, sampleRate);
         // No wave, or a tone over Nyquist (a low rate): nothing it could play is band-limited.
         if (! isWave (shape) || top < 1) { std::fill (out, out + n, 0.0f); reset(); m_playing = 0; return; }
-        ask (shape, tableHarmonics (top));
+        ask (shape, tableHarmonics (aheadOf (top, n, sampleRate)));
         // A table handed over: played from now if it still fits. The new front
         // is published before the hand-over is cleared, so build(), which
         // waits for the clear, never fills the table now playing.
@@ -115,17 +121,20 @@ public:
         const bool fits = s.size > 0 && s.shape == shape && s.top <= top;
         m_playing = fits ? s.top : 0;
         const double inc = hz / sampleRate;   // cycles a sample
-        if (! fits && ! (s.size > 0 && s.shape == shape))
+        if (! fits && ! (s.size > 0 && s.shape == shape) && ! m_started)
         {
-            // This wave's first table isn't made yet: silent, at phase 0.
+            // Starting, with no table of this wave yet: silent, at phase 0.
             std::fill (out, out + n, 0.0f);
             m_phase = 0.0;
             m_playing = -1;
             return;
         }
+        m_started = true;
         if (! fits)
         {
-            // The fundamental alone, at the level: band-limited, and the wave's own first harmonic.
+            // The fundamental alone, at the level: band-limited, and the
+            // wave's own first harmonic. It bridges a wave already playing
+            // (a turn of TONE or WAVE) until the table is in.
             const double sign = seriesAmp (shape, 1) < 0.0 ? -1.0 : 1.0;
             for (int i = 0; i < n; ++i)
             {
@@ -159,7 +168,13 @@ public:
         if (m_slot[(size_t) front].shape == shape && m_slot[(size_t) front].top == top) return false;
         const int back = 1 - front;
         allocate();
-        fill (m_slot[(size_t) back], shape, top);
+        // The other table may already be it (a turn of WAVE and back): handed over as it is.
+        const Slot& b = m_slot[(size_t) back];
+        if (! (b.size > 0 && b.shape == shape && b.top == top))
+        {
+            fill (m_slot[(size_t) back], shape, top);
+            ++m_made;
+        }
         m_ready.store (back, std::memory_order_release);
         return true;
     }
@@ -168,6 +183,7 @@ public:
     // fundamental alone while a new table was made, -1 for silence while the
     // wave's first was. For the tests.
     int playingHarmonics() const { return m_playing; }
+    int tablesMade() const { return m_made; }   // build()'s count of tables filled, for the tests
 
 private:
     struct Slot
@@ -193,6 +209,26 @@ private:
         const double c2 = -(t + 1.0) * t * (t - 2.0) / 2.0;
         const double c3 = (t + 1.0) * t * (t - 1.0) / 6.0;
         return c0 * ym + c1 * y0 + c2 * y1 + c3 * y2;
+    }
+
+    // The harmonics to ask for: those that fit now, or while the tone rises,
+    // those that will fit when the table is made (up to kAheadSeconds on at
+    // its rate a block), held for kHoldSeconds after it last rose.
+    static constexpr double kAheadSeconds = 0.012, kHoldSeconds = 0.05;
+    int aheadOf (int top, int n, double sampleRate)
+    {
+        if (m_lastTop > 0 && top < m_lastTop && n > 0)
+        {
+            const double blocks = juce::jlimit (1.0, 16.0, std::ceil (kAheadSeconds * sampleRate / n));
+            const double ratio  = (double) top / m_lastTop;
+            const int predicted = std::max (1, (int) std::floor (top * std::pow (ratio, blocks)));
+            m_lowTop   = m_holdLeft > 0 ? std::min (m_lowTop, predicted) : predicted;
+            m_holdLeft = (int) (kHoldSeconds * sampleRate);
+        }
+        else if (m_holdLeft > 0)
+            m_holdLeft -= n;
+        m_lastTop = top;
+        return m_holdLeft > 0 ? std::min (m_lowTop, top) : top;
     }
 
     void ask (uint32_t shape, int top)
@@ -290,7 +326,10 @@ private:
     std::atomic<int>      m_frontShared { 0 };
     std::atomic<int>      m_ready { -1 };
     std::atomic<uint32_t> m_want { 0 };     // shape << 24 | harmonics; 0: none asked for
-    double m_phase = 0.0;                   // render()'s
+    double m_phase = 0.0;                   // render()'s, as are the rest
+    int    m_made = 0;                      // build()'s
+    bool   m_started = false;               // a sample played since the last reset
+    int    m_lastTop = 0, m_lowTop = 0, m_holdLeft = 0;
     int    m_playing = 0;
 };
 

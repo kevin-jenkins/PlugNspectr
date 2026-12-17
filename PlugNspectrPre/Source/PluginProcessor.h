@@ -137,8 +137,8 @@ private:
     struct WaveBuilder : juce::Thread
     {
         explicit WaveBuilder (pns::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
-        // Every 5 ms while a wave plays; 20 times a second while none does.
-        void run() override { while (! threadShouldExit()) if (! gen.build()) wait (gen.wanted() ? 5 : 50); }
+        // Every 5 ms while a wave plays; 50 times a second while none does.
+        void run() override { while (! threadShouldExit()) if (! gen.build()) wait (gen.wanted() ? 5 : 20); }
         pns::TestWaveGenerator& gen;
     };
     WaveBuilder m_waveBuilder { m_testWave };

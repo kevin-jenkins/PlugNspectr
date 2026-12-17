@@ -236,25 +236,80 @@ TEST_CASE ("Test waves (#67): while a new table is made, what plays is still ban
     CHECK (w.playingHarmonics() == 20);
     REQUIRE (w.build());
     w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
+    CHECK (w.playingHarmonics() >= 1);    // rising: perhaps fewer, as the tone may go on up
+    CHECK (w.playingHarmonics() <= 21);
+    // Held still, it settles on the ladder's table for the tone.
+    auto settle = [&] (uint32_t shape, double hz)
+    {
+        for (int i = 0; i < 12; ++i) { w.render (x.data(), 512, shape, hz, sr, 0.5); w.build(); }
+        w.render (x.data(), 512, shape, hz, sr, 0.5);
+    };
+    settle (pns::ToneSaw, 1100.0);
     CHECK (w.playingHarmonics() == 19);
     // A leap up: 11 fit. The fundamental until the new one is in, at the level.
     w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 0);
     CHECK (peakOf (x) <= 0.5f);
     CHECK (peakOf (x) > 0.49f);   // 24 samples a cycle: the nearest lands just under the peak
-    // Another wave: never the last one's table; silent until its own.
-    REQUIRE (w.build());
+    settle (pns::ToneSaw, 2000.0);
+    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    // Another wave while playing: never the last one's table; its
+    // fundamental bridges, never a gap.
     w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == -1);
+    CHECK (w.playingHarmonics() == 0);
+    CHECK (peakOf (x) > 0.49f);
     REQUIRE (w.build());
     w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
     // And the same table never made twice.
     CHECK_FALSE (w.build());
+    // Back to the saw: its table is the other one, handed over as it is.
+    const int made = w.tablesMade();
+    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == 0);
+    REQUIRE (w.build());
+    CHECK (w.tablesMade() == made);
+    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    // A stop, then a start: silent until a table of the wave is in, then from phase 0.
+    w.reset();
+    w.render (x.data(), 512, pns::ToneTriangle, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == -1);
+    CHECK (peakOf (x) == 0.0f);
     // A tone over Nyquist (a low rate): silent, nothing asked for.
     w.render (x.data(), 512, pns::ToneSquare, 20000.0, 32000.0, 0.5);
     CHECK (peakOf (x) == 0.0f);
     CHECK_FALSE (w.build());
+}
+
+TEST_CASE ("Test waves (#67): a quick turn of TONE upward plays the wave, not a sine")
+{
+    // From 50 Hz to 15 kHz at a steady rate a block, as a drag moves the
+    // knob, with a table made after each block (or every other, a slow
+    // worker): the table asked for is the one the tone will need. The first
+    // block of a turn can't be foreseen: at most that one bridges.
+    for (double rate : { 1.05, 1.1, 1.2, 1.5 })
+        for (int every : { 1, 2 })
+            for (double sr : { 48000.0, 96000.0 })
+            {
+                CAPTURE (rate); CAPTURE (every); CAPTURE (sr);
+                Wave w;
+                std::vector<float> x (512);
+                w.render (x.data(), 512, pns::ToneSaw, 50.0, sr, 0.5);
+                w.build();
+                w.render (x.data(), 512, pns::ToneSaw, 50.0, sr, 0.5);
+                int sine = 0, over = 0, blocks = 0;
+                for (double hz = 50.0 * rate; hz <= 15000.0; hz *= rate, ++blocks)
+                {
+                    w.render (x.data(), 512, pns::ToneSaw, hz, sr, 0.5);
+                    sine += w.playingHarmonics() <= 0;
+                    over += peakOf (x) > 0.5f * 1.0001f;
+                    if (blocks % every == 0) w.build();
+                }
+                CAPTURE (blocks);
+                CHECK (sine <= every);
+                CHECK (over == 0);
+            }
 }
 
 TEST_CASE ("Test waves (#67): a turn of TONE plays the wave all the way, never a sine")

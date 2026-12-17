@@ -285,3 +285,14 @@ TEST_CASE ("Test waves in Scope's window (#67): the wave's TONE and LEVEL are it
     CHECK (e->contentForTest().waveLevel() == -12.0);
     CHECK (e->contentForTest().toneFreq() == 2500.0);
 }
+
+TEST_CASE ("Test waves in Scope's window (#67): a click of WAVE tells the host of the project with the new wave")
+{
+    WaveRig r;
+    juce::String seen;
+    int told = 0;
+    r.e->onProjectChanged = [&] { ++told; seen = r.p->getUiState()["wave"].toString(); };
+    r.waveKnob().setValue (2, juce::sendNotificationSync);   // a click or a wheel step: no drag
+    CHECK (told == 1);
+    CHECK (seen == "saw");
+}
