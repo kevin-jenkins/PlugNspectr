@@ -159,15 +159,20 @@ void PostTabs::writeCmdBlock()
 {
     // The Harmonics engine snaps the tone to an odd bin of its FFT (a shift of
     // under 1 Hz) so the tone repeats exactly once per frame; Pre plays that.
-    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, m_toneActive);
+    // While the host has released Post nothing starts, here as well as in
+    // what goes to Pre: a tone turned on would restart the Harmonics average
+    // for nothing (#127). The next tick disarms what is armed.
+    const bool live = ! m_proc.isReleased();
+    const bool toneOn = m_toneActive && live;
+    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, toneOn);
     m_harmView.setToneFreq (toneHz);
 
     pns::PNS_CmdBlock c;
     c.testToneFrequency = toneHz;
     c.testToneLevelDb   = m_toneLevel;
-    c.testToneActive    = m_toneActive ? 1u : 0u;
+    c.testToneActive    = toneOn ? 1u : 0u;
     // Noise stimulus only while the Linear tab is showing AND Measure is on.
-    c.measureActive     = (m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
+    c.measureActive     = (live && m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
     // Dynamics stimulus: level ramp on the Transfer tab, level step on the
     // Envelope tab, only while showing + Measure on. The Distortion tab's
     // sweep is added below, on the same terms, at the header's tone level.
@@ -182,7 +187,8 @@ void PostTabs::writeCmdBlock()
                         : chMode == P::ChanL    ? pns::StimLeft
                         : chMode == P::ChanR    ? pns::StimRight
                                                 : pns::StimInPhase;
-    c.dynMeasureMode    = (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
+    c.dynMeasureMode    = ! live ? 0u
+                        : (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
                                                                                           : 0u;
     const auto& ramp    = m_transferView.ramp();   // the Compression tab's ramp (#69)
@@ -192,7 +198,7 @@ void PostTabs::writeCmdBlock()
     c.rampSeconds       = ramp.seconds;
     c.rampBack          = ramp.back ? 1u : 0u;
     m_proc.setSweepLevelDb ((float) m_toneLevel);
-    m_proc.postCommand (m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
+    m_proc.postCommand (live && m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so
     // pausing/leaving the tab/stopping transport all hold the curve.
@@ -346,11 +352,12 @@ void PostTabs::tick()
 }
 
 // A measurement stimulus replaces your audio; when the host transport goes
-// from playing to stopped, auto-disarm it so a tone can't keep running.
+// from playing to stopped, auto-disarm it so a tone can't keep running. The
+// same while the host has released Post: nothing measures it (#127).
 void PostTabs::followTransport()
 {
     const bool playing = m_proc.isTransportPlaying();
-    if (m_wasTransportPlaying && ! playing)
+    if ((m_wasTransportPlaying && ! playing) || m_proc.isReleased())
         disarmAllStimuli();
     m_wasTransportPlaying = playing;
 }

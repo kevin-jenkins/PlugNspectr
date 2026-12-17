@@ -41,6 +41,7 @@ public:
 
     // Returns true if PlugNspectrPost has set a heartbeat within the last second.
     bool isPostConnected() const { return m_ipc.isPostAlive (1000u); }
+    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
 
     // True while another Pre owns the shared segment. Only one pair is
     // supported, so this instance passes audio through untouched and sends
