@@ -1,8 +1,8 @@
 /*
   ==============================================================================
     PnsLagTracker.h  —  how far Post lags Pre: the latency of everything
-    between the two plugins, which a host keeps even when those plugins are
-    bypassed. Measured from the audio (estimateLag every
+    between the Pre and Post instances, which a host keeps even when they
+    are bypassed. Measured from the audio (estimateLag every
     kLagEstimateIntervalMs) and held through an estimate's wander (LagHold),
     so every view that compares Pre with Post lines them up the same way.
 

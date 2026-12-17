@@ -24,11 +24,9 @@ bool allFinite (const float* v, size_t n)
 
 //==============================================================================
 PlugNspectrPostProcessor::PlugNspectrPostProcessor()
-#ifndef JucePlugin_PreferredChannelConfigurations
     : AudioProcessor (BusesProperties()
                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
-#endif
 {
     // A stored, cleared or renamed curve is a change to the project.
     m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
@@ -174,7 +172,6 @@ void PlugNspectrPostProcessor::releaseResources()
     m_released.store (true);
 }
 
-#ifndef JucePlugin_PreferredChannelConfigurations
 bool PlugNspectrPostProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
@@ -183,7 +180,6 @@ bool PlugNspectrPostProcessor::isBusesLayoutSupported (const BusesLayout& layout
 
     return layouts.getMainOutputChannelSet() == layouts.getMainInputChannelSet();
 }
-#endif
 
 //==============================================================================
 void PlugNspectrPostProcessor::pushSamplesToAccum (
@@ -1573,15 +1569,6 @@ void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>
     {
         publishRms ({ preDb, postDb, true });
     }
-}
-
-void PlugNspectrPostProcessor::getSpectra (
-    std::array<float, kNumSpecBins>& outPre,
-    std::array<float, kNumSpecBins>& outPost) const
-{
-    juce::ScopedLock sl (m_specLock);
-    outPre  = m_preSpectrum;
-    outPost = m_postSpectrum;
 }
 
 int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& outPre,

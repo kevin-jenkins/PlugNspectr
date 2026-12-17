@@ -14,7 +14,7 @@
     Post deconvolves by the Pre it recorded (aligned for latency), not by a
     sweep it synthesizes: whatever Pre played, level and fade included, is
     the reference, so only the plan (f1, L, lengths) has to agree between
-    the two plugins. A cycle is the sweep and then kGapSeconds of silence,
+    the Pre and Post roles. A cycle is the sweep and then kGapSeconds of silence,
     for the response to ring out; Pre plays cycles back to back and
     publishes where in the cycle each block starts.
 

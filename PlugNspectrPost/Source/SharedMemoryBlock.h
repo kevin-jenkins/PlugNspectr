@@ -201,7 +201,7 @@ struct AudioPayload
 };
 
 // MSVC warns (C4324) that alignas pads the struct's tail; that padding is
-// intended and identical in both plugins.
+// intended and identical in both roles.
 #if defined (_MSC_VER)
  #pragma warning (push)
  #pragma warning (disable: 4324)
@@ -493,7 +493,7 @@ Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t mag
 class Transport
 {
 public:
-    // Call once off the audio thread (prepareToPlay). Safe in either plugin, any
+    // Call once off the audio thread (prepareToPlay). Safe in either role, any
     // load order: first caller creates + stamps magic last; the other spins on it.
     bool open()
     {

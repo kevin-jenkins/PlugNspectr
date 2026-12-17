@@ -81,7 +81,6 @@ private:
 
     std::array<float, kSampleBufLen> m_preSamples  {};
     std::array<float, kSampleBufLen> m_postSamples {};
-    int                              m_sampleWritePos = 0;
     int                              m_samplesStored  = 0;
     juce::int64                      m_totalSamplesWritten = 0;  // monotonic; anchors absolute-aligned bins
 
