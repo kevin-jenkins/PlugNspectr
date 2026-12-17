@@ -6,7 +6,7 @@
 #include "helpers.h"
 #include "sweep_helpers.h"
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "post_ui.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
-using E = PlugNspectrPostEditor;
+using E = PostUi;
 namespace sw = pns::sweep;
 
 namespace
@@ -26,12 +26,7 @@ std::unique_ptr<P> prepared()
     p->prepareToPlay (pnst::kSR, pnst::kBlk);
     return p;
 }
-std::unique_ptr<E> openEditor (P& p)
-{
-    std::unique_ptr<E> e (dynamic_cast<E*> (p.createEditor()));
-    REQUIRE (e != nullptr);
-    return e;
-}
+std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
 void runTimer (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
 juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
 
@@ -118,16 +113,21 @@ TEST_CASE ("Distortion UI: Measure plays the sweep at the tone level, only while
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
     CHECK (e->isStimulusActiveForTest());
 
-    e->selectTabForTest (E::TabSpectrum);            // another tab: Pre goes quiet, Measure stays armed
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
-    CHECK (p->isSweepMeasuring());
-    CHECK_FALSE (e->isStimulusActiveForTest());
-    e->selectTabForTest (E::TabThd);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
-
     e->thdViewForTest().clickMeasureForTest();       // off
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+
+    // Another tab: Scope stops the sweep, and it doesn't come back by itself
+    // when the tab shows again (the frame's rule, #94).
+    measureDistortion (*e);
+    REQUIRE (p->isSweepMeasuring());
+    e->selectTabForTest (E::TabSpectrum);
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK_FALSE (p->isSweepMeasuring());
+    CHECK_FALSE (e->isStimulusActiveForTest());
+    e->selectTabForTest (E::TabThd);
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK_FALSE (p->isSweepMeasuring());
 }
 
 TEST_CASE ("Distortion UI: a new length reaches Pre at once, and the level follows the tone slider")
