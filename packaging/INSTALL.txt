@@ -1,17 +1,16 @@
 PlugNspectr {VERSION}  -  Windows x64 (VST3)
 
-Contains Biltroy Scope, and PlugNspectr Pre and Post.
+Contains Biltroy Scope. It replaces PlugNspectr Pre and Post; 1.3.0 stays on
+the releases page for projects that use them.
 
 INSTALL
-  1. Copy the .vst3 folders into your VST3 plugin directory:
+  1. Copy the .vst3 folder into your VST3 plugin directory:
        C:\Program Files\Common Files\VST3\
   2. Rescan plugins in your DAW.
 
-The plugins appear under "Biltroy Audio".
+The plugin appears under "Biltroy Audio".
 Biltroy Scope: insert one before and one after the plugin you want to
-analyze, on the same track or bus. PlugNspectr Pre and Post: insert Pre
-BEFORE the plugin you want to analyze and Post AFTER it - both on the SAME
-track or bus.
+analyze, on the same track or bus.
 
 Requires Windows 10/11 (64-bit) and a VST3 host (Cubase, Reaper, Live, ...).
 

@@ -69,8 +69,6 @@ sign_bundle() {
 # saved projects lose their instances. The AU codes are what Logic keys saved
 # instances on: type aufx (effect), manufacturer Bilt, subtype the plugin code.
 PLUGINS=(
-  "PlugNspectrPre|PlugNspectrPre|565354424E5350706C75676E73706563|BNSP"
-  "PlugNspectrPost|PlugNspectrPost|565354424E5351706C75676E73706563|BNSQ"
   "BiltroyScope|Biltroy Scope|ABCDEF019182FAEB42696C7442536370|BScp"
 )
 AU_TYPE="aufx"

@@ -1,6 +1,7 @@
 PlugNspectr {VERSION}  -  macOS (VST3 and Audio Unit, Apple Silicon and Intel)
 
-Contains Biltroy Scope, and PlugNspectr Pre and Post.
+Contains Biltroy Scope. It replaces PlugNspectr Pre and Post; 1.3.0 stays on
+the releases page for projects that use them.
 
 INSTALL
   Use ONE of these, not both: two copies of a plugin (one in /Library,
@@ -19,16 +20,15 @@ INSTALL
     These builds are not yet signed or notarized, so clear the download
     quarantine on the plugins you copied, once, in Terminal:
       cd ~/Library/Audio/Plug-Ins/VST3
-      xattr -dr com.apple.quarantine PlugNspectrPre.vst3 PlugNspectrPost.vst3 "Biltroy Scope.vst3"
+      xattr -dr com.apple.quarantine "Biltroy Scope.vst3"
       cd ~/Library/Audio/Plug-Ins/Components
-      xattr -dr com.apple.quarantine PlugNspectrPre.component PlugNspectrPost.component "Biltroy Scope.component"
+      xattr -dr com.apple.quarantine "Biltroy Scope.component"
 
   Then rescan plugins in your DAW (Logic: restart it).
 
-The plugins appear under "Biltroy Audio".
+The plugin appears under "Biltroy Audio".
 Biltroy Scope: insert one before and one after the plugin you want to
-analyze, on the same track or bus. PlugNspectr Pre and Post: insert Pre
-BEFORE the plugin and Post AFTER it, on the SAME track or bus.
+analyze, on the same track or bus.
 
 Requires macOS {MIN_MACOS} or later and a VST3 or AU host (Logic, Cubase, Reaper, Live, ...).
 

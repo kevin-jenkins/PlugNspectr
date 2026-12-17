@@ -1,6 +1,6 @@
 name: Windows release
 
-# Builds the Windows release: Biltroy Scope and PlugNspectr Pre and Post as
+# Builds the Windows release: Biltroy Scope as
 # x64 VST3, with CMake (packaging/build-release.ps1), the same build the
 # tests and the macOS release use. Then:
 #   1. packaging/make-release.ps1 checks every bundle's version and VST3
@@ -113,7 +113,7 @@ jobs:
         # which PowerShell doesn't wait for, so its exit code would be lost.
         shell: bash
         run: |
-          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+          for p in "Biltroy Scope"; do
             b="unzipped/PlugNspectr-$VERSION-Windows-x64/$p.vst3"
             echo "== pluginval $b =="
             ./pluginval.exe --strictness-level 7 --validate "$b"

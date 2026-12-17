@@ -39,12 +39,9 @@ $zipPath  = Join-Path $OutDir "$name.zip"
 
 # Each bundle and its released VST3 class ID. A different ID makes hosts
 # treat it as a different plugin, and existing projects lose their
-# instances. Pre and Post keep JUCE's VST3-can-replace-VST2 IDs (Bilt +
-# BNSP/BNSQ), as shipped since 1.0; Biltroy Scope (BScp) has a plain VST3 ID.
-# The macOS twin, make-release-macos.sh, checks the same three.
+# instances. Biltroy Scope (BScp) has a plain VST3 ID. The macOS twin,
+# make-release-macos.sh, checks the same.
 $bundles = @(
-    @{ Target = 'PlugNspectrPre';  Product = 'PlugNspectrPre';  Cid = '565354424E5350706C75676E73706563' },
-    @{ Target = 'PlugNspectrPost'; Product = 'PlugNspectrPost'; Cid = '565354424E5351706C75676E73706563' },
     @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope';   Cid = 'ABCDEF019182FAEB42696C7442536370' }
 )
 
