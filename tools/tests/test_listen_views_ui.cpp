@@ -62,7 +62,7 @@ TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme token
     CHECK (s.gainChange.getARGB()  == pal.postAverage);   // a cut, paler than a boost's Post
     CHECK (s.averageAlpha == 1.0f);
     CHECK (s.ceiling.getARGB()     == pal.reference);
-    CHECK (s.warn.getARGB()        == tk::colour::accent::warning);
+    CHECK (s.warn.getARGB()        == tk::colour::text::primary);   // not amber: amber only means the audio is replaced (#95)
     CHECK (s.panel.getARGB()       == tk::colour::surface::tooltip);
     CHECK (s.panelBorder.getARGB() == tk::colour::surface::hairline);
 }

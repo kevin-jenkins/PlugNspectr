@@ -179,7 +179,7 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
 void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto b = getLocalBounds().toFloat();
-    const bool on = getToggleState();
+    const bool on = isAmber();
     const float r = (float) tk::size::radiusControl;
     const auto fill = on ? tk::colour::accent::warning : tk::colour::surface::control;
     const auto ink  = on ? tk::colour::text::onWarning : tk::colour::text::primary;
@@ -201,7 +201,7 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
     const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
     const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
     g.setColour (colour (ink));
-    if (on)
+    if (getToggleState())   // stop, while measuring, heard or not
         g.fillRect (iconBox.reduced (1.5f));
     else
     {
@@ -366,8 +366,13 @@ void ScopeFrame::timerCallback()
     if (replacing != m_wasReplacing)
     {
         m_wasReplacing = replacing;
+        ++m_replacingChanges;
         repaint();
     }
+    // Measure's fill follows its tab's signal the same way.
+    if (m_measureBtn.getToggleState() != m_content.measureActive())
+        m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
+    m_measureBtn.setHeard (m_proc.isPreActive());
     ++m_tick;
 }
 
@@ -446,9 +451,16 @@ void ScopeFrame::onTabChanged()
     onStimulusChanged();
 }
 
+// What is heard, not only what was asked for: a test signal plays only while
+// a Pre is there to play it, and the difference only while the null runs, in
+// real time, with the host not bypassing Scope.
 bool ScopeFrame::replacingAudio() const
 {
-    return m_content.isStimulusActive() || m_proc.isNullListening();
+    const bool bypassed = hostBypassed && hostBypassed();
+    const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
+    const bool diff   = m_proc.isNullListening() && m_proc.isNullActive()
+                     && ! m_proc.isNonRealtime() && ! bypassed;
+    return signal || diff;
 }
 
 const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
@@ -485,22 +497,19 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     const auto& s = m_content.summary();
     const bool  isTest = m_content.activeTab() >= kFirstMeasTab;
     const auto dot = juce::String::fromUTF8 ("\xe2\x97\x8f  ");
-    if (m_content.isStimulusActive())
+    if (m_setupWarning.isNotEmpty())
     {
-        t.question = dot + "Test signal playing" + kDot + "your audio is replaced until you stop or leave this tab";
-        t.warn = true;
-    }
-    else if (m_proc.isNullListening())
-    {
-        t.question = dot + "Listening to the difference" + kDot + "your audio is replaced until you stop or leave this tab";
-        t.warn = true;
-    }
-    else if (m_setupWarning.isNotEmpty())
-    {
-        // Worth reading first, but not amber: amber only ever means Scope is
-        // changing what you hear.
+        // First: it explains why a signal asked for may not play. Not amber:
+        // amber only ever means Scope is changing what you hear (the frame
+        // still says so while it does).
         t.question = dot + "Check your setup" + kDot + m_setupWarning;
         t.setup = true;
+    }
+    else if (replacingAudio())
+    {
+        t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
+                   + kDot + "your audio is replaced until you stop or leave this tab";
+        t.warn = true;
     }
     else
     {
@@ -615,7 +624,8 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
     // The amber frame: a test signal or the difference is replacing the audio.
-    if (replacingAudio() && ! m_about->isVisible())
+    // Over About too: the audio is still replaced while it shows.
+    if (replacingAudio())
     {
         g.setColour (colour (tk::colour::accent::warning));
         g.drawRect (getLocalBounds(), tk::size::warningFrame);

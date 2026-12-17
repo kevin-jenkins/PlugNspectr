@@ -72,10 +72,15 @@ public:
     void setSignal (const juce::String& s) { if (s != m_signal) { m_signal = s; repaint(); } }
     const juce::String& signal() const noexcept { return m_signal; }
     juce::String label() const { return getToggleState() ? "Measuring" : "Measure"; }
+    // Amber only while the signal is heard (a Pre is there to play it), as
+    // the frame. Asked for and not heard: "Measuring", without the amber.
+    void setHeard (bool h) { if (h != m_heard) { m_heard = h; repaint(); } }
+    bool isAmber() const   { return getToggleState() && m_heard; }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 
 private:
     juce::String m_signal;
+    bool m_heard = true;
 };
 
 class ScopeFrame : public juce::Component,
@@ -110,6 +115,9 @@ public:
     // A test signal or Null's difference is playing in place of the audio:
     // the amber frame, the amber question line.
     bool replacingAudio() const;
+    // Whether the host is bypassing Scope now (the editor reads it from the
+    // Scope processor). Bypassed, the difference isn't heard.
+    std::function<bool()> hostBypassed;
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }
@@ -120,6 +128,8 @@ public:
     juce::Button&                channelButtonForTest (int i);
     juce::Component&             aboutButtonForTest();
     void                         tickForTest()               { timerCallback(); }
+    // How often a tick found the warning changed and repainted for it.
+    int                          replacingChangesForTest() const { return m_replacingChanges; }
     void                         showAboutForTest (bool on);
 
 private:
@@ -155,7 +165,8 @@ private:
     bool         m_sizeApplied = false;
     int          m_tick = 0;
     int          m_shownTab = -1;
-    bool         m_wasReplacing = false;   // the tab the dock last showed
+    bool         m_wasReplacing = false;   // replacingAudio() at the last tick
+    int          m_replacingChanges = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };
