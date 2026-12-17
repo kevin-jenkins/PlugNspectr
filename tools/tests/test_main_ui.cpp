@@ -4,6 +4,9 @@
 #include "doctest.h"
 #include <JuceHeader.h>
 #include "ScopeUserSettings.h"
+#include "case_segments.h"
+
+REGISTER_LISTENER ("case-segments", 1, pnst::CaseSegments);
 
 int main (int argc, char** argv)
 {

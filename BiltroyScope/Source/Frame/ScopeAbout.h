@@ -88,7 +88,7 @@ public:
                 // clipboard, and the card says so.
                 if (! launch (url) && mail)
                 {
-                    juce::SystemClipboard::copyTextToClipboard (kSupportAddress);
+                    copyText (kSupportAddress);
                     m_note = juce::String ("Address copied: ") + kSupportAddress;
                     repaint();
                 }
@@ -201,6 +201,9 @@ public:
     std::function<void (bool byKeyboard)> onClosed;
     // How a link opens (a seam: tests stand in for the browser).
     std::function<bool (const juce::URL&)> launch = [] (const juce::URL& u) { return u.launchInDefaultBrowser(); };
+    // How text goes on the clipboard (a seam: the system clipboard is the
+    // whole machine's, which a test run beside this one also writes, #150).
+    std::function<void (const juce::String&)> copyText = [] (const juce::String& t) { juce::SystemClipboard::copyTextToClipboard (t); };
 
     // What a screen reader hears after the title.
     juce::String accessibleDescription() const
