@@ -97,6 +97,9 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p)
     m_measureBtn.getProperties().set ("armed", true);
     m_measureBtn.onClick = [this]
     {
+        // The EQ curve's family by level (#62) gives the sweep back first: the
+        // capture it began is filed under neither.
+        if (m_measureBtn.getToggleState()) m_proc.setDriveFamilyOn (false);
         m_proc.setSweepMeasuring (m_measureBtn.getToggleState());
         if (onMeasureChanged) onMeasureChanged();
         repaint();
@@ -141,7 +144,7 @@ void ThdSweepView::selectLength (int index)
 
 bool ThdSweepView::disarm()
 {
-    if (! m_proc.isSweepMeasuring()) return false;
+    if (! isMeasureActive()) return false;
     m_proc.setSweepMeasuring (false);
     syncButtons();
     repaint();
@@ -152,7 +155,7 @@ bool ThdSweepView::disarm()
 // have changed what it measures.
 void ThdSweepView::syncButtons()
 {
-    m_measureBtn.setToggleState (m_proc.isSweepMeasuring(), juce::dontSendNotification);
+    m_measureBtn.setToggleState (isMeasureActive(), juce::dontSendNotification);
     const int len = m_proc.getSweepLength();
     for (int i = 0; i < pns::sweep::kNumLengths; ++i)
         m_lengthBtn[(size_t) i].setToggleState (i == len, juce::dontSendNotification);
@@ -165,7 +168,7 @@ void ThdSweepView::update()
 {
     syncButtons();
     const float progress = m_proc.getSweepProgress();
-    const bool  running  = m_proc.isSweepRunning();
+    const bool  running  = m_proc.isSweepRunning() && isMeasureActive();   // not the EQ curve's sweeps
     bool changed = progress != m_progress || running != m_running;
     m_progress = progress;
     m_running  = running;
@@ -378,6 +381,10 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
 // What the tab is doing, in words: empty when there is a curve and nothing new.
 juce::String ThdSweepView::statusText() const
 {
+    // The EQ curve's family by level has the sweep (#62): this tab's result
+    // waits.
+    if (m_proc.isSweepMeasuring() && m_proc.isDriveFamilyOn())
+        return "The sweep is busy measuring drive levels for the EQ curve tab. Measure here takes it back.";
     // A sweep in progress always shows; the routing hint, from the last
     // capture, goes with it.
     if (m_proc.isSweepMeasuring() && m_running)

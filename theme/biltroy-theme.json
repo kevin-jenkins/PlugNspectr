@@ -47,7 +47,12 @@
       "reference": "#B7BEC6",
       "preAverage":  "#C9CED6",
       "postAverage": "#A8E4F8",
-      "second":      "#CC79A7"
+      "second":      "#CC79A7",
+      "level1":      "#229922",
+      "level2":      "#CC79A7",
+      "level3":      "#4CC9F0",
+      "level4":      "#33E6C2",
+      "level5":      "#DDEE55"
     },
     "colourBlindSafe": {
       "pre":       "#7F8792",
@@ -56,7 +61,12 @@
       "reference": "#B7BEC6",
       "preAverage":  "#F8F8F8",
       "postAverage": "#A8D1FC",
-      "second":      "#889880"
+      "second":      "#889880",
+      "level1":      "#CC7777",
+      "level2":      "#3592F0",
+      "level3":      "#BBAABB",
+      "level4":      "#F8F8F8",
+      "level5":      "#FFFFBB"
     }
   },
 
@@ -178,6 +188,16 @@
     { "text": "palette.colourBlindSafe.postAverage", "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.colourBlindSafe.second",      "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.colourBlindSafe.post",        "on": "surface.tooltip",  "min": 4.5 },
-    { "text": "palette.colourBlindSafe.postAverage", "on": "surface.tooltip",  "min": 4.5 }
+    { "text": "palette.colourBlindSafe.postAverage", "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "palette.standard.level1",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.level2",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.level3",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.level4",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.level5",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.level1", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.level2", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.level3", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.level4", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.level5", "on": "surface.plotWell", "min": 3.0 }
   ]
 }

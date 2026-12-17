@@ -2,6 +2,7 @@
 
 ### Added
 - **Your own defaults.** Set Scope up the way you like it, then press **Save as default** in About and settings (the info button, top right). Every new Scope opens that way: tab, analysis channel, test tone, view options and window size. A project you reopen still comes back as you saved it, and stored curves stay with their project. **Reset to factory** forgets them. The README says where the file is kept.
+- **EQ curve by drive level.** The EQ Curve tab's new **By level** mode shows whether your plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays a sweep at three to five levels in turn. Each level's curve is drawn in its own colour, in either curve palette, and the headline gives the biggest spread between the curves. Set the loudest level and the step between levels in the dock.
 - **Colour-blind-safe curve colours.** About and settings offers curve colours chosen so Pre, Post, their averages and the second curve stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window, and is kept for every project after.
 
 ### Removed

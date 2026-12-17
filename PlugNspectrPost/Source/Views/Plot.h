@@ -13,6 +13,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include "PlotAxis.h"
 
 namespace pns::plot
@@ -29,6 +30,9 @@ struct PlotStyle
 
     juce::Colour pre, post, reference;
     juce::Colour second;                       // a second live curve beside Post's (EQ curve's R, Side)
+    // The EQ curve's family by drive level (#62), quietest to loudest: a
+    // curve per level, each told from the others in every palette.
+    std::array<juce::Colour, 5> levels;
     float preAlpha = 1.0f;                     // the Pre line's opacity
     float preStroke = 1.0f, postStroke = 2.0f, referenceStroke = 1.0f;
     float postFillAlpha = 0.10f, preFillAlpha = 0.05f;

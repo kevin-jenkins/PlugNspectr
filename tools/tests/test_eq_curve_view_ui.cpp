@@ -318,15 +318,17 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     REQUIRE (v.isVisible());
     v.fillForTest (48000.0, 32768);
 
-    // The FFT sizes and the curves: two segmented groups, joined, at the segment height.
-    for (int i = 0; i < 3; ++i)
-        for (auto* b : { &v.sizeButtonForTest (i), &v.curveButtonForTest (i) })
+    // The FFT sizes (three) and the curves (four, by level the last, #62):
+    // two segmented groups, joined, at the segment height.
+    for (int i = 0; i < 4; ++i)
+        for (auto* b : { &v.sizeButtonForTest (juce::jmin (i, 2)), &v.curveButtonForTest (i) })
         {
+            const int last = b == &v.curveButtonForTest (i) ? 3 : 2;
             CAPTURE (b->getButtonText());
             CHECK (L::kindOf (*b) == L::Kind::Segment);
             CHECK (b->getHeight() == tk::size::segmentHeight);
-            CHECK (b->isConnectedOnLeft()  == (i > 0));
-            CHECK (b->isConnectedOnRight() == (i < 2));
+            CHECK (b->isConnectedOnLeft()  == (juce::jmin (i, last) > 0));
+            CHECK (b->isConnectedOnRight() == (juce::jmin (i, last) < last));
             CHECK (dynamic_cast<L*> (&b->getLookAndFeel()) != nullptr);
             juce::GlyphArrangement ga;
             ga.addLineOfText (b->getLookAndFeel().getTextButtonFont (*b, b->getHeight()), b->getButtonText(), 0.0f, 0.0f);
@@ -390,6 +392,7 @@ TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (
     // Every control inside the view, none on top of another.
     std::vector<juce::Rectangle<int>> boxes;
     for (int i = 0; i < 3; ++i) { boxes.push_back (v.sizeButtonForTest (i).getBounds()); boxes.push_back (v.curveButtonForTest (i).getBounds()); }
+    boxes.push_back (v.curveButtonForTest (LinearView::CurvesLevels).getBounds());
     boxes.push_back (v.storeButtonForTest().getBounds());
     for (size_t i = 0; i < boxes.size(); ++i)
     {

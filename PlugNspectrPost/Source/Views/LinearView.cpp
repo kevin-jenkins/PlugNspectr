@@ -24,7 +24,8 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
     m_measureBtn.onClick = [this]
     {
         m_measureActive = m_measureBtn.getToggleState();
-        if (m_measureActive) { m_proc.resetMeasurement(); m_proc.resetStereoMeasurement(); }   // start fresh; pausing keeps the curve
+        if (m_byLevel) runLevels (m_measureActive);   // by level, the sweep: each Measure starts the curves over
+        else if (m_measureActive) { m_proc.resetMeasurement(); m_proc.resetStereoMeasurement(); }   // start fresh; pausing keeps the curve
         if (onMeasureChanged) onMeasureChanged();
         repaint();
     };
@@ -37,19 +38,21 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
 
     // Curves: one (the header's analysis channel), L / R, or M / S. The two-
     // curve modes send independent noise to L and R and measure both at once.
-    const char* tips[3] = { "One curve, on the analysis channel chosen at the top right",
+    // By level (#62), a sweep at each drive level in turn, a curve for each.
+    const char* tips[4] = { "One curve, on the analysis channel chosen at the top right",
                             "Left and right as two curves, plus the crosstalk between them",
-                            "Mid and side as two curves, plus the crosstalk between them" };
-    for (int i = 0; i < 3; ++i)
+                            "Mid and side as two curves, plus the crosstalk between them",
+                            "A curve at each drive level: Pre plays a sweep at each level in turn, so a tone that changes with level shows" };
+    for (int i = 0; i < 4; ++i)
     {
         auto& b = m_curveBtn[i];
         b.setClickingTogglesState (true);
         b.setRadioGroupId (7101);
-        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 3 ? juce::Button::ConnectedOnRight : 0));
         b.setTooltip (tips[i]);
         b.onClick = [this, i]
         {
-            if (! m_curveBtn[i].getToggleState() || i == m_curves) return;
+            if (! m_curveBtn[i].getToggleState() || i == curvesMode()) return;
             selectCurves (i);
             if (onCurvesChanged) onCurvesChanged();
         };
@@ -73,6 +76,19 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
                                     selectFftSize (PlugNspectrPostProcessor::kEqFftSizes[i]); };
         addAndMakeVisible (b);
     }
+
+    // By level: how many levels (the dock's knobs set the loudest and the step).
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& b = m_countBtn[i];
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (7103);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        b.setTooltip (juce::String (i + 3) + " drive levels");
+        b.onClick = [this, i] { if (m_countBtn[i].getToggleState() && levelCount() != i + 3)
+                                    setLevels (i + 3, loudestDb(), wantedStepDb()); };
+        addChildComponent (b);
+    }
     syncFromProcessor();
 }
 
@@ -87,6 +103,7 @@ void LinearView::syncStoreEnabled()
 // stereo measurement that solved nothing has no curve to keep.
 bool LinearView::storable() const
 {
+    if (m_byLevel) return false;   // a slot keeps one or two curves, not a family
     if (m_frames < kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
     for (int c = 0; c < (m_curves == CurvesOne ? 1 : 2); ++c)
         if (! judged (m_curve[c])) return false;
@@ -127,6 +144,20 @@ void LinearView::syncFromProcessor()
     for (int i = 0; i < 3; ++i)
         m_sizeBtn[i].setToggleState (PlugNspectrPostProcessor::kEqFftSizes[i] == n,
                                      juce::dontSendNotification);
+    syncLevelControls();
+}
+
+// By level the number of levels takes the FFT size's place, and the stored
+// curves go (a slot keeps one or two curves, not a family).
+void LinearView::syncLevelControls()
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        m_sizeBtn[i].setVisible (! m_byLevel);
+        m_countBtn[i].setVisible (m_byLevel);
+        m_countBtn[i].setToggleState (levelCount() == i + 3, juce::dontSendNotification);
+    }
+    m_slots.setVisible (! m_byLevel);
 }
 
 void LinearView::selectFftSize (int n)
@@ -144,14 +175,29 @@ void LinearView::selectFftSize (int n)
 
 void LinearView::selectCurves (int c)
 {
-    c = juce::jlimit (0, 2, c);
+    c = juce::jlimit (0, 3, c);
     m_curveBtn[c].setToggleState (true, juce::dontSendNotification);
-    if (c == m_curves) return;
-    m_curves = c;
-    // A different measurement: start it fresh.
-    m_proc.resetMeasurement();
-    m_proc.resetStereoMeasurement();
-    m_frames = 0;   // nothing of the new kind yet: no curve, legend or readout from the old one
+    if (c == curvesMode()) return;
+    const bool levels = c == CurvesLevels;
+    if (levels != m_byLevel)
+    {
+        // Noise and the sweep are two measurements: Measure, if on, moves
+        // from the one to the other.
+        if (m_measureActive && m_byLevel) runLevels (false);
+        m_byLevel = levels;
+        if (m_measureActive && m_byLevel) runLevels (true);
+        m_cursor.exit();
+        syncLevelControls();
+        resized();
+    }
+    if (! levels)
+    {
+        m_curves = c;
+        // A different measurement: start it fresh.
+        m_proc.resetMeasurement();
+        m_proc.resetStereoMeasurement();
+        m_frames = 0;   // nothing of the new kind yet: no curve, legend or readout from the old one
+    }
     syncStoreEnabled();   // stored curves stay: each shows in the mode it was taken in
     if (onMeasureChanged) onMeasureChanged();   // editor re-routes the stimulus
     repaint();
@@ -203,14 +249,15 @@ void LinearView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
 void LinearView::saveState (juce::ValueTree& v) const
 {
-    v.setProperty ("curves", m_curves == CurvesLR ? "LR" : m_curves == CurvesMS ? "MS" : "One", nullptr);
+    v.setProperty ("curves", m_byLevel ? "Levels" : m_curves == CurvesLR ? "LR" : m_curves == CurvesMS ? "MS" : "One", nullptr);
     v.removeChild (v.getChildWithName ("Frozen"), nullptr);   // the store keeps them now
 }
 
 void LinearView::loadState (const juce::ValueTree& v)
 {
     const auto c = v["curves"].toString();
-    selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : CurvesOne);
+    m_stepWant = 0.0f;   // the project's levels are its own: no step asked for before it
+    selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : c == "Levels" ? CurvesLevels : CurvesOne);
 
     // A project from before the store kept one frozen curve here: it becomes
     // the first slot, once (pns::refs::Store::allowLegacy).
@@ -260,13 +307,19 @@ void LinearView::resized()
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
         row.removeFromRight (kGroupGap);
     }
-    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
-    row.removeFromRight (kGroupGap);
-    for (int i = 2; i >= 0; --i)
+    if (! m_byLevel)
+    {
+        m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
+        row.removeFromRight (kGroupGap);
+    }
+    for (int i = 3; i >= 0; --i)
         m_curveBtn[i].setBounds (row.removeFromRight (kCurveW[i]).withSizeKeepingCentre (kCurveW[i], kSegmentH));
     row.removeFromRight (kGroupGap);
+    auto counts = row;
     for (int i = 2; i >= 0; --i)
         m_sizeBtn[i].setBounds (row.removeFromRight (kSizeW).withSizeKeepingCentre (kSizeW, kSegmentH));
+    for (int i = 2; i >= 0; --i)
+        m_countBtn[i].setBounds (counts.removeFromRight (kCountW).withSizeKeepingCentre (kCountW, kSegmentH));
 }
 
 // The two panels under the row: level change two thirds, phase a third.
@@ -276,6 +329,7 @@ LinearView::Panels LinearView::panels() const
     area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
     area.removeFromBottom (4.0f);
     Panels p;
+    if (m_byLevel) { p.mag = area; return p; }   // the level change alone: the sweep's family has no phase
     p.mag = area.removeFromTop (std::round (area.getHeight() * 2.0f / 3.0f));
     area.removeFromTop (6.0f);
     p.phase = area;
@@ -356,6 +410,25 @@ void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int 
 
 void LinearView::update()
 {
+    if (m_byLevel)
+    {
+        if (m_proc.driveFamilyGeneration() != m_familyGen)
+        {
+            m_familyGen = m_proc.driveFamilyGeneration();
+            m_proc.getDriveFamily (m_family);
+        }
+        m_progress = m_proc.getSweepProgress();
+        // The sweep stopped, or the family went off, elsewhere (the
+        // Distortion tab's Measure takes the sweep back): Measure follows.
+        if (m_measureActive && ! (m_proc.isSweepMeasuring() && m_proc.isDriveFamilyOn()))
+        {
+            if (! m_proc.isSweepMeasuring()) m_proc.setDriveFamilyOn (false);   // nor kept on, to be saved so
+            m_measureActive = false;
+            m_measureBtn.setToggleState (false, juce::dontSendNotification);
+            if (onMeasureChanged) onMeasureChanged();
+        }
+        return;
+    }
     int latency = 0;
     std::vector<float> phase[2];
     if (m_curves == CurvesOne)
@@ -486,6 +559,13 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         xTicks = pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
     p.drawYGrid (g, yTicks);
     p.drawXGrid (g, xTicks);
+    if (m_byLevel)
+    {
+        drawFamily (g, p);
+        m_zoom.drawBand (g, (size_t) panel, p);
+        p.drawLegend (g, levelLegend());
+        return;
+    }
 
     // Up to 32k bins onto a few hundred pixels: one point per pixel column.
     // Level and group delay average the bins in the column (a light smoothing
@@ -587,6 +667,7 @@ std::vector<pns::plot::Tick> LinearView::levelTicks (Quantity q, float vMin, flo
 
 std::vector<pns::plot::LegendItem> LinearView::legend() const
 {
+    if (m_byLevel) return levelLegend();
     std::vector<pns::plot::LegendItem> items;
     if (m_frames > 0)
     {
@@ -617,14 +698,14 @@ juce::Colour LinearView::storedColour (int i) const
 // lined up; nothing before a measurement, or with no delay to line up.
 juce::String LinearView::delayNote() const
 {
-    if (m_frames == 0 || m_latSamples == 0) return {};
+    if (m_byLevel || m_frames == 0 || m_latSamples == 0) return {};
     return "Plugin delay " + juce::String (m_latSamples) + " samples (" + juce::String (m_latMs, 2) + " ms), lined up";
 }
 
 // Two curves: how much of each leaks into the other, both ways.
 juce::String LinearView::crosstalkNote() const
 {
-    if (m_frames == 0 || m_curves == CurvesOne) return {};
+    if (m_byLevel || m_frames == 0 || m_curves == CurvesOne) return {};
     const juce::String a = curveName (0), b = curveName (1);
     auto xt = [] (float db) { return db <= -119.0f ? juce::String ("---") : juce::String (juce::roundToInt (db)) + " dB"; };
     return "Crosstalk  " + a + " > " + b + " " + xt (m_xtalkDb[0]) + "   " + b + " > " + a + " " + xt (m_xtalkDb[1]);
@@ -632,6 +713,10 @@ juce::String LinearView::crosstalkNote() const
 
 juce::String LinearView::wellMessage() const
 {
+    if (m_byLevel)
+        return m_measureActive || m_family.validCount() > 0
+             ? juce::String()
+             : juce::String (PnsNames::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return kMonoBusText;
     if (m_frames > 0) return {};
@@ -651,6 +736,7 @@ LinearView::CursorBins LinearView::cursorBins (double f, double fLo, double fHi)
 
 juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) const
 {
+    if (m_byLevel) return levelReadout (f);
     if (m_frames == 0 || m_sampleRate <= 0.0 || m_curve[0].magDb.size() < 2) return {};
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     const auto cb = cursorBins (f, fLo, fHi);
@@ -693,7 +779,8 @@ void LinearView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
     const auto pn = panels();
-    drawPanel (g, pn.mag,   "Level change|magnitude, dB", QMag,   kMagLo,   kMagHi);
+    drawPanel (g, pn.mag,   m_byLevel ? "Level change at each drive level|magnitude, dB" : "Level change|magnitude, dB",
+               QMag, kMagLo, kMagHi);
     drawPanel (g, pn.phase, "Phase shift|degrees",        QPhase, kPhaseLo, kPhaseHi);
 
     // The delay note, left of the controls.
@@ -719,7 +806,30 @@ void LinearView::paint (juce::Graphics& g)
     // Cursor: a hairline down both panels, a dot on each curve, the readout box.
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
-    if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
+    if (m_byLevel)
+    {
+        // How many levels, named left of their buttons; the sweep's status
+        // at the well's bottom left, its progress along the bottom.
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.legendText);
+        const auto row = titleRow();
+        g.drawText ("Levels", juce::Rectangle<float> (row.getX(), row.getY(), (float) m_countBtn[0].getX() - 6.0f - row.getX(), row.getHeight()),
+                    juce::Justification::centredRight, true);
+        if (const auto st = levelStatus(); st.isNotEmpty() && magP.isValid())
+            g.drawFittedText (st, magP.rect().reduced (10.0f, 8.0f).toNearestInt(), juce::Justification::bottomLeft, 2);
+        if (m_measureActive && m_proc.isSweepRunning() && magP.isValid())
+        {
+            juce::Graphics::ScopedSaveState clip (g);
+            magP.clipToWell (g);
+            int playing = 0;   // the bar in the colour of the level being played
+            for (int i = 0; i < (int) m_family.curves.size(); ++i)
+                if (std::abs (m_family.curves[(size_t) i].levelDb - m_proc.getDriveNextLevelDb()) < 0.01f) playing = i;
+            g.setColour (levelColour (playing));
+            g.fillRect (magP.rect().getX(), magP.rect().getBottom() - 2.0f, magP.rect().getWidth() * m_progress, 2.0f);
+        }
+        if (m_cursor.x >= 0.0f && wellMessage().isEmpty()) drawLevelCursor (g, magP);
+    }
+    else if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
     {
         const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
         const double f = magP.xValueAt (cx), fLo = magP.xValueAt (cx - 0.5f), fHi = magP.xValueAt (cx + 0.5f);
@@ -758,13 +868,14 @@ void LinearView::paint (juce::Graphics& g)
     if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
         g.setFont (m_style.messageFont);
-        g.setColour (m_proc.isStereoMeasureBlocked() && nCurves == 2 ? m_style.warn : m_style.legendText);
+        g.setColour (! m_byLevel && m_proc.isStereoMeasureBlocked() && nCurves == 2 ? m_style.warn : m_style.legendText);
         g.drawFittedText (msg, magP.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 3);
     }
 }
 
 PnsTheme::Summary LinearView::summary() const
 {
+    if (m_byLevel) return levelSummary();
     if (m_curves != CurvesOne && m_proc.isStereoMeasureBlocked())
     {
         PnsTheme::Summary s { kMonoBusText };
@@ -840,6 +951,7 @@ PnsTheme::Summary LinearView::summary() const
 //==============================================================================
 pns::exporting::Table LinearView::exportTable() const
 {
+    if (m_byLevel) return levelTable();
     pns::exporting::Table t;
     const int nCurves = m_curves == CurvesOne ? 1 : 2;
     t.settings = { { "FFT size", juce::String (m_n) },
@@ -884,6 +996,292 @@ pns::exporting::Table LinearView::exportTable() const
         for (int i = 0; i < nCurves; ++i)
             add (nCurves == 1 ? ref.name : ref.name + " " + curveName (i), sr, n,
                  ref.get ("mag" + juce::String (i)), ref.get ("phase" + juce::String (i)), ref.get ("coh" + juce::String (i)));
+    }
+    return t;
+}
+
+//==============================================================================
+// By level (kevin-jenkins/biltroy-bench-backlog#62): the response at several
+// drive levels, from the engine's family (PnsDriveFamily.h).
+//==============================================================================
+void LinearView::runLevels (bool on)
+{
+    // Each Measure starts the curves over; off keeps them to read.
+    if (on)
+    {
+        m_proc.setDriveFamilyOn (true);
+        m_proc.clearDriveFamily();
+        m_proc.setSweepMeasuring (true);
+    }
+    else
+    {
+        m_proc.setSweepMeasuring (false);
+        m_proc.setDriveFamilyOn (false);
+    }
+}
+
+int LinearView::levelCount() const { return (int) m_proc.getDriveLevels().size(); }
+
+float LinearView::loudestDb() const
+{
+    const auto l = m_proc.getDriveLevels();
+    return l.empty() ? pns::drive::defaultLevels().back() : l.back();
+}
+
+// The mean step: the knob's value for a set it didn't make.
+float LinearView::levelStepDb() const
+{
+    const auto l = m_proc.getDriveLevels();
+    return l.size() < 2 ? kStepMinDb : (l.back() - l.front()) / (float) (l.size() - 1);
+}
+
+std::vector<float> LinearView::spreadLevels (int count, float topDb, float stepDb)
+{
+    count  = juce::jlimit (pns::drive::kMinLevels, pns::drive::kMaxLevels, count);
+    topDb  = juce::jlimit (kTopMinDb, kTopMaxDb, topDb);
+    // Closed up to fit above the lowest, onto the knob's half-dB grid (so the
+    // knob shows what is used); never under kStepMinDb, since the loudest is
+    // kTopMinDb at least.
+    stepDb = juce::jmin (juce::jlimit (kStepMinDb, kStepMaxDb, stepDb),
+                         std::floor ((topDb - pns::drive::kLowestDb) / (float) (count - 1) / kStepGridDb) * kStepGridDb);
+    std::vector<float> v;
+    for (int i = count - 1; i >= 0; --i)
+        v.push_back (juce::jmax (pns::drive::kLowestDb, topDb - (float) i * stepDb));
+    return v;
+}
+
+void LinearView::setLevels (int count, float topDb, float stepDb)
+{
+    m_stepWant = juce::jlimit (kStepMinDb, kStepMaxDb, stepDb);
+    const auto v = spreadLevels (count, topDb, stepDb);
+    if (v == m_proc.getDriveLevels() || ! m_proc.setDriveLevels (v)) { syncLevelControls(); return; }
+    syncLevelControls();
+    if (onLevelsChanged) onLevelsChanged();
+    repaint();
+}
+
+// The palette's level ramp, quietest first: the ends always (the quietest
+// and the loudest), the steps between them spread over the rest.
+juce::Colour LinearView::levelColour (int i) const
+{
+    const int n = m_family.curves.empty() ? levelCount() : (int) m_family.curves.size();
+    const int last = (int) m_style.levels.size() - 1;
+    const int k = n <= 1 ? last : juce::roundToInt ((double) i * last / (n - 1));
+    return m_style.levels[(size_t) juce::jlimit (0, last, k)];
+}
+
+juce::String LinearView::levelName (float db)
+{
+    const bool whole = std::abs (db - std::round (db)) < 0.05f;
+    return (whole ? juce::String (juce::roundToInt (db)) : juce::String (db, 1)) + " dBFS";
+}
+
+bool LinearView::levelRead (int curve, size_t k) const
+{
+    if (curve < 0 || curve >= (int) m_family.curves.size()) return false;
+    const auto& c = m_family.curves[(size_t) curve];
+    return c.valid && c.heard && k < c.ok.size() && k < c.gainDb.size() && c.ok[k] != 0;
+}
+
+double LinearView::levelTopHz() const
+{
+    return m_family.sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_family.sampleRate) : 20000.0;
+}
+
+juce::String LinearView::levelStatus() const
+{
+    juce::String s;
+    const int n = (int) m_family.curves.size(), got = m_family.validCount();
+    if (m_measureActive)
+        s = m_proc.isSweepRunning()
+          ? "Playing " + levelName (m_proc.getDriveNextLevelDb()) + "  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
+          : juce::String ("Waiting for Pre to play the sweep");
+    if (m_measureActive || (got > 0 && got < n))
+        s << (s.isEmpty() ? "" : "  -  ") << got << " of " << n << " levels read";
+    juce::StringArray quiet;
+    for (const auto& c : m_family.curves)
+        if (c.valid && ! c.heard) quiet.add (levelName (c.levelDb));
+    if (! quiet.isEmpty())
+        s << (s.isEmpty() ? "" : "\n") << "Nothing heard at " << quiet.joinIntoString (", ")
+          << ": a gate shut, or Post isn't after your plugin";
+    return s;
+}
+
+std::vector<pns::plot::LegendItem> LinearView::levelLegend() const
+{
+    std::vector<pns::plot::LegendItem> items;
+    if (m_family.curves.empty())
+    {
+        const auto l = m_proc.getDriveLevels();
+        for (int i = 0; i < (int) l.size(); ++i) items.push_back ({ levelName (l[(size_t) i]), levelColour (i) });
+        return items;
+    }
+    for (int i = 0; i < (int) m_family.curves.size(); ++i)
+        items.push_back ({ levelName (m_family.curves[(size_t) i].levelDb), levelColour (i) });
+    return items;
+}
+
+size_t LinearView::levelPoint (double hz) const
+{
+    const auto& f = m_family.freqHz;
+    if (f.empty()) return 0;
+    const auto it = std::lower_bound (f.begin(), f.end(), hz);
+    if (it == f.begin()) return 0;
+    if (it == f.end()) return f.size() - 1;
+    const auto k = (size_t) (it - f.begin());
+    return std::log (*it / hz) < std::log (hz / f[k - 1]) ? k : k - 1;   // nearest on the log axis
+}
+
+juce::StringArray LinearView::levelReadout (double hz) const
+{
+    if (m_family.validCount() == 0 || m_family.freqHz.empty()) return {};
+    const auto k = levelPoint (hz);
+    const double f = m_family.freqHz[k];
+    juce::StringArray rows;
+    rows.add (f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String ((int) f) + " Hz");
+    for (int i = (int) m_family.curves.size() - 1; i >= 0; --i)   // loudest first, as it lies on top
+        rows.add (levelName (m_family.curves[(size_t) i].levelDb) + "  "
+                  + (levelRead (i, k) ? juce::String (m_family.curves[(size_t) i].gainDb[k], 1) + " dB" : juce::String ("---")));
+    return rows;
+}
+
+// Each read level's curve, quietest first so the loudest lies on top; a
+// point the engine couldn't read (under the floor, nothing heard) breaks it.
+void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    const auto& fr = m_family.freqHz;
+    const double top = levelTopHz();
+    int count = 0;
+    while (count < (int) fr.size() && fr[(size_t) count] <= top) ++count;
+    // Inside the rounded well, corners too, a curve on an axis's end whole (#153).
+    juce::Graphics::ScopedSaveState inWell (g);
+    p.clipToWell (g);
+    for (int i = 0; i < (int) m_family.curves.size(); ++i)
+    {
+        const auto& c = m_family.curves[(size_t) i];
+        if (! c.valid || ! c.heard || c.gainDb.size() != fr.size() || c.ok.size() != fr.size()) continue;
+        const auto path = pns::plot::curvePath (p, count,
+            [&] (int k) { return fr[(size_t) k]; },
+            [&] (int k) { return (double) c.gainDb[(size_t) k]; },
+            [&] (int k) { return c.ok[(size_t) k] != 0 ? 1.0 : 0.0; },
+            pns::plot::Reduce::Mean, 0.5, 1.5f);
+        p.strokeLine (g, path, levelColour (i), 1.5f, false);
+    }
+}
+
+void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    if (! p.isValid()) return;
+    const float cx = juce::jlimit (p.rect().getX(), p.rect().getRight(), m_cursor.x);
+    const double f = p.xValueAt (cx);
+    const auto rows = levelReadout (f);
+    if (rows.isEmpty()) return;
+    const auto k = levelPoint (f);
+    const auto& ya = p.yAxis();
+    std::vector<pns::plot::Plot::CursorDot> dots;
+    for (int i = 0; i < (int) m_family.curves.size(); ++i)
+        if (levelRead (i, k))
+            dots.push_back ({ p.yInWell (p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi),
+                                                            (double) m_family.curves[(size_t) i].gainDb[k])),
+                                         pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside (#153)
+    p.drawCursorLine (g, cx, dots);
+    float w = 0.0f;
+    for (const auto& row : rows)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (m_style.cursorFont, row, 0.0f, 0.0f);
+        w = juce::jmax (w, ga.getBoundingBox (0, -1, true).getWidth());
+    }
+    p.drawCursorBox (g, cx, p.rect().getY() + 28.0f, std::ceil (w) + 18.0f, rows, m_cursor.locked, p.rect().getRight());
+}
+
+// The headline: how far apart the read curves are, where they are apart
+// most. One curve, or the same at every level, is a linear tone.
+PnsTheme::Summary LinearView::levelSummary() const
+{
+    const int n = (int) m_family.curves.size(), got = m_family.validCount();
+    if (got == 0)
+        return { m_measureActive ? "Measuring: Pre plays a sweep at each drive level in turn, and a curve shows as each is read."
+                                 : "Press Measure  -  Pre plays a sweep at each drive level to show whether your plugin's tone changes with level." };
+    std::vector<int> heard;
+    for (int i = 0; i < n; ++i)
+        if (m_family.curves[(size_t) i].valid && m_family.curves[(size_t) i].heard) heard.push_back (i);
+    const juce::String left = got < n ? "  -  " + juce::String (got) + " of " + juce::String (n) + " levels read" : juce::String();
+    if (heard.empty())
+        return { "Nothing heard at any level read: a gate shut, or Post isn't after your plugin" + left, true };
+    if (heard.size() == 1)
+        return { "Read at " + levelName (m_family.curves[(size_t) heard[0]].levelDb) + left };
+
+    // A level-only change (a compressor's gain) is not a change of tone: each
+    // curve is lined up on the quietest read by the median of their
+    // difference, 30 Hz to the top. The tone's spread is what is left apart
+    // at any point two or more read; the level's, how far the line-ups differ.
+    const double top = levelTopHz();
+    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= 30.0 && f <= top; };
+    const int ref = heard.front();
+    std::vector<float> offset (heard.size(), 0.0f);
+    for (size_t h = 1; h < heard.size(); ++h)
+    {
+        std::vector<float> d;
+        for (size_t k = 0; k < m_family.freqHz.size(); ++k)
+            if (inBand (k) && levelRead (ref, k) && levelRead (heard[h], k))
+                d.push_back (m_family.curves[(size_t) heard[h]].gainDb[k] - m_family.curves[(size_t) ref].gainDb[k]);
+        if (d.empty()) continue;   // no point in common: nothing to line up by
+        std::nth_element (d.begin(), d.begin() + (std::ptrdiff_t) (d.size() / 2), d.end());
+        offset[h] = d[d.size() / 2];
+    }
+    double tone = 0.0, at = 0.0;
+    for (size_t k = 0; k < m_family.freqHz.size(); ++k)
+    {
+        if (! inBand (k)) continue;
+        float lo = 1.0e9f, hi = -1.0e9f;
+        int read = 0;
+        for (size_t h = 0; h < heard.size(); ++h)
+            if (levelRead (heard[h], k))
+            {
+                const float v = m_family.curves[(size_t) heard[h]].gainDb[k] - offset[h];
+                lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); ++read;
+            }
+        if (read >= 2 && hi - lo > tone) { tone = hi - lo; at = m_family.freqHz[k]; }
+    }
+    const auto [oLo, oHi] = std::minmax_element (offset.begin(), offset.end());
+    const double level = (double) (*oHi - *oLo);
+    const auto db = [] (double v) { return juce::String (v, 1) + " dB"; };
+    if (tone < 0.5 && level < 0.5)
+        return { "The same curve at every level read, within 0.5 dB: the tone doesn't change with level" + left,
+                 false, "Tone spread", juce::String (tone, 1), "dB" };
+    if (tone < 0.5)
+        return { "The same tone at every level read: only the overall level changes, by up to " + db (level)
+                 + ", as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
+    return { "The tone changes with level: the curves' shapes differ by up to " + db (tone) + " near " + PnsTheme::fmtHz (at)
+             + (level >= 0.5 ? ", and the overall level by " + db (level) : juce::String()) + left,
+             false, "Tone spread", juce::String (tone, 1), "dB" };
+}
+
+// #58: Frequency, then each read level's level change (blank where unread).
+pns::exporting::Table LinearView::levelTable() const
+{
+    pns::exporting::Table t;
+    juce::StringArray levels;
+    for (const auto& c : m_family.curves) levels.add (levelName (c.levelDb));
+    t.settings = { { "Curves", "By level" },
+                   { "Sample rate (Hz)", juce::String (m_family.sampleRate, 0) },
+                   { "Levels", levels.joinIntoString (", ") } };
+    t.xName = "Frequency (Hz)";
+    const double top = levelTopHz();
+    for (int i = 0; i < (int) m_family.curves.size(); ++i)
+    {
+        const auto& c = m_family.curves[(size_t) i];
+        if (! c.valid || ! c.heard) continue;
+        std::vector<double> xs, vs;
+        for (size_t k = 0; k < m_family.freqHz.size(); ++k)
+        {
+            const double f = m_family.freqHz[k];
+            if (f < 20.0 || f > top) continue;
+            xs.push_back (f);
+            vs.push_back (levelRead (i, k) ? (double) c.gainDb[k] : std::numeric_limits<double>::quiet_NaN());
+        }
+        t.addOn (levelName (c.levelDb) + " level (dB)", xs, vs);
     }
     return t;
 }

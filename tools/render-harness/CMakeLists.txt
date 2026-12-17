@@ -66,6 +66,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_null_lag_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
     "${TESTS_DIR}/test_sweep_ui.cpp"
+    "${TESTS_DIR}/test_drive_family_ui.cpp"
 )
 
 # ---------------------------------------------------------------------------

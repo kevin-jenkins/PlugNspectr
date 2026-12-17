@@ -191,6 +191,48 @@ TEST_CASE ("Palette (#73): every palette's curves meet their contrast on the wel
     }
 }
 
+TEST_CASE ("Palette (#62): the drive levels' curves are told apart in every palette, the colour-blind-safe ones with protanopia and deuteranopia too")
+{
+    // EQ curve by level draws up to five of them together: the quietest, the
+    // loudest and the steps between.
+    namespace cv = colour_vision;
+    for (const auto& p : tk::palette::all)
+    {
+        CAPTURE (p.name);
+        const auto& d = *p.colours;
+        const std::uint32_t lv[] { d.level1, d.level2, d.level3, d.level4, d.level5 };
+        std::vector<cv::Vision> visions { cv::Vision::normal };
+        if (p.colours == &tk::palette::colourBlindSafe)
+            visions.insert (visions.end(), { cv::Vision::protan, cv::Vision::deutan });
+        for (auto v : visions)
+            for (size_t i = 0; i < std::size (lv); ++i)
+            {
+                CAPTURE ((int) v); CAPTURE (i);
+                for (size_t j = i + 1; j < std::size (lv); ++j)
+                    CHECK (cv::apart (lv[i], lv[j], v) >= kApart);
+                CHECK (cv::apart (lv[i], tk::colour::accent::warning, v) >= kApart);
+                CHECK (cv::apart (lv[i], tk::colour::accent::brand, v) >= kApart);
+                CHECK (cv::apart (lv[i], tk::colour::surface::zeroLine, v) >= 12.0);
+                CHECK (cv::apart (lv[i], tk::colour::text::cursor, v) >= 12.0);
+                CHECK (seenContrast (lv[i], tk::colour::surface::plotWell, v) >= 4.5);
+            }
+        // Quietest to loudest, darkest to brightest: the order reads whatever the hue.
+        for (size_t i = 1; i < std::size (lv); ++i)
+        {
+            CAPTURE (i);
+            CHECK (cv::lab (cv::seen (lv[i], cv::Vision::normal))[0] > cv::lab (cv::seen (lv[i - 1], cv::Vision::normal))[0]);
+        }
+        // Listed in the contrast list, as every data colour.
+        for (auto c : lv)
+        {
+            int listed = 0;
+            for (const auto& pair : tk::contrastPairs)
+                listed += pair.textArgb == c && pair.onArgb == tk::colour::surface::plotWell ? 1 : 0;
+            CHECK (listed >= 1);
+        }
+    }
+}
+
 TEST_CASE ("Theme: the data palette is Pre grey, Post cyan with a 10 % fill, reference light grey")
 {
     const auto& d = tk::palette::standard;
