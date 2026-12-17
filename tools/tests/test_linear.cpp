@@ -4,7 +4,10 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <atomic>
+#include <chrono>
 #include <limits>
+#include <thread>
 #include <array>
 #include <memory>
 #include <cmath>
@@ -382,4 +385,109 @@ TEST_CASE ("Linear: a non-finite Post sample doesn't poison the average")
     INFO ("mag@1k=" << r.magDb[k] << "  coh@1k=" << r.coh[k]);
     CHECK (std::abs (r.magDb[k] - (-6.02f)) < 0.3f);
     CHECK (r.coh[k] > 0.98f);
+}
+
+namespace
+{
+// Two channels of independent noise through the live path, Post = Pre / 2.
+void programBlock (P& proc, juce::Random& rng)
+{
+    juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < blk; ++i)
+        {
+            const float x = rng.nextFloat() * 2.0f - 1.0f;
+            pre.setSample (c, i, x);
+            post.setSample (c, i, 0.5f * x);
+        }
+    proc.injectProgramBlock (pre, post);
+}
+} // namespace
+
+// The audio thread never waits for the EQ worker or a reader (#139): with
+// every lock they take held elsewhere, the live path keeps running, both EQ
+// engines measuring.
+TEST_CASE ("Linear: the audio thread never waits on the EQ engines' locks")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, blk);
+    proc->setTestPreActive (true);
+    proc->setLinearMeasuring (true);
+    proc->setStereoMeasuring (true);
+    juce::Random rng (11);
+
+    std::atomic<bool> held { false }, release { false };
+    std::thread reader ([&]
+    {
+        const juce::ScopedLock a (proc->eqWorkLockForTest()), b (proc->measLockForTest()), c (proc->mimoLockForTest());
+        held = true;
+        while (! release) std::this_thread::yield();
+    });
+    while (! held) std::this_thread::yield();
+    std::atomic<bool> done { false };
+    std::thread audio ([&]
+    {
+        for (int b = 0; b < 20; ++b) programBlock (*proc, rng);   // several frames of each engine
+        done = true;
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    while (! done && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    CHECK (done.load());
+    release = true;
+    audio.join();
+    reader.join();
+    CHECK (proc->eqFramesElsewhereForTest() == 0);   // no FFT ran on the audio thread
+
+    // Let go, the engines measure what the live path hands them.
+    for (int b = 0; b < 20; ++b) { programBlock (*proc, rng); REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs)); }
+    P::MeasResult r;
+    proc->getMeasurement (r);
+    CHECK (r.frames > 0);
+}
+
+// The audio thread, the EQ worker and a UI reading, resizing and resetting,
+// all at once for seconds (#139). Every reading is one moment's: its bins
+// match its FFT size, its rate is the one prepared, and wherever it has
+// averaged it reads Post = Pre / 2.
+TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn reading")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, blk);
+    proc->setTestPreActive (true);
+    proc->setLinearMeasuring (true);
+    proc->setStereoMeasuring (true);
+    std::atomic<bool> stop { false };
+    std::thread audio ([&]
+    {
+        juce::Random rng (12);
+        while (! stop) programBlock (*proc, rng);
+    });
+    int reads = 0, bad = 0, withData = 0;
+    const int k = pnst::binAt (1000.0, N);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
+    while (std::chrono::steady_clock::now() < end)
+    {
+        if (reads % 40 == 39)  proc->setEqFftSize (proc->getEqFftSize() == N ? 2 * N : N);
+        if (reads % 25 == 24)  proc->resetMeasurement();
+        P::MeasResult r;
+        proc->getMeasurement (r);
+        P::StereoMeasResult sr;
+        proc->getStereoMeasurement (sr, false);
+        ++reads;
+        if (r.fftSize != N && r.fftSize != 2 * N) ++bad;
+        if ((int) r.magDb.size() != r.fftSize / 2 + 1) ++bad;
+        if (r.sampleRate != pnst::kSR || sr.sampleRate != pnst::kSR) ++bad;
+        if (r.frames > 0)
+        {
+            ++withData;
+            const int kk = k * r.fftSize / N;
+            if (std::abs (r.magDb[(size_t) kk] - (-6.02f)) > 0.5f) ++bad;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (2));
+    }
+    stop = true;
+    audio.join();
+    INFO ("reads " << reads << ", with data " << withData);
+    CHECK (bad == 0);
+    CHECK (withData > 10);
 }
