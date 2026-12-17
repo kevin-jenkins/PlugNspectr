@@ -670,7 +670,6 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
     s.reference = juce::Colour (0xff2040f0);     // the unity line
     s.glow = false;
     v.setPlotStyle (s);
-    v.setScopeLayout (true);
     v.setSize (1100, 520);
     REQUIRE (s.postStroke >= 2.0f);   // two whole rows of it inside the well
 
