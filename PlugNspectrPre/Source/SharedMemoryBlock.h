@@ -249,6 +249,25 @@ public:
        #endif
     }
 
+   #if defined (PNS_TEST_PRIVATE_SEGMENTS) && ! JUCE_WINDOWS
+    // A test process's names are its own, so nothing can use them once it
+    // ends: each one it created is unlinked at exit, even where
+    // PNS_SHM_KEEP_NAME keeps it while the process runs. (Windows frees a
+    // mapping with its last handle.)
+    static void unlinkAtExit (const juce::String& name)
+    {
+        struct Names
+        {
+            juce::CriticalSection lock;
+            juce::StringArray all;
+            ~Names() { for (const auto& n : all) ::shm_unlink (n.toRawUTF8()); }
+        };
+        static Names names;
+        const juce::ScopedLock sl (names.lock);
+        names.all.addIfNotAlreadyThere (name);
+    }
+   #endif
+
     // Create the named segment, or open it if another process already did.
     bool open (size_t bytes, const char* segmentName = kSegmentName)
     {
@@ -273,6 +292,9 @@ public:
         if (fd >= 0)
         {
             m_created = true;
+           #ifdef PNS_TEST_PRIVATE_SEGMENTS
+            unlinkAtExit (m_name);
+           #endif
             if (::ftruncate (fd, (off_t) bytes) != 0)
             { ::close (fd); ::shm_unlink (cname); return false; }
         }
