@@ -6,7 +6,10 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <atomic>
+#include <chrono>
 #include <limits>
+#include <thread>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -196,4 +199,130 @@ TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
     INFO ("corr=" << r.corrPost[(size_t) b] << " bbCorr=" << r.bbCorrPost);
     CHECK (r.corrPost[(size_t) b] < -0.99f);
     CHECK (r.bbCorrPost < -0.99f);
+}
+
+// The audio thread never waits for a reader (#139): with the lock held by a
+// reader, frames keep accumulating; they are published by the first frame
+// after it lets go, none lost.
+TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    const auto l = sine (1000.0, 0.5, P::kFftSize), r = sine (1000.0, 0.25, P::kFftSize);
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    REQUIRE (proc.stereoFramesPublishedForTest() == 1);
+
+    std::atomic<bool> held { false }, release { false };
+    std::thread reader ([&]
+    {
+        const juce::ScopedLock sl (proc.stereoLockForTest());
+        held = true;
+        while (! release) std::this_thread::yield();
+    });
+    while (! held) std::this_thread::yield();
+    std::atomic<bool> done { false };
+    std::thread audio ([&]
+    {
+        for (int i = 0; i < 8; ++i) proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+        done = true;
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    while (! done && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    CHECK (done.load());   // eight frames finished while the reader held the lock
+    release = true;
+    audio.join();
+    reader.join();
+    CHECK (proc.stereoFramesPublishedForTest() == 1);   // none published under the reader
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    CHECK (proc.stereoFramesPublishedForTest() == 10);   // the next one brings all of them
+}
+
+// A reset landing while the audio thread is finishing a frame (#139): the
+// sums it is about to publish began before the reset, so they aren't.
+TEST_CASE ("Stereo: sums begun before a reset are never published after it")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    const auto l = sine (1000.0, 0.5, P::kFftSize), r = sine (1000.0, 0.25, P::kFftSize);
+    for (int i = 0; i < 3; ++i) proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    proc.setStereoBeforePublishForTest ([&] { proc.resetStereo(); });
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    proc.setStereoBeforePublishForTest ({});
+    CHECK (proc.stereoFramesPublishedForTest() == 0);   // the reset's, not the four frames before it
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    CHECK (proc.stereoFramesPublishedForTest() == 1);   // counted from the reset
+}
+
+// A reset in the middle of a frame (#139): the next frame is all audio from
+// after it. Loud and wide before, silent after: the first frame published
+// after the reset holds no energy, so no bin reads valid.
+TEST_CASE ("Stereo: a reset forgets the half-filled frame")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    const int half = P::kFftSize / 2;
+    const auto l = sine (1000.0, 0.5, half), r = sine (1000.0, -0.5, half);
+    const std::vector<float> quiet ((size_t) P::kFftSize, 0.0f);
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), half);
+    proc.resetStereo();
+    proc.injectStereoBlock (quiet.data(), quiet.data(), quiet.data(), quiet.data(), P::kFftSize);
+    REQUIRE (proc.stereoFramesPublishedForTest() == 1);
+    P::StereoResult res;
+    proc.getStereo (res);
+    int valid = 0;
+    for (bool v : res.valid) valid += v ? 1 : 0;
+    CHECK (valid == 0);
+}
+
+// An audio-thread writer, a UI reader and resets hammering the engine for
+// seconds (#139). R is always half of L, at a level that changes block to
+// block: a consistent snapshot reads correlation +1 and a width of
+// 20 log10 (1/3) dB everywhere; one mixed from two moments doesn't.
+TEST_CASE ("Stereo: a reader racing the writer and resets never sees a torn snapshot")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    const double widthDb = 20.0 * std::log10 (1.0 / 3.0);   // side (1 - g) / mid (1 + g) with g = 1/2
+    std::atomic<bool> stop { false };
+    std::thread audio ([&]
+    {
+        std::mt19937 rng (5);
+        std::vector<float> l (512), r (512);
+        int b = 0;
+        while (! stop)
+        {
+            const double amp = 0.05 + 0.9 * ((rng() % 1000) / 1000.0);
+            for (int i = 0; i < 512; ++i)
+            {
+                l[(size_t) i] = (float) (amp * std::sin (2.0 * PI * 997.0 * (b * 512 + i) / pnst::kSR));
+                r[(size_t) i] = 0.5f * l[(size_t) i];
+            }
+            proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), 512);
+            ++b;
+        }
+    });
+    std::thread resets ([&]
+    {
+        while (! stop) { std::this_thread::sleep_for (std::chrono::milliseconds (7)); proc.resetStereo(); }
+    });
+    int reads = 0, bad = 0, withData = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
+    while (std::chrono::steady_clock::now() < end)
+    {
+        P::StereoResult res;
+        proc.getStereo (res);
+        ++reads;
+        if (res.bbCorrPost == 1.0f && res.bbWidthPost == P::kStereoFloorDb) continue;   // just reset
+        ++withData;
+        if (std::abs (res.bbCorrPost - 1.0f) > 1.0e-4f || std::abs (res.bbCorrPre - 1.0f) > 1.0e-4f) ++bad;
+        if (std::abs (res.bbWidthPost - widthDb) > 0.01) ++bad;
+        const int k = binOf (997.0);
+        if (res.valid[(size_t) k] && std::abs (res.widthPost[(size_t) k] - widthDb) > 0.01) ++bad;
+    }
+    stop = true;
+    audio.join();
+    resets.join();
+    INFO ("reads " << reads << ", with data " << withData);
+    CHECK (bad == 0);
+    CHECK (withData > 10);
 }

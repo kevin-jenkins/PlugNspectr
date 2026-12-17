@@ -212,6 +212,12 @@ public:
 
     void getStereo (StereoResult& out) const;
     void resetStereo ();
+    // Test seams: the lock a reader takes; a hook the audio thread runs just
+    // before it publishes a frame (set it only while no audio runs); the
+    // frames published so far.
+    const juce::CriticalSection& stereoLockForTest() const { return m_stereoLock; }
+    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereoBeforePublishForTest = std::move (f); }
+    int  stereoFramesPublishedForTest() const { const juce::ScopedLock sl (m_stereoLock); return m_stPostAccPub.frames; }
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
     void setStereoActive (bool b) { m_stereoActive.store (b); }
 
@@ -830,7 +836,8 @@ private:
         std::array<double, kNumSpecBins> sll {}, srr {}, slrRe {};
         int frames = 0;
     };
-    StereoAccum                          m_stPreAcc, m_stPostAcc;
+    StereoAccum                          m_stPreAcc, m_stPostAcc;         // audio thread only
+    StereoAccum                          m_stPreAccPub, m_stPostAccPub;   // m_stereoLock: as last published
 
     // Broadband (time-domain) sums for the correlation / mono-loss readouts.
     struct StereoBroadband { double ll = 0.0, rr = 0.0, lr = 0.0; };
@@ -838,20 +845,28 @@ private:
     // triple under m_stereoLock when a frame completes. Correlation needs all
     // three to come from the same moment, so they cannot be separate atomics.
     StereoBroadband                      m_stBbPreLive,  m_stBbPostLive;   // audio thread only
-    std::atomic<bool>                    m_stResetLive { false };   // resetStereo → audio thread clears the live sums
-    StereoBroadband                      m_stBbPre,      m_stBbPost;
+    StereoBroadband                      m_stBbPre,      m_stBbPost;       // m_stereoLock
+    // The audio thread only try-locks it to publish (#139): a frame finished
+    // while a reader holds it is published with the next one instead.
     mutable juce::CriticalSection        m_stereoLock;
+    // Moved by resetStereo (under the lock). The audio thread clears what it
+    // has accumulated when it sees a new one, and never publishes sums begun
+    // before the generation now current.
+    std::atomic<uint32_t>                m_stGen { 0 };
+    uint32_t                             m_stGenSeen = 0;   // audio thread only
+    std::function<void()>                m_stereoBeforePublishForTest;
 
     // Transforms one L/R pair into the accumulator (called when a frame fills).
     void accumulateStereoFrame (const std::array<float, kFftSize>& l,
                                 const std::array<float, kFftSize>& r,
-                                StereoAccum& acc,
+                                StereoAccum& acc, StereoAccum& accPub,
                                 const StereoBroadband& bbLive, StereoBroadband& bbPub);
     void pushStereoSamples (const float* l, const float* r, int n,
                             std::array<float, kFftSize>& accumL,
                             std::array<float, kFftSize>& accumR,
-                            int& pos, StereoAccum& acc,
+                            int& pos, StereoAccum& acc, StereoAccum& accPub,
                             StereoBroadband& bbLive, StereoBroadband& bbPub);
+    void restartStereoIfReset();   // audio thread
 
     //==========================================================================
     // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
