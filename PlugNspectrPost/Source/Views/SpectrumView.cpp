@@ -1029,24 +1029,26 @@ SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
 
 SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence& held)
 {
+    // A reading at or under the floor (its row reads "---"; an input that
+    // stops, say, while the tail plays on) is gone at once: the pill never
+    // puts a figure against it. Over the margin counts toward present, under
+    // half of it toward gone, kHoldFrames running to change; between the two
+    // counts toward neither, so a side wavering there neither flips nor
+    // stays held for ever.
     auto hold = [fresh = held.fresh] (bool& present, int& run, float db)
     {
-        if (! std::isfinite (db)) db = kValidFloorDb;   // nothing readable: silence
-        const bool want = db > kValidFloorDb + kPresentMarginDb         ? true
-                        : db <= kValidFloorDb + 0.5f * kPresentMarginDb ? false
-                                                                        : present;
-        if (fresh || want == present) { present = want; run = 0; }
-        else if (++run >= kHoldFrames) { present = want; run = 0; }
+        if (! std::isfinite (db) || db <= kValidFloorDb) { present = false; run = 0; return; }
+        const bool on = db > kValidFloorDb + kPresentMarginDb, off = db <= kValidFloorDb + 0.5f * kPresentMarginDb;
+        if (fresh)              { present = on; run = 0; return; }
+        if (! on && ! off)      return;
+        if (on == present)      run = 0;
+        else if (++run >= kHoldFrames) { present = on; run = 0; }
     };
     hold (held.pre, held.preRun, preDb);
     hold (held.post, held.postRun, postDb);
     held.fresh = false;
-    // The hold keeps the pill from coming and going; it never puts a figure
-    // against a side its row reads "---" for (at or under the floor, as an
-    // input that stops leaves a tail): that side counts as gone now.
     if (! std::isfinite (preDb) || ! std::isfinite (postDb)) return {};   // nothing to read
-    auto there = [] (bool present, float db) { return present && db > kValidFloorDb; };
-    const bool pre = there (held.pre, preDb), post = there (held.post, postDb);
+    const bool pre = held.pre, post = held.post;
     if (pre && post)
     {
         const float deltaDb = postDb - preDb;

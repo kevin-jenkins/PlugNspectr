@@ -199,8 +199,9 @@ TEST_CASE ("Tone view: noise at the floor doesn't make the words come and go")
     // Under it for kHoldFrames frames running: off.
     for (int i = 1; i < hold; ++i) CHECK (read (0.3f) == added);
     CHECK (read (0.3f).isEmpty());
-    // Held off through the band, and through a frame or two over it.
-    for (float f : { 0.6f, 0.9f, 1.3f, 0.55f, 1.5f, 0.95f })
+    // Held off through the band, and through a frame or two over it (a
+    // frame clearly under starting the count again).
+    for (float f : { 0.6f, 0.9f, 1.3f, 0.4f, 0.55f, 1.5f, 0.4f, 0.95f })
     {
         CAPTURE (f);
         CHECK (read (f).isEmpty());
@@ -209,6 +210,31 @@ TEST_CASE ("Tone view: noise at the floor doesn't make the words come and go")
     for (int i = 1; i < hold; ++i) CHECK (read (1.3f).isEmpty());
     CHECK (read (1.3f) == added);
     juce::ignoreUnused (floorDb, margin);
+}
+
+TEST_CASE ("Tone view: a side wavering across the floor settles, and never puts a figure against a \"---\"")
+{
+    constexpr int hold = SpectrumView::kHoldFrames;
+    // Pre held there, then wavering across the floor frame by frame (fast
+    // smoothing over noise): gone at its first dip under the floor, and kept
+    // gone; never a figure, never back and forth.
+    SpectrumView::Presence held;
+    CHECK (SpectrumView::changePill (-40.0f, -30.0f, held).text == "+10.0 dB");
+    CHECK (SpectrumView::changePill (-91.0f, -30.0f, held).text == "added by your plugin");
+    for (int i = 0; i < 4 * hold; ++i)
+    {
+        CAPTURE (i);
+        const float pre = (i % 3 == 0) ? -91.0f : (i % 3 == 1 ? -85.0f : -83.5f);
+        CHECK (SpectrumView::changePill (pre, -30.0f, held).text == "added by your plugin");
+    }
+    // Wavering between under half the margin and the band between: that
+    // goes once kHoldFrames dips are counted, the band frames not resetting it.
+    SpectrumView::Presence held2;
+    CHECK (SpectrumView::changePill (-40.0f, -30.0f, held2).text == "+10.0 dB");
+    juce::String last;
+    for (int i = 0; i < 2 * hold; ++i)
+        last = SpectrumView::changePill (i % 2 == 0 ? -88.0f : -86.0f, -30.0f, held2).text;
+    CHECK (last == "added by your plugin");
 }
 
 TEST_CASE ("Tone view: a level that isn't a number gives no figure")
@@ -294,7 +320,7 @@ TEST_CASE ("Tone tab in Scope's window: a level wavering at the floor keeps the 
     // Frame after frame at one place.
     ToneRig r;
     CHECK (r.read (-120.0f, -80.0f).text == "added by your plugin");
-    for (float post : { -86.0f, -84.5f, -88.0f, -86.5f, -89.0f, -85.0f })
+    for (float post : { -86.0f, -84.5f, -88.0f, -83.0f, -86.5f, -89.0f, -82.0f, -85.0f })
     {
         CAPTURE (post);
         CHECK (r.read (-120.0f, post).text == "added by your plugin");
