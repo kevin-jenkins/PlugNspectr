@@ -36,6 +36,17 @@ juce::String hzText (double f)
     return f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz";
 }
 
+// The banner's figure for a THD: in % while that reads, in dB below the tone
+// once it would round to 0.000 %, and no deeper than -180 dB (a bit-exact
+// path reads 0).
+struct HeroThd { juce::String value, unit; };
+HeroThd heroThd (float pct)
+{
+    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
+    const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
+    return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
+}
+
 // A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
 juce::String harmDbStr (const pns::analysis::Harmonics& h, int k, int frames)
 {
@@ -441,8 +452,14 @@ juce::String HarmonicsView::wellMessage() const
 HarmonicsView::ThdnLabel HarmonicsView::thdnLabel() const
 {
     const auto b = (size_t) shownBand();
-    return { fmtThdn (m_res.thdnPreBand[b]), fmtThdn (m_res.thdnPostBand[b]),
-             m_res.thdnAtFloorBand[b] ? juce::String ("at floor") : juce::String() };
+    // A side with frames but no tone clear of its floor has nothing to take
+    // THD+N against, as THD and the well say.
+    const bool preNone  = m_res.preFrames > 0 && ! preRead();
+    const bool postNone = m_res.frames > 0 && ! postRead();
+    // The mark compares Post with Pre's THD+N: neither shown, no mark.
+    return { preNone ? juce::String ("---") : fmtThdn (m_res.thdnPreBand[b]),
+             postNone ? juce::String ("---") : fmtThdn (m_res.thdnPostBand[b]),
+             m_res.thdnAtFloorBand[b] && ! postNone && ! preNone ? juce::String ("at floor") : juce::String() };
 }
 
 void HarmonicsView::drawSectionTitle (juce::Graphics& g, Column col, int y, const juce::String& title) const
@@ -562,10 +579,10 @@ PnsTheme::Summary HarmonicsView::summary() const
     if (! postRead())
         return { "Can't measure  -  the tone isn't coming through your plugin clearly" };
 
-    const float added = thdPost() - thdPre();
-    const juce::String hero = PnsTheme::fmtPct (thdPost()).dropLastCharacters (1);
+    const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
+    const auto hero = heroThd (thdPost());
     if (thdPost() < 0.01f || added < 0.005f)
-        return { "Clean  -  no measurable harmonics added", false, "Distortion", hero, "%" };
+        return { "Clean  -  no measurable harmonics added", false, "Distortion", hero.value, hero.unit };
 
     int dom = 1;                                 // loudest of H2..H8 at the output
     for (int h = 2; h < kNumH; ++h)
@@ -574,5 +591,5 @@ PnsTheme::Summary HarmonicsView::summary() const
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
     const juce::String flavour = (n % 2 == 0) ? "even - smooth, warm" : "odd - edgier, brighter";
-    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour, false, "Distortion", hero, "%" };
+    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour, false, "Distortion", hero.value, hero.unit };
 }
