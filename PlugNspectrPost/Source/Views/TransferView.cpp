@@ -75,10 +75,9 @@ void TransferView::syncRampButtons()
     }
 }
 
-void TransferView::setScopeLayout (bool on, ToolbarHeights heights)
+void TransferView::setScopeLayout (bool on)
 {
     m_scope = on;
-    m_toolbar = heights;
     for (auto* b : { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] })
         b->setVisible (on);
     resized();
@@ -155,23 +154,29 @@ void TransferView::resized()
         m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
         return;
     }
-    // Right to left: Measure (unless the dock has it), Freeze, the speed, the
-    // way back, each centred in the row at the height the look asks for.
-    const int row = toolbarHeight();
-    const int by = y + (row - m_toolbar.button) / 2, bh = m_toolbar.button;
-    const int sy = y + (row - m_toolbar.segment) / 2, sh = m_toolbar.segment;
-    int x = getWidth() - 12;
-    if (m_measureBtn.isVisible()) { m_measureBtn.setBounds (x - 78, by, 78, bh); x -= 84; }
-    m_freezeBtn.setBounds (x - 78, by, 78, bh);
-    x -= 78 + 16;
+    // Right to left along the row, as every TEST tab: Measure (where the view
+    // shows its own), Freeze, then the speed and the way back as segments.
+    auto row = titleRow().toNearestInt();
+    if (m_measureBtn.isVisible())
+    {
+        m_measureBtn.setBounds (row.removeFromRight (kButtonW));
+        row.removeFromRight (kGroupGap);
+    }
+    m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
+    row.removeFromRight (kGroupGap);
     auto segments = [&] (std::array<juce::TextButton, 2>& b, int w0, int w1)
     {
-        b[1].setBounds (x - w1, sy, w1, sh);
-        b[0].setBounds (x - w1 - w0, sy, w0, sh);
-        x -= w0 + w1 + 12;
+        b[1].setBounds (row.removeFromRight (w1).withSizeKeepingCentre (w1, kSegmentH));
+        b[0].setBounds (row.removeFromRight (w0).withSizeKeepingCentre (w0, kSegmentH));
+        row.removeFromRight (kGroupGap);
     };
     segments (m_speedBtn, 84, 84);
     segments (m_wayBtn, 72, 100);
+}
+
+juce::Rectangle<float> TransferView::titleRow() const
+{
+    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
 }
 
 void TransferView::update()
@@ -312,10 +317,12 @@ pns::plot::PlotGeometry scopeGeometry()
 }
 
 struct Areas { juce::Rectangle<float> level, gain; };
-Areas scopeAreas (juce::Rectangle<int> bounds, int toolbar)
+Areas scopeAreas (juce::Rectangle<int> bounds)
 {
-    auto a = bounds.toFloat().reduced (8.0f);
-    a.removeFromTop ((float) toolbar + 4.0f);   // the toolbar row
+    // Under the TEST tabs' row and its gap, where every tab's plot starts.
+    auto a = bounds.toFloat().reduced (8.0f, 0.0f);
+    a.removeFromTop (TransferView::kRowTop + (float) TransferView::kRowH + TransferView::kRowGap);
+    a.removeFromBottom (8.0f);
     constexpr float kGap = 24.0f;
     const float levelW = juce::jmin (a.getHeight(), (a.getWidth() - kGap) * 0.42f);
     Areas r;
@@ -382,7 +389,7 @@ TransferView::Range TransferView::gainRange() const
 pns::plot::Plot TransferView::levelPlot() const
 {
     const auto r = inRange();
-    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds(), toolbarHeight()).level,
+    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).level,
              pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (r.lo, r.hi) };
 }
 
@@ -390,7 +397,7 @@ pns::plot::Plot TransferView::gainPlot() const
 {
     const auto r = inRange();
     const auto gr = gainRange();
-    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds(), toolbarHeight()).gain,
+    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).gain,
              pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (gr.lo, gr.hi) };
 }
 

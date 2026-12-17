@@ -545,26 +545,36 @@ TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
     }
 }
 
-TEST_CASE ("Compression (#69): the toolbar is in the frame's look, at its heights (#125)")
+TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's look (#119, #125)")
 {
     ScopeRig r;
     auto& tv = r.open();
     auto& laf = r.e->frameForTest()->controlsLookForTest();
+    CHECK (TransferView::kSegmentH == biltroy::theme::size::segmentHeight);
+    CHECK (TransferView::kControlH == biltroy::theme::size::controlHeight);
     for (const auto& b : tv.rampButtonsForTest())
     {
         CAPTURE (b->getButtonText());
         CHECK (&b->getLookAndFeel() == &laf);
         CHECK (b->getHeight() == biltroy::theme::size::segmentHeight);
     }
+    const auto mid = tv.rampButtonsForTest()[0]->getBounds().getCentreY();
     for (auto* b : tv.toolbarButtonsForTest())   // Freeze, and Measure where the dock doesn't hold it
     {
         CAPTURE (b->getButtonText());
         CHECK (b->getHeight() == biltroy::theme::size::controlHeight);
+        CHECK (b->getBounds().getCentreY() == mid);
     }
-    // One row: every control centred on the same line.
-    const auto mid = tv.rampButtonsForTest()[0]->getBounds().getCentreY();
-    for (auto* b : tv.toolbarButtonsForTest())
-        CHECK (std::abs (b->getBounds().getCentreY() - mid) <= 1);
+
+    // Where Distortion has its row: Freeze doesn't move between the tabs, and
+    // the plots (here two, each under its own title) start at the same height.
+    auto& c = r.e->frameForTest()->contentForTest();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabThd).onClick();
+    const auto distFreeze = c.thdView().freezeButtonForTest().getBounds();
+    const float distTop = c.thdView().plotRectForTest().getY();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabTransfer).onClick();
+    CHECK (tv.toolbarButtonsForTest()[0]->getBounds() == distFreeze);
+    CHECK (tv.levelPlotAreaForTest().getY() == distTop);
 }
 
 TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")

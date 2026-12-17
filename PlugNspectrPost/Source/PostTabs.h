@@ -138,9 +138,9 @@ public:
     }
     // Scope's layouts for the TEST tabs that have one (Compression so far);
     // off, every tab keeps 1.x's.
-    void setScopeLayout (bool on, TransferView::ToolbarHeights heights = {})
+    void setScopeLayout (bool on)
     {
-        m_transferView.setScopeLayout (on, heights);
+        m_transferView.setScopeLayout (on);
     }
 
     LinearView&       linearView()       noexcept { return m_linearView; }

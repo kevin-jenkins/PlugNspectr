@@ -54,11 +54,13 @@ public:
 
     // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Scope's layout: two plots side by side over the ramp's range, under a
-    // toolbar whose controls take the heights the frame's look asks for
-    // (the segments, and the plain buttons; #125).
-    struct ToolbarHeights { int segment = PnsTheme::kButtonHeight, button = PnsTheme::kButtonHeight; };
-    void setScopeLayout (bool on, ToolbarHeights heights = {});
+    // Scope's layout: two plots side by side over the ramp's range, under the
+    // TEST tabs' row (#119): the controls at the heights of the frame's look
+    // (#125), the row where every TEST tab has it, so nothing moves between tabs.
+    void setScopeLayout (bool on);
+    static constexpr int   kControlH = 32, kSegmentH = 28;   // a test holds these to the theme's
+    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
     bool isScopeLayout() const noexcept { return m_scope; }
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
@@ -92,6 +94,7 @@ public:
     { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
     pns::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
+    juce::Rectangle<float> levelPlotAreaForTest() const { return levelPlot().area(); }   // Scope: the plot with its title
     juce::Rectangle<float> gainPlotRectForTest() const;
     juce::Range<float> inputRangeForTest() const { const auto r = inRange(); return { r.lo, r.hi }; }
     struct AxisForTest { float lo, hi, step; };
@@ -156,8 +159,7 @@ private:
     // Scope's toolbar: the ramp's way back and its speed, as segments.
     std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
     void syncRampButtons();
-    ToolbarHeights m_toolbar;
-    int toolbarHeight() const noexcept { return m_scope ? juce::jmax (m_toolbar.segment, m_toolbar.button) : PnsTheme::kButtonHeight; }
+    juce::Rectangle<float> titleRow() const;   // Scope's row above the plots
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransferView)
