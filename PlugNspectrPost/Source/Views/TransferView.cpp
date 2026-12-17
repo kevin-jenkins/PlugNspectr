@@ -503,19 +503,25 @@ PnsTheme::Summary TransferView::summary() const
     if (! f.measured)
         return { "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses." };
 
+    // Under the line the output tracks: a gate, an expander or a raised floor, named (#121).
+    juce::String floor;
+    if (f.floor == pns::TransferFit::Floor::Gate)  floor = "  -  gated below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Expander) floor = "  -  expanding below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Raised) floor = "  -  noise floor or upward compression below " + dbText (f.floorToDb) + " dB";
+
     juce::String hyst;
     if (f.hysteresis)
         hyst = "  -  up to " + juce::String (f.hystMaxDb, 1) + " dB different coming down (slow release or hysteresis)";
 
     if (! f.compresses)
-        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + hyst,
+        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + floor + hyst,
                  false, "Ratio", "1.0", ":1" };
 
     const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
                                           : "ratio about " + juce::String (f.ratio, 1) + ":1";
     const juce::String where = f.fromStart ? "Already compressing at " + dbText (f.kneeDb) + " dB, where the ramp starts"
                                            : "Starts compressing near " + dbText (f.kneeDb) + " dB";
-    return { where + "  -  " + ratio + hyst,
+    return { where + "  -  " + ratio + floor + hyst,
              false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
              f.limiting ? "" : ":1" };
 }
