@@ -6,10 +6,13 @@
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/ThdSweepView.h"
+#include "Views/HarmonicsView.h"
+#include "Views/EnvelopeView.h"
 #include "Theme/ScopePlotStyle.h"
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
+#include "Frame/ScopeControls.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
 
@@ -120,7 +123,6 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
     r.v->freezeForTest();
     r.v->setResultForTest (sweepResult (0.5f));   // a new curve under the frozen one
     auto style = scope::theme::plotStyle();
-    style.toolbar.reset();   // the controls aren't the plot's: counted on their own below
     const juce::Colour window (0xFF006000u), well (0xFF000060u), floorLine (0xFFFF00FFu),
                        thd (0xFF00FFFFu), frozen (0xFFFFFF00u), legend (0xFFFF0000u);
     style.background = window; style.well = well; style.wellBorder = well;
@@ -144,33 +146,92 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
     }
 }
 
-TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in the toolbar style (#110)")
+TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in Scope's controls look (#110, #125)")
 {
-    DistRig r;
-    auto style = scope::theme::plotStyle();
-    REQUIRE (style.toolbar.has_value());
-    const juce::Colour fill (0xFF0000FFu), chosen (0xFFFF00FFu), border (0xFFFFFF00u);
-    style.toolbar->fill = fill; style.toolbar->selected = chosen; style.toolbar->border = border;
-    r.v->setPlotStyle (style);
-    r.v->clickLengthForTest (1);
+    using Look = scope::ControlsLookAndFeel;
+    ScopeRig r;
+    auto& f = r.frame();
+    f.tabForTest (PostTabIds::TabThd).onClick();
+    auto& v = f.contentForTest().thdView();
+    v.setResultForTest (sweepResult());
+    v.clickLengthForTest (1);
 
-    const auto img = r.snap();
-    // The three lengths sit side by side, joined, the chosen one lifted.
-    auto& seg = r.v->lengthButtonForTest (1);
-    CHECK (r.v->lengthButtonForTest (0).getRight() == seg.getX());
-    CHECK (seg.getRight() == r.v->lengthButtonForTest (2).getX());
+    // The three lengths sit side by side, joined: one segmented group.
+    auto& seg = v.lengthButtonForTest (1);
+    CHECK (v.lengthButtonForTest (0).getRight() == seg.getX());
+    CHECK (seg.getRight() == v.lengthButtonForTest (2).getX());
     CHECK (seg.isConnectedOnLeft());
     CHECK (seg.isConnectedOnRight());
-    CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6) == chosen);
-    const auto& other = r.v->lengthButtonForTest (0);
-    CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fill);
-    const auto& freeze = r.v->freezeButtonForTest();
-    CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fill);
-    CHECK (countExact (img, border) > 300);   // the group's and Freeze's edges
+    CHECK (Look::kindOf (seg) == Look::Kind::Segment);
+    const auto& freeze = v.freezeButtonForTest();
+    CHECK (Look::kindOf (freeze) == Look::Kind::Plain);
 
-    // A style without a toolbar look leaves them to the window's (1.x's) look.
-    r.v->setPlotStyle (pns::plot::PlotStyle::classic());
-    CHECK (countExact (r.snap(), chosen) == 0);
+    // Drawn by the frame's look: the chosen segment lifted, the others and
+    // Freeze (off) in the control fill.
+    auto fillOf = [] (Look::Kind k, bool on) { return Look::coloursFor (k, on, false, false, false, true).fill; };
+    auto img = v.createComponentSnapshot (v.getLocalBounds());
+    CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6) == fillOf (Look::Kind::Segment, true));
+    const auto& other = v.lengthButtonForTest (0);
+    CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (Look::Kind::Segment, false));
+    CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, false));
+
+    // Their sizes and their look are the frame's: segments at the segment
+    // height, Freeze at the controls', both drawn by the frame's look, the
+    // lengths' labels fitting inside the look's text inset.
+    CHECK (ThdSweepView::kSegmentH == biltroy::theme::size::segmentHeight);
+    CHECK (ThdSweepView::kControlH == biltroy::theme::size::controlHeight);
+    CHECK (seg.getHeight() == biltroy::theme::size::segmentHeight);
+    CHECK (freeze.getHeight() == biltroy::theme::size::controlHeight);
+    CHECK (seg.getBounds().getCentreY() == freeze.getBounds().getCentreY());
+    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    {
+        auto& b = v.lengthButtonForTest (i);
+        CAPTURE (b.getButtonText());
+        CHECK (dynamic_cast<Look*> (&b.getLookAndFeel()) != nullptr);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, b.getHeight()), b.getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) b.getWidth() - 16.0f);
+    }
+    CHECK (dynamic_cast<const Look*> (&freeze.getLookAndFeel()) != nullptr);
+
+    // Frozen, Freeze is on: it fills like a chosen segment.
+    v.freezeForTest();
+    img = v.createComponentSnapshot (v.getLocalBounds());
+    CHECK (freeze.getToggleState());
+    CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, true));
+}
+
+TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab (#110, #106, #109)")
+{
+    ScopeRig r;
+    r.e->setSize (1280, 800);
+    auto& c = r.frame().contentForTest();
+    r.frame().tabForTest (PostTabIds::TabThd).onClick();
+    const float distTop = c.thdView().plotRectForTest().getY();
+    r.frame().tabForTest (PostTabIds::TabHarmonics).onClick();
+    const float harmTop = c.harmonicsView().plotRectForTest().getY();
+    r.frame().tabForTest (PostTabIds::TabEnvelope).onClick();
+    const float envTop = c.envelopeView().plotRectForTest().getY();
+    CHECK (distTop == harmTop);
+    CHECK (distTop == envTop);
+    // Laid out, not all at 0: under the row's top gap, the row and its gap.
+    CHECK (distTop >= 44.0f);
+
+    // At Scope's smallest window the Harmonics readouts' panel still fits whole.
+    r.e->setSize (biltroy::theme::size::windowMinW, biltroy::theme::size::windowMinH);
+    r.frame().tabForTest (PostTabIds::TabHarmonics).onClick();
+    CHECK (c.harmonicsView().getHeight() < 400);   // it did shrink
+    CHECK (c.harmonicsView().panelForTest().getHeight() == HarmonicsView::kPanelH);
+    CHECK (c.harmonicsView().panelForTest().getBottom() <= c.harmonicsView().getHeight());
+}
+
+TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own (#110, #125)")
+{
+    DistRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+        CHECK (&r.v->lengthButtonForTest (i).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
+    CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
 TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor and the frozen curve (#110)")

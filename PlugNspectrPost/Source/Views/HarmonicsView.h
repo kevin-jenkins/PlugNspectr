@@ -82,7 +82,9 @@ private:
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = 28, kBandW = 64, kBandCaptionW = 84;
+    // The title row is the controls' height on every tab, so the title and
+    // the plot stay put from tab to tab; the segments sit centred in it.
+    static constexpr int   kRowH = 32, kSegmentH = 28, kBandW = 64, kBandCaptionW = 84;
     juce::Rectangle<float> titleRow() const;
     juce::Rectangle<int>   panelBounds() const;
     // The bars: one column per harmonic, the tone first; the level in dB below
@@ -133,7 +135,6 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     pns::plot::PlotStyle   m_style = pns::plot::PlotStyle::classic();
-    pns::plot::ToolbarLook m_toolbarLook;   // before the buttons: it outlives them
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
 
