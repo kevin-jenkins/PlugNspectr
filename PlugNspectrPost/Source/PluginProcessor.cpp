@@ -33,6 +33,13 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
     // A stored, cleared or renamed curve is a change to the project.
     m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
     setEqFftSize (kEqFftDefault);
+    // 3 channels: 0 = derived analysis signal (waveform / oscilloscope),
+    // 1 = raw L, 2 = raw R (goniometer on the Stereo tab). Never resized: a
+    // reader may copy from it at any time.
+    m_capRingPre .setSize (kCaptureChannels, kCaptureRingLen);
+    m_capRingPost.setSize (kCaptureChannels, kCaptureRingLen);
+    m_capRingPre .clear();
+    m_capRingPost.clear();
 }
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
@@ -65,16 +72,12 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     // independence is the point, so there is no samplesPerBlock-derived
     // allocation here any more.
     juce::ignoreUnused (samplesPerBlock);
-    {
-        juce::ScopedLock sl (m_captureLock);
-        // 3 channels: 0 = derived analysis signal (waveform / oscilloscope),
-        // 1 = raw L, 2 = raw R (goniometer on the Stereo tab).
-        m_capRingPre .setSize (kCaptureChannels, kCaptureRingLen, false, true, false);
-        m_capRingPost.setSize (kCaptureChannels, kCaptureRingLen, false, true, false);
-        m_capRingPre .clear();
-        m_capRingPost.clear();
-        m_capWritePos = 0;
-    }
+    // The audio thread isn't running here. The ring keeps its old samples (a
+    // reader's cursor is clamped to the new positions, so none is read again);
+    // a reader copying now sees the epoch move and starts over.
+    m_capEpoch.fetch_add (1);
+    m_capReserve .store (0);
+    m_capWritePos.store (0);
 
     resetMeasurement();
     resetStereoMeasurement();
@@ -1405,10 +1408,11 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     n    = juce::jmin (n, kCaptureRingLen);
     preN = juce::jmin (preN, n);
 
-    juce::ScopedLock sl (m_captureLock);
-    if (m_capRingPost.getNumSamples() < kCaptureRingLen) return;   // not prepared yet
+    const uint64_t w = m_capWritePos.load (std::memory_order_relaxed);   // only this thread writes it
+    m_capReserve.store (w + (uint64_t) n, std::memory_order_relaxed);
+    std::atomic_thread_fence (std::memory_order_release);   // the reserve is seen before any sample it covers
 
-    const int start = (int) (m_capWritePos % (uint64_t) kCaptureRingLen);
+    const int start = (int) (w % (uint64_t) kCaptureRingLen);
     const int first = juce::jmin (n, kCaptureRingLen - start);
     const int rest  = n - first;
 
@@ -1430,51 +1434,78 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     put (m_capRingPre,  kCapL, preL,        preN);
     put (m_capRingPre,  kCapR, preR,        preN);
 
-    m_capWritePos += (uint64_t) n;
+    m_capWritePos.store (w + (uint64_t) n, std::memory_order_release);
 }
 
 int PlugNspectrPostProcessor::readCaptureSince (uint64_t& readPos,
                                                juce::AudioBuffer<float>& outPre,
                                                juce::AudioBuffer<float>& outPost) const
 {
-    juce::ScopedLock sl (m_captureLock);
+    // Sized before anything is read, for the most a read can return.
+    for (auto* out : { &outPre, &outPost })
+        if (out->getNumChannels() != kCaptureChannels || out->getNumSamples() < kCaptureRingLen)
+            out->setSize (kCaptureChannels, kCaptureRingLen, false, true, false);
+    // A read the writer overtook whole tries again; if every try is overtaken,
+    // the cursor stays put, so the time it spans isn't lost to a caller that
+    // ignores an empty read: the next read reports it.
+    for (int t = 0; t < kCaptureReadTries; ++t)
+        if (const int n = tryReadCapture (readPos, outPre, outPost); n >= 0) return n;
+    return 0;
+}
 
-    const uint64_t w = m_capWritePos;
+int PlugNspectrPostProcessor::tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
+                                              juce::AudioBuffer<float>& outPost) const
+{
+    const uint32_t epoch = m_capEpoch.load (std::memory_order_acquire);
+    const uint64_t w = m_capWritePos.load (std::memory_order_acquire);
     if (readPos > w) readPos = w;             // ring was reset under us
-    uint64_t avail = w - readPos;
-    if (avail == 0) return 0;
+    // A caller that fell behind gets the newest ring's worth; readPos still
+    // ends up at w, so it can see the shortfall as (newReadPos - oldReadPos) - n.
+    const uint64_t from = std::max (readPos, w > (uint64_t) kCaptureRingLen ? w - (uint64_t) kCaptureRingLen : 0);
+    if (w == from) { readPos = w; return 0; }
 
-    if (avail > (uint64_t) kCaptureRingLen)   // caller fell behind; keep the newest
+    copyCapture (from, (int) (w - from), outPre, outPost);
+    if (m_capReadPauseForTest) m_capReadPauseForTest();
+
+    // Samples the writer may have reached while we copied: everything a ring
+    // behind where it has reserved up to.
+    std::atomic_thread_fence (std::memory_order_acquire);
+    const uint64_t reserve = m_capReserve.load (std::memory_order_relaxed);
+    if (m_capEpoch.load (std::memory_order_relaxed) != epoch)   // reset under us: start over from it
     {
-        // readPos still ends up at w below, so the caller can see the shortfall
-        // as (newReadPos - oldReadPos) - n and account for the lost time.
-        avail = (uint64_t) kCaptureRingLen;
-        readPos = w - avail;
+        readPos = m_capWritePos.load (std::memory_order_acquire);
+        return 0;
     }
+    const uint64_t safe = reserve > (uint64_t) kCaptureRingLen ? reserve - (uint64_t) kCaptureRingLen : 0;
+    const uint64_t dropped = safe > from ? safe - from : 0;
+    if (dropped >= w - from) return -1;      // all of it overwritten
+    const int n = (int) (w - from - dropped);
+    if (dropped > 0)
+        for (auto* out : { &outPre, &outPost })
+            for (int ch = 0; ch < kCaptureChannels; ++ch)
+                std::memmove (out->getWritePointer (ch), out->getReadPointer (ch) + dropped, (size_t) n * sizeof (float));
+    readPos = w;
+    return n;
+}
 
-    const int n = (int) avail;
-    if (outPre .getNumChannels() != kCaptureChannels || outPre .getNumSamples() < n)
-        outPre .setSize (kCaptureChannels, n, false, true, false);
-    if (outPost.getNumChannels() != kCaptureChannels || outPost.getNumSamples() < n)
-        outPost.setSize (kCaptureChannels, n, false, true, false);
-
-    const int start = (int) (readPos % (uint64_t) kCaptureRingLen);
+// The ring from absolute position `from` for n samples (n <= the ring's
+// length), into the start of outPre / outPost.
+void PlugNspectrPostProcessor::copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
+                                            juce::AudioBuffer<float>& outPost) const
+{
+    const int start = (int) (from % (uint64_t) kCaptureRingLen);
     const int first = juce::jmin (n, kCaptureRingLen - start);
     const int rest  = n - first;
-
     for (int ch = 0; ch < kCaptureChannels; ++ch)
     {
-        outPost.copyFrom (ch, 0,     m_capRingPost, ch, start, first);
-        outPre .copyFrom (ch, 0,     m_capRingPre,  ch, start, first);
+        outPost.copyFrom (ch, 0, m_capRingPost, ch, start, first);
+        outPre .copyFrom (ch, 0, m_capRingPre,  ch, start, first);
         if (rest > 0)
         {
             outPost.copyFrom (ch, first, m_capRingPost, ch, 0, rest);
             outPre .copyFrom (ch, first, m_capRingPre,  ch, 0, rest);
         }
     }
-
-    readPos = w;
-    return n;
 }
 
 void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>& pre,

@@ -7,6 +7,8 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
+#include <functional>
 #include <complex>
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
@@ -147,9 +149,15 @@ public:
     //     const uint64_t lost = (pos - before) - (uint64_t) n;   // 0 normally
     // Anything deriving time from the stream must add the full (pos - before),
     // not just n, or its timebase compresses permanently after a stall.
+    //
+    // Lock-free (#139): the audio thread never waits for a reader. A reader
+    // that is overtaken while it copies keeps only the samples the writer
+    // can't have reached, as if it had fallen behind.
     int readCaptureSince (uint64_t& readPos,
                           juce::AudioBuffer<float>& outPre,
                           juce::AudioBuffer<float>& outPost) const;
+    // Test seam: run between a read's copy and its check for being overtaken.
+    void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
 
     // Fills outPre / outPost with the latest FFT magnitude spectra (linear scale).
     void getSpectra (std::array<float, kNumSpecBins>& outPre,
@@ -665,16 +673,31 @@ private:
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
 
-    mutable juce::CriticalSection m_captureLock;
-    // kCaptureChannels x kCaptureRingLen: 0 = derived analysis signal, 1 = L, 2 = R.
+    // A single-producer ring (#139): the audio thread writes, readers copy
+    // without a lock. A write first raises m_capReserve to where it will end,
+    // then writes, then publishes m_capWritePos; a reader that finds
+    // m_capReserve moved past what it copied knows which samples may have
+    // been overwritten under it, and drops them.
+    // kCaptureChannels x kCaptureRingLen, sized once at construction (a
+    // reader may run any time): 0 = derived analysis signal, 1 = L, 2 = R.
     juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
-    uint64_t                      m_capWritePos = 0;   // monotonic, never wraps
+    std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
+    std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
+    std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
+    static constexpr int          kCaptureReadTries = 4; // a read overtaken whole tries again this often
+    std::function<void()>         m_capReadPauseForTest;
 
     // Append one block to the ring (wraps internally). Pre is zero-filled beyond
     // preN so Pre and Post stay time-aligned when Pre is absent or short.
     void writeCaptureRing (const float* postDerived, const float* postL, const float* postR,
                            const float* preDerived,  const float* preL,  const float* preR,
                            int n, int preN);
+    void copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
+                      juce::AudioBuffer<float>& outPost) const;
+    // One attempt at a read: -1 if the writer overtook all of it (readPos
+    // untouched), else what readCaptureSince returns.
+    int tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
+                        juce::AudioBuffer<float>& outPost) const;
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
