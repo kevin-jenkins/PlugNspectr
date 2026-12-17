@@ -67,7 +67,7 @@ NAME="Biltroy Scope.aaxplugin"
 
 printf '%s' "$WRAP_CONFIG" | grep -Eqx '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \
     || die "WRAP_CONFIG '$WRAP_CONFIG' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)"
-# Another Biltroy product's wrap configuration, by its SHA-256 (its identifier is not published here).
+# Another Biltroy product's wrap configuration, compared by its SHA-256 (an identifier, not a secret).
 [ "$(printf '%s' "$WRAP_CONFIG" | shasum -a 256 | cut -d' ' -f1)" != "7fa2217bc4bb1d0969a55945a407000918ee5bc97b0c85c6966c482b51a7347d" ] \
     || die "WRAP_CONFIG is another product's, not Biltroy Scope's"
 [ -n "$ACCOUNT" ] || die "PACE_ACCOUNT is not set: the PACE account wraptool signs with (docs/aax-signing.md)"
