@@ -189,3 +189,55 @@ TEST_CASE ("Scope frame: dock tabs are sized from their labels: never narrower t
     w = tabWidths (2000, nullptr);
     for (int v : w) CHECK (v == designW);
 }
+
+TEST_CASE ("Scope frame: at 960 px a dock whose labels run wide tightens its spacing, and nothing moves where they fit")
+{
+    using scope::frame::layoutFor;
+    using scope::frame::TabNeeds;
+    namespace sz = tk::size;
+    auto labelRoom = [] (const scope::frame::Layout& L, const TabNeeds& n)
+    {
+        int room = 0;
+        const int pad = L.dockTight ? juce::jmin (n.pad, scope::frame::kTightTabPad) : n.pad;
+        for (const auto& t : L.tab) room += t.getWidth() - pad;
+        return room;
+    };
+
+    // macOS's bold tab labels at design size: 568 px in all (from the hosted
+    // runner, where the labels shrank to 0.746 of design in 424 px of room).
+    TabNeeds mac;
+    mac.text = { 34, 66, 66, 50, 30, 70, 62, 84, 64, 42 };
+    mac.pad = 4;
+    mac.air = 8;
+    int sumText = 0;
+    for (int v : mac.text) sumText += v;
+    REQUIRE (sumText == 568);
+
+    const auto L = layoutFor (sz::windowMinW, sz::windowMinH, &mac);
+    CHECK (L.dockTight);
+    // Every label keeps 0.8 of its design width or more, the floor the frame's
+    // tests hold every label's height to, with room to spare for rounding.
+    CHECK ((double) labelRoom (L, mac) / sumText >= 0.85);
+    // Still inside the window, clear of the knobs, with the divider between the groups.
+    CHECK (L.tabs.getX() >= sz::gapSmall);
+    CHECK (L.tab[9].getRight() + sz::gap <= L.knob[0].getX());
+    CHECK (L.tab[4].getRight() < L.dockDividerX);
+    CHECK (L.dockDividerX < L.tab[5].getX());
+    CHECK (L.knob[2].getRight() < L.measure.getX());
+    CHECK (L.measure.getRight() == sz::windowMinW - sz::margin);
+
+    // Where the labels fit, the dock keeps its spacing: Windows-sized labels
+    // at the design window, and Mac's at 1280.
+    TabNeeds win = mac;
+    win.text = { 28, 56, 58, 44, 25, 60, 52, 72, 56, 36 };
+    for (auto [n, width] : { std::pair { &win, (int) sz::windowW }, std::pair { &mac, 1280 } })
+    {
+        CAPTURE (width);
+        const auto F = layoutFor (width, 800, n);
+        CHECK_FALSE (F.dockTight);
+        CHECK (F.tabs.getX() == sz::margin);
+        CHECK (F.tabs.getRight() + 2 * sz::gap == F.knob[0].getX());
+        CHECK (F.tab[5].getX() - F.tab[4].getRight() == sz::gap);   // the divider's full gap
+    }
+}
+
