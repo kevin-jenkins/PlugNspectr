@@ -316,8 +316,16 @@ TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come fro
     CHECK (countExact (img, readout) > 150 * 50);   // the readout table's box
     CHECK (countHue (img, edge) > 300);             // its edge
     CHECK (countExact (img, threshold) > 2 * 300);  // zero on both lanes
-    CHECK (countHue (img, warn) > 30);              // Post's phase and mono loss, past their limits
+    // Post's phase and mono loss, past their limits: the values and the line
+    // under the table that names the limits.
+    const int warnPx = countHue (img, warn);
+    CHECK (warnPx > 30);
     const int uncovered = countHue (img, scrim);
+
+    // Not colour alone: each value past its limit has the limit in words
+    // under it ("· below 0", "· below -3 dB"), so the warning colour covers
+    // far more than two short numbers would.
+    CHECK (warnPx > 250);
 
     r.v->setStereoSourceForTest (false);
     CHECK (countHue (r.snap(), scrim) > uncovered + 900 * 500);   // a mono track: everything covered

@@ -462,15 +462,26 @@ void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) c
     const int lw = (int) area.getWidth() - 20;
     int y = (int) area.getY() + 8;
 
+    // A Post value past its limit is bold, in the warning colour, with the
+    // limit in words right under it: a finding, not a colour cue.
     auto row = [&] (const juce::String& label, const juce::String& pre,
-                    const juce::String& post, juce::Colour postCol)
+                    const juce::String& post, const char* limit)
     {
+        const bool past = limit != nullptr;
         g.setFont (m_style.legendFont);
         g.setColour (m_style.legendText);
         g.drawText (label, lx, y, lw / 3, 14, juce::Justification::centredLeft);
         g.drawText (pre,  lx + lw / 3,     y, lw / 3, 14, juce::Justification::centredRight);
-        g.setColour (postCol);
+        g.setColour (past ? m_style.warn : m_style.post);
+        if (past) g.setFont (m_style.legendFont.boldened());
         g.drawText (post, lx + lw * 2 / 3, y, lw / 3, 14, juce::Justification::centredRight);
+        if (past)
+        {
+            g.setFont (m_style.legendFont);
+            g.drawText (juce::String::fromUTF8 ("\xc2\xb7 ") + limit,
+                        lx + lw / 3, y + 13, lw * 2 / 3, 12, juce::Justification::centredRight);
+            y += 12;
+        }
         y += 17;
     };
 
@@ -484,13 +495,13 @@ void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) c
     auto dbStr = [] (float v) { return (v <= PlugNspectrPostProcessor::kStereoFloorDb + 0.01f)
                                        ? juce::String ("mono") : juce::String (v, 1) + " dB"; };
 
-    row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), m_style.post);
+    row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), nullptr);
     row ("Phase", juce::String (m_st.bbCorrPre, 2), juce::String (m_st.bbCorrPost, 2),
-         m_st.bbCorrPost < 0.0f ? m_style.warn : m_style.post);
-    // Mono-sum loss: how much level disappears when summed. Amber once it bites.
+         m_st.bbCorrPost < 0.0f ? "below 0" : nullptr);
+    // Mono-sum loss: how much level disappears when summed. Flagged once it bites.
     row ("In mono", juce::String (m_st.monoLossPre, 1) + " dB",
                   juce::String (m_st.monoLossPost, 1) + " dB",
-         m_st.monoLossPost < -3.0f ? m_style.warn : m_style.post);
+         m_st.monoLossPost < -3.0f ? "below -3 dB" : nullptr);
 }
 
 void StereoView::paint (juce::Graphics& g)
@@ -530,9 +541,9 @@ void StereoView::paint (juce::Graphics& g)
 
     // Goniometer gets a square slot so it doesn't float in a tall column.
     auto gonio = right.removeFromTop (juce::jmin (right.getWidth() + 16.0f,
-                                                  right.getHeight() - 86.0f));
+                                                  right.getHeight() - 110.0f));
     drawGonio (g, gonio);
-    drawReadouts (g, right.removeFromTop (78.0f));
+    drawReadouts (g, right.removeFromTop (102.0f));   // the table, with room for two limits in words
 
     // Mono source: the curves are meaningless, so say so plainly.
     if (! m_st.stereoSource)
