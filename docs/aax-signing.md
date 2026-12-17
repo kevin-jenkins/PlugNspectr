@@ -75,6 +75,9 @@ In a clean checkout of the release's commit, with the iLok plugged in:
     powershell -File packaging\aax\sign-aax.ps1
     powershell -File packaging\make-release.ps1 -Version <version> -OutDir dist -Aax "build-release\signed\Biltroy Scope.aaxplugin" -RequireAax
 
+A build that is not this commit's, or not clean, signs only with `-AllowStale`, into
+`build-release\signed-trial\`, which `make-release.ps1` refuses.
+
 `sign-aax.ps1` ends with `Signed: ...\build-release\signed\Biltroy Scope.aaxplugin`. Its
 output shows:
 
@@ -151,3 +154,7 @@ platforms. Insert Scope before and after a plugin on one track, then check that:
 - the manual role override and a saved session restore as they do in VST3 and AU;
 - the two instances find each other;
 - Scope measures the plugin end to end.
+
+Known in Pro Tools: JUCE's AAX wrapper reports no host time, so while the transport is
+stopped two Scopes have no clock to compare and stay undecided. They take their roles at
+the first Play and keep them after Stop. The manual role override works at any time.

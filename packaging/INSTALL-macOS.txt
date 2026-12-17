@@ -30,7 +30,8 @@ INSTALL
       cd ~/Library/Audio/Plug-Ins/Components
       xattr -dr com.apple.quarantine "Biltroy Scope.component"
 
-  Then rescan plugins in your DAW (Logic, Pro Tools: restart it).
+  Then rescan plugins in your DAW (Logic: restart it).
+{AAX}  Pro Tools: restart it.
 
 The plugin appears under "Biltroy Audio" as "Biltroy Scope".
 Manual: https://www.biltroyaudio.com/scope/manual

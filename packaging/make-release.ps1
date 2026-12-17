@@ -57,6 +57,8 @@ $bundles = @(
 
 # ---- The signed AAX, checked before anything is staged ------------------
 if ($RequireAax -and -not $Aax) { throw "-RequireAax and no -Aax: a release carries the signed AAX" }
+# Given but empty is a broken variable in the caller, never "no AAX".
+if ($PSBoundParameters.ContainsKey('Aax') -and [string]::IsNullOrWhiteSpace($Aax)) { throw "-Aax is empty: give the signed bundle's path, or leave -Aax out" }
 if ($Aax) {
     if (-not (Test-Path -LiteralPath $Aax -PathType Container)) { throw "-Aax: no bundle at $Aax" }
     $Aax = (Resolve-Path -LiteralPath $Aax).Path
@@ -68,6 +70,18 @@ if ($Aax) {
     if (-not $sig.TimeStamperCertificate) { throw "the AAX's Authenticode signature has no timestamp" }
     $aaxVer = (Get-Item -LiteralPath $aaxDll).VersionInfo.FileVersion
     if ($aaxVer -ne $Version) { throw "the AAX is file version $aaxVer, not $Version" }
+    if ($Aax -match '\\signed-trial\\') { throw "-Aax is a trial (sign-aax.ps1 -AllowStale): not for a release" }
+    # sign-aax.ps1 leaves the build's record beside the signed bundle: when it is there, the
+    # AAX must be this checkout's commit, built clean (as the VST3 packaged with it).
+    $record = "$Aax.built-from"
+    if (Test-Path -LiteralPath $record) {
+        $builtSha, $state = (Get-Content -LiteralPath $record -TotalCount 1).Trim() -split ' '
+        $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
+        if ($builtSha -ne $head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $head, clean" }
+        Write-Host "AAX built from $builtSha (clean), this checkout's commit"
+    } else {
+        Write-Host "AAX: no .built-from beside it; its commit is the caller's to vouch for"
+    }
     Write-Host "AAX: $Aax (Authenticode $($sig.SignerCertificate.GetNameInfo('SimpleName', $false)), file version $aaxVer)"
 } else {
     Write-Host "AAX: not included"

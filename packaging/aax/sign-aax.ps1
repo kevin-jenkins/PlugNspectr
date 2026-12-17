@@ -3,6 +3,7 @@
 #
 #   powershell -File packaging\build-release.ps1 -Aax    # the build, and its .built-from record
 #   powershell -File packaging\aax\sign-aax.ps1           # a signed copy in build-release\signed\
+#   ... sign-aax.ps1 -AllowStale                          # a trial: into build-release\signed-trial\
 #   ... sign-aax.ps1 -Plugin <x.aaxplugin>                # signs a copy of another build
 #   ... sign-aax.ps1 -Plugin <x> -InPlace                 # replaces that bundle with its signed copy
 #
@@ -47,7 +48,7 @@ param(
     [switch]$AllowStale,
     # PACE Central > CONFIGURE > Wrap Configuration "Biltroy Scope AAX" (Signing Only).
     # Not a secret: it names the configuration; the iLok and its account sign. Never another
-    # product's: that would sign Scope as that product.
+    # product's: that would sign Scope as that product. Upper-case hex, as PACE Central shows it.
     [string]$WrapConfig = "7F4DDF80-F9DB-11F1-B210-00505692C25A",
     # The signing settings have no defaults: each comes from its parameter or, failing that,
     # its environment variable (in brackets), and a missing one stops the run before anything.
@@ -71,14 +72,15 @@ $sources = @("BiltroyScope", "PlugNspectrPre", "PlugNspectrPost", "theme", "CMak
 function Fail([string]$why) { Write-Host "sign-aax: $why" -ForegroundColor Red; exit 1 }
 
 # Scope's own wrap configuration, or nothing: an empty or malformed GUID stops here.
-if ($WrapConfig -notmatch '^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$') {
+if ($WrapConfig -cnotmatch '^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$') {
     Fail "-WrapConfig '$WrapConfig' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)."
 }
-if ($WrapConfig -eq "7464B940-F521-11F1-A62F-005056920FF7") { Fail "-WrapConfig is Mixalyze Capture's, not Biltroy Scope's." }
+# Another Biltroy product's wrap configuration (the one most likely to be synced here too).
+if ($WrapConfig -eq "7464B940-F521-11F1-A62F-005056920FF7") { Fail "-WrapConfig is another product's, not Biltroy Scope's." }
 $missing = @()
 foreach ($s in @(@("Account", "PACE_ACCOUNT"), @("SigningEndpoint", "SIGNING_ENDPOINT"), @("SigningAccount", "SIGNING_ACCOUNT"),
                  @("SigningProfile", "SIGNING_PROFILE"), @("WindowsSigner", "SIGNING_SUBJECT"))) {
-    if (-not (Get-Variable -Name $s[0] -ValueOnly)) { $missing += "-$($s[0]) (or `$env:$($s[1]))" }
+    if ([string]::IsNullOrWhiteSpace((Get-Variable -Name $s[0] -ValueOnly))) { $missing += "-$($s[0]) (or `$env:$($s[1]))" }
 }
 if ($missing.Count) { Fail ("missing signing settings: " + ($missing -join ", ") + ". docs/aax-signing.md lists them.") }
 
@@ -149,7 +151,9 @@ if (-not $AllowStale) {
 if ($InPlace) {
     $dest = $Plugin
 } else {
-    if (-not $OutDir) { $OutDir = Join-Path $repo "build-release\signed" }
+    # A trial (-AllowStale: not this commit's, or not clean) never lands where a release
+    # packages from.
+    if (-not $OutDir) { $OutDir = Join-Path $repo $(if ($AllowStale) { "build-release\signed-trial" } else { "build-release\signed" }) }
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $dest = Join-Path (Resolve-Path $OutDir).Path $leaf
 }
@@ -247,6 +251,10 @@ try {
         }
         Fail "could not put the signed bundle in place ($why); nothing was replaced."
     }
+    # What it was built from goes with it (make-release.ps1 checks it): the build's record,
+    # or none for a trial.
+    Remove-Item -LiteralPath "$dest.built-from" -Force -ErrorAction SilentlyContinue
+    if (-not $AllowStale) { Copy-Item -LiteralPath "$Plugin.built-from" -Destination "$dest.built-from" }
     if ($hadDest) {
         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
         if (Test-Path $old) { Write-Host "sign-aax: the previous bundle could not be deleted: $old (the next run removes it)" -ForegroundColor Yellow }

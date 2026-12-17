@@ -11,7 +11,7 @@
 # failed run leaves the previous one). docs/aax-signing.md has the one-time setup.
 # packaging/make-release-macos.sh then puts it in the .pkg with AAX_BUNDLE=<that path>.
 #
-# NON-INTERACTIVE (a release machine with nobody at it): with
+# NON-INTERACTIVE (nobody at the Mac): with
 # P12_PASSWORD_FILE=<path>, the .p12's password is read from that file instead of macOS's
 # dialog, so nobody has to be at the Mac. The file must be this user's, readable by nobody
 # else (mode 600 or 400) and not empty; it is read once and left in place: the caller
@@ -21,7 +21,7 @@
 # does the same. It is in no environment variable and no other command. Unset: the dialog,
 # as below.
 #
-# MEANT FOR A MAC THAT IS NOT ONLY OURS (an employer's, with process monitoring):
+# MEANT FOR A SHARED MAC (other users, or software that logs command lines):
 # - The .p12's password is never an argument: macOS asks for it in its own dialog
 #   (security import without -P), so no command line carries it. The exception is
 #   P12_PASSWORD_FILE above: there it is on one `security import -P`
@@ -68,7 +68,7 @@ NAME="Biltroy Scope.aaxplugin"
 printf '%s' "$WRAP_CONFIG" | grep -Eqx '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \
     || die "WRAP_CONFIG '$WRAP_CONFIG' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)"
 [ "$WRAP_CONFIG" != "7464B940-F521-11F1-A62F-005056920FF7" ] \
-    || die "WRAP_CONFIG is Mixalyze Capture's, not Biltroy Scope's"
+    || die "WRAP_CONFIG is another product's, not Biltroy Scope's"
 [ -n "$ACCOUNT" ] || die "PACE_ACCOUNT is not set: the PACE account wraptool signs with (docs/aax-signing.md)"
 
 p12="" notary_key="" key_id="" issuer=""
@@ -168,6 +168,9 @@ VERSION=$(sed -nE 's/^project\(PlugNspectr VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1
 # VST3 and AU in the same release.
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DJUCE_DIR="$JUCE_DIR"
 cmake --build "$BUILD" --parallel 4 --target BiltroyScope_AAX
+# Still the commit read above, as clean as it was: nothing changed under the build.
+[ "$(git rev-parse HEAD)" = "$sha" ] || die "the checkout moved during the build ($sha before): run again"
+[ "$(git status --porcelain -- "${SOURCES[@]}")" = "$dirty" ] || die "${SOURCES[*]} changed during the build: run again"
 built="$BUILD/BiltroyScope_artefacts/Release/AAX/$NAME"
 [ -d "$built" ] || die "no AAX bundle at $built"
 bin="$built/Contents/MacOS/Biltroy Scope"
@@ -224,8 +227,7 @@ team=$(printf '%s' "$identity" | sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p')
 # codesign needs the CA that issued the Developer ID certificate (Apple's "Developer ID
 # Certification Authority", G2 for every certificate issued since 2019) in a keychain it
 # searches; the root is in macOS. Without it codesign fails with errSecInternalComponent /
-# "unable to build chain to self-signed root", which does not say what is missing
-# (2026-12-12, three runs). So: the issuer is looked for in the keychains codesign searches
+# "unable to build chain to self-signed root", which does not say what is missing. So: the issuer is looked for in the keychains codesign searches
 # (this run's, the user's search list, the System keychain); when it is in none, Apple's G2
 # is downloaded into this run's keychain (as packaging/macos/import_signing.sh); and when it is still
 # missing the run stops here, saying what is missing and how to install it.
@@ -331,6 +333,8 @@ if ! mv "$new" "$dest"; then
     die "could not put the signed bundle in place; nothing was replaced"
 fi
 rm -rf "$old"
+# What it was built from, beside it (make-release-macos.sh checks it): "<sha> clean|dirty".
+printf '%s %s\n' "$sha" "$( [ -n "$dirty" ] && echo dirty || echo clean )" > "$dest.built-from"
 
 echo
 echo "Signed: $dest"

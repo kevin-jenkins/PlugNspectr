@@ -169,6 +169,18 @@ check_aax() {
   xcrun stapler validate "$b" >/dev/null || die "AAX_BUNDLE has no valid stapled notarization ticket"
   AAX_CDHASH="$(cdhash_of "$b")"
   [ -n "$AAX_CDHASH" ] || die "AAX_BUNDLE shows no CDHash"
+  case "$b" in */aax-trial/*) die "AAX_BUNDLE is a trial (sign_aax.sh ALLOW_DIRTY=1): not for a release";; esac
+  # sign_aax.sh leaves "<sha> clean|dirty" beside it: when it is there, the AAX must be this
+  # checkout's commit, built clean (as the VST3 and AU packaged with it).
+  if [ -f "$b.built-from" ]; then
+    local rec head
+    rec=$(head -1 "$b.built-from")
+    head=$(git -C "$REPO_ROOT" rev-parse HEAD)
+    [ "$rec" = "$head clean" ] || die "AAX_BUNDLE was built from '$rec', not this checkout's $head, clean"
+    echo "$product AAX: built from $head (clean), this checkout's commit"
+  else
+    echo "$product AAX: no .built-from beside it; its commit is the caller's to vouch for"
+  fi
   echo "$product AAX: version $VERSION, universal, macOS $MIN_MACOS+, team $team, CDHash $AAX_CDHASH (as given, not re-signed)"
 }
 
@@ -306,8 +318,13 @@ if [ -n "$AAX_BUNDLE" ]; then
   check="$STAGE/check"
   rm -rf "$check"
   pkgutil --expand-full "$PKG" "$check"
-  packed="$(find "$check" -path "*/Payload/*.aaxplugin" -prune -type d | head -1)"
+  packed="$(find "$check" -path "*/Payload/$product.aaxplugin" -prune -type d | head -1)"
   [ -n "$packed" ] || die "no AAX in $PKG"
+  # Its component installs at the standard AAX folder, and holds the bundle at its top.
+  comp="$(dirname "$(dirname "$packed")")"
+  grep -qF "install-location=\"$AAX_DIR\"" "$comp/PackageInfo" \
+    || die "the AAX's component in $PKG does not install at $AAX_DIR"
+  [ "$packed" = "$comp/Payload/$product.aaxplugin" ] || die "the AAX sits at $packed inside $PKG, not at its component's top"
   codesign --verify --deep --strict "$packed" || die "the AAX inside $PKG does not pass codesign --verify"
   [ "$(cdhash_of "$packed")" = "$AAX_CDHASH" ] || die "the AAX inside $PKG has another CDHash than AAX_BUNDLE's"
   rm -rf "$check"
