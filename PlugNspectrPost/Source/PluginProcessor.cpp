@@ -179,8 +179,10 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             m_window.multiplyWithWindowingTable (m_fftWorkBuf.data(), kFftSize);
             m_fft.performRealOnlyForwardTransform (m_fftWorkBuf.data(), true);
 
-            // The editor may be copying the spectra: skip publishing this
-            // frame rather than wait for it on the audio thread (#139).
+            // A channel change still waiting to land, or the editor copying
+            // the spectra: skip publishing this frame rather than label it
+            // wrong or wait for the lock on the audio thread (#139).
+            if (m_specChangePending) continue;
             const juce::ScopedTryLock sl (m_specLock);
             if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)
@@ -880,12 +882,22 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 // (#29). Audio thread owns the accumulators; spectra under the lock.
 void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
 {
-    if (mode == m_specMode) return;
-    // If the editor holds the lock, try again on the next block rather than
-    // wait for it on the audio thread (#139).
-    const juce::ScopedTryLock sl (m_specLock);
-    if (! sl.isLocked()) return;
+    if (mode == m_specMode)
+    {
+        // Switched back before a pending change landed: the partial frames
+        // hold the other channel.
+        if (m_specChangePending) m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+        m_specChangePending = false;
+        return;
+    }
+    // The partial frames are the audio thread's own: restart them now, so no
+    // frame mixes two channels. If the editor holds the lock, the change lands
+    // on a later block and nothing is published until it does, rather than
+    // wait for the lock on the audio thread (#139).
     m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
+    const juce::ScopedTryLock sl (m_specLock);
+    m_specChangePending = ! sl.isLocked();
+    if (m_specChangePending) return;
     m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
     m_preSpectrum.fill (0.0f);
     m_postSpectrum.fill (0.0f);

@@ -725,6 +725,7 @@ private:
     std::array<float, kNumSpecBins>      m_preRefSpectrum {};
     std::atomic<float>                   m_postInputDb { -120.0f };
     int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
+    bool                                 m_specChangePending = false;   // audio thread only: a channel change waits for the lock
     mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================
