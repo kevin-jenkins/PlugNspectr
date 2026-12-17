@@ -412,6 +412,10 @@ void OscilloscopeView::paint (juce::Graphics& g)
             const int i0 = zx ? juce::jlimit (0, n - 1, (int) std::floor (juce::jmin (p.xAxis().lo, p.xAxis().hi) * perMs)) : 0;
             const int i1 = zx ? juce::jlimit (0, n - 1, (int) std::ceil  (juce::jmax (p.xAxis().lo, p.xAxis().hi) * perMs)) : n - 1;
             const int m  = i1 - i0 + 1;
+            // At full scale a trace keeps half its stroke inside the well (#153);
+            // zoomed in level, it runs on past the edge, which clips it.
+            const bool  zy = ! p.yAxis().clamp;
+            const float inset = juce::jmax (m_style.preStroke, m_style.postStroke);
             auto trace = [&] (const std::vector<float>& held, float k)
             {
                 const float* buf = held.data() + first;
@@ -421,7 +425,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
                 {
                     const float x = zx ? p.x ((double) i / perMs)
                                        : pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
-                    const float y = p.y (juce::jlimit (-range, range, buf[i] * k));
+                    const float y = zy ? p.y (buf[i] * k) : p.yInWell (p.y (juce::jlimit (-range, range, buf[i] * k)), inset);
                     if (! started) { path.startNewSubPath (x, y); started = true; }
                     else             path.lineTo (x, y);
                 };

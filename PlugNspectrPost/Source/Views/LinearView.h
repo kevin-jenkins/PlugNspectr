@@ -132,6 +132,17 @@ public:
         repaint();
     }
 
+    // Test seam: after fillForTest, curve 0 flat at a level and a phase (one
+    // past an axis's end clamps to it, as a polarity-inverted plugin's ±180°).
+    void setFlatForTest (float magDb, float phaseDeg)
+    {
+        auto& c = m_curve[0];
+        std::fill (c.magDb.begin(), c.magDb.end(), magDb);
+        std::fill (c.phaseDeg.begin(), c.phaseDeg.end(), phaseDeg);
+        std::fill (c.coh.begin(), c.coh.end(), 0.95f);
+        repaint();
+    }
+
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;

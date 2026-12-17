@@ -50,6 +50,13 @@ public:
         }
         repaint();
     }
+    // Test seam: every curve flat at one magnitude (one past the axis's end
+    // clamps to it).
+    void fillFlatForTest (float mag)
+    {
+        m_pre.fill (mag); m_post.fill (mag); m_avgPre.fill (mag); m_avgPost.fill (mag);
+        repaint();
+    }
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
     bool lockedForTest() const noexcept { return m_mouseLocked; }

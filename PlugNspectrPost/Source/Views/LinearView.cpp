@@ -495,7 +495,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // the path, so only the trustworthy part is drawn bright.
     const double top = topHz();
     auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh,
-                          double rate) -> juce::Path
+                          double rate, float width) -> juce::Path
     {
         if (rate <= 0.0 || N <= 0 || v.size() < 2) return {};
         // Bins 1.. up to the top frequency; the plot skips those under 20 Hz.
@@ -506,7 +506,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             [&] (int k) { return (double) v[(size_t) k]; },
             [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
             q == QPhase ? pns::plot::Reduce::First : pns::plot::Reduce::Mean,
-            coh != nullptr ? 0.5 : -1.0);
+            coh != nullptr ? 0.5 : -1.0, width);
     };
     auto pick = [q] (const Curve& c) -> const std::vector<float>&
     {
@@ -541,7 +541,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
                 const auto* v   = ref.get (qKey + k);
                 const auto* coh = ref.get ("coh" + k);
                 if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
-                cache.paths.push_back ({ buildPath (*v, N, coh, sr), i, dash });
+                cache.paths.push_back ({ buildPath (*v, N, coh, sr, m_style.referenceStroke), i, dash });
             }
         }
     }
@@ -551,12 +551,16 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
     if (m_frames > 0)
+    {
+        juce::Graphics::ScopedSaveState inWell (g);
+        p.clipToWell (g);   // the rounded well's corners too (#153)
         for (int i = nCurves - 1; i >= 0; --i)
         {
             const auto& v = pick (m_curve[i]);
-            p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate), curveColour (i).withAlpha (0.3f), 1.0f, false);
-            p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate), curveColour (i), 1.5f, m_style.glow);
+            p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
+            p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
         }
+    }
 
     m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
@@ -732,7 +736,10 @@ void LinearView::paint (juce::Graphics& g)
                 {
                     const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
                     if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
-                        dots.push_back ({ plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k])), curveColour (c) });
+                    {
+                        const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
+                        dots.push_back ({ ya.clamp ? plot.yInWell (y, pns::plot::Plot::kCursorDot) : y, curveColour (c) });   // whole (#153)
+                    }
                 }
                 plot.drawCursorLine (g, cx, dots);
             }

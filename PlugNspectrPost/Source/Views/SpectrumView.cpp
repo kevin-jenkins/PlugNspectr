@@ -484,6 +484,9 @@ void SpectrumView::paint (juce::Graphics& g)
     auto freqToX = [&] (float f) -> float  { return plot.x (f); };
     auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
     auto dbToY   = [&] (float db) -> float { return plot.y (db); };
+    // A curve clamped to the floor or the top keeps half its stroke inside
+    // the well (#153); zoomed in level, the well's clip cuts it instead.
+    auto keepIn  = [&] (float y, float width) -> float { return plot.yAxis().clamp ? plot.yInWell (y, width) : y; };
 
     // ── Background, well and dotted grid (the shared plot component) ─────
     g.fillAll (m_style.background);
@@ -523,13 +526,13 @@ void SpectrumView::paint (juce::Graphics& g)
 
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_post[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (dbToY (db), m_style.postStroke);
             if (!postStarted) { postPath.startNewSubPath (x, y); postStarted = true; }
             else               postPath.lineTo (x, y);
         }
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_pre[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (dbToY (db), m_style.preStroke);
             if (!preStarted) { prePath.startNewSubPath (x, y); preStarted = true; }
             else              prePath.lineTo (x, y);
         }
@@ -539,7 +542,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // into the frequency-label strip below or the margins around the plot.
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-    if (plot.zoomed()) plot.clipToWell (g);   // zoomed (#57), the averages run past the ends too
+    plot.clipToWell (g);   // the rounded well's corners (#153); zoomed (#57), past the ends too
 
     // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
@@ -556,6 +559,8 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Average EQ curves (5-bin smoothed rolling average) ────────────────
     if (m_showAvg)
     {
+        constexpr float kAvgStroke = 1.5f;
+
         std::vector<juce::Point<float>> postPts, prePts;
         postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
         prePts .reserve (PlugNspectrPostProcessor::kNumSpecBins);
@@ -571,7 +576,7 @@ void SpectrumView::paint (juce::Graphics& g)
                 if (freq > kMaxFreq) break;
                 const float db = magToDb (smoothedAvg (avgBuf, k));
                 pts.push_back ({ freqToX (freq),
-                                 dbToY (juce::jlimit (kMinDb, kMaxDb, db)) });
+                                 keepIn (dbToY (juce::jlimit (kMinDb, kMaxDb, db)), kAvgStroke) });
             }
         };
 
@@ -602,7 +607,7 @@ void SpectrumView::paint (juce::Graphics& g)
             for (size_t i = 1; i < pts.size(); ++i)
                 avgPath.lineTo (pts[i]);
             g.setColour (colour.withAlpha (m_style.averageAlpha));
-            g.strokePath (avgPath, juce::PathStrokeType (1.5f));
+            g.strokePath (avgPath, juce::PathStrokeType (kAvgStroke));
         };
 
         drawAvgLine (prePts,  m_style.preAverage);
