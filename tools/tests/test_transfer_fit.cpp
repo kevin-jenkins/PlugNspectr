@@ -546,3 +546,47 @@ TEST_CASE ("Transfer fit (#121): a threshold near the ramp's top reads its ratio
             CHECK_FALSE (f.limiting);
         }
 }
+
+TEST_CASE ("Transfer fit (#121): a gate's range or an expander over the plugin's noise, or the engine's -140 dB clamp, is named, and the compressor after it read")
+{
+    auto withNoise = [] (double y, double nf)   // nf 0: no noise, the engine's clamp
+    { return nf == 0.0 ? std::max (-140.0, y) : 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); };
+    for (const double nf : { 0.0, -110.0, -100.0, -90.0 })
+    {
+        CAPTURE (nf);
+        for (const double t : { -60.0, -50.0, -40.0 })
+            for (const double range : { 10.0, 20.0, 40.0, 60.0 })
+                for (const bool compressor : { false, true })
+                {
+                    CAPTURE (t);
+                    CAPTURE (range);
+                    CAPTURE (compressor);
+                    E::Curves c {};
+                    fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                          { const double open = compressor ? comp (-20.0, 4.0) (x) : x;
+                            return withNoise (x < t ? x - range : open, nf); });
+                    const auto f = pns::fitTransfer (c, -100.0, -3.0);
+                    CHECK (f.floor == pns::TransferFit::Floor::Gate);
+                    CHECK (std::abs (f.floorToDb - t) <= 2.0f);
+                    CHECK (f.compresses == compressor);
+                    if (compressor) CHECK (f.kneeDb == doctest::Approx (-19.0));
+                }
+        for (const double t : { -50.0, -40.0, -30.0 })
+            for (const double r : { 1.5, 2.0, 4.0 })
+                for (const bool compressor : { false, true })
+                {
+                    CAPTURE (t);
+                    CAPTURE (r);
+                    CAPTURE (compressor);
+                    E::Curves c {};
+                    fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                          { const double open = compressor ? comp (-20.0, 4.0) (x) : x;
+                            return withNoise (x < t ? t + (x - t) * r : open, nf); });
+                    const auto f = pns::fitTransfer (c, -100.0, -3.0);
+                    CHECK (f.floor == pns::TransferFit::Floor::Expander);
+                    CHECK (std::abs (f.floorToDb - t) <= 2.0f);
+                    CHECK (f.compresses == compressor);
+                    if (compressor) CHECK (f.kneeDb == doctest::Approx (-19.0));
+                }
+    }
+}
