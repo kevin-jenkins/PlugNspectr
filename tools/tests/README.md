@@ -13,7 +13,7 @@ the VST3s:
 
 `PnsTests` and `PnsTestsPre` are **editor-free**: they compile only `PluginProcessor.cpp`
 (`PNS_HEADLESS_TESTS` stubs out `createEditor`), so they need neither
-`PluginEditor.cpp`, the Projucer-generated `BinaryData`, nor JUCE's GUI modules
+`PluginEditor.cpp` nor JUCE's GUI modules
 beyond what `juce_audio_utils` pulls in.
 
 ## Run
