@@ -4,8 +4,7 @@ Biltroy Scope is one plugin for both ends of the chain: put one before and
 one after the plugin you want to see, on the same track or bus, and each
 takes the Pre or Post role from its place.
 
-It replaces PlugNspectr Pre and Post. PlugNspectr 1.3.0 stays on the
-releases page for projects that use them; keep it installed for those.
+It replaces PlugNspectr Pre and Post.
 
 INSTALL
   Use ONE of these, not both: two copies of a plugin (one in /Library,

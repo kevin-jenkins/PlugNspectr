@@ -80,7 +80,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr 1.3.0, whose `PlugNspectr-1.3.0-Windows-x64.zip` has both plugins. (Or [build from source](#building-from-source).)
+> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr Pre and Post; 1.3.0 (`PlugNspectr-1.3.0-Windows-x64.zip`) has both plugins, for Windows only. (Or [build from source](#building-from-source).)
 
 1. Unzip and copy **both** plugins to your plugin folder:
 
@@ -500,7 +500,7 @@ A tracked **pre-push hook** runs the suites before every push; enable it once pe
 
 CI doesn't run per pull request. Every change is checked locally and reviewed, and CI checks merged changes in batches:
 
-1. The pre-push hook runs all five suites before every push.
+1. The pre-push hook runs both suites, and builds RenderHarness, before every push.
 2. Open the pull request, review it, and push the fixes.
 3. Merge it into `main` once the review is done and the local suites pass.
 4. After a batch of merges, run the full check on `main` once: `gh workflow run "Unit tests" --ref main` (Windows suites and release build) and `gh workflow run "macOS unit tests" --ref main` (Apple Silicon). A failure is fixed on `main` before the next batch.
@@ -511,9 +511,9 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 
 | Detail | Value |
 |---|---|
-| Shared segment | `PlugNspectrIPC6` (`PlugNspectrIPC` + `pns::kLayoutVersion`; 1.x used `PlugNspectrIPC` alone) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
+| Shared segment | `BiltroyScopeIPC` + `pns::kLayoutVersion` (PlugNspectr used `PlugNspectrIPC`, so 1.x and Scope pairs share a project) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
-| Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
+| Plugin ID | `BScp` (manufacturer `Bilt`); PlugNspectr 1.x Pre / Post were `BNSP` / `BNSQ` |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
 | EQ Curve FFT | 16,384-point by default, 32,768 or 65,536 selectable; 50 % overlap; 20 Hz to 20 kHz |
 | THD sweep FFT | 4096-point |
