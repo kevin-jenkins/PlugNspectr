@@ -9,6 +9,11 @@
     Not for the audio thread: update() runs on the message thread, from the
     editor's tick, with that tick's capture. The processor owns it, so the
     lag outlives the window; a new window calls reconfirm().
+
+    The estimate itself (up to 70 ms at 192 kHz) runs on the tracker's own
+    worker thread (#154): update() hands it a copy of the window and, on a
+    later tick, applies its answer, unless the tracking started over
+    (reconfirm(), a new sample rate) since it was handed over.
   ==============================================================================
 */
 
@@ -17,7 +22,13 @@
 #include "PnsLag.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace pns
@@ -25,6 +36,19 @@ namespace pns
     class LagTracker
     {
     public:
+        LagTracker() = default;
+        ~LagTracker()
+        {
+            if (m_worker.joinable())
+            {
+                { std::lock_guard<std::mutex> g (m_jobLock); m_exit = true; }
+                m_jobWake.notify_one();
+                m_worker.join();
+            }
+        }
+        LagTracker (const LagTracker&) = delete;
+        LagTracker& operator= (const LagTracker&) = delete;
+
         // Drain one capture (n samples of Pre and Post, newest last, ending at
         // the capture's running position `endPos`) and, every ~0.5 s of
         // audio, re-estimate. Samples at or before the last position heard
@@ -34,6 +58,7 @@ namespace pns
         void update (const float* pre, const float* post, int n, double sampleRate, uint64_t endPos)
         {
             if (sampleRate <= 0.0) return;
+            takeEstimate();
             const int need = analysis::requiredLagSamples (sampleRate);
             if (sampleRate != m_sr) restart (sampleRate, need);
             if (n <= 0) return;
@@ -51,10 +76,19 @@ namespace pns
             remember (pre, post, n, need);
             m_sinceEstimate += n;
             if (! m_locked) m_heardUnlocked += n;
-            if (m_filled >= need && m_sinceEstimate >= (int) (sampleRate * analysis::kLagEstimateIntervalMs * 1.0e-3))
+            // Due, and the worker free: an estimate still running when the
+            // next one falls due delays it, never queues a second.
+            if (m_filled >= need && ! m_jobBusy
+                && m_sinceEstimate >= (int) (sampleRate * analysis::kLagEstimateIntervalMs * 1.0e-3))
             {
                 m_sinceEstimate = 0;
-                estimate (need);
+                handOver (need);
+                if (m_waitForEstimateForTest)
+                {
+                    while (! m_jobDone.load (std::memory_order_acquire))
+                        std::this_thread::sleep_for (std::chrono::microseconds (200));
+                    takeEstimate();
+                }
             }
         }
 
@@ -77,6 +111,7 @@ namespace pns
             if (! m_locked && ! m_confirming) return;   // nothing kept to confirm
             m_locked = false;
             m_confirming = true;
+            ++m_gen;                                    // an estimate under way heard the old audio
             m_write = m_filled = m_sinceEstimate = 0;   // only audio from now on
             m_heardUnlocked = 0;
         }
@@ -86,18 +121,29 @@ namespace pns
         // it alignment doesn't matter.
         bool settled() const { return m_locked || m_heardUnlocked >= (int64_t) (4.0 * m_sr); }
 
+        // Test seams. Run on the worker before each estimate (set before the
+        // first one starts the worker). update() waits for the estimate it
+        // hands over and applies it before returning, as when it ran inline.
+        // How many estimates ran, and how many on the thread calling update().
+        void setEstimateHookForTest (std::function<void()> f) { m_estimateHookForTest = std::move (f); }
+        void setWaitForEstimateForTest (bool w)               { m_waitForEstimateForTest = w; }
+        int  estimatesForTest() const                         { return m_estimates.load(); }
+        int  estimatesOnCallerForTest() const                 { return m_estimatesOnCaller.load(); }
+        bool estimateRunningForTest() const                   { return m_jobBusy; }
+
     private:
         void restart (double sampleRate, int need)
         {
             m_sr = sampleRate;
-            for (auto* v : { &m_ringPre, &m_ringPost, &m_pre, &m_post }) v->assign ((size_t) need, 0.0f);
+            ++m_gen;   // an estimate under way is for the old rate
+            for (auto* v : { &m_ringPre, &m_ringPost }) v->assign ((size_t) need, 0.0f);
             m_write = m_filled = m_sinceEstimate = 0;
             m_locked = m_confirming = false;
             m_heardUnlocked = 0;
             m_hold = analysis::LagHold (sampleRate);
         }
 
-        // Ring history; straightened into m_pre / m_post only when an estimate
+        // Ring history; straightened into the job's window only when an estimate
         // is due (twice a second) instead of sliding ~84k samples every tick.
         void remember (const float* pre, const float* post, int n, int need)
         {
@@ -111,14 +157,40 @@ namespace pns
             m_filled = std::min (need, m_filled + n);
         }
 
-        void estimate (int need)
+        // Straightens the ring into the job's window, oldest sample first,
+        // and wakes the worker. Message thread, with the worker idle.
+        void handOver (int need)
         {
-            // Oldest sample first: the ring from the write position onwards.
-            std::copy (m_ringPre.begin() + m_write,  m_ringPre.end(),  m_pre.begin());
-            std::copy (m_ringPre.begin(),            m_ringPre.begin() + m_write,  m_pre.end()  - m_write);
-            std::copy (m_ringPost.begin() + m_write, m_ringPost.end(), m_post.begin());
-            std::copy (m_ringPost.begin(),           m_ringPost.begin() + m_write, m_post.end() - m_write);
-            const int lag = analysis::estimateLag (m_pre.data(), m_post.data(), need, m_sr);
+            for (auto* v : { &m_jobPre, &m_jobPost }) if ((int) v->size() != need) v->assign ((size_t) need, 0.0f);
+            std::copy (m_ringPre.begin() + m_write,  m_ringPre.end(),  m_jobPre.begin());
+            std::copy (m_ringPre.begin(),            m_ringPre.begin() + m_write,  m_jobPre.end()  - m_write);
+            std::copy (m_ringPost.begin() + m_write, m_ringPost.end(), m_jobPost.begin());
+            std::copy (m_ringPost.begin(),           m_ringPost.begin() + m_write, m_jobPost.end() - m_write);
+            m_jobN = need;
+            m_jobSr = m_sr;
+            m_jobGen = m_gen;
+            m_jobBusy = true;
+            m_caller = std::this_thread::get_id();
+            if (! m_worker.joinable())
+                m_worker = std::thread ([this] { run(); });
+            { std::lock_guard<std::mutex> g (m_jobLock); m_jobGo = true; }
+            m_jobWake.notify_one();
+        }
+
+        // The worker's answer, if it has one: applied unless the tracking
+        // started over since it was handed over. Message thread.
+        void takeEstimate()
+        {
+            if (! m_jobBusy || ! m_jobDone.load (std::memory_order_acquire)) return;
+            const int lag = m_jobLag;
+            const bool current = m_jobGen == m_gen;
+            m_jobDone.store (false, std::memory_order_relaxed);
+            m_jobBusy = false;
+            if (current) apply (lag);
+        }
+
+        void apply (int lag)
+        {
             if (lag < 0) return;
             if (m_confirming && lag != m_lag)
                 m_hold = analysis::LagHold (m_sr);   // the chain changed: start over
@@ -127,8 +199,42 @@ namespace pns
             m_locked = true;
         }
 
+        void run()
+        {
+            for (;;)
+            {
+                {
+                    std::unique_lock<std::mutex> g (m_jobLock);
+                    m_jobWake.wait (g, [this] { return m_jobGo || m_exit; });
+                    if (m_exit) return;
+                    m_jobGo = false;
+                }
+                if (m_estimateHookForTest) m_estimateHookForTest();
+                m_jobLag = analysis::estimateLag (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr);
+                ++m_estimates;
+                if (std::this_thread::get_id() == m_caller) ++m_estimatesOnCaller;
+                m_jobDone.store (true, std::memory_order_release);
+            }
+        }
+
         std::vector<float> m_ringPre, m_ringPost;   // history ring
-        std::vector<float> m_pre, m_post;           // ring straightened for an estimate
+        // The estimate's job: the message thread writes it while m_jobBusy
+        // is false and the worker hasn't been woken; the worker owns it from
+        // the wake to m_jobDone, the message thread again after that.
+        std::vector<float> m_jobPre, m_jobPost;
+        int      m_jobN = 0, m_jobLag = -1;
+        double   m_jobSr = 0.0;
+        uint32_t m_jobGen = 0, m_gen = 0;   // m_gen: bumped when tracking starts over
+        bool     m_jobBusy = false;         // message thread: handed over, not yet taken
+        std::atomic<bool> m_jobDone { false };
+        std::thread m_worker;
+        std::mutex  m_jobLock;              // the worker's wake-up only; never held for an estimate
+        std::condition_variable m_jobWake;
+        bool     m_jobGo = false, m_exit = false;
+        std::thread::id m_caller;
+        std::function<void()> m_estimateHookForTest;
+        bool     m_waitForEstimateForTest = false;
+        std::atomic<int> m_estimates { 0 }, m_estimatesOnCaller { 0 };
         int     m_write = 0, m_filled = 0, m_sinceEstimate = 0, m_lag = 0;
         double  m_sr = 0.0;
         analysis::LagHold m_hold { 0.0 };   // rebuilt for the sample rate on the first update

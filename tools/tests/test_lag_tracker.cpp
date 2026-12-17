@@ -1,0 +1,137 @@
+// LagTracker (#154): the delay estimate runs on the tracker's own worker,
+// never on the thread calling update() (the editor's tick, on the message
+// thread), and an answer for audio from before the tracking started over is
+// dropped.
+
+#include "doctest.h"
+#include "helpers.h"
+#include "programme.h"
+#include "PnsLagTracker.h"
+
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
+
+namespace
+{
+constexpr double kSr = 48000.0;
+
+struct Feed
+{
+    pns::LagTracker t;
+    std::vector<float> pre, post;
+    uint64_t pos = 0;
+    std::atomic<bool> hold { false };
+
+    Feed (int lag, double seconds = 30.0)
+    {
+        pre = pnst::programme ((int) (seconds * kSr), 154, kSr);
+        post.assign (pre.size(), 0.0f);
+        for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = 0.5f * pre[i - (size_t) lag];
+        t.setEstimateHookForTest ([this] { while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1)); });
+    }
+    // One editor tick's capture (1/60 s), as PostTabs hands it over.
+    void tick (double sr = kSr)
+    {
+        const int n = (int) (kSr / 60.0);
+        const size_t at = (size_t) (pos % (uint64_t) (pre.size() - (size_t) n));
+        pos += (uint64_t) n;
+        t.update (pre.data() + at, post.data() + at, n, sr, pos);
+    }
+    // Ticks until an estimate has been handed to the worker.
+    void tickUntilRunning (double sr = kSr)
+    {
+        for (int i = 0; i < 60 * 20 && ! t.estimateRunningForTest(); ++i) tick (sr);
+        REQUIRE (t.estimateRunningForTest());
+    }
+    // Waits (bounded) for the worker to have run `n` estimates in all.
+    void waitForEstimates (int n)
+    {
+        for (int i = 0; i < 20000 && t.estimatesForTest() < n; ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        REQUIRE (t.estimatesForTest() >= n);
+    }
+    // Ticks, letting each estimate finish, until the lag locks.
+    void lockOn()
+    {
+        for (int i = 0; i < 60 * 20 && ! t.locked(); ++i)
+        {
+            tick();
+            if (t.estimateRunningForTest()) waitForEstimates (t.estimatesForTest() + 1);
+        }
+        REQUIRE (t.locked());
+    }
+};
+} // namespace
+
+TEST_CASE ("Delay estimate (#154): update hands the estimate to a worker and returns; the answer is applied on a later tick")
+{
+    Feed f (300);
+    f.hold = true;   // the worker stays inside its estimate
+    f.tickUntilRunning();
+    // A second of ticks while the estimate runs: every one returns, none
+    // runs an estimate of its own or queues a second.
+    for (int i = 0; i < 60; ++i) f.tick();
+    CHECK (f.t.estimatesForTest() == 0);
+    CHECK_FALSE (f.t.locked());
+
+    f.hold = false;
+    f.waitForEstimates (1);
+    CHECK (f.t.estimatesForTest() == 1);
+    f.tick();
+    CHECK (f.t.locked());
+    CHECK (f.t.lagSamples() == 300);
+    CHECK (f.t.estimatesOnCallerForTest() == 0);
+}
+
+TEST_CASE ("Delay estimate (#154): the answer is the same as when the estimate ran inline")
+{
+    // Waiting for each estimate makes the timing the old inline one; the
+    // estimate itself is the same function on the same window.
+    for (const int lag : { 0, 128, 300, 4800 })
+    {
+        CAPTURE (lag);
+        Feed f (lag);
+        f.t.setWaitForEstimateForTest (true);
+        int ticks = 0;
+        while (! f.t.locked() && ticks < 60 * 20) { f.tick(); ++ticks; }
+        REQUIRE (f.t.locked());
+        CHECK (f.t.lagSamples() == lag);
+        CHECK (f.t.estimatesOnCallerForTest() == 0);
+    }
+}
+
+TEST_CASE ("Delay estimate (#154): an answer for audio from before a reconfirm is dropped")
+{
+    Feed f (300);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == 300);
+
+    f.hold = true;
+    f.tickUntilRunning();
+    const int before = f.t.estimatesForTest();
+    f.t.reconfirm();          // a new window: that estimate heard the old one's audio
+    f.hold = false;
+    f.waitForEstimates (before + 1);
+    f.tick();
+    CHECK_FALSE (f.t.locked());     // not confirmed by audio from before
+    CHECK (f.t.aligning());         // the kept lag still lines Pre up meanwhile
+    CHECK (f.t.lagSamples() == 300);
+}
+
+TEST_CASE ("Delay estimate (#154): an answer for the old sample rate is dropped")
+{
+    Feed f (300);
+    f.lockOn();
+
+    f.hold = true;
+    f.tickUntilRunning();
+    const int before = f.t.estimatesForTest();
+    f.tick (96000.0);         // the host changed rate: the tracking starts over
+    f.hold = false;
+    f.waitForEstimates (before + 1);
+    f.tick (96000.0);
+    CHECK_FALSE (f.t.locked());
+    CHECK_FALSE (f.t.aligning());
+}

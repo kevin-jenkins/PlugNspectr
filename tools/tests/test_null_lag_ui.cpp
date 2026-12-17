@@ -48,6 +48,10 @@ struct Rig
         p.setRateAndBufferSizeDetails (sr, pnst::kBlk);   // what a host sets before prepareToPlay
         p.prepareToPlay (sr, pnst::kBlk);
         p.setTestPreActive (true);
+        // Audio here runs far faster than real time: wait for each delay
+        // estimate the tick hands to its worker, as real time leaves it the
+        // time to finish (#154).
+        p.lagTracker().setWaitForEstimateForTest (true);
         e = openPostUi (p);
         e->selectTabForTest (E::TabNull);
     }
