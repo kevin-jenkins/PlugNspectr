@@ -5,6 +5,8 @@
 #include "PluginProcessor.h"
 #include "Views/SpectrumView.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
@@ -92,4 +94,60 @@ TEST_CASE ("Tone view: a faint, bursty trace on Side still reads as no Side cont
     const auto text = headlineAfter (*proc, view, 4.0, false, 4, 5.0e-4f);
     INFO (text);
     CHECK (text.startsWith ("No Side content"));
+}
+
+// The hairline reads the curves that are drawn (#145): with the long-term
+// average shown, the average lines as smoothed for drawing, not one raw
+// bin of the average; with it hidden, the live curves.
+TEST_CASE ("Tone view: the hairline reads the curves that are drawn")
+{
+    P proc;
+    SpectrumView v (proc);
+    v.fillForTest();
+    const int bin = 300;   // where the test Post curve wiggles, so smoothing shows
+    auto db = [] (float m) { return 20.0f * std::log10 (std::max (m, 1.0e-6f)); };
+    auto live = [] (int k, bool post)
+    {
+        const float t = (float) k / (float) P::kNumSpecBins;
+        return post ? 0.08f * (1.0f - t) * (1.0f + 0.5f * std::sin (40.0f * t)) + 0.001f
+                    : 0.05f * (1.0f - t) + 0.002f;
+    };
+    auto avgLine = [&] (int k, bool post)
+    {
+        float sum = 0.0f;
+        for (int j = k - 2; j <= k + 2; ++j) sum += 0.9f * live (j, post);
+        return sum / 5.0f;
+    };
+
+    v.showAverageForTest (true);
+    auto r = v.hoverLevels (bin);
+    CHECK (r.postDb == doctest::Approx (db (avgLine (bin, true))).epsilon (1.0e-5));
+    CHECK (r.preDb  == doctest::Approx (db (avgLine (bin, false))).epsilon (1.0e-5));
+    CHECK (std::abs (r.postDb - db (0.9f * live (bin, true))) > 0.001f);   // not the raw bin
+
+    v.showAverageForTest (false);
+    r = v.hoverLevels (bin);
+    CHECK (r.postDb == doctest::Approx (db (live (bin, true))).epsilon (1.0e-5));
+    CHECK (r.preDb  == doctest::Approx (db (live (bin, false))).epsilon (1.0e-5));
+}
+
+// With one side under the floor the pill shows no dB figure (#145): Post's
+// height above the floor isn't a change the plugin made.
+TEST_CASE ("Tone view: the change pill shows no figure when one side is silent")
+{
+    const juce::String up   = juce::CharPointer_UTF8 ("\xe2\x86\x91");
+    const juce::String down = juce::CharPointer_UTF8 ("\xe2\x86\x93");
+    auto pill = [] (float pre, float post) { return SpectrumView::changePill (pre, post); };
+    CHECK (pill (-100.0f, -20.0f).text == up);
+    CHECK (pill (-100.0f, -20.0f).up);
+    CHECK (pill (-20.0f, -100.0f).text == down);
+    CHECK_FALSE (pill (-20.0f, -100.0f).up);
+    CHECK (pill (-90.0f, -20.0f).text == up);   // the floor itself reads as silence
+    CHECK (pill (-100.0f, -100.0f).text.isEmpty());
+    CHECK (pill (-20.0f, -14.0f).text == "+6.0 dB");
+    CHECK (pill (-20.0f, -14.0f).up);
+    CHECK (pill (-20.0f, -26.0f).text == "-6.0 dB");
+    CHECK_FALSE (pill (-20.0f, -26.0f).up);
+    CHECK (pill (-20.0f, -20.05f).text.isEmpty());   // within the 0.1 dB dead band
+    CHECK (pill (-20.0f, -19.5f).text == "+0.5 dB");
 }
