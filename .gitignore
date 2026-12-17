@@ -8,6 +8,10 @@ x64/
 Debug/
 Release/
 
+# Left in older checkouts by the retired Projucer projects: never commit them.
+Builds/
+JuceLibraryCode/
+
 # Render-harness / CMake build + output
 tools/render-harness/build/
 tools/render-harness/out/
