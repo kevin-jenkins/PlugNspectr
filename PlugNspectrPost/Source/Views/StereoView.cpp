@@ -165,15 +165,20 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     const bool fillDelta = spec.fillDelta;
 
     constexpr float kML = 42.0f, kMR = 10.0f, kMT = 16.0f, kMB = 16.0f;
-    const juce::Rectangle<float> plot { area.getX() + kML, area.getY() + kMT,
-                                        area.getWidth() - kML - kMR,
-                                        area.getHeight() - kMT - kMB };
-    if (plot.getWidth() <= 0.0f || plot.getHeight() <= 0.0f) return;
+    pns::plot::PlotGeometry geo;
+    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
+    geo.outline = true;
+    // The lane maps its own x (freqToX) and y (valToY, with an inset): the
+    // plot draws the well, title, outline, traces and cursor.
+    const pns::plot::Plot lane (m_style, geo, area, pns::plot::Axis::frequency(),
+                                pns::plot::Axis::linear (vMin, vMax));
+    const juce::Rectangle<float> plot = lane.rect();
+    if (! lane.isValid()) return;
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
         const juce::String t (spec.title);
-        PnsTheme::drawPanelTitle (g, area.withHeight (13.0f), t.upToFirstOccurrenceOf ("|", false, false),
-                                  t.fromFirstOccurrenceOf ("|", false, false));
+        lane.drawTitle (g, area.withHeight (13.0f), t.upToFirstOccurrenceOf ("|", false, false),
+                        t.fromFirstOccurrenceOf ("|", false, false));
     }
 
     // Pre/Post key. The readout panel colour-codes the two, but the graphs
@@ -186,15 +191,17 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         {
             g.setColour (c);
             g.fillRect (lx, ly + 6, 11, 2);
-            g.setColour (PnsTheme::kTextSecondary);
+            g.setFont (m_style.legendFont);
+            g.setColour (m_style.legendText);
             g.drawText (label, lx + 15, ly, w, 13, juce::Justification::centredLeft);
             lx += 15 + w + 6;
         };
-        key (PnsTheme::kColorPre.withAlpha (0.85f), "Pre",  22);
-        key (PnsTheme::kColorPost,                  "Post", 28);
+        key (m_style.pre.withAlpha (0.85f), "Pre",  22);
+        key (m_style.post,                  "Post", 28);
     }
 
-    PnsTheme::drawPlotCard (g, plot);
+    lane.drawWell (g);
+    g.setFont (m_style.tickFont);
 
     // 2 px inset so a curve sitting exactly at vMin/vMax (a mono signal reads
     // correlation 1.0 and width at the floor) is drawn just inside the frame
@@ -216,7 +223,9 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         const auto zone = spec.cautionAbove
             ? juce::Rectangle<float> (plot.getX(), plot.getY(), plot.getWidth(), y0 - plot.getY())
             : juce::Rectangle<float> (plot.getX(), y0, plot.getWidth(), plot.getBottom() - y0);
-        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.05f));
+        juce::Graphics::ScopedSaveState inWell (g);
+        lane.clipToWell (g);
+        g.setColour (m_style.legendText.withAlpha (0.05f));
         g.fillRect (zone);
     }
 
@@ -225,9 +234,13 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     {
         const float v  = vMin + (vMax - vMin) * (float) i / (float) steps;
         const float gy = valToY (v);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
-        g.setColour (PnsTheme::kGridLabel);
+        {
+            juce::Graphics::ScopedSaveState inWell (g);
+            lane.clipToWell (g);   // the outer lines run into the rounded corners
+            g.setColour (m_style.grid);
+            g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
+        }
+        g.setColour (m_style.tickLabel);
         g.drawText (juce::String (v, (std::abs (vMax - vMin) <= 2.5f) ? 1 : 0) + unit,
                     (int) area.getX(), juce::roundToInt (gy) - 6, (int) kML - 5, 12,
                     juce::Justification::centredRight);
@@ -236,13 +249,14 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     // look like every other gridline.
     if (hasZero)
     {
-        g.setColour (PnsTheme::kBorderActive);
+        g.setColour (m_style.threshold);
         g.drawHorizontalLine (juce::roundToInt (valToY (0.0f)), plot.getX(), plot.getRight());
     }
 
     // Plain-language anchors, so the scale does not need the manual to decode.
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary.withAlpha (0.55f));
+    // In the axis labels' colour: dim, but readable on the well.
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.tickLabel);
     g.drawText (spec.hiTag, (int) plot.getX() + 6, (int) plot.getY() + 2,
                 140, 12, juce::Justification::centredLeft);
     g.drawText (spec.loTag, (int) plot.getX() + 6, (int) plot.getBottom() - 14,
@@ -250,7 +264,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     if (spec.cautionTag != nullptr && hasZero)
     {
         const float y0 = valToY (0.0f);
-        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.75f));
+        g.setColour (m_style.legendText);
         constexpr int kTagW = 170;   // wide enough for the longest tag, unclipped
         g.drawText (spec.cautionTag, (int) plot.getRight() - (kTagW + 6),
                     spec.cautionAbove ? (int) plot.getY() + 2 : (int) y0 + 3,
@@ -261,9 +275,9 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
     {
         const float gx = freqToX (f, plot);
-        g.setColour (PnsTheme::kGridLine);
+        g.setColour (m_style.grid);
         g.drawVerticalLine (juce::roundToInt (gx), plot.getY(), plot.getBottom());
-        g.setColour (PnsTheme::kGridLabel);
+        g.setColour (m_style.tickLabel);
         g.drawText (f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f),
                     juce::roundToInt (gx) - 14, (int) plot.getBottom() + 2, 28, 11,
                     juce::Justification::centred);
@@ -300,6 +314,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (plot.toNearestInt());
+    lane.clipToWell (g);
 
     const juce::Path pPre  = toPath (ptsPre);
     const juce::Path pPost = toPath (ptsPost);
@@ -314,17 +329,16 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         for (size_t i = 1; i < ptsPost.size(); ++i) band.lineTo (ptsPost[i]);
         for (size_t i = ptsPre.size(); i-- > 0; )   band.lineTo (ptsPre[i]);
         band.closeSubPath();
-        g.setColour (PnsTheme::kColorPost.withAlpha (0.10f));   // the change, in the Post colour
+        g.setColour (m_style.post.withAlpha (0.10f));   // the change, in the Post colour
         g.fillPath (band);
     }
 
     if (ptsPre.size() > 1)
     {
-        g.setColour (PnsTheme::kColorPre.withAlpha (PnsTheme::kColorPreAlpha));
-        g.strokePath (pPre, juce::PathStrokeType (1.0f));
+        lane.strokePre (g, pPre);
     }
     if (haveBoth)
-        PnsTheme::drawGlowLine (g, pPost, PnsTheme::kColorPost, 1.5f);
+        lane.strokePost (g, pPost);
 
     // Cursor readout — frequency → value for both signals.
     if (haveBoth && m_cursor.x >= 0.0f)
@@ -340,43 +354,53 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
                                   : juce::String ((int) f) + " Hz");
             rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
             rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
-            drawCursorChip (g, plot, cx, valToY (post[(size_t) k]),
-                            PnsTheme::kColorPost, rows, m_cursor.locked);
+            lane.drawCursorLine (g, cx, { { valToY (post[(size_t) k]), m_style.post } });
+            lane.drawCursorBox (g, cx, plot.getY() + 6.0f, 104.0f, rows, m_cursor.locked, plot.getRight());
         }
     }
 
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (plot, 1.0f);
+    lane.drawOutline (g);
 }
 
 void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    PnsTheme::drawPanelTitle (g, area.withHeight (13.0f), "STEREO FIELD", "goniometer");
-
     // Square plot, centred.
     const float d = juce::jmin (area.getWidth(), area.getHeight() - 16.0f);
     const juce::Rectangle<float> sq =
         juce::Rectangle<float> (d, d).withCentre ({ area.getCentreX(),
                                                     area.getY() + 16.0f + (area.getHeight() - 16.0f) * 0.5f });
-    PnsTheme::drawPlotCard (g, sq);
+    pns::plot::PlotGeometry geo;
+    geo.marginL = geo.marginR = geo.marginT = geo.marginB = 0.0f;
+    geo.outline = true;
+    const pns::plot::Plot gonio (m_style, geo, sq, pns::plot::Axis::linear (-1.0, 1.0),
+                                 pns::plot::Axis::linear (-1.0, 1.0));
+
+    gonio.drawTitle (g, area.withHeight (13.0f), "STEREO FIELD", "goniometer");
+    gonio.drawWell (g);
 
     const float cx = sq.getCentreX(), cy = sq.getCentreY(), half = d * 0.5f;
 
     // Guides: vertical = mono, diagonals = hard L / hard R.
-    g.setColour (PnsTheme::kGridLine);
-    g.drawVerticalLine (juce::roundToInt (cx), sq.getY(), sq.getBottom());
-    g.drawHorizontalLine (juce::roundToInt (cy), sq.getX(), sq.getRight());
-    g.drawLine (sq.getX(), sq.getY(), sq.getRight(), sq.getBottom(), 0.5f);
-    g.drawLine (sq.getX(), sq.getBottom(), sq.getRight(), sq.getY(), 0.5f);
-    g.setColour (PnsTheme::kGridLabel);
+    g.setColour (m_style.grid);
+    {
+        juce::Graphics::ScopedSaveState inWell (g);
+        gonio.clipToWell (g);   // the diagonals run into the corners
+        g.drawVerticalLine (juce::roundToInt (cx), sq.getY(), sq.getBottom());
+        g.drawHorizontalLine (juce::roundToInt (cy), sq.getX(), sq.getRight());
+        g.drawLine (sq.getX(), sq.getY(), sq.getRight(), sq.getBottom(), 0.5f);
+        g.drawLine (sq.getX(), sq.getBottom(), sq.getRight(), sq.getY(), 0.5f);
+    }
+    g.setFont (m_style.tickFont);
+    g.setColour (m_style.tickLabel);
     g.drawText ("M", (int) cx - 8, (int) sq.getY() + 2, 16, 11, juce::Justification::centred);
     g.drawText ("L", (int) sq.getX() + 2, (int) cy - 6, 12, 11, juce::Justification::centredLeft);
     g.drawText ("R", (int) sq.getRight() - 14, (int) cy - 6, 12, 11, juce::Justification::centredRight);
 
-    if (m_gonioFill < 2) { g.setColour (PnsTheme::kBorderSubtle); g.drawRect (sq, 1.0f); return; }
+    if (m_gonioFill < 2) { gonio.drawOutline (g); return; }
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (sq.toNearestInt());
+    gonio.clipToWell (g);
 
     // Continuous Lissajous trace rather than a scatter of dots: the shape of the
     // trajectory is what tells Pre and Post apart, and two line traces read far
@@ -421,53 +445,63 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     // amount of alpha fixes occlusion. Drawing the reference over the result
     // keeps it readable while Post still reads as the dominant shape, since it
     // is the wider and heavier stroke.
-    plotTrail (m_gxPost, m_gyPost, PnsTheme::kColorPost.withAlpha (0.80f), 1.3f);
-    plotTrail (m_gxPre,  m_gyPre,  PnsTheme::kColorPre .withAlpha (0.85f), 1.0f);
+    plotTrail (m_gxPost, m_gyPost, m_style.post.withAlpha (0.80f), 1.3f);
+    plotTrail (m_gxPre,  m_gyPre,  m_style.pre .withAlpha (0.85f), 1.0f);
 
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (sq, 1.0f);
+    gonio.drawOutline (g);
 }
 
 void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) const
 {
-    g.setColour (PnsTheme::kBgWidget.withAlpha (0.85f));
-    g.fillRoundedRectangle (area, (float) PnsTheme::kCornerRadius);
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRoundedRectangle (area, (float) PnsTheme::kCornerRadius, 1.0f);
+    g.setColour (m_style.readout);
+    g.fillRoundedRectangle (area, m_style.panelRadius);
+    g.setColour (m_style.readoutBorder);
+    g.drawRoundedRectangle (area, m_style.panelRadius, 1.0f);
 
     const int lx = (int) area.getX() + 10;
     const int lw = (int) area.getWidth() - 20;
     int y = (int) area.getY() + 8;
 
+    // A Post value past its limit is bold, in the warning colour, with the
+    // limit in words right under it: a finding, not a colour cue.
     auto row = [&] (const juce::String& label, const juce::String& pre,
-                    const juce::String& post, juce::Colour postCol)
+                    const juce::String& post, const char* limit)
     {
-        g.setFont (PnsTheme::fontLabel());
-        g.setColour (PnsTheme::kTextSecondary);
+        const bool past = limit != nullptr;
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.legendText);
         g.drawText (label, lx, y, lw / 3, 14, juce::Justification::centredLeft);
         g.drawText (pre,  lx + lw / 3,     y, lw / 3, 14, juce::Justification::centredRight);
-        g.setColour (postCol);
+        g.setColour (past ? m_style.warn : m_style.post);
+        if (past) g.setFont (m_style.legendFont.boldened());
         g.drawText (post, lx + lw * 2 / 3, y, lw / 3, 14, juce::Justification::centredRight);
+        if (past)
+        {
+            g.setFont (m_style.legendFont);
+            g.drawText (juce::String::fromUTF8 ("\xc2\xb7 ") + limit,
+                        lx + lw / 3, y + 13, lw * 2 / 3, 12, juce::Justification::centredRight);
+            y += 12;
+        }
         y += 17;
     };
 
-    g.setFont (PnsTheme::fontLabel());
-    g.setColour (PnsTheme::kTextSecondary);
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
     g.drawText ("PRE",  lx + lw / 3,     y, lw / 3, 12, juce::Justification::centredRight);
-    g.setColour (PnsTheme::kAccentPrimary);
+    g.setColour (m_style.post);
     g.drawText ("POST", lx + lw * 2 / 3, y, lw / 3, 12, juce::Justification::centredRight);
     y += 16;
 
     auto dbStr = [] (float v) { return (v <= PlugNspectrPostProcessor::kStereoFloorDb + 0.01f)
                                        ? juce::String ("mono") : juce::String (v, 1) + " dB"; };
 
-    row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), PnsTheme::kAccentPrimary);
+    row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), nullptr);
     row ("Phase", juce::String (m_st.bbCorrPre, 2), juce::String (m_st.bbCorrPost, 2),
-         m_st.bbCorrPost < 0.0f ? PnsTheme::kWarn : PnsTheme::kAccentPrimary);
-    // Mono-sum loss: how much level disappears when summed. Amber once it bites.
+         m_st.bbCorrPost < 0.0f ? "below 0" : nullptr);
+    // Mono-sum loss: how much level disappears when summed. Flagged once it bites.
     row ("In mono", juce::String (m_st.monoLossPre, 1) + " dB",
                   juce::String (m_st.monoLossPost, 1) + " dB",
-         m_st.monoLossPost < -3.0f ? PnsTheme::kWarn : PnsTheme::kAccentPrimary);
+         m_st.monoLossPost < -3.0f ? "below -3 dB" : nullptr);
 }
 
 void StereoView::paint (juce::Graphics& g)
@@ -507,17 +541,17 @@ void StereoView::paint (juce::Graphics& g)
 
     // Goniometer gets a square slot so it doesn't float in a tall column.
     auto gonio = right.removeFromTop (juce::jmin (right.getWidth() + 16.0f,
-                                                  right.getHeight() - 86.0f));
+                                                  right.getHeight() - 110.0f));
     drawGonio (g, gonio);
-    drawReadouts (g, right.removeFromTop (78.0f));
+    drawReadouts (g, right.removeFromTop (102.0f));   // the table, with room for two limits in words
 
     // Mono source: the curves are meaningless, so say so plainly.
     if (! m_st.stereoSource)
     {
-        g.setColour (PnsTheme::kBgDark.withAlpha (0.72f));
+        g.setColour (m_style.scrim.withMultipliedAlpha (0.72f));
         g.fillRect (getLocalBounds());
-        g.setFont (PnsTheme::fontPrimary());
-        g.setColour (PnsTheme::kTextSecondary);
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
         g.drawText ("Stereo analysis needs a stereo track",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }

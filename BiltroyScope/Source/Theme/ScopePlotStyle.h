@@ -64,7 +64,7 @@ inline pns::plot::PlotStyle plotStyle()
     s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
     s.gainChange  = colour (pal.postAverage);            // the cut trace and cut pills: paler than Post's own line
     s.ceiling     = colour (pal.reference);              // the ceiling (clip) line
-    s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
+    s.warn        = colour (tk::colour::text::primary);   // a result worth acting on: bright, not amber (#95)
     s.panel       = colour (tk::colour::surface::tooltip);
     s.panelBorder = colour (tk::colour::surface::hairline);
     s.panelRadius = (float) tk::size::radiusWell;
@@ -74,8 +74,23 @@ inline pns::plot::PlotStyle plotStyle()
     s.chipRadius  = (float) tk::size::radiusWell;
     s.highlight   = colour (pal.post);                       // a value that just changed: off the chips' cream
     s.scrim       = colour (tk::colour::surface::plotWell);
+    s.readout       = colour (tk::colour::surface::tooltip);
+    s.readoutBorder = colour (tk::colour::surface::hairline);
+    s.threshold     = colour (tk::colour::surface::zeroLine);
     s.valueFont   = font (tk::font::measure);
     s.messageFont = font (tk::font::body);
+
+    // The tabs' own controls: the mockups' segmented groups and plain buttons.
+    pns::plot::ToolbarStyle bar;
+    bar.fill          = colour (tk::colour::surface::control);
+    bar.border        = colour (tk::colour::surface::hairline);
+    bar.selected      = colour (tk::colour::selection::segment);
+    bar.text          = colour (tk::colour::text::secondary);
+    bar.textSelected  = colour (tk::colour::text::primary);
+    bar.font          = font (tk::font::control);
+    bar.radius        = (float) tk::size::radiusControl;
+    bar.segmentRadius = (float) tk::size::radiusSegment;
+    s.toolbar = bar;
     return s;
 }
 } // namespace scope::theme

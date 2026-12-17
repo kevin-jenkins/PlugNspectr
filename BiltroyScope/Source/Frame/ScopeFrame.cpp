@@ -7,8 +7,9 @@
 #include "ScopeFrame.h"
 #include "../Theme/ScopeTheme.h"
 #include "../Theme/ScopePlotStyle.h"
-#include "../../../PlugNspectrPost/Source/PluginEditor.h"   // InfoButton, AboutOverlay (restyled by #98)
-#include "../../../PlugNspectrPost/Source/PnsLogoData.h"
+#include "ScopeAbout.h"
+#include "ScopeBrand.h"
+#include "../../../PlugNspectrPost/Source/PnsNames.h"
 
 namespace scope
 {
@@ -53,14 +54,6 @@ void styleKnob (juce::Slider& s)
     s.setColour (juce::Slider::thumbColourId,               colour (tk::colour::control::knobArc));
 }
 
-void styleButton (juce::TextButton& b)
-{
-    b.setColour (juce::TextButton::buttonColourId,   colour (tk::colour::surface::control));
-    b.setColour (juce::TextButton::buttonOnColourId, colour (tk::colour::selection::segment));
-    b.setColour (juce::TextButton::textColourOffId,  colour (tk::colour::text::secondary));
-    b.setColour (juce::TextButton::textColourOnId,   colour (tk::colour::text::primary));
-    b.setColour (juce::ComboBox::outlineColourId,    colour (tk::colour::surface::hairline));
-}
 } // namespace
 
 //==============================================================================
@@ -179,7 +172,7 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
 void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto b = getLocalBounds().toFloat();
-    const bool on = getToggleState();
+    const bool on = isAmber();
     const float r = (float) tk::size::radiusControl;
     const auto fill = on ? tk::colour::accent::warning : tk::colour::surface::control;
     const auto ink  = on ? tk::colour::text::onWarning : tk::colour::text::primary;
@@ -201,7 +194,7 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
     const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
     const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
     g.setColour (colour (ink));
-    if (on)
+    if (getToggleState())   // stop, while measuring, heard or not
         g.fillRect (iconBox.reduced (1.5f));
     else
     {
@@ -224,12 +217,13 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
 //==============================================================================
 ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     : m_proc (p), m_content (p),
-      m_infoBtn (std::make_unique<InfoButton>()),
-      m_about (std::make_unique<AboutOverlay>())
+      m_infoBtn (std::make_unique<AboutButton>()),
+      m_about (std::make_unique<ScopeAbout>())
 {
-    m_content.setLookAndFeel (&m_postLaf);
+    m_content.setLookAndFeel (&m_controlsLaf);
     m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
-    m_content.setScopeLayout (true);               // and the TEST tabs in Scope's layouts
+    m_content.setScopeLayout (true, { biltroy::theme::size::segmentHeight,   // and the TEST tabs in Scope's
+                                      biltroy::theme::size::controlHeight }); // layouts, at the look's heights
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
@@ -254,6 +248,9 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             if (auto* spec = knobSpec (j))
             {
                 spec->set (m_knobs[(size_t) j].getValue());
+                // A tab may keep the value to its rules (a ramp's start under
+                // its end): the arc shows what was kept, as the readout does.
+                m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
             }
         };
@@ -266,37 +263,36 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
     addAndMakeVisible (m_measureBtn);
 
+    // The channel Post analyses, for every tab; the test signals follow it.
+    m_channel.onChoose = [this] (int mode)
     {
-        using P = PlugNspectrPostProcessor;
-        juce::TextButton* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
-        const int modes[]        = { P::ChanLR, P::ChanL, P::ChanR, P::ChanSide };
-        for (int i = 0; i < 4; ++i)
-        {
-            styleButton (*segs[i]);
-            segs[i]->setClickingTogglesState (true);
-            segs[i]->setRadioGroupId (0x5C0E);
-            segs[i]->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft  : 0)
-                                      | (i < 3 ? juce::Button::ConnectedOnRight : 0));
-            const int mode = modes[i];
-            segs[i]->onClick = [this, mode] { m_proc.setChannelMode (mode); m_content.writeCmdBlock(); };
-            addAndMakeVisible (*segs[i]);
-        }
-        m_chLR .setTooltip ("Analyse left and right together");
-        m_chL  .setTooltip ("Analyse the left channel only");
-        m_chR  .setTooltip ("Analyse the right channel only");
-        m_chSide.setTooltip ("Analyse what differs between left and right (L - R)");
-    }
+        m_proc.setChannelMode (mode);
+        m_content.writeCmdBlock();
+        if (onProjectChanged) onProjectChanged();   // saved with the project: the host should know
+    };
+    addAndMakeVisible (m_channel);
 
-    m_infoBtn->onClick = [this] { m_about->setVisible (true); m_about->toFront (true); };
+    m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
+    m_about->onClosed = [this] (bool byKeyboard)
+    {
+        // Back where it came from: the About button for a keyboard user, else
+        // nowhere in Scope, so the host keeps its keys and no ring shows.
+        if (byKeyboard && m_infoBtn->isShowing())
+            m_infoBtn->grabKeyboardFocus();
+        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && (fc == this || isParentOf (fc)))
+            fc->giveAwayKeyboardFocus();
+    };
     addAndMakeVisible (*m_infoBtn);
-    m_about->setLogo (juce::ImageCache::getFromMemory (kPnsLogoPng, kPnsLogoPngSize));
+    // The version is the build's, from the CMake project version: the one
+    // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
-    m_about->setSystemInfo (JucePlugin_VersionString,
+    const juce::String version (JucePlugin_VersionString);
 #else
-    m_about->setSystemInfo ("dev",
+    const juce::String version ("dev");
 #endif
-                            juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
-                            juce::SystemStats::getOperatingSystemName());
+    m_about->setInfo ({ version,
+                        juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
+                        juce::SystemStats::getOperatingSystemName() });
     addChildComponent (*m_about);
     m_about->addComponentListener (this);
 
@@ -320,23 +316,22 @@ ScopeFrame::~ScopeFrame()
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
 {
-    if (&c == m_about.get() && onAboutShown)
-        onAboutShown (m_about->isVisible());
+    if (&c != m_about.get()) return;
+    // Under the scrim, the rest of Scope is out of the screen reader's way too.
+    const bool shown = m_about->isVisible();
+    for (auto* child : getChildren())
+        if (child != m_about.get())
+            child->setAccessible (! shown);
+    if (onAboutShown) onAboutShown (shown);
 }
 
 void ScopeFrame::showAboutForTest (bool on)
 {
-    if (on) m_infoBtn->triggerClick();
-    else    m_about->setVisible (false);
+    if (on) m_infoBtn->onClick();
+    else    m_about->close();
 }
 
-juce::Button& ScopeFrame::channelButtonForTest (int i)
-{
-    juce::Button* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
-    return *segs[juce::jlimit (0, 3, i)];
-}
 
-juce::Component& ScopeFrame::aboutButtonForTest() { return *m_infoBtn; }
 
 //==============================================================================
 void ScopeFrame::applyHostState()
@@ -360,6 +355,20 @@ void ScopeFrame::timerCallback()
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
     m_content.tick();
+    updateChannelEnable();
+    // The warning follows what plays within a frame, whatever started or
+    // stopped it (a view's own button, the transport, a project load).
+    const bool replacing = replacingAudio();
+    if (replacing != m_wasReplacing)
+    {
+        m_wasReplacing = replacing;
+        ++m_replacingChanges;
+        repaint();
+    }
+    // Measure's fill follows its tab's signal the same way.
+    if (m_measureBtn.getToggleState() != m_content.measureActive())
+        m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
+    m_measureBtn.setHeard (m_proc.isPreActive());
     ++m_tick;
 }
 
@@ -383,22 +392,13 @@ void ScopeFrame::updateSetupWarning()
 
 void ScopeFrame::syncChannelButtons()
 {
-    using P = PlugNspectrPostProcessor;
-    const int mode = m_proc.getChannelMode();
-    m_chLR  .setToggleState (mode == P::ChanLR,   juce::dontSendNotification);
-    m_chL   .setToggleState (mode == P::ChanL,    juce::dontSendNotification);
-    m_chR   .setToggleState (mode == P::ChanR,    juce::dontSendNotification);
-    m_chSide.setToggleState (mode == P::ChanSide, juce::dontSendNotification);
+    m_channel.setMode (m_proc.getChannelMode());
 }
 
 void ScopeFrame::updateChannelEnable()
 {
-    const bool on = m_content.channelChoiceApplies();
-    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
-    {
-        b->setEnabled (on);
-        b->setAlpha (on ? 1.0f : 0.4f);
-    }
+    // Checked every tick too: EQ curve's curve mode changes inside its tab.
+    m_channel.setApplies (m_content.channelChoiceApplies());
 }
 
 void ScopeFrame::onTabChanged()
@@ -438,6 +438,18 @@ void ScopeFrame::onTabChanged()
     onStimulusChanged();
 }
 
+// What is heard, not only what was asked for: a test signal plays only while
+// a Pre is there to play it, and the difference only while the null runs, in
+// real time, with the host not bypassing Scope.
+bool ScopeFrame::replacingAudio() const
+{
+    const bool bypassed = hostBypassed && hostBypassed();
+    const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
+    const bool diff   = m_proc.isNullListening() && m_proc.isNullActive()
+                     && ! m_proc.isNonRealtime() && ! bypassed;
+    return signal || diff;
+}
+
 const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
 {
     // Knobs fill the slots from the right, so the last sits beside Measure.
@@ -471,15 +483,19 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     HeadlineText t;
     const auto& s = m_content.summary();
     const bool  isTest = m_content.activeTab() >= kFirstMeasTab;
-    if (m_content.isStimulusActive())
+    const auto dot = juce::String::fromUTF8 ("\xe2\x97\x8f  ");
+    if (m_setupWarning.isNotEmpty())
     {
-        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  TEST SIGNAL PLAYING") + kDot
-                   + "your audio is replaced until you stop playback or leave this tab";
-        t.warn = true;
+        // First: it explains why a signal asked for may not play. Not amber:
+        // amber only ever means Scope is changing what you hear (the frame
+        // still says so while it does).
+        t.question = dot + "Check your setup" + kDot + m_setupWarning;
+        t.setup = true;
     }
-    else if (m_setupWarning.isNotEmpty())
+    else if (replacingAudio())
     {
-        t.question = juce::String::fromUTF8 ("\xe2\x97\x8f  CHECK YOUR SETUP") + kDot + m_setupWarning;
+        t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
+                   + kDot + "your audio is replaced until you stop or leave this tab";
         t.warn = true;
     }
     else
@@ -502,14 +518,23 @@ void ScopeFrame::paint (juce::Graphics& g)
 {
     g.fillAll (colour (tk::colour::surface::window));
 
-    // Title bar: the product name until the logo lands (its own issue).
+    // Title bar: the monogram, then "Scope".
     g.setColour (colour (tk::colour::surface::bar));
     g.fillRect (m_layout.titleBar);
     g.setColour (colour (tk::colour::surface::hairline));
     g.fillRect (m_layout.titleBar.removeFromBottom (tk::size::hairline));
-    g.setColour (colour (tk::colour::text::primary));
-    g.setFont (font (tk::font::productName));
-    g.drawText ("Scope", m_layout.logo, juce::Justification::centredLeft, true);
+    {
+        const auto& L = m_layout;
+        const float markH = (float) tk::size::logoMark;
+        const float markW = brand::mark().widthFor (markH);
+        const auto  area  = L.logo.toFloat();
+        brand::drawMark (g, { area.getX(), area.getCentreY() - markH * 0.5f, markW, markH },
+                         juce::RectanglePlacement::centred);
+        g.setColour (colour (tk::colour::text::primary));
+        g.setFont (font (tk::font::productName));
+        g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap),
+                    juce::Justification::centredLeft, false);
+    }
 
     paintHeadline (g);
     paintToolbar (g);
@@ -522,13 +547,14 @@ void ScopeFrame::paintHeadline (juce::Graphics& g)
     const auto& L = m_layout;
 
     g.setFont (font (tk::font::question));
-    const auto questionInk = t.warn ? tk::colour::accent::warning : tk::colour::text::secondary;
+    const auto questionInk = t.warn  ? tk::colour::accent::warning
+                           : t.setup ? tk::colour::text::primary
+                                     : tk::colour::text::secondary;
     g.setColour (colour (questionInk));
     g.drawText (t.question, L.question, juce::Justification::centredLeft, true);
 
     g.setFont (font (tk::font::headline));
-    const auto findingInk = m_content.summary().warn ? tk::colour::accent::warning : tk::colour::text::primary;
-    g.setColour (colour (findingInk));
+    g.setColour (colour (tk::colour::text::primary));   // a finding that warns says so in words, not amber
     g.drawFittedText (t.finding, L.finding, juce::Justification::centredLeft, 1, 0.8f);
 
     g.setFont (font (tk::font::subline));
@@ -593,8 +619,9 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
-    // The amber frame: a test signal is replacing the audio.
-    if (m_content.isStimulusActive() && ! m_about->isVisible())
+    // The amber frame: a test signal or the difference is replacing the audio.
+    // Over About too: the audio is still replaced while it shows.
+    if (replacingAudio())
     {
         g.setColour (colour (tk::colour::accent::warning));
         g.drawRect (getLocalBounds(), tk::size::warningFrame);
@@ -633,10 +660,7 @@ void ScopeFrame::resized()
         m_knobs[(size_t) j].setBounds (knobIn (L.knob[(size_t) j]));
     m_measureBtn.setBounds (L.measure);
 
-    auto ch = L.channels;
-    const int segW = ch.getWidth() / frame::kChannelCount;
-    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
-        b->setBounds (ch.removeFromLeft (segW));
+    m_channel.setBounds (L.channels);
 
     m_infoBtn->setBounds (L.about);
     m_about->setBounds (getLocalBounds());

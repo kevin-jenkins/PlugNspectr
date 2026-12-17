@@ -537,11 +537,34 @@ TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
     for (const auto& b : tv.rampButtonsForTest())
     {
         CAPTURE (b->getButtonText());
-        // What PnsLookAndFeel::drawButtonText draws: fontLabel(), 6 px in each side.
+        // In the font the frame's look draws them in, 8 px in each side
+        // (scope::ControlsLookAndFeel::drawButtonText).
         juce::GlyphArrangement ga;
-        ga.addLineOfText (PnsTheme::fontLabel(), b->getButtonText(), 0.0f, 0.0f);
-        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 12.0f <= (float) b->getWidth());
+        ga.addLineOfText (b->getLookAndFeel().getTextButtonFont (*b, b->getHeight()), b->getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 16.0f <= (float) b->getWidth());
     }
+}
+
+TEST_CASE ("Compression (#69): the toolbar is in the frame's look, at its heights (#125)")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    auto& laf = r.e->frameForTest()->controlsLookForTest();
+    for (const auto& b : tv.rampButtonsForTest())
+    {
+        CAPTURE (b->getButtonText());
+        CHECK (&b->getLookAndFeel() == &laf);
+        CHECK (b->getHeight() == biltroy::theme::size::segmentHeight);
+    }
+    for (auto* b : tv.toolbarButtonsForTest())   // Freeze, and Measure where the dock doesn't hold it
+    {
+        CAPTURE (b->getButtonText());
+        CHECK (b->getHeight() == biltroy::theme::size::controlHeight);
+    }
+    // One row: every control centred on the same line.
+    const auto mid = tv.rampButtonsForTest()[0]->getBounds().getCentreY();
+    for (auto* b : tv.toolbarButtonsForTest())
+        CHECK (std::abs (b->getBounds().getCentreY() - mid) <= 1);
 }
 
 TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")
@@ -602,4 +625,28 @@ TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group t
         CHECK (b->getClickingTogglesState());
         CHECK (b->getRadioGroupId() != 0);
     }
+}
+
+TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under the ramp, not a knee there")
+{
+    ScopeView s;
+    s.v->setRamp ({ -97.0, 0.0, 1000.0, 6.0, false });   // RMS -100..-3
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -70.0 ? -140.0 : comp (-20.0, 4.0) (x); });
+    s.v->setTransferForTest (t);
+    CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  gated below -70 dB");
+
+    P::TransferResult n {};
+    fill (n, E::AllWindows, -100.0, -3.0, [] (double x)
+          { return 10.0 * std::log10 (std::pow (10.0, x / 10.0) + std::pow (10.0, -9.0)); });
+    s.v->setTransferForTest (n);
+    const auto text = s.v->summary().text;
+    CAPTURE (text);
+    CHECK (text.startsWith ("No compression across the measured range"));
+    CHECK (text.contains ("  -  noise floor or upward compression below -8"));
+
+    P::TransferResult e {};   // a 1:2 expander below -50, then 4:1 at -20
+    fill (e, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -50.0 ? -50.0 + 2.0 * (x + 50.0) : comp (-20.0, 4.0) (x); });
+    s.v->setTransferForTest (e);
+    CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  expanding below -50 dB");
 }

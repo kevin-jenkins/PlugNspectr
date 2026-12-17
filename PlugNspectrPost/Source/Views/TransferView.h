@@ -54,8 +54,11 @@ public:
 
     // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Scope's layout: two plots side by side over the ramp's range.
-    void setScopeLayout (bool on);
+    // Scope's layout: two plots side by side over the ramp's range, under a
+    // toolbar whose controls take the heights the frame's look asks for
+    // (the segments, and the plain buttons; #125).
+    struct ToolbarHeights { int segment = PnsTheme::kButtonHeight, button = PnsTheme::kButtonHeight; };
+    void setScopeLayout (bool on, ToolbarHeights heights = {});
     bool isScopeLayout() const noexcept { return m_scope; }
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
@@ -102,6 +105,9 @@ public:
     void clickWayForTest (int i)   { m_wayBtn[(size_t) i].onClick(); }
     void clickSpeedForTest (int i) { m_speedBtn[(size_t) i].onClick(); }
     std::vector<juce::TextButton*> rampButtonsForTest() { return { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] }; }
+    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_freezeBtn };
+                                                             if (m_measureBtn.isVisible()) v.push_back (&m_measureBtn);
+                                                             return v; }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
 
     void mouseMove (const juce::MouseEvent&) override;
@@ -150,6 +156,8 @@ private:
     // Scope's toolbar: the ramp's way back and its speed, as segments.
     std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
     void syncRampButtons();
+    ToolbarHeights m_toolbar;
+    int toolbarHeight() const noexcept { return m_scope ? juce::jmax (m_toolbar.segment, m_toolbar.button) : PnsTheme::kButtonHeight; }
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransferView)

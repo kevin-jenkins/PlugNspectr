@@ -39,8 +39,37 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
 
 void PlugNspectrPreProcessor::releaseResources()
 {
+    m_sending.store (false);   // stopped: nothing is being sent
+    m_levelSum = 0.0;
+    m_levelCount = 0;
+    // Give up the claim, so another Pre can take over at once, but keep the
+    // segment mapped: a host may call this off the message thread while the
+    // editor reads the link status from it (#127). The destructor unmaps it.
     m_ipc.releasePre (m_instanceId);
-    m_ipc.close();
+}
+
+void PlugNspectrPreProcessor::measureInput (const juce::AudioBuffer<float>& buffer)
+{
+    // Sum of squares over a fixed 50 ms window (several small blocks, or one
+    // large one), published as the loudest window since the last read.
+    const int n = buffer.getNumSamples(), chans = buffer.getNumChannels();
+    if (n <= 0 || chans <= 0) return;
+    double sq = 0.0;
+    for (int ch = 0; ch < chans; ++ch)
+    {
+        const float* x = buffer.getReadPointer (ch);
+        for (int i = 0; i < n; ++i) sq += (double) x[i] * (double) x[i];
+    }
+    m_levelSum   += sq / (double) chans;
+    m_levelCount += n;
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    if (m_levelCount < (int) (sr * 0.05)) return;
+    double rms = std::sqrt (m_levelSum / (double) m_levelCount);
+    m_levelSum = 0.0;
+    m_levelCount = 0;
+    if (! std::isfinite (rms) || rms > kMaxInputLevel) rms = kMaxInputLevel;   // inf or NaN: huge, never stuck
+    if ((float) rms > m_inputLevel.load (std::memory_order_relaxed))
+        m_inputLevel.store ((float) rms, std::memory_order_relaxed);
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -64,11 +93,15 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // One pair only: if another Pre owns the segment, pass the audio through
     // untouched. Reading its commands here would play its test tone into this
     // track too.
+    // The incoming audio's level, for the window, before a stimulus replaces
+    // it, and whether or not this Pre is the one that sends.
+    measureInput (buffer);
+
     if (! m_testCmd)
     {
         const bool owner = m_ipc.claimPre (m_instanceId, 500u);
         m_idle.store (m_ipc.isOpen() && ! owner);
-        if (! owner) return;
+        if (! owner) { m_sending.store (false); return; }
     }
 
     // Snapshot the current command (torn-free via the seqlock); tests inject directly.
@@ -76,6 +109,12 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.readCommand (m_cmd);
 
     generateStimulus (buffer);
+    // Whatever generateStimulus played in place of the audio: the tone, the
+    // noise, the sweep, the ramp or the step. StimThdSweep plays nothing.
+    m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0
+                     || m_cmd.dynMeasureMode == pns::StimSweep
+                     || m_cmd.dynMeasureMode == pns::StimLevelRamp
+                     || m_cmd.dynMeasureMode == pns::StimLevelStep);
 
     // ── Publish the captured block + heartbeat to the IPC segment ─────────────
     // (skipped under test injection so the unit tests never touch the real segment)

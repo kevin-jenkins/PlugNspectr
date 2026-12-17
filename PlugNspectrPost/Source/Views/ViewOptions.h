@@ -61,6 +61,7 @@ public:
         }
     }
     int  selected (int row) const { return m_rows[(size_t) row].selected; }
+    const juce::TextButton& pillForTest() const { return m_pill; }
     void select (int row, int i)  { pick (row, i); }
 
     void setResetAction (const juce::String& hint, std::function<void()> fn)
@@ -209,10 +210,15 @@ private:
                                                  : parts.joinIntoString (juce::String::fromUTF8 ("  \xc2\xb7  "))));
         if (getParentComponent() != nullptr) { place (m_anchorRight, m_anchorTop); resized(); }
     }
+    // A new look (Scope's, set on a parent) draws the pill in its own font:
+    // size it again.
+    void lookAndFeelChanged() override { refresh(); }
+    // Measured in the font the pill is drawn in, whichever look draws it.
     int pillWidth() const
     {
+        auto& pill = const_cast<juce::TextButton&> (m_pill);   // JUCE's font query isn't const
         juce::GlyphArrangement ga;
-        ga.addLineOfText (PnsTheme::fontLabel(), m_pill.getButtonText(), 0.0f, 0.0f);
+        ga.addLineOfText (pill.getLookAndFeel().getTextButtonFont (pill, kPillH), m_pill.getButtonText(), 0.0f, 0.0f);
         return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 34;
     }
 

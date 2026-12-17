@@ -11,7 +11,8 @@
       "hairline":  "#38424B",
       "zeroLine":  "#4A555E",
       "tooltip":   "#14191D",
-      "markLabel": "#171C21E6"
+      "markLabel": "#171C21E6",
+      "scrim":     "#0B0E11C7"
     },
     "text": {
       "primary":   "#F5F1E9",
@@ -28,6 +29,9 @@
       "knobArc":   "=text.primary",
       "knobTrack": "=surface.hairline",
       "knobBody":  "=surface.control"
+    },
+    "status": {
+      "linked":  "#5BD08A"
     },
     "selection": {
       "segment": "#3B4650",
@@ -53,6 +57,7 @@
     },
     "styles": {
       "productName":   { "family": "display", "size": 24, "weight": 400 },
+      "aboutTitle":    { "family": "display", "size": 44, "weight": 400 },
       "hero":          { "family": "display", "size": 64, "weight": 400 },
       "headline":      { "family": "ui", "size": 30, "weight": 700 },
       "question":      { "family": "ui", "size": 13, "weight": 600 },
@@ -71,7 +76,9 @@
       "knobValue":     { "family": "ui", "size": 13, "weight": 600 },
       "measure":       { "family": "ui", "size": 14, "weight": 700 },
       "measureSignal": { "family": "ui", "size": 10, "weight": 600 },
-      "panelTitle":    { "family": "ui", "size": 22, "weight": 700 }
+      "panelTitle":    { "family": "ui", "size": 22, "weight": 700 },
+      "panelStatus":   { "family": "ui", "size": 16, "weight": 600 },
+      "panelValue":    { "family": "display", "size": 28, "weight": 400 }
     }
   },
 
@@ -103,6 +110,7 @@
     "measureW": 112, "measureH": 48,
     "logoMark": 20,
     "logoGap": 6,
+    "aboutMark": 56,
     "warningFrame": 3,
     "tabBar": 2,
     "hairline": 1
@@ -120,6 +128,8 @@
 
   "contrast": [
     { "text": "text.primary",   "on": "surface.window",   "min": 4.5 },
+    { "text": "status.linked",  "on": "surface.window",   "min": 3.0 },
+    { "text": "text.cursor",    "on": "surface.window",   "min": 4.5 },
     { "text": "text.primary",   "on": "surface.bar",      "min": 4.5 },
     { "text": "text.primary",   "on": "surface.control",  "min": 4.5 },
     { "text": "text.primary",   "on": "surface.tooltip",  "min": 4.5 },

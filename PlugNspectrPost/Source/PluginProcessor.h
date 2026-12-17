@@ -423,6 +423,7 @@ public:
     bool isPreActive() const
     {
         if (m_testPreActive) return true;   // forced on by the offline render harness
+        if (m_testPreAbsent) return false;  // forced off: a test that must not see a real Pre
         return m_ipc.isPreAlive (pns::kHeartbeatTimeoutMs);
     }
 
@@ -457,11 +458,20 @@ public:
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
+    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
     void postCommand (pns::PNS_CmdBlock c)
     {
+        if (m_released.load())
+        {
+            // Released by the host: nothing here measures what Pre would
+            // play, so a start goes to Pre as a stop (#127).
+            c.testToneActive = 0;
+            c.measureActive  = 0;
+            c.dynMeasureMode = pns::StimOff;
+        }
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
         if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
         if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
@@ -490,6 +500,9 @@ public:
     // shouldn't keep running once you stop the transport). Defaults to "playing"
     // so hosts that don't report a playhead never trigger a false auto-stop.
     bool isTransportPlaying() const { return m_transportPlaying.load(); }
+    // True between the host's releaseResources and its next prepareToPlay:
+    // the editor disarms every stimulus, and postCommand starts none (#127).
+    bool isReleased() const { return m_released.load(); }
 
     // Gate the Linear (magnitude/phase/group-delay) measurement so it only
     // accumulates while its noise stimulus is armed. Off → the last measured
@@ -505,6 +518,9 @@ public:
                             const juce::AudioBuffer<float>& post,
                             float preDb, float postDb);
     void setTestPreActive (bool active) { m_testPreActive = active; }
+    // Test seam: no Pre, whatever is running on this machine (another
+    // session's Pre heartbeats into the same named segment).
+    void setTestPreAbsent (bool absent) { m_testPreAbsent = absent; }
     // Runs the full per-block analysis on recorded audio: `pre` as if it came
     // from PlugNspectrPre, `post` as this plugin's input. Any length.
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
@@ -573,7 +589,9 @@ private:
                            const float* preDerived,  const float* preL,  const float* preR,
                            int n, int preN);
     bool                          m_testPreActive = false;   // forced by render harness
+    bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
+    std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
 

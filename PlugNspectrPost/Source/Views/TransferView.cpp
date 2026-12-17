@@ -75,9 +75,10 @@ void TransferView::syncRampButtons()
     }
 }
 
-void TransferView::setScopeLayout (bool on)
+void TransferView::setScopeLayout (bool on, ToolbarHeights heights)
 {
     m_scope = on;
+    m_toolbar = heights;
     for (auto* b : { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] })
         b->setVisible (on);
     resized();
@@ -154,15 +155,19 @@ void TransferView::resized()
         m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
         return;
     }
-    // Right to left: Measure (unless the dock has it), Freeze, the speed, the way back.
+    // Right to left: Measure (unless the dock has it), Freeze, the speed, the
+    // way back, each centred in the row at the height the look asks for.
+    const int row = toolbarHeight();
+    const int by = y + (row - m_toolbar.button) / 2, bh = m_toolbar.button;
+    const int sy = y + (row - m_toolbar.segment) / 2, sh = m_toolbar.segment;
     int x = getWidth() - 12;
-    if (m_measureBtn.isVisible()) { m_measureBtn.setBounds (x - 78, y, 78, h); x -= 84; }
-    m_freezeBtn.setBounds (x - 78, y, 78, h);
+    if (m_measureBtn.isVisible()) { m_measureBtn.setBounds (x - 78, by, 78, bh); x -= 84; }
+    m_freezeBtn.setBounds (x - 78, by, 78, bh);
     x -= 78 + 16;
     auto segments = [&] (std::array<juce::TextButton, 2>& b, int w0, int w1)
     {
-        b[1].setBounds (x - w1, y, w1, h);
-        b[0].setBounds (x - w1 - w0, y, w0, h);
+        b[1].setBounds (x - w1, sy, w1, sh);
+        b[0].setBounds (x - w1 - w0, sy, w0, sh);
         x -= w0 + w1 + 12;
     };
     segments (m_speedBtn, 84, 84);
@@ -307,10 +312,10 @@ pns::plot::PlotGeometry scopeGeometry()
 }
 
 struct Areas { juce::Rectangle<float> level, gain; };
-Areas scopeAreas (juce::Rectangle<int> bounds)
+Areas scopeAreas (juce::Rectangle<int> bounds, int toolbar)
 {
     auto a = bounds.toFloat().reduced (8.0f);
-    a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);   // Measure and Freeze, until the dock holds them
+    a.removeFromTop ((float) toolbar + 4.0f);   // the toolbar row
     constexpr float kGap = 24.0f;
     const float levelW = juce::jmin (a.getHeight(), (a.getWidth() - kGap) * 0.42f);
     Areas r;
@@ -377,7 +382,7 @@ TransferView::Range TransferView::gainRange() const
 pns::plot::Plot TransferView::levelPlot() const
 {
     const auto r = inRange();
-    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).level,
+    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds(), toolbarHeight()).level,
              pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (r.lo, r.hi) };
 }
 
@@ -385,7 +390,7 @@ pns::plot::Plot TransferView::gainPlot() const
 {
     const auto r = inRange();
     const auto gr = gainRange();
-    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).gain,
+    return { m_style, scopeGeometry(), scopeAreas (getLocalBounds(), toolbarHeight()).gain,
              pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (gr.lo, gr.hi) };
 }
 
@@ -563,19 +568,25 @@ PnsTheme::Summary TransferView::summary() const
     if (! f.measured)
         return { "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses." };
 
+    // Under the line the output tracks: a gate, an expander or a raised floor, named (#121).
+    juce::String floor;
+    if (f.floor == pns::TransferFit::Floor::Gate)  floor = "  -  gated below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Expander) floor = "  -  expanding below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Raised) floor = "  -  noise floor or upward compression below " + dbText (f.floorToDb) + " dB";
+
     juce::String hyst;
     if (f.hysteresis)
         hyst = "  -  up to " + juce::String (f.hystMaxDb, 1) + " dB different coming down (slow release or hysteresis)";
 
     if (! f.compresses)
-        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + hyst,
+        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + floor + hyst,
                  false, "Ratio", "1.0", ":1" };
 
     const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
                                           : "ratio about " + juce::String (f.ratio, 1) + ":1";
     const juce::String where = f.fromStart ? "Already compressing at " + dbText (f.kneeDb) + " dB, where the ramp starts"
                                            : "Starts compressing near " + dbText (f.kneeDb) + " dB";
-    return { where + "  -  " + ratio + hyst,
+    return { where + "  -  " + ratio + floor + hyst,
              false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
              f.limiting ? "" : ":1" };
 }

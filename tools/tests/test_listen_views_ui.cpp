@@ -6,6 +6,7 @@
 #include "Views/Plot.h"
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
+#include "Views/StereoView.h"
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
@@ -61,7 +62,7 @@ TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme token
     CHECK (s.gainChange.getARGB()  == pal.postAverage);   // a cut, paler than a boost's Post
     CHECK (s.averageAlpha == 1.0f);
     CHECK (s.ceiling.getARGB()     == pal.reference);
-    CHECK (s.warn.getARGB()        == tk::colour::accent::warning);
+    CHECK (s.warn.getARGB()        == tk::colour::text::primary);   // not amber: amber only means the audio is replaced (#95)
     CHECK (s.panel.getARGB()       == tk::colour::surface::tooltip);
     CHECK (s.panelBorder.getARGB() == tk::colour::surface::hairline);
 }
@@ -278,4 +279,139 @@ TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
     // The rounded corners stay the window, not a square end of a line or fill.
     for (auto c : { juce::Point<int> { 42, 20 }, juce::Point<int> { 987, 20 }, juce::Point<int> { 42, 311 }, juce::Point<int> { 987, 311 } })
         CHECK (img.getPixelAt (c.x, c.y) != ceiling);
+}
+
+//==============================================================================
+// Stereo (#104)
+namespace
+{
+struct StereoRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<StereoView> v;
+    StereoRig()
+    {
+        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        v = std::make_unique<StereoView> (p);
+        v->setSize (1000, 600);
+        v->fillForTest();
+        v->setCursorForTest (300);
+    }
+    juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
+};
+} // namespace
+
+TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come from the plot style (#104)")
+{
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour readout (0xFF0000FFu), edge (0xFFFF00FFu), threshold (0xFFFFFF00u),
+                       warn (0xFFFF0000u), scrim (0xFF00FF00u);
+    style.readout = readout; style.readoutBorder = edge; style.threshold = threshold;
+    style.warn = warn; style.scrim = scrim;
+    r.v->setPlotStyle (style);
+
+    const auto img = r.snap();
+    CHECK (countExact (img, readout) > 150 * 50);   // the readout table's box
+    CHECK (countHue (img, edge) > 300);             // its edge
+    CHECK (countExact (img, threshold) > 2 * 300);  // zero on both lanes
+    // Post's phase and mono loss, past their limits: the values and the line
+    // under the table that names the limits.
+    const int warnPx = countHue (img, warn);
+    CHECK (warnPx > 30);
+    const int uncovered = countHue (img, scrim);
+
+    // Not colour alone: each value past its limit has the limit in words
+    // under it ("· below 0", "· below -3 dB"), so the warning colour covers
+    // far more than two short numbers would.
+    CHECK (warnPx > 250);
+
+    r.v->setStereoSourceForTest (false);
+    CHECK (countHue (r.snap(), scrim) > uncovered + 900 * 500);   // a mono track: everything covered
+}
+
+TEST_CASE ("Plot style: Scope's readout box and threshold line are theme tokens (#104)")
+{
+    const auto s = scope::theme::plotStyle();
+    CHECK (s.readout.getARGB()       == tk::colour::surface::tooltip);
+    CHECK (s.readoutBorder.getARGB() == tk::colour::surface::hairline);
+    CHECK (s.threshold.getARGB()     == tk::colour::surface::zeroLine);
+}
+
+TEST_CASE ("Stereo in Scope: wells, cursor and readouts are the theme's (#104)")
+{
+    StereoRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    const auto img = r.snap();
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 150 * 50);   // readouts and cursor box
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 100000);
+    // (Not kAccentPrimary, which is Scope's Post cyan too, nor kGridLine, one
+    // step off the well, which antialiased edges land on.)
+    for (auto old : { PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kBorderActive, PnsTheme::kWarn })
+        CHECK (countExact (img, old) == 0);
+}
+
+TEST_CASE ("Stereo in Scope: the goniometer's diagonals stay inside its rounded well (#104)")
+{
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu);
+    style.grid = grid;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    // The goniometer is the square at the top of the right column; find its
+    // well by colour and look at its four corner pixels.
+    int x0 = 1000, y0 = 600, x1 = 0, y1 = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 745; x < 1000; ++x)   // right of the lanes
+            if (img.getPixelAt (x, y) == juce::Colour (tk::colour::surface::plotWell))
+            { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    REQUIRE (x1 - x0 > 100);
+    for (auto c : { juce::Point<int> { x0, y0 }, juce::Point<int> { x1, y0 }, juce::Point<int> { x0, y1 }, juce::Point<int> { x1, y1 } })
+    {
+        const auto px = img.getPixelAt (c.x, c.y);
+        CHECK (! (px.getRed() > 0x80 && px.getBlue() > 0x80 && px.getGreen() < 0x60));   // no grid magenta in a corner
+    }
+}
+
+TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the scale tags are the axis labels' colour (#104)")
+{
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu), tags (0xFF00FF00u);
+    style.grid = grid; style.tickLabel = tags;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    // The upper lane's well: from its plot-well pixels left of the right column.
+    int x0 = 1000, y0 = 600, x1 = 0, y1 = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 740; ++x)
+            if (img.getPixelAt (x, y) == juce::Colour (tk::colour::surface::plotWell))
+            { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    REQUIRE (x1 - x0 > 300);
+    y0 = 24;   // the lane's top: 6 + 2 above it, then its 16 px title row (the caution tint hides the well colour there)
+    // The outer gridlines sit 2 px inside the well's edge, where its 6 px
+    // corners are still curving: the corner pixels of those rows stay clear.
+    // (The well's bounding box starts one row above the first well-coloured
+    // row in the middle, and the corner columns are its outermost ones.)
+    for (int y : { y0 + 1, y0 + 2, y1 - 2, y1 - 1 })
+        for (int x : { x0, x1 })
+            CHECK (img.getPixelAt (x, y) != grid);
+    // The SIDE tag, top left inside the well (the axis labels are left of it).
+    int tag = 0;
+    for (int y = y0; y < y0 + 16; ++y)
+        for (int x = x0 + 4; x < x0 + 60; ++x)
+        {
+            const auto c = img.getPixelAt (x, y);
+            tag += (c.getGreen() > 0x80 && c.getRed() < 0x60 && c.getBlue() < 0x60) ? 1 : 0;
+        }
+    CHECK (tag > 10);
+}
+
+TEST_CASE ("Stereo in PlugNspectr Post: 1.x's colours (#104)")
+{
+    StereoRig r;   // classic() by default
+    const auto img = r.snap();
+    CHECK (countExact (img, PnsTheme::kBorderActive) > 2 * 300);
 }

@@ -1,6 +1,6 @@
 #pragma once
 // Auto-generated from Resources/PlugNspectrLogo.png — white header logo for the dark bar.
-// Embedded here (not via Projucer BinaryData) so the .jucer never needs re-saving.
+// Embedded as an array, so the build needs no BinaryData step.
 static const unsigned char kPnsLogoPng[] = {
 137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,138,
 0,0,0,32,8,6,0,0,0,205,0,224,236,0,0,0,1,115,82,71,

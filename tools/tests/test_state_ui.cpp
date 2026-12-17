@@ -152,3 +152,33 @@ TEST_CASE ("State UI: closing the editor right after a host load keeps the load"
     }   // closed before its timer saw the load
     CHECK (b.getUiState()["tab"].toString() == "distortion");
 }
+
+TEST_CASE ("State UI (#127): the host releasing Post disarms a measurement")
+{
+    auto pp = std::make_unique<P>(); auto& p = *pp;
+    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (p);
+    e->selectTabForTest (E::TabLinear);
+    e->armMeasureForTest();
+    e->tickForTest();
+    REQUIRE (e->isStimulusActiveForTest());            // prepared: the stimulus stays armed
+    p.releaseResources();
+    e->tickForTest();
+    CHECK_FALSE (e->isStimulusActiveForTest());
+    CHECK (p.lastCommandForTest().measureActive == 0);   // and Pre is told to stop
+}
+
+TEST_CASE ("State UI (#127): turning the tone on while Post is released keeps the Harmonics result")
+{
+    auto pp = std::make_unique<P>(); auto& p = *pp;
+    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (p);
+    e->selectTabForTest (E::TabHarmonics);
+    p.releaseResources();
+    const auto gen = p.harmonicsGeneration();
+    e->setToneActiveForTest (true);
+    e->tickForTest();
+    CHECK (p.harmonicsGeneration() == gen);            // the held result isn't restarted
+    CHECK_FALSE (p.harmonicsEngineForTest().measuring());
+    CHECK (p.lastCommandForTest().testToneActive == 0);
+}
