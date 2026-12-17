@@ -3,10 +3,15 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 #include <JuceHeader.h>
+#include "ScopeUserSettings.h"
 
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    // The user's defaults go to a file of the run's own, deleted after: the
+    // tests never read or change the user's real choices (#73).
+    const juce::TemporaryFile settings ("settings");
+    scope::UserSettings::setFileForTest (settings.getFile());
     doctest::Context ctx (argc, argv);
     return ctx.run();
 }

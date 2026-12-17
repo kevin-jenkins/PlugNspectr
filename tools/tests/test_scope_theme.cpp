@@ -7,9 +7,12 @@
 #include "theme_lint.h"
 #include "BiltroyThemeTokens.h"
 #include "Theme/ThemeContrast.h"
+#include "colour_vision.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace tk = biltroy::theme;
 using scope::theme::contrastRatio;
@@ -59,12 +62,132 @@ TEST_CASE ("Theme: selection is a grey lift, and no data colour is the warning a
         CHECK (r <= g);   // not warm
         CHECK (r <= b);
     }
-    // No data colour is the warning amber or the brand orange.
-    const auto& d = tk::palette::standard;
-    for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage, d.second })
+    // No data colour, in any palette, is the warning amber or the brand orange.
+    for (const auto& p : tk::palette::all)
     {
-        CHECK (c != tk::colour::accent::warning);
-        CHECK (c != tk::colour::accent::brand);
+        CAPTURE (p.name);
+        const auto& d = *p.colours;
+        for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage, d.second })
+        {
+            CHECK (c != tk::colour::accent::warning);
+            CHECK (c != tk::colour::accent::brand);
+        }
+    }
+}
+
+//==============================================================================
+// The colour-blind-safe palette (#73)
+
+TEST_CASE ("Colour vision: CIEDE2000 matches Sharma's reference pairs, and the simulation folds red onto green")
+{
+    namespace cv = colour_vision;
+    // Sharma, Wu and Dalal (2005), table 1, pairs 1, 2 and 7.
+    CHECK (cv::deltaE2000 ({ 50.0, 2.6772, -79.7751 }, { 50.0, 0.0, -82.7485 }) == doctest::Approx (2.0425).epsilon (0.0005));
+    CHECK (cv::deltaE2000 ({ 50.0, 3.1571, -77.2803 }, { 50.0, 0.0, -82.7485 }) == doctest::Approx (2.8615).epsilon (0.0005));
+    CHECK (cv::deltaE2000 ({ 50.0, 0.0, 0.0 }, { 50.0, -1.0, 2.0 }) == doctest::Approx (2.3669).epsilon (0.0005));
+    // A grey looks the same to everyone; red and green fold together without
+    // L or M cones, and blue and yellow stay apart.
+    for (auto v : { cv::Vision::protan, cv::Vision::deutan })
+    {
+        CHECK (cv::apart (0xFF808080u, 0xFF808080u, v) == doctest::Approx (0.0).epsilon (0.01));
+        CHECK (cv::apart (0xFFFF0000u, 0xFF00FF00u, v) < 0.5 * cv::apart (0xFFFF0000u, 0xFF00FF00u, cv::Vision::normal));
+        CHECK (cv::apart (0xFF3060F0u, 0xFFF0E060u, v) > 40.0);
+    }
+}
+
+namespace
+{
+// The palette's solid curves, drawn together on some tab. The reference is
+// dashed (and a stored curve has a pattern of its own), so it is told apart
+// by its line, not its colour.
+struct Named { const char* name; std::uint32_t argb; };
+std::vector<Named> solidCurves (const tk::DataPalette& d)
+{
+    return { { "pre", d.pre }, { "post", d.post }, { "second", d.second },
+             { "preAverage", d.preAverage }, { "postAverage", d.postAverage } };
+}
+constexpr double kApart = 15.0;   // CIEDE2000: told apart at a glance
+
+// WCAG contrast of two colours as the given vision sees them.
+double seenContrast (std::uint32_t a, std::uint32_t b, colour_vision::Vision v)
+{
+    auto lum = [v] (std::uint32_t c) { const auto l = colour_vision::seen (c, v); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+    const double x = lum (a), y = lum (b);
+    return (std::max (x, y) + 0.05) / (std::min (x, y) + 0.05);
+}
+}
+
+TEST_CASE ("Palette (#73): colour-blind safe: every pair of curves stays apart with protanopia and deuteranopia")
+{
+    namespace cv = colour_vision;
+    const auto curves = solidCurves (tk::palette::colourBlindSafe);
+    for (auto v : { cv::Vision::normal, cv::Vision::protan, cv::Vision::deutan })
+        for (size_t i = 0; i < curves.size(); ++i)
+        {
+            for (size_t j = i + 1; j < curves.size(); ++j)
+            {
+                CAPTURE ((int) v); CAPTURE (curves[i].name); CAPTURE (curves[j].name);
+                CHECK (cv::apart (curves[i].argb, curves[j].argb, v) >= kApart);
+            }
+            // Nor does a curve read as the amber that means the audio is replaced.
+            CAPTURE ((int) v); CAPTURE (curves[i].name);
+            CHECK (cv::apart (curves[i].argb, tk::colour::accent::warning, v) >= kApart);
+            CHECK (cv::apart (curves[i].argb, tk::colour::accent::brand, v) >= kApart);
+        }
+    // Post's fill is Post's colour at the standard palette's opacity.
+    const auto& d = tk::palette::colourBlindSafe;
+    CHECK ((d.postFill & 0xFFFFFFu) == (d.post & 0xFFFFFFu));
+    CHECK ((d.postFill >> 24) == (tk::palette::standard.postFill >> 24));
+}
+
+TEST_CASE ("Palette (#73): colour-blind safe: every curve keeps its contrast on the well, and stays off the chrome, with protanopia and deuteranopia")
+{
+    namespace cv = colour_vision;
+    const auto& d = tk::palette::colourBlindSafe;
+    for (auto v : { cv::Vision::normal, cv::Vision::protan, cv::Vision::deutan })
+    {
+        CAPTURE ((int) v);
+        // The reference is dashed, so it is held to contrast only.
+        for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage, d.second })
+        {
+            CAPTURE (c);
+            CHECK (seenContrast (c, tk::colour::surface::plotWell, v) >= 4.5);   // the theme's line minimum is 3
+        }
+        for (const auto& c : solidCurves (d))
+        {
+            CAPTURE (c.name);
+            // A curve never reads as the zero line or the cursor's hairline.
+            CHECK (cv::apart (c.argb, tk::colour::surface::zeroLine, v) >= 12.0);
+            CHECK (cv::apart (c.argb, tk::colour::text::cursor, v) >= 12.0);
+        }
+    }
+}
+
+TEST_CASE ("Palette (#73): why the option exists: with deuteranopia the standard palette's Pre and second curve look alike")
+{
+    namespace cv = colour_vision;
+    const auto& d = tk::palette::standard;
+    CHECK (cv::apart (d.pre, d.second, cv::Vision::deutan) < 5.0);
+    CHECK (cv::apart (d.pre, d.second, cv::Vision::normal) > kApart);
+}
+
+TEST_CASE ("Palette (#73): every palette's curves meet their contrast on the well and in the tooltip")
+{
+    // The contrast list names each palette's colours (biltroy-theme.json).
+    for (const auto& p : tk::palette::all)
+    {
+        CAPTURE (p.name);
+        const auto& d = *p.colours;
+        for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage, d.second })
+        {
+            int listed = 0;
+            for (const auto& pair : tk::contrastPairs)
+                listed += pair.textArgb == c && pair.onArgb == tk::colour::surface::plotWell ? 1 : 0;
+            CHECK (listed >= 1);
+            CHECK (contrastRatio (c, tk::colour::surface::plotWell) >= 3.0);
+        }
+        CHECK (contrastRatio (d.post, tk::colour::surface::tooltip) >= 4.5);
+        CHECK (contrastRatio (d.postAverage, tk::colour::surface::tooltip) >= 4.5);
     }
 }
 

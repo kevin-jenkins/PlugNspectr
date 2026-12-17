@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "../ScopeUserSettings.h"
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "ScopeChannelMenu.h"
@@ -88,7 +89,8 @@ private:
 class ScopeFrame : public juce::Component,
                    public PostTabIds,
                    private juce::Timer,
-                   private juce::ComponentListener
+                   private juce::ComponentListener,
+                   private UserSettings::Listener
 {
 public:
     explicit ScopeFrame (PlugNspectrPostProcessor&);
@@ -141,6 +143,8 @@ public:
 
 private:
     void timerCallback() override;
+    void userPaletteChanged() override { applyPalette (UserSettings::paletteName()); }
+    void applyPalette (const juce::String& name);   // every tab, and About's choice
     void componentVisibilityChanged (juce::Component&) override;
     void onTabChanged();
     void onStimulusChanged();

@@ -1,5 +1,9 @@
 <!-- Draft for the next release. Each change adds its lines here as it lands; the release renames the file to its version and writes the summary. -->
 
+### Added
+- **Your own defaults.** Set Scope up the way you like it, then press **Save as default** in About and settings (the info button, top right). Every new Scope opens that way: tab, analysis channel, test tone, view options and window size. A project you reopen still comes back as you saved it, and stored curves stay with their project. **Reset to factory** forgets them. The README says where the file is kept.
+- **Colour-blind-safe curve colours.** About and settings offers curve colours chosen so Pre, Post, their averages and the second curve stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window, and is kept for every project after.
+
 ### Removed
 - **PlugNspectr Pre and Post are retired: Biltroy Scope replaces them.** Scope is one plugin that takes the Pre or Post role from its place in the chain, and measures the same way. This release ships Scope only. PlugNspectr 1.3.0 stays on the releases page, and projects that use it keep working with it installed. Scope doesn't take their place in an old project: add Scope where you want it.
 
