@@ -535,7 +535,7 @@ CI doesn't run per pull request. Every change is checked locally and reviewed, a
 3. Merge it into `main` once the review is done and the local suites pass.
 4. After a batch of merges, run the full check on `main` once: `gh workflow run "Unit tests" --ref main` (Windows suites and release build) and `gh workflow run "macOS unit tests" --ref main` (Apple Silicon). A failure is fixed on `main` before the next batch.
 
-Releases are tagged only from a `main` commit whose batch check passed.
+Releases are tagged only from a `main` commit whose batch check passed: the release workflows fail on a tag unless both `Unit tests` and `macOS unit tests` succeeded on `main` at that exact commit (`packaging/require-batch-pass.sh`). Rebase a PR on `main` and let the pre-push hook run before merging, so what merges is what was tested.
 
 ### Key technical details
 

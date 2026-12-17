@@ -12,7 +12,8 @@ on:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue, never cancel: each batch run is the record a release tag checks.
+  cancel-in-progress: false
 
 jobs:
   windows:
