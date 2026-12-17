@@ -3,6 +3,7 @@
 // no named segment is touched) and asserts the reader never observes a torn
 // snapshot — fields written together must always be read together.
 #include "doctest.h"
+#include "helpers.h"
 #include "SharedMemoryBlock.h"
 
 #include <atomic>
@@ -22,7 +23,7 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
 
     std::atomic<bool> stop { false };
     std::atomic<long> torn  { 0 };
-    std::atomic<long> reads { 0 };
+    std::atomic<long> compared { 0 };   // clean reads with data, checked for tearing
     std::atomic<long> misses { 0 };   // reads that gave up: the writer was mid-write every try
 
     // Writer: every block stamps the SAME value v into the sample data, the
@@ -45,11 +46,17 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
 
     auto outPtr = std::make_unique<pns::AudioPayload>();   // 256 KB: keep it off the stack
     auto& out = *outPtr;
+    // Wait for the writer's first block: reads of the empty header are
+    // nearly free, and a late-starting writer thread would otherwise leave
+    // every read below with nothing to compare (#150).
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    while (! (tx.readBlock (out) && out.numSamples > 0) && juce::Time::getMillisecondCounterHiRes() < deadline)
+        std::this_thread::yield();
     for (int i = 0; i < 300000; ++i)
     {
         if (! tx.readBlock (out)) { misses.fetch_add (1, std::memory_order_relaxed); continue; }
-        reads.fetch_add (1, std::memory_order_relaxed);
-        if (out.numSamples <= 0) continue;
+        if (out.numSamples <= 0) continue;   // before the writer's first block: nothing to compare
+        compared.fetch_add (1, std::memory_order_relaxed);
         const float first = out.preData[0][0];
         const float last  = out.preData[0][out.numSamples - 1];
         const float sr    = (float) out.sampleRate;
@@ -60,7 +67,7 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
     stop.store (true, std::memory_order_relaxed);
     writer.join();
 
-    INFO ("reads=" << reads.load() << " misses=" << misses.load() << " torn=" << torn.load());
-    CHECK (reads.load() > 0);
+    INFO ("compared=" << compared.load() << " misses=" << misses.load() << " torn=" << torn.load());
+    CHECK (compared.load() > 0);   // the torn check below checked something
     CHECK (torn.load()  == 0);
 }
