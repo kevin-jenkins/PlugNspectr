@@ -8,47 +8,12 @@ name: macOS unit tests
 on:
   workflow_dispatch:
 
-# Draft runs (which do nothing) get their own group, so a late draft event
-# never cancels the ready run.
 concurrency:
-  group: macos-tests-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
+  group: macos-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  platform:
-    # Ready PRs only; a draft skips this and so the macOS job.
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      touched: ${{ steps.files.outputs.touched }}
-    steps:
-      - name: Does the PR touch platform code?
-        id: files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          # A renamed file counts by its old path too.
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
-          touched=false
-          while IFS= read -r f; do
-            case "$f" in
-              */SharedMemoryBlock.h|SharedMemoryBlock.h|CMakeLists.txt|*/CMakeLists.txt|.github/*|packaging/*|tools/tests/run-tests.ps1)
-                echo "Platform change: $f"; touched=true; break ;;
-            esac
-          done <<< "$files"
-          echo "touched=$touched" >> "$GITHUB_OUTPUT"
-          echo "touched=$touched"
-
   macos:
-    needs: platform
-    # Push to main and manual dispatch always; a PR only when ready and it
-    # touches platform code.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.platform.outputs.touched == 'true') }}
     runs-on: macos-15        # Apple Silicon
     timeout-minutes: 60      # a hang would otherwise bill macOS minutes for 6 h
     env:

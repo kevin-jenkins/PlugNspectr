@@ -10,72 +10,22 @@ name: Unit tests
 on:
   workflow_dispatch:
 
-# Draft runs (which do nothing) get their own group, so a late draft event
-# never cancels the ready run.
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  changes:
-    # Drafts stop here; `windows` is then skipped with it.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - name: Does the PR change anything besides docs?
-        id: diff
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # A renamed file counts by its old path too: moving code into docs/
-          # takes it out of the build.
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
-          code=false
-          [ -z "$files" ] && code=true
-          while IFS= read -r f; do
-            case "$f" in
-              ""|*.md|docs/*|LICENSE) ;;
-              *) echo "Code change: $f"; code=true; break ;;
-            esac
-          done <<< "$files"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "code=$code"
-
   windows:
-    # Always 'windows' when the job runs; see the top for drafts.
-    name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'windows (draft, not run)' || 'windows' }}
-    needs: changes
-    # Skipped on drafts (changes skipped). If the changes job itself fails,
-    # its output is empty and the suite still runs: a broken docs check must
-    # never pass the required one.
-    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
-    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: 50
     env:
       # Same JUCE as the release builds (C:\Program Files\JUCE on Kevin's machine).
       JUCE_REF: "8.0.12"
-      SUITE: ${{ needs.changes.outputs.code != 'false' }}
     steps:
-      - name: Docs-only change, suite not needed
-        if: env.SUITE != 'true'
-        run: echo "Only *.md, docs/ or LICENSE changed."
-
       - name: Checkout repo
-        if: env.SUITE == 'true'
         uses: actions/checkout@v4
 
       - name: Cache JUCE
-        if: env.SUITE == 'true'
         id: juce-cache
         uses: actions/cache@v4
         with:
@@ -83,7 +33,7 @@ jobs:
           key: juce-${{ env.JUCE_REF }}
 
       - name: Checkout JUCE (pinned)
-        if: env.SUITE == 'true' && steps.juce-cache.outputs.cache-hit != 'true'
+        if: steps.juce-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: juce-framework/JUCE
@@ -91,7 +41,6 @@ jobs:
           path: JUCE
 
       - name: Build and run tests
-        if: env.SUITE == 'true'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
 
@@ -99,7 +48,6 @@ jobs:
       # plugins) and packaged with its checks (version, class IDs). A source
       # file the plugin targets miss fails here, not at release time.
       - name: Build and package the release plugins
-        if: env.SUITE == 'true'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
