@@ -9,7 +9,7 @@
 > A two-plugin signal-chain analyzer for Windows (VST3) and macOS (VST3 + AU).
 > Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
 
-> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The guide below describes 1.3.0; Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The tabs and controls below are Scope's, where Pre and Post are the names of its two roles; the install steps are still 1.3.0's. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
 <img src="docs/screenshots/spectrum-hero.png" width="900" alt="PlugNspectr Post — the Tone tab comparing a mix before and after an EQ" />
 
@@ -38,7 +38,7 @@
   - [Attack / Release](#attack--release-tab)
   - [Plugin Delay](#plugin-delay)
   - [Distortion](#distortion-tab)
-- [Test Tone Controls](#test-tone-controls)
+- [Test Signal Controls](#test-signal-controls)
 - [Tips and Best Practices](#tips-and-best-practices)
 - [Building from Source](#building-from-source)
 - [Architecture](#architecture)
@@ -173,15 +173,15 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
 - **The headline (top).** Every tab states the question it answers, then what it found, in plain words, with the one number that answers it shown large at the right. For example, on Compression: *TEST · How hard does it squash loud sounds?* → **Starts compressing near −20 dB** · *ratio about 4.0:1* → **RATIO 4.0 :1**. On Stereo: **Wider by 4.2 dB** · *safe in mono*. The headline turns **amber** when it's something worth acting on (clipping, mono cancellation).
 - **The graph (middle).** The tab's view, taking most of the window.
-- **The dock (bottom).** All **nine tabs** as icons, grouped by how they get their signal:
-  - **LISTEN** (your program material): **Tone · Dynamics · Waveform · Stereo**
+- **The dock (bottom).** All **ten tabs** as icons, grouped by how they get their signal:
+  - **LISTEN** (your program material): **Tone · Dynamics · Waveform · Stereo · Null**
   - **TEST** (injects a test signal): **Harmonics · EQ Curve · Compression · Attack / Release · Distortion**
 
-  The test-tone controls sit at the dock's right end ([Test Tone Controls](#test-tone-controls)). Hover a tab for its question as a tooltip.
+  On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
 **Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means a test signal is replacing your audio.
 
-**Settings pill.** The live tabs keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings.
+**Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
 Graph titles follow the same rule: the plain name first, the engineering term after it — **OUTPUT LEVEL vs INPUT LEVEL · transfer curve**, **MONO SAFETY · correlation**, **STEREO FIELD · goniometer**.
 
@@ -205,7 +205,7 @@ Your audio always passes through untouched in full stereo. The test signals foll
 The measurement tabs replace your audio with a test signal — dangerous on a master bus. PlugNspectr makes this impossible to miss:
 
 - An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active.
-- The **Measure** / **Test Tone** buttons turn solid amber while armed.
+- The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
 Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
@@ -214,11 +214,21 @@ Throughout, the colour language is consistent: **grey = into your plugin**, **cy
 
 - **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + level/phase/delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
 - **Zoom:** drag a rectangle over a plot to zoom to it (a flat one zooms frequency or time alone), or turn the mouse wheel over the plot (both axes, about the pointer) or over an axis's labels (that axis alone). **Double-click** goes back to the full range. Zoom never goes past the plot's own range, readouts and locked cursors read true values while zoomed, and plots that sit side by side keep their shared axis together (EQ Curve's two panels, Compression's two plots, Stereo's two lanes). Harmonics zooms its level only, Stereo its frequency only. The Dynamics tab's live meters scale themselves and don't zoom.
-- **Keep a curve (A/B):** every TEST tab (EQ Curve, Compression, Attack/Rel, Distortion, Harmonics) has **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
+- **Keep a curve (A/B):** the TEST tabs (EQ Curve, Compression, Attack/Rel, Distortion, and Harmonics with a sine) have **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
+
+### Snapshot: PNG, Clipboard and CSV
+
+The camera button in the title bar works the same on every tab:
+
+- **Save PNG** saves the graph at twice the window's size.
+- **Copy image** puts the graph on the clipboard, ready to paste into a chat or a document.
+- **Export CSV** saves the numbers behind the graph, for example the frequency with each curve's level change and phase on EQ Curve, each harmonic's level on Harmonics, or the samples into and out of the plugin on Waveform. Stored curves come along as extra columns.
+
+The file name holds the tab's name and the time.
 
 ### Saved With Your Project
 
-PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
+PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
 
 ### Your Own Defaults and Colours
 
@@ -291,15 +301,16 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 
 <img src="docs/screenshots/oscilloscope.png" width="820" alt="Waveform tab — a guitar through soft saturation, level-matched" />
 
-A zero-crossing-triggered oscilloscope of both signals — useful for phase shifts, transient shaping, clipping, and saturation character.
+The loudest moment of the last 2 seconds, going into the plugin and coming out of it, with the output's peak marked. Useful for transient shaping, clipping and saturation character.
 
-- **Pre** (grey, receding) vs **Post** (cyan) overlaid; triggering locks to a rising zero-crossing in the Post signal (auto-trigger style, non-swimming).
-- Zoom (settings pill): **10 ms** (individual cycles / transients), **50 ms** (default, attack/release), **100 ms** (slower events).
-- **Levels** (settings pill): **Matched** (default) scales Post to Pre's loudness so only *shape* differences show; **As played** shows the real levels. The vertical scale zooms to fit the signal.
-- **The headline names the shape change:** *Flat tops* (hard clipping), *Rounds off the peaks* (soft clipping / saturation), *Sharper peaks* (added edges or transients), or *Shape unchanged — just N dB quieter*. With music a snapshot is only a few milliseconds, so until **Test Tone** is on the headline suggests it — a steady tone makes any shape change unmistakable.
-- Update (settings pill): **4x a second** (default — slow enough to read on real music), **Live** (every frame), or **Hold** to freeze the current snapshot and study it.
-- Pre is drawn shifted by the measured latency of the plugins between Pre and Post, so both traces show the same moment of audio even when the chain adds delay.
-- Look for: lines overlaid = transparent; smaller Post = gain reduction; shifted Post = latency/phase; different shape = harmonic coloration; flat tops = clipping.
+- **Pre** (grey, receding) vs **Post** (cyan) overlaid, centred on the loudest peak. A new picture is taken 4 times a second.
+- The row above the graph sets the window: **5 ms** (single cycles and transients), **20 ms** (the default), or **100 ms** (slower events). Drag or turn the wheel to zoom further.
+- **Level-matched** (the default) draws Post at Pre's loudness, so only *shape* differences show. **As played** draws the real levels.
+- **Freeze** holds the picture to study it. Press it again to let it move.
+- **The headline names the shape change:** *Flat tops* (hard clipping), *Rounds off the peaks* (soft clipping / saturation), *Sharper peaks* (added edges or transients), or *Shape unchanged — just N dB quieter*. It says *Hitting 0 dBFS* when the output clips.
+- **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centres on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
+- Pre is lined up with Post for the plugin's delay, so both traces show the same moment of audio. Until the delay is known the headline says *Lining up Pre and Post first* (see [Plugin Delay](#plugin-delay)).
+- Look for: lines overlaid = transparent; different shape = harmonic coloration; flat tops = clipping; with **As played**, a smaller Post = gain reduction.
 
 ---
 
@@ -354,7 +365,17 @@ The two lanes are mathematically linked — both derive from the same measuremen
 
 **Readouts:** broadband **Width**, **Phase** (correlation: `+1` in phase, `−1` anti-phase), and **In mono** (level lost when summed to mono — `0 dB` is mono-safe) for Pre and Post. Phase turns amber when it goes negative and In mono when the loss exceeds 3 dB.
 
-> This tab reads your **program material**, so it needs stereo audio playing — the `L+R / Side` selector dims and the dock's tone controls are hidden here, since the tab uses both channels and the internal test tone is mono. On a mono track it says so instead of drawing a meaningless curve.
+> This tab reads your **program material**, so it needs stereo audio playing — the analysis-channel selector dims, since the tab uses both channels. On a mono track it says so instead of drawing a meaningless curve.
+
+---
+
+### Null Tab
+
+What the plugin changed, as Post minus Pre, with Pre matched to Post in delay and level first. The graph shows the difference by frequency, relative to Pre.
+
+- **The headline** gives how deep the two null: *Nulls to −90 dB* means Post is identical to Pre, below −60 dB is practically no change, and *Nulls only to −12 dB* means the plugin clearly changes the sound. It names the level match or polarity flip it applied, and the band that changed most (lows below 250 Hz, mids, or highs above 4 kHz).
+- **Listen to difference** turns Post's output into the difference, so you hear only what the plugin adds or takes away. It works once the plugin's delay is known, and turns itself off if the delay is lost.
+- **Start over** restarts the average, for example after changing the plugin's settings.
 
 ---
 
@@ -368,12 +389,23 @@ The two lanes are mathematically linked — both derive from the same measuremen
 
 Harmonic-distortion analysis using a pure sine test tone. Identifies the character and intensity of even and odd harmonics H2–H8.
 
-- **TONE** (dock) sets the tone frequency; **LEVEL** (dock) sets its level; **Test Tone** arms it.
-- **Pre** spectrum shows the clean fundamental; **Post** shows the plugin's output — any added frequencies are harmonics. Vertical markers sit at H1–H8 with colored diamonds at each peak. The graph runs from 0 down to −200 dBFS.
+- **Sine · SMPTE · CCIF**, beside the title, picks the test: **Sine** for harmonics, or a two-tone intermodulation test (see [IMD](#imd-two-tone-intermodulation) below).
+- **TONE** (dock) sets the tone frequency, **LEVEL** (dock) its level, and **Measure** plays it.
+- **The bars** show each harmonic's level below the tone: *Test tone alone* (Pre) beside *Through your plugin* (Post). Hover over a bar for its frequency and level in dB below the tone and in dBFS. The scale's bottom follows the noise floor, down to −200 dB.
 - **Measurement-grade FFT.** Harmonics has its own FFT: 32,768 points at 44.1/48 kHz (65,536 at 88.2/96 kHz, 131,072 at 176.4/192 kHz; doubled for tones below about 35 Hz) with a 7-term Blackman-Harris window. The tone is nudged by under 1 Hz onto the FFT's bin grid, so successive frames line up and are averaged coherently (16 frames, about 11 s at 48 kHz; the badge shows progress). On a clean plugin the floor sits near −190 dBFS.
-- **Readouts:** THD Pre and Post (in %, or in dB once it is below 0.001 %), individual H2–H8 levels in dBFS (Pre/Post), and the noise **Floor**. A harmonic less than 10 dB above the floor shows as `<fl`; one above Nyquist as `n/a`. The floor is also drawn as a dashed line.
+- **Readouts:** THD Pre and Post (in %, or in dB once it is below 0.001 %), THD+N, individual H2–H8 levels in dBFS (Pre/Post), and the noise **Floor**. A harmonic less than 10 dB above the floor shows as `<fl`; one above Nyquist as `n/a`. The floor is also drawn as a dashed line.
+- **THD+N** counts everything that isn't the tone, noise included, over the band chosen above the graph: **20-20k**, **22-22k** or **20-Nyq**. Pre's reading is the measurement's own floor, so a Post close to it is marked *at floor*.
 - **Aliasing:** the last column, after H8, sums the harmonics a plugin makes above half the sample rate, which fold back into the audio band where they are no longer harmonics of the tone. Each one lands on a known frequency, and the reading looks there and nowhere else, so hiss, shaped dither, hum and modulation sidebands are never counted. A fold counts when it stands 15 dB over the noise around it. The column reads in dB below the tone, `none`, or `<fl` when nothing stood out but the noise floor is high enough to hide faint folds. At some tones (4, 8 or 12 kHz at 48 kHz, and near a quarter or a third of the sample rate) the folds land on the tone's own harmonics and can't be told apart. The column then reads `n/a`, with no number anywhere, and moving the tone a few percent fixes it. Bass tones (below about 300 Hz) are often blind over a wide range; read aliasing at 1 kHz or above. Hover over the column to see the loudest folds, each with its frequency, the harmonic it came from and its level. The headline names the aliasing when the plugin adds it; the CSV export carries both totals. A plugin that oversamples its distortion reads much lower here than one that doesn't.
 - **Even harmonics** (H2/H4/H6/H8) → warm, tube/tape character; **odd** (H3/H5/H7) → harsher, transistor/digital character. THD Post near 0% = clean; 1–5% = subtle coloration; >10% = significant saturation.
+
+#### IMD (two-tone intermodulation)
+
+A plugin that distorts doesn't only add harmonics: with two tones playing, it also makes new tones at their sums and differences, which aren't musically related to either. Choose the standard beside the title:
+
+- **SMPTE**: 60 Hz and 7 kHz at 4:1. The products are sidebands around 7 kHz.
+- **CCIF**: 19 and 20 kHz at equal level. The products are the difference tones at 1, 18 and 21 kHz. It needs a sample rate of 44.1 kHz or more.
+
+The tones have fixed frequencies, so the dock shows **LEVEL** alone. The tab shows one IMD figure for the standard, each product's level, and the same tones measured with nothing in between, so a clean plugin reads at the floor.
 
 ---
 
@@ -383,12 +415,12 @@ Harmonic-distortion analysis using a pure sine test tone. Identifies the charact
 
 The full **linear transfer function** of the plugin, measured with a white-noise stimulus (cross-spectrum H1 = Pre→Post). Two stacked plots:
 
-- **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the live Spectrum averaging can show.
+- **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the Tone tab's averaging can show.
 - **Phase shift (degrees)** — phase response, with bulk latency de-rotated out.
 
 Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
 
-**One · L / R · M / S** picks one curve (on the analysis channel) or two. For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
+**One curve · L / R · M / S · By level** picks one curve (on the analysis channel), two, or a curve per drive level (below). For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
 **16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a stored curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
 
@@ -400,10 +432,12 @@ Over the plots, **Plugin delay** reports the measured Pre→Post delay in sample
 
 <img src="docs/screenshots/compression.png" width="820" alt="Compression tab — static transfer curve" />
 
-The **static transfer curve** (output level vs input level), measured by Pre sweeping a tone's level from −60 to 0 dBFS while Post bins output against input. Reveals threshold, ratio, and knee at a glance:
+The **static transfer curve** (output level vs input level), measured by Pre ramping a tone's level up to 0 dBFS while Post reads output against input. Two plots side by side: output level against input level, and the gain change against input level, with the threshold marked. Reveals threshold, ratio, and knee at a glance:
 
 - A straight 1:1 diagonal = no compression; a bend = the knee; a shallower slope above it = the ratio; downward expansion/gating shows as a steeper region below the knee.
-- Cursor readout shows **input → output + gain reduction** at the hairline. **Freeze** for A/B comparison.
+- In the dock, **FROM** sets where the ramp starts (−60 dBFS by default, down to −100) and **TONE** its frequency (100 Hz to 10 kHz, 1 kHz by default).
+- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second colour, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
+- Cursor readout shows **input → output + gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 - Lined up for plugin delay, so a lookahead compressor or limiter reads correctly (see [Plugin Delay](#plugin-delay)).
 
 ---
@@ -412,7 +446,7 @@ The **static transfer curve** (output level vs input level), measured by Pre swe
 
 <img src="docs/screenshots/attack-release.png" width="820" alt="Attack / Release tab — gain reduction vs time" />
 
-The measured **time response** — gain reduction vs time — captured with a level-step stimulus (Pre alternates a loud/quiet 1-second cycle) and synchronously averaged. The curve shows the **attack** ramp when the level jumps up and the **release** decay when it drops, so you can read a compressor's attack/release behavior. Cursor readout shows **time → gain reduction** at the hairline.
+The measured **time response** — gain reduction vs time — captured with a level-step stimulus (Pre steps the level up at 0 ms and back down at 500 ms, every second) and synchronously averaged. The curve shows the **attack** ramp when the level jumps up and the **release** decay when it drops, with the attack marked where it reached 90 % of the cut, so you can read a compressor's attack/release behavior. Cursor readout shows **time → gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 
 Lined up for plugin delay, so lookahead doesn't show up as a fake spike at each level change (see [Plugin Delay](#plugin-delay)).
 
@@ -434,21 +468,28 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 
 <img src="docs/screenshots/distortion.png" width="820" alt="Distortion tab — THD vs frequency" />
 
-**THD vs frequency** — total harmonic distortion measured as Pre sweeps a stepped tone across the spectrum (50 Hz → 5 kHz, log). Shows how a plugin's distortion changes with frequency (e.g. more harmonic generation in the lows from tape/tube emulations), plotted log-log over three decades that follow the reading (e.g. 0.01–10% for a saturator, 0.001–1% for a clean EQ). Cursor readout shows **frequency → THD %**; **Freeze** for A/B comparison.
+**THD vs frequency** — total harmonic distortion measured from one fast sine sweep that Pre plays at the dock's **LEVEL**. It is drawn from 20 Hz to a quarter of the sample rate, with **H2** and **H3** underneath. Shows how a plugin's distortion changes with frequency (e.g. more harmonic generation in the lows from tape/tube emulations), plotted log-log over three decades that follow the reading (e.g. 0.01–10% for a saturator, 0.001–1% for a clean EQ).
+
+- **1 s · 2 s · 4 s** sets the sweep's length: the longer ones read lower harmonics at the bottom and average more noise away.
+- Each sweep measures its own noise floor, hum included, drawn dashed. A harmonic less than 10 dB above it reads `<fl`. If Post hears mostly noise, because it isn't receiving Pre's sweep, the tab says to check the routing.
+- Above about a tenth of the sample rate the top harmonics pass the highest frequency the sweep can read, so THD counts fewer of them; the cursor readout says which (for example *THD (H2-H3)*).
+- Cursor readout shows **frequency → THD, H2 and H3**; **+ Store curve** for A/B comparison.
+- While the EQ Curve tab is measuring **By level** it has the sweep; this tab's **Measure** takes it back.
 
 ---
 
-## Test Tone Controls
+## Test Signal Controls
 
-The right end of the dock holds the test-tone controls:
+On a TEST tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. The LISTEN tabs have none: no test signal plays there.
 
-| Control | Function |
+| Tab | Knobs |
 |---|---|
-| **TONE** | Test-tone frequency (20 Hz – 20 kHz, default 1000 Hz) |
-| **LEVEL** | Test-tone level (dBFS) |
-| **Test Tone** | Arms / disarms the sine test tone (turns amber while active) |
-
-> **TONE / LEVEL / Test Tone** only appear where they're used: on the live tabs and **Harmonics** (with **LEVEL** also on **Distortion**). The other test tabs are driven entirely by their **Measure** button.
+| Harmonics, Sine | **TONE** (20 Hz – 20 kHz, 1 kHz by default) and **LEVEL** (−48 to 0 dBFS) |
+| Harmonics, SMPTE or CCIF | **LEVEL** (the tones' frequencies are the standard's) |
+| EQ Curve | none; with **By level**, **TOP** (−40 to 0 dBFS) and **STEP** (2 to 20 dB) |
+| Compression | **FROM** (where the ramp starts) and **TONE** (100 Hz – 10 kHz) |
+| Attack / Release | none |
+| Distortion | **LEVEL** |
 
 ---
 
@@ -458,17 +499,19 @@ The right end of the dock holds the test-tone controls:
 - Insert Pre **before** the plugin and Post **after** — order matters; both on the **same track/bus**.
 - Use **one Pre/Post pair** in the project. If Post says **● CHECK YOUR SETUP**, read the message: it's either a second Pre or a buffer bigger than 32,768 samples.
 - **Live** tabs need audio playing. **Measurement** tabs generate their own stimulus, but the transport must be running (audio has to flow through the chain) — and they auto-stop when you leave the tab or stop playback.
-- Use the **L+R / Side** selector to check the whole signal vs the stereo sides independently (works on every tab).
+- Use the analysis-channel selector (**L+R · L · R · Side**) to check the whole signal, one side, or the stereo difference (works on every tab but Stereo).
 - Save the Pre/Post pair as an **FX Chain Preset** to add both inserts at once.
 
 ### Live tabs
 - **Tone:** use **Slow** smoothing for subtle EQ coloration; let audio run 10+ seconds before reading the averages and variance markers.
 - **Dynamics:** the **30-second Avg cut** is the most musically meaningful compression reading; use **12s** for compressors and **6s** for limiters; the loudness **Change** readout flags non-unity gain.
-- **Waveform:** **10 ms** for individual transients, **50ms** for compressor attack/release, **100ms** for longer passages.
+- **Waveform:** **5 ms** for single cycles and transients, **20 ms** for a few cycles, **100 ms** for longer passages; **Freeze** to study one.
+- **Null:** turn on **Listen to difference** to hear exactly what the plugin adds or takes away.
 
 ### Measurement tabs
 - **EQ Curve** is the most accurate way to see a plugin's exact EQ and phase — far more precise than live spectrum averaging.
-- Use **Freeze** to A/B two plugins (or two settings) on EQ Curve, Compression, and Distortion.
+- Use **+ Store curve** to A/B two plugins (or two settings) on EQ Curve, Compression, Attack / Release, Distortion and Harmonics.
+- Use the title bar's camera to save a graph as a PNG, copy it, or export its numbers as CSV.
 - **Harmonics:** start with the default 1 kHz tone for comparable readings; lower the frequency to inspect higher harmonics on plugins that generate many overtones.
 
 ---
@@ -535,7 +578,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 | Plugin ID | `BScp` (manufacturer `Bilt`); PlugNspectr 1.x Pre / Post were `BNSP` / `BNSQ` |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
 | EQ Curve FFT | 16,384-point by default, 32,768 or 65,536 selectable; 50 % overlap; 20 Hz to 20 kHz |
-| THD sweep FFT | 4096-point |
+| Distortion | One exponential sine sweep (1, 2 or 4 s), 20 Hz to a quarter of the sample rate |
 | Harmonics FFT | 32,768-point at 48 kHz (bins of 1.5 Hz or finer at any rate), 7-term Blackman-Harris, 16-frame coherent average, double precision |
 | Latency measurement | PHAT cross-correlation of the Pre→Post impulse |
 | Spectrum smoothing | Exponential moving average (0.6 / 0.85 / 0.95) |
@@ -543,7 +586,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 | Heartbeat timeout | 500 ms |
 | Largest host buffer | 32,768 samples (analyzed in 4096-sample pieces) |
 | Pre instances | One active Pre; extras go idle and pass audio through |
-| Plugin delay | Measured from the audio and compensated on Dynamics, Waveform, EQ Curve, Compression and Attack / Release |
+| Plugin delay | Measured from the audio and compensated on Dynamics, Waveform, Null, EQ Curve, Compression and Attack / Release |
 
 ---
 
@@ -586,7 +629,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - Static compression transfer curve
 - Measured attack / release envelope
 - THD-vs-frequency distortion sweep
-- Curve **Freeze** (A/B) on EQ Curve, Compression, Distortion
+- Stored curves (A/B, up to four per tab) on the test tabs
 - **L+R / Side** channel analysis (whole signal + stereo difference)
 - **Stereo tab** — per-band width + correlation (Pre vs Post), goniometer, mono-compatibility
 - Measurement-safety system (amber border and question line, armed buttons, auto-stop on tab change or transport stop)
@@ -599,9 +642,9 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
 
+- Since 1.3.0, in Biltroy Scope: one plugin for both roles; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; zoom on every graph; PNG, clipboard and CSV snapshots; your own defaults and colour-blind-safe colours
+
 ### Planned
-- IMD (two-tone intermodulation) and THD+N
-- Selectable FFT size; optional oversampling / aliasing view
 - Linear-vs-minimum-phase readout
 - Performance tab — CPU and latency overview
 - macOS: code-signing / notarization + real-DAW (Logic/Cubase) confirmation
