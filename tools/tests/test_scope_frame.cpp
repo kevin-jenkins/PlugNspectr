@@ -34,7 +34,8 @@ std::vector<std::vector<Named>> siblingGroups (const Layout& L)
     return {
         { { "titleBar", L.titleBar }, { "headline", L.headline }, { "toolbar", L.toolbar },
           { "plot", L.plot }, { "dock", L.dock } },
-        { { "logo", L.logo }, { "channels", L.channels }, { "roleBox", L.roleBox }, { "about", L.about } },
+        { { "logo", L.logo }, { "before", L.before }, { "after", L.after }, { "match", L.match },
+          { "matchDb", L.matchDb }, { "channels", L.channels }, { "roleBox", L.roleBox }, { "about", L.about } },
         { { "question", L.question }, { "finding", L.finding }, { "subline", L.subline }, { "hero", L.hero } },
         { { "heroLabel", L.heroLabel }, { "heroValue", L.heroValue } },
         { { "status", L.status }, { "toolbarControls", L.toolbarControls } },
@@ -124,6 +125,7 @@ TEST_CASE ("Scope frame: at the smallest window, text still has room (#93)")
     for (const auto& t : L.tab)
         CHECK (t.getWidth() >= 52);               // "Compression" fits at 12 px, scaled at most to 75 %
     CHECK (L.logo.getRight() < L.channels.getX());
+    CHECK (L.logo.getRight() + 12 <= L.before.getX());   // before/after clear of the logo (#54)
 }
 
 TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs right of it (#93)")

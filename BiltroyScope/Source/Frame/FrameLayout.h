@@ -5,7 +5,8 @@
     Where everything in Scope's window goes, from the window size alone
     (kevin-jenkins/biltroy-bench-backlog#93). Top to bottom:
 
-      title bar   logo at left; channel choice, role switch and About at right
+      title bar   logo at left; before/after, channel choice, role switch and
+                  About at right
       headline    the tab's question, its finding, a supporting line, and the
                   one big number at right
       toolbar     a short status note at left, the tab's controls at right
@@ -34,6 +35,11 @@ using Rect = juce::Rectangle<int>;
 inline constexpr int kChannelChipW = 168;  // the channel chip: icon, "Both channels", chevron
 inline constexpr int kRoleW       = 200;   // the role switch
 inline constexpr int kAboutW      = 32;
+// Before | After, Match and the match's dB (#54): each label plus 16 px, the
+// readout "measuring..." wide. 264 px in all, so they fit beside the logo at
+// the smallest window.
+inline constexpr int kBeforeW = 58, kAfterW = 50, kMatchW = 58, kMatchDbW = 72;
+inline constexpr int kSideGap = 8, kMatchDbGap = 6;
 inline constexpr int kLogoW       = 160;   // monogram and "Scope"
 inline constexpr int kHeroW       = 280;   // the big number's column
 inline constexpr int kToolbarControlsW = 480;
@@ -44,6 +50,7 @@ inline constexpr int kListenTabs  = 5;     // the tabs left of the LISTEN | TEST
 struct Layout
 {
     Rect titleBar, logo, channels, roleBox, snapshot, about;
+    Rect before, after, match, matchDb;   // before/after (#54), left of the channel chip
     Rect headline, question, finding, subline, hero, heroLabel, heroValue;
     Rect toolbar, status, toolbarControls;
     Rect plot;
@@ -130,6 +137,15 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         L.roleBox  = { x, (sz::titleBar - sz::controlHeight) / 2, kRoleW, sz::controlHeight };
         x -= sz::gap + kChannelChipW;
         L.channels = { x, (sz::titleBar - sz::controlHeight) / 2, kChannelChipW, sz::controlHeight };
+        const int y = (sz::titleBar - sz::controlHeight) / 2;
+        x -= sz::gap + kMatchDbW;
+        L.matchDb  = { x, y, kMatchDbW, sz::controlHeight };
+        x -= kMatchDbGap + kMatchW;
+        L.match    = { x, y, kMatchW, sz::controlHeight };
+        x -= kSideGap + kAfterW;
+        L.after    = { x, y, kAfterW, sz::controlHeight };
+        x -= kBeforeW;
+        L.before   = { x, y, kBeforeW, sz::controlHeight };
     }
 
     // ── Headline: question, finding, supporting line; the number at right ────

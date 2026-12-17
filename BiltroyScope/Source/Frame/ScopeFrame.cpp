@@ -278,6 +278,31 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     };
     addAndMakeVisible (m_channel);
 
+    // Before | After (#54): hear the plugin bypassed or engaged, matched in
+    // loudness. Lit is the side you hear; neither lit, the comparison is off,
+    // and clicking the lit side turns it off. Match is saved with the project.
+    m_beforeBtn.setConnectedEdges (juce::Button::ConnectedOnRight);
+    m_afterBtn.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    m_beforeBtn.setTooltip ("Hear your plugin bypassed. Click again to stop comparing.");
+    m_afterBtn.setTooltip ("Hear your plugin, at the same loudness as Before while Match is on. Click again to stop comparing.");
+    m_matchBtn.setTooltip ("Turn the louder of Before and After down to the other's loudness, so you compare the sound, not the level");
+    m_beforeBtn.onClick = [this] { chooseSide (true); };
+    m_afterBtn.onClick  = [this] { chooseSide (false); };
+    m_matchBtn.onClick  = [this]
+    {
+        m_proc.setLoudnessMatchOn (! m_proc.isLoudnessMatchOn());
+        syncBeforeAfter();
+        repaint();   // the readout's brightness, the question line, the amber frame
+        projectEdited();   // saved with the project
+    };
+    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn })
+    {
+        b->setLookAndFeel (&m_controlsLaf);
+        b->setMouseClickGrabsKeyboardFocus (false);   // a click leaves Space and Enter to the host
+        addAndMakeVisible (*b);
+    }
+    syncBeforeAfter();
+
     // A setting only the tabs keep (#137): saved now, and the host told.
     // A knob tells once, as its drag ends, not on every step of it.
     m_content.onEdited = [this]
@@ -360,6 +385,10 @@ ScopeFrame::~ScopeFrame()
     m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
     m_content.onEdited = nullptr;
     stopTimer();
+    // Unseen, the monitor would go on changing what you hear with no amber
+    // to say so: it stops with the window, as the test signals do (#54).
+    m_proc.setBeforeAfterOn (false);
+    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn }) b->setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
@@ -469,6 +498,10 @@ void ScopeFrame::chooseSnapshot (int itemId)
 void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
+    // A load is a fresh session, as it is for the difference: the comparison
+    // stops, or a project with Match off would play Before at its own level (#54).
+    m_proc.setBeforeAfterOn (false);
+    syncBeforeAfter();
     m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
     rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
@@ -498,6 +531,7 @@ void ScopeFrame::timerCallback()
     if (m_tick % 12 == 0) updateSetupWarning();
     m_content.tick();
     updateChannelEnable();
+    syncBeforeAfter();   // a project load may have changed Match
     // The warning follows what plays within a frame, whatever started or
     // stopped it (a view's own button, the transport, a project load).
     const bool replacing = replacingAudio();
@@ -607,7 +641,80 @@ bool ScopeFrame::replacingAudio() const
     const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
     const bool diff   = m_proc.isNullListening() && m_proc.isNullActive()
                      && ! m_proc.isNonRealtime() && ! bypassed;
-    return signal || diff;
+    return signal || diff || (beforeAfterHeard() && ! bypassed);
+}
+
+bool ScopeFrame::beforeAfterHeard() const
+{
+    // As the engine plays it: never offline, and the difference wins.
+    if (! m_proc.isBeforeAfterOn() || m_proc.isNonRealtime()
+        || (m_proc.isNullListening() && m_proc.isNullActive()))
+        return false;
+    if (m_proc.isHearingBefore()) return true;
+    // After is touched only when it is the louder, by the match in force: a
+    // dropped one still turns it down while a new one is measured.
+    const auto m = match();
+    return m_proc.isLoudnessMatchOn() && m.inForce && m.inForceDb > 0.0f;
+}
+
+// The match from one read (a drop is never seen half-published), to 0.1 dB.
+ScopeFrame::Match ScopeFrame::match() const
+{
+    Match m;
+    float valid = 0.0f, inForce = 0.0f;
+    m_proc.getMatchReadout (valid, inForce);
+    m.valid   = ! std::isnan (valid);
+    m.inForce = ! std::isnan (inForce);
+    m.validDb   = m.valid   ? shownDb (valid)   : 0.0f;
+    m.inForceDb = m.inForce ? shownDb (inForce) : 0.0f;
+    return m;
+}
+
+// The match as the readout shows it, to 0.1 dB, so the readout, the headline
+// and the amber agree: under 0.05 dB is 0.0, never "-0.0".
+float ScopeFrame::shownDb (float db)
+{
+    const float r = std::round (db * 10.0f) / 10.0f;
+    return r == 0.0f ? 0.0f : r;
+}
+
+void ScopeFrame::chooseSide (bool before)
+{
+    if (m_proc.isBeforeAfterOn() && m_proc.isHearingBefore() == before)
+        m_proc.setBeforeAfterOn (false);
+    else
+    {
+        m_proc.setHearBefore (before);
+        m_proc.setBeforeAfterOn (true);
+    }
+    syncBeforeAfter();
+    repaint();   // the question line and the amber frame, now
+}
+
+void ScopeFrame::syncBeforeAfter()
+{
+    const bool on = m_proc.isBeforeAfterOn(), before = m_proc.isHearingBefore();
+    m_beforeBtn.setToggleState (on && before, juce::dontSendNotification);
+    m_afterBtn.setToggleState (on && ! before, juce::dontSendNotification);
+    m_matchBtn.setToggleState (m_proc.isLoudnessMatchOn(), juce::dontSendNotification);
+    float db = 0.0f;
+    const auto m = match();
+    db = m.validDb;
+    // A drop measures again: the headline says why, the readout has no room.
+    const auto text = m.valid ? (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
+                              : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
+    if (text != m_matchText)
+    {
+        m_matchText = text;
+        repaint (m_layout.matchDb);
+    }
+    // The question line follows the match as it comes, moves and goes.
+    const auto question = headlineText().question;
+    if (question != m_shownQuestion)
+    {
+        m_shownQuestion = question;
+        repaint (0, 0, getWidth(), tk::size::plotTop);
+    }
 }
 
 const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
@@ -654,8 +761,32 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     }
     else if (replacingAudio())
     {
-        t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
-                   + kDot + "your audio is replaced until you stop or leave this tab";
+        const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
+        const bool diff   = m_proc.isNullListening() && m_proc.isNullActive();
+        if (! signal && ! diff && beforeAfterHeard())
+        {
+            const auto m = match();
+            const bool matched = m.valid;
+            const float db = m.validDb;
+            const auto dB = juce::String (std::abs (db), 1) + " dB";
+            const juce::String again ("your plugin's level changed: measuring again");
+            if (! m_proc.isHearingBefore())
+                t.question = dot + "Hearing after, turned down " + juce::String (m.inForceDb, 1) + " dB" + kDot
+                           + (m.drop() ? again : juce::String ("to the same loudness as before"));
+            else if (! m_proc.isPreActive())
+                t.question = dot + "Hearing before: silent" + kDot + "no Scope before your plugin is sending";
+            else if (! m_proc.isLoudnessMatchOn())
+                t.question = dot + "Hearing before: your plugin bypassed" + kDot + "at its own level, not matched";
+            else if (! matched)
+                t.question = dot + "Hearing before: silent" + kDot
+                           + (m.drop() ? again : juce::String ("until the loudness is measured"));
+            else
+                t.question = dot + "Hearing before: your plugin bypassed" + kDot
+                           + (db < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
+        }
+        else
+            t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
+                       + kDot + "your audio is replaced until you stop or leave this tab";
         t.warn = true;
     }
     else
@@ -695,6 +826,12 @@ void ScopeFrame::paint (juce::Graphics& g)
         g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap),
                     juce::Justification::centredLeft, false);
     }
+
+    // The match beside its toggle (#54): how much louder After is, measured
+    // whether or not it is applied; dimmer while Match is off.
+    g.setColour (colour (tk::colour::text::secondary).withMultipliedAlpha (m_proc.isLoudnessMatchOn() ? 1.0f : 0.5f));
+    g.setFont (font (tk::font::control));
+    g.drawText (m_matchText, m_layout.matchDb, juce::Justification::centredLeft, false);
 
     paintHeadline (g);
     paintToolbar (g);
@@ -821,6 +958,9 @@ void ScopeFrame::resized()
     m_measureBtn.setBounds (L.measure);
 
     m_channel.setBounds (L.channels);
+    m_beforeBtn.setBounds (L.before);
+    m_afterBtn.setBounds (L.after);
+    m_matchBtn.setBounds (L.match);
 
     m_infoBtn->setBounds (L.about);
     m_snapBtn.setBounds (L.snapshot);
