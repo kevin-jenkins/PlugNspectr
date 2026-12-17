@@ -23,5 +23,7 @@ namespace PnsNames
     inline constexpr const char* kStartTone    = "Press Measure (bottom right)";
     inline constexpr const char* kStartToneNow = "Press Measure";
     inline constexpr const char* kOscIdle      = "Play some audio";
+    // The Waveform curve (#68) before the plugin's delay is known.
+    inline constexpr const char* kCurveWaiting = "Finding your plugin's delay first: each sample out is paired with the sample in that made it, so the curve waits until the two are lined up";
     inline constexpr const char* kOscToneTip   = "";   // no test tone on a LISTEN tab
 }

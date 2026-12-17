@@ -544,6 +544,7 @@ TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
     if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (img, out); }
 }
 
+
 // A closed gate: Pre a 0.3 tone with its loudest burst (0.8) 1 s back, Post at zero.
 Audio closedGate (int lag)
 {
@@ -710,4 +711,231 @@ TEST_CASE ("Waveform (#138): a runaway level from the plugin is not the peak, an
     const auto s = r.v->summary();
     CHECK (s.heroValue == juce::String (juce::Decibels::gainToDecibels (0.6f), 1));
     CHECK_FALSE (s.text.containsIgnoreCase ("clipping"));
+}
+
+// The curve (#68): out of the plugin against into it, sample by sample, Pre
+// lined up by the plugin's delay from the existing alignment.
+namespace
+{
+// A 200 Hz tone through f, the output `lag` samples late.
+Audio shaped (int samples, int lag, float level, float (*f) (float))
+{
+    Audio a { std::vector<float> ((size_t) samples, 0.0f), std::vector<float> ((size_t) samples, 0.0f) };
+    for (int i = 0; i < samples; ++i)
+        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / kSr);
+    for (int i = lag; i < samples; ++i)
+        a.post[(size_t) i] = f (a.pre[(size_t) (i - lag)]);
+    return a;
+}
+float unity (float x) { return x; }
+float saturate (float x) { return std::tanh (3.0f * x); }
+
+double worstFrom (const std::vector<pns::waveshaper::Point>& pts, float (*f) (float))
+{
+    double worst = 0.0;
+    for (const auto& p : pts) worst = std::max (worst, (double) std::abs (p.out - f (p.in)));
+    return worst;
+}
+
+void showCurve (V& v) { click (v.displayButtonForTest (1)); }
+} // namespace
+
+TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired by the plugin's delay")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);   // as the LagTracker reports it
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->display() == V::Display::Curve);
+    REQUIRE (r.v->curveReady());
+    CHECK (r.v->curveMessage().isEmpty());
+    const double fullScale = std::tanh (3.0 * 0.8);
+    CHECK (worstFrom (r.v->curvePoints(), saturate) / fullScale <= 0.01);
+}
+
+TEST_CASE ("Waveform curve (#68): the delay comes from the alignment: a wrong one draws a loop, not the curve")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (0, true);   // a delay that isn't the plugin's
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK (worstFrom (r.v->curvePoints(), saturate) > 0.1);
+}
+
+TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight 45-degree line")
+{
+    ViewRig r;
+    constexpr int kLag = 64;
+    r.v->setLagSamples (kLag, true);
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, unity);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    // The plot is square, so equal steps in and out are equal in pixels.
+    const auto pr = r.v->curvePlotRectForTest();
+    CHECK (pr.getWidth() == doctest::Approx (pr.getHeight()).epsilon (0.01));
+    CHECK (pr.getWidth() > 200.0f);
+    const auto lo = r.v->curveDotForTest ({ -0.5f, -0.5f }), hi = r.v->curveDotForTest ({ 0.5f, 0.5f });
+    CHECK (std::abs (hi.x - lo.x) == doctest::Approx (std::abs (hi.y - lo.y)).epsilon (0.01));
+    // Every point on that line.
+    for (const auto& p : r.v->curvePoints()) CHECK (p.out == doctest::Approx (p.in).epsilon (1.0e-6));
+    // And it is drawn: Post's colour along the diagonal of the image.
+    juce::Image img (juce::Image::RGB, r.v->getWidth(), r.v->getHeight(), true);
+    {
+        juce::Graphics g (img);
+        r.v->paintEntireComponent (g, false);
+    }
+    const auto post = scope::theme::plotStyle().post;
+    int onLine = 0;
+    for (float s = -0.7f; s <= 0.7f; s += 0.1f)
+    {
+        const auto c = r.v->curveDotForTest ({ s, s });
+        onLine += countNear (img, post, juce::Rectangle<int> ((int) c.x - 2, (int) c.y - 2, 5, 5), 40) > 0 ? 1 : 0;
+    }
+    CHECK (onLine >= 13);
+}
+
+TEST_CASE ("Waveform curve (#68): until the plugin's delay is locked it says so, and draws nothing")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    CHECK_FALSE (r.v->curveReady());
+    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    // Locked, it draws at the next look.
+    r.v->setLagSamples (300, true);
+    r.v->update();
+    CHECK (r.v->curveReady());
+    CHECK (r.v->curveMessage().isEmpty());
+}
+
+TEST_CASE ("Waveform curve (#68): before any audio it asks for some, as over time")
+{
+    ViewRig r;
+    showCurve (*r.v);
+    CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
+}
+
+TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window chosen sets the samples")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag - 3, true);   // a delay found 3 samples short
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, unity);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.01);
+    r.v->trimSliderForTest().setValue (3.0, juce::sendNotificationSync);   // as a click on its buttons does
+    CHECK (r.v->trim() == 3);
+    CHECK (worstFrom (r.v->curvePoints(), unity) < 1.0e-5);
+    // A shorter window: fewer samples paired.
+    const auto longer = r.v->curvePoints().size();
+    click (r.v->windowButtonForTest (0));
+    CHECK (r.v->curvePoints().size() < longer);
+}
+
+TEST_CASE ("Waveform curve (#68): the toolbar swaps the levels for the trim, in the same row and look")
+{
+    ScopeRig r;
+    auto& v = r.open();
+    auto& laf = r.e->frameForTest()->controlsLookForTest();
+    for (auto size : { juce::Point<int> (960, 600), juce::Point<int> (1280, 800) })
+    {
+        CAPTURE (size.x);
+        r.e->setSize (size.x, size.y);
+        const auto mid = v.freezeButtonForTest().getBounds().getCentreY();
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& b = v.displayButtonForTest (i);
+            CAPTURE (b.getButtonText());
+            CHECK (&b.getLookAndFeel() == &laf);
+            CHECK (b.getHeight() == tk::size::segmentHeight);
+            CHECK (b.getBounds().getCentreY() == mid);
+            CHECK (v.getLocalBounds().contains (b.getBounds()));
+            CHECK (b.getX() >= 0);
+            const auto font = laf.getTextButtonFont (b, b.getHeight());
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (font, b.getButtonText(), 0.0f, 0.0f);
+            CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 12.0f <= (float) b.getWidth());
+        }
+        CHECK (v.displayButtonForTest (0).getRight() == v.displayButtonForTest (1).getX());
+        CHECK (v.displayButtonForTest (1).getRight() < v.levelButtonForTest (0).getX());
+    }
+    CHECK (v.levelButtonForTest (0).isVisible());
+    CHECK_FALSE (v.trimSliderForTest().isVisible());
+    showCurve (v);
+    CHECK_FALSE (v.levelButtonForTest (0).isVisible());
+    CHECK (v.trimSliderForTest().isVisible());
+    CHECK (v.trimSliderForTest().getBounds().getCentreY() == v.freezeButtonForTest().getBounds().getCentreY());
+    click (v.displayButtonForTest (0));
+    CHECK (v.display() == V::Display::Time);
+    CHECK (v.levelButtonForTest (0).isVisible());
+}
+
+TEST_CASE ("Waveform curve (#68): the display and the trim survive save and reopen")
+{
+    juce::MemoryBlock blob;
+    {
+        ScopeRig a;
+        auto& v = a.open();
+        showCurve (v);
+        v.trimSliderForTest().setValue (-5.0, juce::sendNotificationSync);
+        REQUIRE (v.trim() == -5);
+        a.e.reset();
+        a.p.getStateInformation (blob);
+    }
+    ScopeRig b;
+    b.p.setStateInformation (blob.getData(), (int) blob.getSize());
+    auto& v = b.open();
+    CHECK (v.display() == V::Display::Curve);
+    CHECK (v.displayButtonForTest (1).getToggleState());
+    CHECK (v.trim() == -5);
+    CHECK (v.trimSliderForTest().getValue() == -5.0);
+}
+
+TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve exports its pairs")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);
+    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK_FALSE (r.v->zoomable());
+    const auto t = r.v->exportTable();
+    CHECK (t.xName == "Into your plugin");
+    REQUIRE (t.columns.size() == 1);
+    CHECK (t.columns[0].name == "Out of your plugin");
+    CHECK (t.x.size() == r.v->curvePoints().size());
+    CHECK (t.columns[0].values[0] == doctest::Approx (r.v->curvePoints()[0].out));
+}
+
+TEST_CASE ("Waveform curve (#68): render a saturator's curve for a look (PNS_RENDER_DIR)")
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    if (dir.isEmpty()) return;
+    ViewRig r;
+    r.v->setLagSamples (300, true);
+    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    showCurve (*r.v);
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    juce::FileOutputStream out (juce::File (dir).getChildFile ("waveform-curve.png"));
+    if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (img, out); }
 }

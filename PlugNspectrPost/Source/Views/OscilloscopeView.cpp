@@ -21,17 +21,15 @@ pns::plot::PlotGeometry geometry()
 
 const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 
-// An amplitude as the axis shows it: 1, 0.5, 0.25, 0.125, with a sign.
-juce::String amplitudeText (float v)
-{
-    const juce::String t = juce::String (std::abs (v), 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
-    return (v < 0.0f ? kMinus : juce::String()) + t;
-}
 
 // Saved under the keys the old settings pill used, so a project saved before
 // keeps its choice: its 10 and 50 ms read as the nearest windows now.
 const juce::Identifier kWindowKey ("opt_Zoom"), kLevelsKey ("opt_Levels");
 const char* const kLevelValues[] { "Matched", "As played" };
+// The display and the curve's trim (#68).
+const juce::Identifier kDisplayKey ("opt_Display"), kTrimKey ("opt_Trim");
+const char* const kDisplayValues[] { "Time", "Curve" };
+const char* const kDisplayLabels[] { "Over time", "Out vs in" };
 } // namespace
 
 //==============================================================================
@@ -76,7 +74,71 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
     m_freezeBtn.setTooltip ("Hold the picture to study it");
     m_freezeBtn.onClick = [this] { setFrozen (! m_frozen); };
     addAndMakeVisible (m_freezeBtn);
+    addCurveControls();
     syncButtons();
+}
+
+// Over time | Out vs in, and the curve's trim (#68).
+void OscilloscopeView::addCurveControls()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& b = m_displayBtn[(size_t) i];
+        b.setButtonText (kDisplayLabels[i]);
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (0x7303, juce::dontSendNotification);
+        b.setTooltip (i == 0 ? "The moment over time, going in and coming out"
+                             : "Each sample out of your plugin against the one into it: its curve");
+        b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+        b.onClick = [this, i]
+        {
+            const auto d = i == 0 ? Display::Time : Display::Curve;
+            if (! m_displayBtn[(size_t) i].getToggleState() || d == m_display) return;
+            selectDisplay (d);
+            if (onEdited) onEdited();
+        };
+        addAndMakeVisible (b);
+    }
+    m_trimSlider.setRange (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, 1.0);
+    m_trimSlider.textFromValueFunction = [] (double v)
+    {
+        const int s = juce::roundToInt (v);
+        return "Trim " + juce::String (s > 0 ? "+" : "") + juce::String (s);
+    };
+    m_trimSlider.valueFromTextFunction = [] (const juce::String& t)
+    {
+        return (double) t.retainCharacters ("-+0123456789").getIntValue();
+    };
+    m_trimSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, kTrimTextW, kSegmentH);
+    m_trimSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    m_trimSlider.updateText();   // in the words above, from the start
+    m_trimSlider.setTooltip ("Pairs each output sample with the input this many samples further back, "
+                             "on top of the plugin's delay found: for a delay found a sample or two off");
+    m_trimSlider.onValueChange = [this]
+    {
+        const int t = juce::roundToInt (m_trimSlider.getValue());
+        if (t == m_trim) return;
+        setTrim (t);
+        if (onEdited) onEdited();
+    };
+    addChildComponent (m_trimSlider);
+    m_points.reserve ((size_t) pns::waveshaper::kMaxPoints);
+}
+
+void OscilloscopeView::selectDisplay (Display d)
+{
+    m_display = d;
+    syncButtons();
+    resized();   // the curve's controls take the levels' place
+    repaint();
+}
+
+void OscilloscopeView::setTrim (int samples)
+{
+    m_trim = juce::jlimit (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, samples);
+    if (m_hasDisplay) pairShown();
+    syncButtons();
+    repaint();
 }
 
 void OscilloscopeView::syncButtons()
@@ -87,6 +149,12 @@ void OscilloscopeView::syncButtons()
     m_levelBtn[1].setToggleState (! m_matchLevels, juce::dontSendNotification);
     m_freezeBtn.setToggleState (m_frozen, juce::dontSendNotification);
     m_freezeBtn.setButtonText (m_frozen ? "Frozen" : "Freeze");
+    const bool curve = m_display == Display::Curve;
+    m_displayBtn[0].setToggleState (! curve, juce::dontSendNotification);
+    m_displayBtn[1].setToggleState (curve,   juce::dontSendNotification);
+    for (auto& b : m_levelBtn) b.setVisible (! curve);   // the curve is drawn as played
+    m_trimSlider.setVisible (curve);
+    m_trimSlider.setValue (m_trim, juce::dontSendNotification);
 }
 
 void OscilloscopeView::selectWindow (int i)
@@ -121,6 +189,8 @@ void OscilloscopeView::saveState (juce::ValueTree& v) const
 {
     v.setProperty (kWindowKey, juce::String (windowMs()) + " ms", nullptr);
     v.setProperty (kLevelsKey, kLevelValues[m_matchLevels ? 0 : 1], nullptr);
+    v.setProperty (kDisplayKey, kDisplayValues[m_display == Display::Curve ? 1 : 0], nullptr);
+    v.setProperty (kTrimKey, m_trim, nullptr);
 }
 
 void OscilloscopeView::loadState (const juce::ValueTree& v)
@@ -135,6 +205,10 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
     }
     if (v.hasProperty (kLevelsKey))
         setMatchLevels (v[kLevelsKey].toString() != kLevelValues[1]);
+    if (v.hasProperty (kDisplayKey))
+        selectDisplay (v[kDisplayKey].toString() == kDisplayValues[1] ? Display::Curve : Display::Time);
+    if (v.hasProperty (kTrimKey))
+        setTrim ((int) v[kTrimKey]);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -152,18 +226,46 @@ void OscilloscopeView::resized()
     for (int i = kNumWindows; --i >= 0;)
         m_windowBtn[(size_t) i].setBounds (row.removeFromRight (64).withSizeKeepingCentre (64, kSegmentH));
     row.removeFromRight (kGroupGap);
-    m_levelBtn[1].setBounds (row.removeFromRight (92).withSizeKeepingCentre (92, kSegmentH));
-    m_levelBtn[0].setBounds (row.removeFromRight (120).withSizeKeepingCentre (120, kSegmentH));
+    // The levels, or in their place the curve's trim.
+    const auto levels = row.removeFromRight (kLevelsW);
+    auto lv = levels;
+    m_levelBtn[1].setBounds (lv.removeFromRight (92).withSizeKeepingCentre (92, kSegmentH));
+    m_levelBtn[0].setBounds (lv.removeFromRight (120).withSizeKeepingCentre (120, kSegmentH));
+    m_trimSlider.setBounds (levels.withSizeKeepingCentre (levels.getWidth(), kSegmentH));
+    row.removeFromRight (kGroupGap);
+    for (int i = 2; --i >= 0;)
+        m_displayBtn[(size_t) i].setBounds (row.removeFromRight (kDisplayW).withSizeKeepingCentre (kDisplayW, kSegmentH));
 }
 
-pns::plot::Plot OscilloscopeView::plot() const
+juce::Rectangle<float> OscilloscopeView::plotArea() const
 {
     auto a = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
     a.removeFromTop (kRowTop + (float) kRowH + kRowGap);
     a.removeFromBottom (8.0f);
+    return a;
+}
+
+pns::plot::Plot OscilloscopeView::plot() const
+{
     const float r = shownRange();
-    return { m_style, geometry(), a,
+    return { m_style, geometry(), plotArea(),
              m_zoom.x (pns::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (pns::plot::Axis::linear (-r, r)) };
+}
+
+// The curve's square plot (#68): the title's row kept, as over time.
+pns::plot::Plot OscilloscopeView::curvePlot() const
+{
+    return pns::waveshaper::curvePlot (m_style, geometry(), plotArea(), curveRange());
+}
+
+// The smallest of 1 / 0.5 / 0.25 / 0.125 that holds both sides as played, on
+// both axes, so a plugin that changes nothing draws the diagonal.
+float OscilloscopeView::curveRange() const
+{
+    const float tallest = juce::jmax (m_shapePre.peak, m_shapePost.peak);
+    float range = 1.0f;
+    while (range > 0.125f && tallest > 0.0f && tallest < range * 0.45f) range *= 0.5f;
+    return range;
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -179,6 +281,7 @@ void OscilloscopeView::resetRing (double sr)
     m_hasDisplay = false;   // a moment at another rate would be cut and labelled wrong
     m_heldPre.clear();
     m_heldPost.clear();
+    m_points.clear();
 }
 
 void OscilloscopeView::push (float pre, float post)
@@ -233,6 +336,7 @@ void OscilloscopeView::hold (uint64_t peakAt, int count)
     }
     m_heldAt     = peakAt;
     m_hasDisplay = true;
+    m_heldAligned = m_aligned;   // lined up by the plugin's delay, or (a silent output) not
     measureShown();
 }
 
@@ -248,6 +352,13 @@ void OscilloscopeView::measureShown()
     const int n = shownCount(), first = shownFirst();
     m_shapePre  = pns::analysis::measureShape (m_heldPre .data() + first, n);
     m_shapePost = pns::analysis::measureShape (m_heldPost.data() + first, n);
+    pairShown();
+}
+
+void OscilloscopeView::pairShown()
+{
+    const int n = shownCount(), first = shownFirst();
+    pns::waveshaper::pairSamples (m_heldPre.data() + first, m_heldPost.data() + first, n, m_trim, m_points);
 }
 
 std::vector<float> OscilloscopeView::shownForTest (bool post) const
@@ -349,6 +460,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_ringRate = 0.0;   // no ring: the moment given is the window
     m_heldAt   = m_totalWritten;
     m_hasDisplay = n > 1;
+    m_heldAligned = true;   // a test's moment comes lined up
     if (m_hasDisplay) measureShown();
     repaint();
 }
@@ -376,6 +488,7 @@ float OscilloscopeView::shownRange() const
 void OscilloscopeView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
+    if (m_display == Display::Curve) { paintCurve (g); return; }
     const auto p = plot();
     if (! p.isValid()) return;
 
@@ -400,6 +513,32 @@ void OscilloscopeView::paint (juce::Graphics& g)
     }
 }
 
+// The curve (#68), or why there is none yet: with no delay known, a pair
+// would set an output sample against the wrong input and draw a loop that
+// isn't there.
+void OscilloscopeView::paintCurve (juce::Graphics& g) const
+{
+    const pns::plot::Plot titleRow (m_style, geometry(), plotArea(), plot().xAxis(), plot().yAxis());
+    if (! titleRow.isValid()) return;
+    titleRow.drawTitle (g, "Waveform", "out of your plugin against into it, sample by sample");
+    const auto p = curvePlot();
+    if (! p.isValid()) return;
+    if (curveReady())
+    {
+        pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_points, curveRange());
+        return;
+    }
+    p.drawWell (g);
+    pns::waveshaper::drawMessage (g, p, m_style, curveMessage());
+}
+
+juce::String OscilloscopeView::curveMessage() const
+{
+    if (curveReady()) return {};
+    const bool waiting = ! m_aligned || (m_hasDisplay && ! m_heldAligned);
+    return waiting && m_ringAvail > 0 ? juce::String (PnsNames::kCurveWaiting) : juce::String (PnsNames::kOscIdle);
+}
+
 // Amplitude ticks: ±range, its halves and 0, the edges labelled but unlined (a
 // line there would square off the well's rounded corners). Zoomed (#57),
 // round steps for the range shown, none on an edge, labelled to the step
@@ -410,7 +549,7 @@ OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot&
     if (p.yAxis().clamp)
     {
         for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
-            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, amplitudeText (v) });
+            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, pns::waveshaper::amplitudeLabel (v) });
         return t;
     }
     const auto k = pns::plot::linearTicks (p.yAxis(), 6);
@@ -610,6 +749,7 @@ PnsTheme::Summary OscilloscopeView::summary() const
 //==============================================================================
 pns::exporting::Table OscilloscopeView::exportTable() const
 {
+    if (m_display == Display::Curve) return curveTable();
     pns::exporting::Table t;
     const int n = shownCount(), first = shownFirst();
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
@@ -625,5 +765,20 @@ pns::exporting::Table OscilloscopeView::exportTable() const
     auto& out = t.add ("Out of your plugin").values;   // as drawn: level-matched when asked
     const float g = postGain();
     for (int i = 0; i < n; ++i) out[(size_t) i] = m_heldPost[(size_t) (first + i)] * g;
+    return t;
+}
+
+// The curve's points as drawn (#68): into the plugin, then out of it.
+pns::exporting::Table OscilloscopeView::curveTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Window (ms)", juce::String (windowMs()) },
+                   { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
+                   { "Trim (samples)", juce::String (m_trim) } };
+    t.xName = "Into your plugin";
+    if (! curveReady()) return t;
+    for (const auto& p : m_points) t.x.push_back (p.in);
+    auto& out = t.add ("Out of your plugin").values;
+    for (size_t i = 0; i < m_points.size(); ++i) out[i] = m_points[i].out;
     return t;
 }
