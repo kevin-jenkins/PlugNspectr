@@ -34,6 +34,7 @@ void SpectrumView::reset()
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
     m_avgPreRef = m_rawPreRef;
     m_toneEdge = {};
+    ++m_resetGen;   // the change pill's held sides start over (#145)
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_warmupN  = 0;
@@ -152,6 +153,7 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 void SpectrumView::update()
 {
     const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
+    ++m_frameGen;
     m_hasPreRef = mode != PlugNspectrPostProcessor::ChanLR;
 
     // A different analysis channel is a different signal: start the averages
@@ -513,7 +515,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
     // ── Spectra ───────────────────────────────────────────────────────────
     const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) return;
+    if (sr <= 0.0) { m_hoverPill = {}; return; }
 
     const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
 
@@ -748,6 +750,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
+    if (! showHair) { m_hoverPill = {}; m_pillKey = {}; }   // the next hover starts afresh
     if (showHair)
     {
         const float hx = m_mouseX;
@@ -818,7 +821,18 @@ void SpectrumView::paint (juce::Graphics& g)
         };
 
         // The change pill: up (Post's colour) or down (the gain-change colour).
-        const auto         pill       = changePill (preDb, postDb);
+        // Held for this place in this signal; read again on a new frame only,
+        // so repaints between frames don't count as readings.
+        if (const PillKey key { hBin, m_showAvg, m_lastChannelMode, m_resetGen }; ! (key == m_pillKey))
+        {
+            m_pillKey = key; m_presence = {}; m_pillFrame = -1;
+        }
+        if (m_pillFrame != m_frameGen)
+        {
+            m_hoverPill = changePill (preDb, postDb, m_presence);
+            m_pillFrame = m_frameGen;
+        }
+        const auto         pill       = m_hoverPill;
         const juce::String deltaStr   = pill.text;
         const bool         showPill   = deltaStr.isNotEmpty();
         const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
@@ -1013,16 +1027,35 @@ SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
     return { magToDb (m_pre[(size_t) bin]), magToDb (m_post[(size_t) bin]) };
 }
 
-SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb)
+SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence& held)
 {
-    const bool preValid = preDb > kValidFloorDb, postValid = postDb > kValidFloorDb;
-    if (preValid && postValid)
+    // A reading at or under the floor (its row reads "---"; an input that
+    // stops, say, while the tail plays on) is gone at once: the pill never
+    // puts a figure against it. Over the margin counts toward present, under
+    // half of it toward gone, kHoldFrames running to change; between the two
+    // counts toward neither, so a side wavering there neither flips nor
+    // stays held for ever.
+    auto hold = [fresh = held.fresh] (bool& present, int& run, float db)
+    {
+        if (! std::isfinite (db) || db <= kValidFloorDb) { present = false; run = 0; return; }
+        const bool on = db > kValidFloorDb + kPresentMarginDb, off = db <= kValidFloorDb + 0.5f * kPresentMarginDb;
+        if (fresh)              { present = on; run = 0; return; }
+        if (! on && ! off)      return;
+        if (on == present)      run = 0;
+        else if (++run >= kHoldFrames) { present = on; run = 0; }
+    };
+    hold (held.pre, held.preRun, preDb);
+    hold (held.post, held.postRun, postDb);
+    held.fresh = false;
+    if (! std::isfinite (preDb) || ! std::isfinite (postDb)) return {};   // nothing to read
+    const bool pre = held.pre, post = held.post;
+    if (pre && post)
     {
         const float deltaDb = postDb - preDb;
         if (std::abs (deltaDb) <= 0.1f) return {};
         return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };
     }
-    if (postValid) return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91")), true };    // content Pre didn't have
-    if (preValid)  return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93")), false };   // content Post lost
+    if (post) return { kAddedText, true };     // content Pre didn't have
+    if (pre)  return { kRemovedText, false };  // content Post lost
     return {};
 }
