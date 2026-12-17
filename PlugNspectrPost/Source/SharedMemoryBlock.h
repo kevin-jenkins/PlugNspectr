@@ -344,8 +344,11 @@ public:
             unlinkAtExit (m_name);
            #endif
             // A joiner may have sized it first (below); macOS sizes once.
+            // On a failure here or at mmap the name stays: a joiner may
+            // already hold the segment, and the next open sizes and stamps
+            // it (openStamped). Unlinking would orphan that joiner (#141).
             if (::ftruncate (fd, (off_t) bytes) != 0 && ! sizedAtLeast (fd, bytes))
-            { ::close (fd); ::shm_unlink (cname); return false; }
+            { ::close (fd); return false; }
         }
         else
         {
@@ -364,7 +367,7 @@ public:
         }
         void* p = ::mmap (nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (p == MAP_FAILED)
-        { ::close (fd); if (m_created) ::shm_unlink (cname); return false; }
+        { ::close (fd); return false; }
         m_fd = fd;
         m_ptr = p;
         return true;
