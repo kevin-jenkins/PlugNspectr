@@ -81,7 +81,8 @@ void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::
     g.drawFittedText (text, p.rect().toNearestInt().reduced (12), juce::Justification::centred, 3);
 }
 // A memoryless curve crosses two opposite quadrants (rising or falling), so
-// one corner of the other two is always clear of it.
+// one of the other corners is clear of it; a pairing far off draws a loop
+// that may cross every corner, and the view takes the one hiding least.
 juce::Rectangle<float> noteCorner (const pns::plot::Plot& p, const pns::plot::PlotStyle& style, int corner)
 {
     const auto well = juce::Rectangle<float>::leftTopRightBottom (p.x (p.xAxis().lo), p.y (p.yAxis().hi),
