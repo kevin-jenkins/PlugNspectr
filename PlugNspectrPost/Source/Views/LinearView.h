@@ -200,8 +200,10 @@ private:
 
     // The row over the panels, and the panels: level two thirds, phase a third.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f, kPanelTitleH = 22.0f;
-    static constexpr int   kRowH = kControlH, kButtonW = 78, kSizeW = 48, kGroupGap = 10;
-    static constexpr int   kCurveW[4] { 84, 56, 56, 72 };
+    // Each segment its label and 8 px a side at least (a pixel or two more):
+    // the delay note keeps its room at the smallest window.
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kSizeW = 42, kGroupGap = 10;
+    static constexpr int   kCurveW[4] { 82, 46, 50, 66 };
     static constexpr int   kCountW = 34;
     static constexpr float kMagLo = -48.0f, kMagHi = 12.0f, kMagStep = 12.0f;
     static constexpr float kPhaseLo = -180.0f, kPhaseHi = 180.0f, kPhaseStep = 90.0f;
