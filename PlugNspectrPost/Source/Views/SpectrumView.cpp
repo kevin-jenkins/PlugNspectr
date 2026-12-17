@@ -697,13 +697,6 @@ void SpectrumView::paint (juce::Graphics& g)
         }
     }
 
-    // ── Border ────────────────────────────────────────────────────────────
-    if (m_style.squareEdge)
-    {
-        g.setColour (m_style.wellBorder);
-        g.drawRect (px, py, pw, ph, 1.0f);
-    }
-
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
@@ -711,11 +704,15 @@ void SpectrumView::paint (juce::Graphics& g)
     {
         const float hx = m_mouseX;
 
-        // Hairline — teal glow
+        // Hairline — teal glow. In a rounded well it keeps inside it: clipped,
+        // and centred on the last column at the right edge (#133).
         {
+            juce::Graphics::ScopedSaveState inWell (g);
+            plot.clipToWell (g);
+            const float lx = juce::jmin (hx, px + pw - 0.5f);
             juce::Path hairLine;
-            hairLine.startNewSubPath (hx, py);
-            hairLine.lineTo          (hx, py + ph);
+            hairLine.startNewSubPath (lx, py);
+            hairLine.lineTo          (lx, py + ph);
             g.setColour (m_style.post.withAlpha (0.18f));
             g.strokePath (hairLine, juce::PathStrokeType (5.0f));
             g.setColour (m_style.post.withAlpha (0.55f));

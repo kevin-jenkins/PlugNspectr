@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/ThdSweepView.h"
+#include "well_edges.h"
 #include "Views/HarmonicsView.h"
 #include "Views/EnvelopeView.h"
 #include "Theme/ScopePlotStyle.h"
@@ -163,26 +164,26 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     CHECK (seg.isConnectedOnLeft());
     CHECK (seg.isConnectedOnRight());
     CHECK (Look::kindOf (seg) == Look::Kind::Segment);
-    const auto& freeze = v.freezeButtonForTest();
-    CHECK (Look::kindOf (freeze) == Look::Kind::Plain);
+    auto& freeze = v.freezeButtonForTest();   // "+ Store curve": an offer, dashed
+    CHECK (Look::kindOf (freeze) == Look::Kind::Dashed);
+    const auto inView = [&v] (juce::Component& b) { return v.getLocalArea (&b, b.getLocalBounds()); };
 
-    // Drawn by the frame's look: the chosen segment lifted, the others and
-    // Freeze (off) in the control fill.
+    // Drawn by the frame's look: the chosen segment lifted, the others in
+    // the control fill.
     auto fillOf = [] (Look::Kind k, bool on) { return Look::coloursFor (k, on, false, false, false, true).fill; };
     auto img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6) == fillOf (Look::Kind::Segment, true));
     const auto& other = v.lengthButtonForTest (0);
     CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (Look::Kind::Segment, false));
-    CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, false));
 
     // Their sizes and their look are the frame's: segments at the segment
-    // height, Freeze at the controls', both drawn by the frame's look, the
+    // height, Store at the controls', both drawn by the frame's look, the
     // lengths' labels fitting inside the look's text inset.
     CHECK (ThdSweepView::kSegmentH == biltroy::theme::size::segmentHeight);
     CHECK (ThdSweepView::kControlH == biltroy::theme::size::controlHeight);
     CHECK (seg.getHeight() == biltroy::theme::size::segmentHeight);
     CHECK (freeze.getHeight() == biltroy::theme::size::controlHeight);
-    CHECK (seg.getBounds().getCentreY() == freeze.getBounds().getCentreY());
+    CHECK (seg.getBounds().getCentreY() == inView (freeze).getCentreY());
     for (int i = 0; i < pns::sweep::kNumLengths; ++i)
     {
         auto& b = v.lengthButtonForTest (i);
@@ -194,11 +195,16 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     }
     CHECK (dynamic_cast<const Look*> (&freeze.getLookAndFeel()) != nullptr);
 
-    // Frozen, Freeze is on: it fills like a chosen segment.
+    // A curve stored: its slots' menu beside Store, a plain button in the control fill.
     v.freezeForTest();
+    auto& stored = v.slotsForTest().slotsButtonForTest();
+    REQUIRE (stored.isVisible());
+    CHECK (Look::kindOf (stored) == Look::Kind::Plain);
+    CHECK (stored.getHeight() == biltroy::theme::size::controlHeight);
     img = v.createComponentSnapshot (v.getLocalBounds());
-    CHECK (freeze.getToggleState());
-    CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, true));
+    const auto sr = inView (stored);
+    CHECK (img.getPixelAt (sr.getCentreX(), sr.getY() + 4) == fillOf (Look::Kind::Plain, false));
+    CHECK (inView (stored).getRight() < inView (freeze).getX());
 }
 
 TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab (#110, #106, #109)")
@@ -245,7 +251,7 @@ TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor
     };
     CHECK (names() == juce::StringArray { "Measurement floor", "Through your plugin" });
     r.v->freezeForTest();
-    CHECK (names() == juce::StringArray { "Measurement floor", "Through your plugin", "Frozen" });
+    CHECK (names() == juce::StringArray { "Measurement floor", "Through your plugin", "Curve 1" });
     CHECK (r.v->legendForTest().back().dashed);
     CHECK (r.v->plotTitleForTest() == "Distortion by frequency");
 }
@@ -446,4 +452,26 @@ TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not
     d.thdPct.assign (d.thdPct.size(), 0.0f);      // a bit-exact path
     r.v->setResultForTest (d);
     CHECK (r.v->summary().heroValue == "<-180");
+}
+
+TEST_CASE ("Distortion in Scope: the grid and a right-edge cursor sit inside the well, the cursor on its last column (#133)")
+{
+    namespace we = welledge;
+    DistRig r;
+    auto style = scope::theme::plotStyle();
+    // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
+    const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
+    style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
+    r.v->setPlotStyle (style);
+    const auto plain = r.snap();
+    const auto b = we::fromRect (r.v->plotRectForTest());   // the curves' area hides part of the fill
+    REQUIRE (b.valid());
+    const int rad = (int) std::ceil (style.wellRadius), h = b.y1 - b.y0 + 1 - 2 * rad;
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    CHECK (we::outside (plain, b, style.wellRadius, we::hue (grid)) == 0);
+    r.v->setCursorForTest (5000);   // past the right edge: held on it
+    const auto img = r.snap();
+    CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
+    CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
 }

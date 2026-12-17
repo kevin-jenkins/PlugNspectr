@@ -114,6 +114,7 @@ juce::ValueTree PostTabs::applyHostState()
 
     m_stateGen = m_proc.stateGeneration();
     const auto ui = m_proc.getUiState();
+    m_proc.references().beginApply (m_stateGen);   // the load whose old frozen curves the views may take
 
     if (ui.hasProperty ("toneHz"))
         setToneFreq ((double) ui["toneHz"]);
@@ -126,6 +127,10 @@ juce::ValueTree PostTabs::applyHostState()
     m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
     m_transferView.loadState (ui.getChildWithName ("Compression"));
     m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+    // Every tab that had an old frozen curve has brought it in (#55): the
+    // rest had none, so this load's permission goes. A load that came in
+    // since has its own, which this doesn't touch.
+    m_proc.references().closeLegacy (m_stateGen);
 
     int tab = m_activeTab;
     for (int i = 0; i < TabCount; ++i)
@@ -394,7 +399,7 @@ void PostTabs::updateViews()
     m_specView.update();
     if (m_activeTab == TabSpectrum) m_specView.repaint();
 
-    m_oscView.setLagSamples (m_lagTracker.lagSamples());
+    m_oscView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.aligning());
     m_oscView.setToneActive (m_toneActive);
     m_oscView.update();
     if (m_activeTab == TabOscilloscope) m_oscView.repaint();
@@ -443,7 +448,7 @@ const char* PostTabs::tabQuestion (int tab)
         case TabStereo:       return "Does it make the sound wider or narrower?";
         case TabNull:         return "What exactly does it change?";
         case TabHarmonics:    return "What harmonics does it add?";
-        case TabLinear:       return "Which frequencies does it change?";
+        case TabLinear:       return "How does it shape the frequencies?";
         case TabTransfer:     return "How hard does it squash loud sounds?";
         case TabEnvelope:     return "How fast does it react?";
         case TabThd:          return "Where does it distort?";

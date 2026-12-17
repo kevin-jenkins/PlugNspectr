@@ -7,6 +7,10 @@ namespace pnst
 {
 constexpr double kSR  = 48000.0;   // sample rate used across the suite
 constexpr int    kBlk = 4800;      // 0.1 s injection block (matches the harness)
+// How long a test waits for a background worker (the EQ or THD+N thread).
+// Only a guard against a hang: a low-priority thread on a machine busy with
+// other builds can go seconds without running, so this is generous.
+constexpr int    kWorkerWaitMs = 60000;
 
 // FFT bin index for a frequency, given an FFT size.
 inline int binAt (double f, int fftSize)

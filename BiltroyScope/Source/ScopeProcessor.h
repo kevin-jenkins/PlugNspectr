@@ -102,6 +102,7 @@ private:
     std::unique_ptr<PlugNspectrPreProcessor>  m_pre;
     std::unique_ptr<PlugNspectrPostProcessor> m_post;
 
+
     pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
     scope::RoleDetector m_detect;
     std::atomic<int>    m_setting { (int) RoleSetting::Auto };

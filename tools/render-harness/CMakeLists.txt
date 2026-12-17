@@ -45,6 +45,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_plot_axis.cpp"
     "${TESTS_DIR}/test_state.cpp"
+    "${TESTS_DIR}/test_references.cpp"
     "${TESTS_DIR}/test_null.cpp"
     "${TESTS_DIR}/test_sweep.cpp"
     "${TESTS_DIR}/test_sweep_distortion.cpp"
@@ -96,7 +97,7 @@ target_sources(PnsTestsScope PRIVATE
     "${POST_DIR}/Source/PluginProcessor.cpp")
 # Post's folder first: the Post tests include "PluginProcessor.h" by name.
 target_include_directories(PnsTestsScope PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
-target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1)
+target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScope)
 target_link_libraries(PnsTestsScope PRIVATE
     juce::juce_audio_utils juce::juce_dsp
@@ -115,6 +116,9 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
     "${TESTS_DIR}/test_harmonics_view_ui.cpp"
     "${TESTS_DIR}/test_attack_release_view_ui.cpp"
+    "${TESTS_DIR}/test_eq_curve_view_ui.cpp"
+    "${TESTS_DIR}/test_waveform_view_ui.cpp"
+    "${TESTS_DIR}/test_reference_slots_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
@@ -123,7 +127,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
-target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScopeUi)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../BiltroyScope/Resources/BiltroyScopeArt.cmake")
 biltroy_scope_art(PnsTestsScopeUi)

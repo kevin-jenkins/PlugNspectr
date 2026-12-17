@@ -45,6 +45,8 @@ juce::MemoryBlock project130 (P& p, int validBins, int curveFloats = 120)
     juce::MemoryBlock blob = stateOf (p);
     auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
     root.removeProperty ("sweepLength", nullptr);
+    root.setProperty ("version", 1, nullptr);   // before the reference store (#55)
+    root.removeChild (root.getChildWithName ("References"), nullptr);
     auto ui = root.getOrCreateChildWithName ("UI", nullptr);
     ui.setProperty ("tab", "distortion", nullptr);
     auto dist = ui.getOrCreateChildWithName ("Distortion", nullptr);
@@ -262,7 +264,7 @@ TEST_CASE ("Distortion UI: the frozen curve and the sweep length survive save an
     CHECK (e2->thdFrozenForTest());
     CHECK (e2->thdViewForTest().frozenHzForTest()  == hz);
     CHECK (e2->thdViewForTest().frozenThdForTest() == thd);
-    CHECK (e2->thdViewForTest().frozenLabelForTest() == "Frozen");   // its own, not 1.3.0's
+    CHECK (e2->thdViewForTest().frozenLabelForTest() == "Curve 1");   // its own, not 1.3.0's
 }
 
 TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve frozen at a higher rate stops at it")
@@ -273,6 +275,8 @@ TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve f
     auto src = prepared();
     juce::MemoryBlock blob = stateOf (*src);
     auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
+    root.setProperty ("version", 1, nullptr);   // a project from before the reference store (#55)
+    root.removeChild (root.getChildWithName ("References"), nullptr);
     auto dist = root.getOrCreateChildWithName ("UI", nullptr).getOrCreateChildWithName ("Distortion", nullptr);
     std::vector<float> hz, thd;
     for (int i = 0; i < 100; ++i) { hz.push_back ((float) (20.0 * std::pow (1000.0, i / 99.0))); thd.push_back (0.5f); }
@@ -334,13 +338,16 @@ TEST_CASE ("Distortion UI: a 1.3.0 project's frozen stepped-THD curve converts")
     auto e2 = openEditor (*p2);
     CHECK (e2->thdViewForTest().frozenHzForTest() == hz);
     CHECK (e2->thdViewForTest().frozenLabelForTest().contains ("1.3.0"));   // still labelled
-    // A new freeze replaces it with this version's own curve.
+    // A new curve goes beside it, in the next slot, with a name of its own.
     e2->thdViewForTest().clickLengthForTest (0);
     measureDistortion (*e2);
     captureOneCycle (*p2, 0);
     REQUIRE (waitForResult (*e2));
     e2->freezeThdForTest();
-    CHECK (e2->thdViewForTest().frozenLabelForTest() == "Frozen");
+    const auto& slots = e2->thdViewForTest().slotsForTest().slots();
+    REQUIRE (slots.size() == 2u);
+    CHECK (slots[0].name.contains ("1.3.0"));
+    CHECK (slots[1].name == "Curve 1");
     const auto xml = P::getXmlFromBinary (again.getData(), (int) again.getSize());
     CHECK_FALSE (xml->toString().contains ("frozenCurve"));
 }

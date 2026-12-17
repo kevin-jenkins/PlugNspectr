@@ -1457,6 +1457,60 @@ TEST_CASE ("Scope controls: a view's buttons say what they are with JUCE flags (
     CHECK (L::kindOf (k.dashed) == L::Kind::Dashed);
 }
 
+TEST_CASE ("Scope controls: joined segments share one hairline, lit from either side")
+{
+    namespace tk = biltroy::theme;
+    LafButtons k;
+    const int w = 80, h = tk::size::segmentHeight, y = h / 2;
+    k.left .setBounds (0,     0, w, h);
+    k.mid  .setBounds (w,     0, w, h);
+    k.right.setBounds (2 * w, 0, w, h);
+    k.row.setSize (3 * w, h);
+    auto at = [&] (int x) { return k.row.createComponentSnapshot (k.row.getLocalBounds()).getPixelAt (x, y).getARGB(); };
+
+    // One line per seam: the left segment leaves its right side to its neighbour.
+    CHECK (at (w - 1)     == tk::colour::surface::control);
+    CHECK (at (w)         == tk::colour::surface::hairline);
+    CHECK (at (2 * w - 1) == tk::colour::surface::control);
+    CHECK (at (2 * w)     == tk::colour::surface::hairline);
+    // The outer sides keep theirs.
+    CHECK (at (0)         == tk::colour::surface::hairline);
+    CHECK (at (3 * w - 1) == tk::colour::surface::hairline);
+    // The top and bottom edges run unbroken across the seams (to within the
+    // antialiasing's rounding, 2 per channel).
+    auto row = [&] (int yy) { const auto img = k.row.createComponentSnapshot (k.row.getLocalBounds());
+                              const juce::Colour line (tk::colour::surface::hairline);
+                              for (int x = 8; x < 3 * w - 8; ++x)
+                              {
+                                  const auto c = img.getPixelAt (x, yy);
+                                  if (c.getAlpha() != 255 || std::abs (c.getRed() - line.getRed()) > 2
+                                      || std::abs (c.getGreen() - line.getGreen()) > 2
+                                      || std::abs (c.getBlue() - line.getBlue()) > 2) return x;
+                              }
+                              return -1; };
+    CHECK (row (0)     == -1);
+    CHECK (row (h - 1) == -1);
+
+    // Hover on the middle segment lights both of its seams, the one it draws
+    // and the one its right neighbour draws.
+    k.mid.setState (juce::Button::buttonOver);
+    CHECK (at (w)     == tk::colour::text::secondary);
+    CHECK (at (2 * w) == tk::colour::text::secondary);
+    CHECK (at (0)     == tk::colour::surface::hairline);   // the others stay quiet
+    // Hover on the left one lights the seam it shares with the middle one.
+    k.mid.setState (juce::Button::buttonNormal);
+    k.left.setState (juce::Button::buttonOver);
+    CHECK (at (w)     == tk::colour::text::secondary);
+    CHECK (at (0)     == tk::colour::text::secondary);
+    CHECK (at (2 * w) == tk::colour::surface::hairline);
+
+    // Flagged as joined but laid out apart: each keeps its own side.
+    k.left.setState (juce::Button::buttonNormal);
+    k.mid.setBounds (w + 6, 0, w, h);
+    CHECK (at (w - 1) == tk::colour::surface::hairline);
+    CHECK (at (w + 6) == tk::colour::surface::hairline);
+}
+
 TEST_CASE ("Scope controls: the chosen segment fills with selection.segment, the others with the control colour (#125)")
 {
     namespace tk = biltroy::theme;

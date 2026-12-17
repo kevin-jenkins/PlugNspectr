@@ -7,6 +7,8 @@
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
 #include "Views/StereoView.h"
+#include "Views/NullView.h"
+#include "well_edges.h"
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
@@ -72,20 +74,25 @@ TEST_CASE ("Tone: the legend's panel and average swatches follow the plot style 
     ToneRig r;
     const ToneLegend legend (r.v->getWidth());
 
-    SUBCASE ("1.x's look in PlugNspectr Post")
+    SUBCASE ("the Biltroy theme by default")
     {
-        const auto img = r.snap();
-        CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == argb (PnsTheme::kColorPreAvg));
-        CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == argb (PnsTheme::kColorPostAvg));
-    }
-    SUBCASE ("the Biltroy theme in Scope")
-    {
-        r.v->setPlotStyle (scope::theme::plotStyle());
         const auto img = r.snap();
         CHECK (img.getPixelAt (legend.swatch (1).x, legend.swatch (1).y).getARGB() == tk::palette::standard.post);
         CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == tk::palette::standard.preAverage);
         CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == tk::palette::standard.postAverage);
         CHECK (img.getPixelAt (legend.blank().x, legend.blank().y).getARGB() == tk::colour::surface::tooltip);
+    }
+    SUBCASE ("a style given it")
+    {
+        auto s = scope::theme::plotStyle();   // sentinels
+        s.post = juce::Colour (0xff10e020u); s.preAverage = juce::Colour (0xffe01090u);
+        s.postAverage = juce::Colour (0xff2040f0u); s.panel = juce::Colour (0xff303132u);
+        r.v->setPlotStyle (s);
+        const auto img = r.snap();
+        CHECK (img.getPixelAt (legend.swatch (1).x, legend.swatch (1).y).getARGB() == s.post.getARGB());
+        CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == s.preAverage.getARGB());
+        CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == s.postAverage.getARGB());
+        CHECK (img.getPixelAt (legend.blank().x, legend.blank().y).getARGB() == s.panel.getARGB());
     }
 }
 
@@ -247,25 +254,6 @@ TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's (#102)")
         CHECK (countExact (img, old) == 0);
 }
 
-TEST_CASE ("Dynamics in PlugNspectr Post: 1.x's colours (#102)")
-{
-    DynRig r;   // classic() by default
-    r.v->setPreConnectedForTest (false);   // with the cover, to pin its strength
-    const auto img = r.snap();
-    CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
-    CHECK (countExact (img, PnsTheme::kClipLine) > 2 * 800);
-    // Both clip lines on the card's square edges, as 1.x drew them.
-    CHECK (img.getPixelAt (500, 20)  == PnsTheme::kClipLine);
-    CHECK (img.getPixelAt (500, 312) == PnsTheme::kClipLine);
-    // The cut lane under the cover: the card under 1.x's 2/3 dark.
-    const auto want = PnsTheme::kBgPanel.overlaidWith (PnsTheme::kBgDark.withAlpha ((juce::uint8) 0xaa));
-    const auto got  = img.getPixelAt (500, 600 - 20 - 3);
-    CHECK (std::abs (got.getRed()   - want.getRed())   <= 2);
-    CHECK (std::abs (got.getGreen() - want.getGreen()) <= 2);
-    CHECK (std::abs (got.getBlue()  - want.getBlue())  <= 2);
-    CHECK (got != PnsTheme::kBgPanel);
-}
-
 TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
 {
     DynRig r;
@@ -409,9 +397,227 @@ TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the s
     CHECK (tag > 10);
 }
 
-TEST_CASE ("Stereo in PlugNspectr Post: 1.x's colours (#104)")
+//==============================================================================
+// Null (#105)
+namespace
 {
-    StereoRig r;   // classic() by default
+struct NullRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<NullView> v;
+    NullRig()
+    {
+        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        v = std::make_unique<NullView> (p);
+        v->setSize (1000, 600);
+    }
+    // A plugin that leaves the lows alone and changes the highs: the
+    // difference climbs from -70 dB to -20 dB above 1 kHz.
+    void fill()
+    {
+        pns::NullEngine::Result r;
+        r.frames = 40; r.signalPresent = true; r.sampleRate = 48000.0;
+        r.nullDepthDb = -32.0;
+        r.relativeDb.resize ((size_t) pns::NullEngine::kNumBins);
+        for (size_t k = 0; k < r.relativeDb.size(); ++k)
+        {
+            const double f = (double) k * 48000.0 / pns::NullEngine::kFftSize;
+            r.relativeDb[k] = (float) (f < 1000.0 ? -70.0 : -70.0 + 50.0 * std::log10 (f / 1000.0) / 1.3);
+        }
+        v->setResultForTest (r);
+        v->setCursorForTest (600);
+    }
+    juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
+};
+} // namespace
+
+TEST_CASE ("Null: the window, well, grid, trace, cursor and empty message come from the plot style (#105)")
+{
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour window (0xFF006000u), well (0xFF000080u), grid (0xFF808000u),
+                       post (0xFFFF0000u), cursorBox (0xFF00FFFFu), message (0xFFFF00FFu);
+    style.background = window; style.well = well; style.wellBorder = well; style.grid = grid;
+    style.post = post; style.cursorBox = cursorBox; style.legendText = message;
+    r.v->setPlotStyle (style);
+
+    // Nothing measured yet: the message, in the style's text colour.
+    const auto empty = r.snap();
+    CHECK (empty.getPixelAt (2, 2) == window);
+    CHECK (countExact (empty, well) > 500 * 300);
+    CHECK (countExact (empty, grid) > 1000);
+    CHECK (countHue (empty, message) > 100);
+
+    r.fill();
     const auto img = r.snap();
-    CHECK (countExact (img, PnsTheme::kBorderActive) > 2 * 300);
+    CHECK (countHue (img, post) > 400);          // the difference trace, and the cursor's dot
+    CHECK (countExact (img, cursorBox) > 2000);  // the cursor's readout
+}
+
+TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour (#105)")
+{
+    NullRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    r.fill();
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 300000);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 2000);   // cursor box
+    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kZeroLine, PnsTheme::kBorderSubtle })
+        CHECK (countExact (img, old) == 0);
+}
+
+TEST_CASE ("Null in Scope: the grid stays inside the rounded well (#105)")
+{
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu);
+    style.grid = grid;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    int x0 = 1000, y0 = 600, x1 = 0, y1 = 0;
+    for (int y = 0; y < 600; ++y)
+        for (int x = 0; x < 1000; ++x)
+            if (img.getPixelAt (x, y) == juce::Colour (tk::colour::surface::plotWell))
+            { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    REQUIRE (x1 - x0 > 500);
+    // The well ends at y 572 (600 - 8 padding - 20 for the labels): the -150 dB
+    // line on that edge moves one row up into it, and nothing lies on the edge.
+    CHECK (img.getPixelAt (500, 571) == grid);
+    CHECK (img.getPixelAt (500, 572) != grid);
+    for (auto c : { juce::Point<int> { x0, y0 }, juce::Point<int> { x1, y0 }, juce::Point<int> { x0, y1 }, juce::Point<int> { x1, y1 } })
+        CHECK (img.getPixelAt (c.x, c.y) != grid);   // the 20 Hz and 20 kHz lines stop short of the corners
+}
+
+TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cursor at the right edge are drawn inside the well (#105)")
+{
+    // At 1000 x 600 the well runs from x 52 to 980 (exclusive) and ends at y 572.
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu), post (0xFFFF0000u), line (0xFF00FF00u);
+    style.grid = grid; style.post = post; style.cursorLine = line;
+    r.v->setPlotStyle (style);
+    r.fill();
+    {
+        // A perfect null: every bin far below the floor.
+        pns::NullEngine::Result res;
+        res.frames = 40; res.signalPresent = true; res.sampleRate = 48000.0; res.nullDepthDb = -200.0;
+        res.relativeDb.assign ((size_t) pns::NullEngine::kNumBins, -200.0f);
+        r.v->setResultForTest (res);
+    }
+    // The 20 kHz line is the well's last column, not its clipped edge.
+    {
+        const auto noCursorThere = r.snap();   // fill() put the cursor mid-plot
+        CHECK (noCursorThere.getPixelAt (979, 300) == grid);
+        CHECK (noCursorThere.getPixelAt (980, 300) != grid);
+    }
+    r.v->setCursorForTest (995);   // past the right edge: held on it
+    const auto img = r.snap();
+    auto isPost = [&] (int x, int y) { const auto c = img.getPixelAt (x, y); return c.getRed() > 0xC0 && c.getGreen() < 0x60 && c.getBlue() < 0x60; };
+
+    // The trace lies whole on the floor: its 2 px stroke fills the last two
+    // rows inside the well, and nothing of it reaches the edge row.
+    for (int x : { 100, 300, 500, 700, 900 })
+    {
+        CHECK (isPost (x, 570));
+        CHECK (isPost (x, 571));
+        CHECK_FALSE (isPost (x, 572));
+    }
+    // The cursor, held at the right edge, draws its line there (over the
+    // 20 kHz line) and its dot on the trace; its readout flips left, whole.
+    CHECK (img.getPixelAt (979, 400) == line);
+    // The dot is drawn whole, its centre its radius inside the floor
+    // (y 569): the rounded corner doesn't cut it.
+    for (int x : { 977, 979, 981 })
+        CHECK (isPost (x, 569));
+    CHECK (isPost (979, 567));
+    CHECK (isPost (979, 571));
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 2000);
+
+    // Mid-plot the same: the dot's top (y 567) clears the 2 px trace below it.
+    r.v->setCursorForTest (500);
+    const auto mid = r.snap();
+    CHECK (mid.getPixelAt (500, 567).getRed() > 0xC0);
+    CHECK (mid.getPixelAt (500, 567).getGreen() < 0x60);
+}
+
+TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't overlap (#105)")
+{
+    // "-150" ends 4 px left of the well (x 52) and "20" starts at it: the
+    // columns between, beside the floor, hold no label ink.
+    {
+        auto style = scope::theme::plotStyle();
+        const juce::Colour window (0xFF102030u), label (0xFFFFFF00u);
+        style.background = window; style.tickLabel = label;
+        NullRig r;
+        r.v->setPlotStyle (style);
+        const auto img = r.snap();
+        int ink = 0, labelInk = 0;
+        for (int y = 560; y < 590; ++y)
+        {
+            for (int x = 49; x <= 50; ++x)
+                ink += img.getPixelAt (x, y) != window ? 1 : 0;
+            for (int x = 40; x < 49; ++x)   // "-150" itself, so the check sees the label at all
+                labelInk += img.getPixelAt (x, y) != window ? 1 : 0;
+        }
+        CHECK (labelInk > 5);
+        CHECK (ink == 0);
+    }
+}
+
+TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edge sit on the well's last column, nothing of the grid outside it (#133)")
+{
+    namespace we = welledge;
+    ToneRig r;
+    auto style = scope::theme::plotStyle();
+    // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
+    const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
+    style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
+    r.v->setPlotStyle (style);
+    const auto plain = r.snap();
+    const auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), plain.getBounds());
+    REQUIRE (b.valid());
+    const int rad = (int) std::ceil (style.wellRadius), h = b.y1 - b.y0 + 1 - 2 * rad;
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    CHECK (we::rowsIn (plain, b.x1, b, rad, we::hue (grid)) > h / 4);   // 20 kHz on the last column
+    CHECK (we::outside (plain, b, style.wellRadius, we::hue (grid)) == 0);
+
+    // Tone's own hairline (in Post's colour), locked on the right edge.
+    r.v->setCursorForTest ((float) b.x1 + 1.0f);
+    const auto img = r.snap();
+    const auto postHue = we::hue (style.post);
+    CHECK (we::rowsIn (img, b.x1, b, rad, postHue) > h / 2);
+    int beyond = 0;
+    for (int y = b.y0; y <= b.y1; ++y) beyond += postHue (img.getPixelAt (b.x1 + 1, y)) ? 1 : 0;
+    CHECK (beyond < 30);   // only the readout's dots, drawn whole
+}
+
+TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column, its dot whole (#133)")
+{
+    namespace we = welledge;
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
+    const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
+    style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
+    r.v->setPlotStyle (style);
+    const auto plain = r.snap();
+    auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), { 0, 0, 740, 300 });
+    b.y0 = 24;   // the lane's top (the caution tint hides the well colour there)
+    REQUIRE (b.valid());
+    const int rad = (int) std::ceil (style.wellRadius), h = b.y1 - b.y0 + 1 - 2 * rad;
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    r.v->setCursorForTest (5000);   // past the right edge: held on it
+    const auto img = r.snap();
+    CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
+    CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
+    // Its dot is drawn whole, over the lane's edge, not cut by the curves' clip.
+    int dot = 0;
+    for (int y = b.y0; y <= b.y1; ++y)
+        for (int x = b.x1 + 1; x <= b.x1 + 2; ++x)
+            dot += we::hue (style.post) (img.getPixelAt (x, y)) ? 1 : 0;
+    CHECK (dot > 0);
 }

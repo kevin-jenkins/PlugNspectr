@@ -6,11 +6,18 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ViewCommon.h"
+#include "ReferenceSlots.h"
 #include "../PnsState.h"
 
 //==============================================================================
-// Linear view — transfer-function magnitude / phase / group-delay measurement
+// EQ curve: the plugin's transfer function from Pre's noise, as level change
+// and phase shift by frequency (group delay in the cursor's readout), one
+// curve or two (L and R, or Mid and Side), on the shared plot component in
+// the style it is given (kevin-jenkins/biltroy-bench-backlog#107). Its own
+// controls (FFT size, curves, the stored curve) are plain JUCE controls in
+// the window's look. The view draws and forwards input only.
 //==============================================================================
 class LinearView : public juce::Component
 {
@@ -28,7 +35,7 @@ public:
     void setMeasure (bool on)         { if (on == isMeasureActive()) return;
                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
-    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); }
+    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
 
     // One curve (the header's analysis channel), or two from one stereo
     // measurement: L and R, or Mid and Side (see StereoMeasResult).
@@ -40,9 +47,9 @@ public:
     void setFftSizeForTest (int n) { selectFftSize (n); }
     void syncFromProcessor();   // reflect the processor's FFT size in the buttons
 
-    // Saved state: curves mode and the frozen reference (its own FFT size and
-    // sample rate). The FFT size itself is the processor's to save.
-    bool hasFrozen() const { return m_hasFrozen; }
+    // Saved state: the curves mode. The FFT size is the processor's to save,
+    // and the stored curves the processor's reference store (#55).
+    bool hasFrozen() const { return m_slots.any(); }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
 
@@ -57,29 +64,64 @@ public:
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
     const HoverCursor& cursorForTest() const noexcept { return m_cursor; }
     juce::Rectangle<float> magPlotRectForTest() const;   // the level panel's well
+    juce::Rectangle<float> phasePlotRectForTest() const;
+    juce::TextButton& sizeButtonForTest (int i)  { return m_sizeBtn[i]; }
+    juce::TextButton& curveButtonForTest (int i) { return m_curveBtn[i]; }
+    juce::TextButton& storeButtonForTest()       { return m_slots.storeButtonForTest(); }
+    void clickStoreForTest()                     { m_slots.storeForTest(); }
+    ReferenceSlots& slotsForTest()               { return m_slots; }
+    void selectCurvesForTest (int c)             { selectCurves (c); }
+    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    juce::StringArray readoutForTest (double hz) const { return readoutRows (hz, hz, hz); }
+    // Over a pixel column from fLo to fHi: trusted as the line drawn there is.
+    juce::StringArray readoutForTest (double hz, double fLo, double fHi) const { return readoutRows (hz, fLo, fHi); }
+    bool storeEnabledForTest() { return m_slots.storeButtonForTest().isEnabled(); }
+    void setCoherenceForTest (int curve, size_t from, size_t to, float coh)
+    {
+        auto& c = m_curve[curve].coh;
+        for (size_t k = from; k < to && k < c.size(); ++k) c[k] = coh;
+        syncStoreEnabled();
+    }
+    juce::String delayNoteForTest() const     { return delayNote(); }
+    juce::String crosstalkNoteForTest() const { return crosstalkNote(); }
+    juce::String messageForTest() const       { return wellMessage(); }
+    std::vector<pns::plot::Tick> magTicksForTest() const   { return levelTicks (QMag, kMagLo, kMagHi, magPlotRectForTest().getHeight()); }
+    std::vector<pns::plot::Tick> phaseTicksForTest() const { return levelTicks (QPhase, kPhaseLo, kPhaseHi, phasePlotRectForTest().getHeight()); }
+    void setCrosstalkForTest (float aToB, float bToA) { m_xtalkDb[0] = aToB; m_xtalkDb[1] = bToA; }
+    void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
-    // The plots' look (1.x's by default; Scope passes the Biltroy theme's).
+    static constexpr const char* kPostName    = "Your plugin";
+    // The row's controls: Scope's size.controlHeight and size.segmentHeight.
+    static constexpr int kControlH = 32, kSegmentH = 28;
+
+    // The plots' look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Test seam: a known one-curve result at the given rate and FFT size, as if
     // measured (a gentle shelf, a phase ramp, a group-delay bump, coherence
     // dropping out at the top), so a render is the same every time.
-    void fillForTest (double sampleRate, int n)
+    // With two curves (L / R or M / S), the second is the first 12 dB down;
+    // shiftDb moves both (a change to compare with a stored curve).
+    void fillForTest (double sampleRate, int n, int curves = CurvesOne, float shiftDb = 0.0f)
     {
-        m_sampleRate = sampleRate; m_n = n; m_frames = 20; m_curves = CurvesOne;
-        auto& c = m_curve[0];
-        const size_t bins = (size_t) (n / 2 + 1);
-        c.magDb.resize (bins); c.phaseDeg.resize (bins); c.groupMs.resize (bins); c.coh.resize (bins);
-        for (size_t k = 0; k < bins; ++k)
+        m_sampleRate = sampleRate; m_n = n; m_frames = 20; m_curves = curves;
+        for (int i = 0; i < (curves == CurvesOne ? 1 : 2); ++i)
         {
-            const double f = (double) k * sampleRate / n;
-            const double s = f / (f + 1000.0);
-            c.magDb[k]    = (float) (6.0 * s - 3.0 + std::sin ((double) k * 0.37));
-            c.phaseDeg[k] = (float) std::fmod (f * 0.05, 360.0) - 180.0f;
-            c.groupMs[k]  = (float) (2.0 * std::exp (-std::pow (std::log10 (f + 1.0) - 3.0, 2.0) * 4.0));
-            c.coh[k]      = f > 15000.0 ? 0.2f : 0.95f;
+            auto& c = m_curve[i];
+            const size_t bins = (size_t) (n / 2 + 1);
+            c.magDb.resize (bins); c.phaseDeg.resize (bins); c.groupMs.resize (bins); c.coh.resize (bins);
+            for (size_t k = 0; k < bins; ++k)
+            {
+                const double f = (double) k * sampleRate / n;
+                const double s = f / (f + 1000.0);
+                c.magDb[k]    = (float) (6.0 * s - 3.0 + std::sin ((double) k * 0.37)) - 12.0f * (float) i + shiftDb;
+                c.phaseDeg[k] = (float) std::fmod (f * 0.05, 360.0) - 180.0f;
+                c.groupMs[k]  = (float) (2.0 * std::exp (-std::pow (std::log10 (f + 1.0) - 3.0, 2.0) * 4.0));
+                c.coh[k]      = f > 15000.0 ? 0.2f : 0.95f;
+            }
         }
-        m_gdLo = -2.0f; m_gdHi = 10.0f;
+        for (int i = 0; i < 3; ++i) m_curveBtn[i].setToggleState (i == curves, juce::dontSendNotification);
+        syncStoreEnabled();
         repaint();
     }
 
@@ -97,27 +139,50 @@ private:
     HoverCursor m_cursor;
 
     // One measured curve with what the panels draw from it. Bins are those of
-    // an m_n-point FFT (frozen: an m_frozenN-point one).
+    // an m_n-point FFT.
     struct Curve
     {
         std::vector<float> magDb, phaseDeg, groupMs, coh;
-        std::vector<float> frozenMag, frozenPhase, frozenGroup;
     };
     enum Quantity { QMag, QPhase, QGroup };
+
+    // The row over the panels, and the panels: level two thirds, phase a third.
+    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f, kPanelTitleH = 22.0f;
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kSizeW = 48, kGroupGap = 10;
+    static constexpr int   kCurveW[3] { 84, 56, 56 };
+    static constexpr float kMagLo = -48.0f, kMagHi = 12.0f, kMagStep = 12.0f;
+    static constexpr float kPhaseLo = -180.0f, kPhaseHi = 180.0f, kPhaseStep = 90.0f;
+    struct Panels { juce::Rectangle<float> mag, phase; };
+    juce::Rectangle<float> titleRow() const;
+    Panels panels() const;
+    std::vector<pns::plot::LegendItem> legend() const;
+    static constexpr float kMinTickGap = 18.0f;   // px between level labels, at least
+    static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
+    static constexpr float kTrustCoh = 0.5f;   // as the curve: under it a bin draws faint
+    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;
+    void syncStoreEnabled();
+    juce::String delayNote() const;
+    juce::String crosstalkNote() const;
+    juce::String wellMessage() const;
+    struct CursorBins { size_t k, lo, hi; };
+    CursorBins cursorBins (double f, double fLo, double fHi) const;
+    juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
+    bool storable() const;
+    bool judged (const Curve& c) const;
+    juce::Colour storedColour (int curve) const;   // a stored curve's colour
+    std::optional<pns::refs::Curve> captureCurve() const;   // what Store keeps
+    bool shown (const pns::refs::Curve& c) const;            // a slot taken in this curves mode
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
     pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const;
     bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
-    void doFreeze();
     void selectCurves (int c);
     void selectFftSize (int n);
     // Phase de-rotated by the bulk delay, and group delay from it.
-    // Fills c.phaseDeg / c.groupMs; appends the trusted bins' group delay,
-    // smoothed over ~1/30 octave, for the panel's scale.
-    void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency,
-                      std::vector<float>& gdTrusted) const;
+    // Fills c.phaseDeg / c.groupMs.
+    void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;
 
@@ -128,25 +193,31 @@ private:
     int    m_frames = 0;                       // frames behind what is shown
     double m_sampleRate = 0.0;
     int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
-    int    m_frozenN = 0;                      // …and of the frozen reference
-    double m_frozenSr = 0.0;                   // sample rate the reference was measured at
-    int    m_frozenRev = 0;                    // bumped on every freeze / clear
-    mutable int             m_savedRev = -1;   // m_frozenRev that m_savedFrozen encodes
-    mutable juce::ValueTree m_savedFrozen;     // encoded reference (cached: up to ~1 MB of text)
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
-    float m_gdLo = -2.0f, m_gdHi = 10.0f;     // auto-scaled group-delay range
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
-    // Frozen reference (A/B compare), per curve (in Curve)
-    bool m_hasFrozen = false;
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };
-    juce::TextButton m_freezeBtn  { "Freeze"  };
-    juce::TextButton m_curveBtn[3] { juce::TextButton { "One" }, juce::TextButton { "L / R" },
+    ReferenceSlots   m_slots;   // the stored curves (#55)
+    // The stored curves' paths per panel, built when the slots, the panel,
+    // the mode or the top frequency change: up to 4 slots of 32k bins each
+    // would otherwise be walked on every frame. Each path with its curve and
+    // its slot's pattern.
+    struct RefPaths
+    {
+        uint32_t rev = 0xffffffffu;
+        juce::Rectangle<float> rect;
+        int curves = -1;
+        double top = -1.0, lo = 0.0, hi = 0.0;
+        struct Entry { juce::Path path; int curve, dash; };
+        std::vector<Entry> paths;
+    };
+    mutable std::array<RefPaths, 3> m_refPaths;   // by Quantity
+    juce::TextButton m_curveBtn[3] { juce::TextButton { "One curve" }, juce::TextButton { "L / R" },
                                      juce::TextButton { "M / S" } };
     juce::TextButton m_sizeBtn[3]  { juce::TextButton { "16k" }, juce::TextButton { "32k" },
                                      juce::TextButton { "64k" } };

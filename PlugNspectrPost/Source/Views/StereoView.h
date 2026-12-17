@@ -7,6 +7,7 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 //==============================================================================
 // Stereo view — what the plugin does to the stereo image. Two stacked lanes
@@ -122,7 +123,7 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     PlugNspectrPostProcessor::StereoResult m_st;
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     ViewOptions m_options;   // start over
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StereoView)

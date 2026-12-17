@@ -42,6 +42,13 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    // A stored curve is saved with the project (#55): Scope is what the host
+    // sees, so Scope says the project changed. Only the curves: the editor's
+    // view state (tab, size) is saved too, but changing it isn't an edit.
+    m_post->references().onChanged = [this]
+    {
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    };
     const juce::ScopedLock sl (liveLock());
     liveInstances().add (this);
 }

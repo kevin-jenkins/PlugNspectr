@@ -177,3 +177,55 @@ TEST_CASE ("State UI (#127): turning the tone on while Post is released keeps th
     CHECK_FALSE (p.harmonicsEngineForTest().measuring());
     CHECK (p.lastCommandForTest().testToneActive == 0);
 }
+
+TEST_CASE ("State UI (#55): a version-1 project's frozen EQ and Compression curves come in as first slots, once, and the permission goes")
+{
+    // A version-1 project, as the build before the store saved it: one
+    // frozen curve each on EQ (its own FFT size) and Compression (1.x's keys).
+    constexpr int N = 4096;
+    std::vector<float> mag (N / 2 + 1, -3.0f), phase (N / 2 + 1, 10.0f), group (N / 2 + 1, 0.5f);
+    std::vector<float> slice ((size_t) P::kDynBins);
+    juce::String bits;
+    for (int b = 0; b < P::kDynBins; ++b) { slice[(size_t) b] = -60.0f + 0.5f * (float) b; bits << '1'; }
+    juce::ValueTree root (P::kStateTag), ui ("UI"), eq ("EqCurve"), fz ("Frozen"), cv ("Curve"), comp ("Compression");
+    root.setProperty ("version", 1, nullptr);
+    eq.setProperty ("curves", "One", nullptr);
+    fz.setProperty ("fftSize", N, nullptr);
+    fz.setProperty ("sampleRate", 48000.0, nullptr);
+    cv.setProperty ("mag",   pns::state::encodeFloats (mag),   nullptr);
+    cv.setProperty ("phase", pns::state::encodeFloats (phase), nullptr);
+    cv.setProperty ("group", pns::state::encodeFloats (group), nullptr);
+    fz.appendChild (cv, nullptr);
+    eq.appendChild (fz, nullptr);
+    comp.setProperty ("frozen", true, nullptr);
+    comp.setProperty ("frozenCurve", pns::state::encodeFloats (slice), nullptr);
+    comp.setProperty ("frozenValid", bits, nullptr);
+    ui.appendChild (eq, nullptr);
+    ui.appendChild (comp, nullptr);
+    root.appendChild (ui, nullptr);
+    juce::MemoryBlock v1;
+    P::copyXmlToBinary (*root.createXml(), v1);
+
+    auto a = std::make_unique<P>();
+    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->setStateInformation (v1.getData(), (int) v1.getSize());
+    juce::MemoryBlock saved;
+    {
+        auto e = openEditor (*a);
+        CHECK (e->linearFrozenForTest());
+        CHECK (e->transferFrozenForTest());
+    }
+    saved = stateOf (*a);
+    const auto xml = P::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+    CHECK_FALSE (xml->toString().contains ("frozenCurve"));   // the old keys are gone
+    CHECK_FALSE (xml->getChildByName ("References")->hasAttribute ("legacy"));   // and the permission with them
+
+    // Reopened (and reopened again): one curve each, not two.
+    auto b = std::make_unique<P>();
+    b->prepareToPlay (pnst::kSR, pnst::kBlk);
+    b->setStateInformation (saved.getData(), (int) saved.getSize());
+    for (int i = 0; i < 2; ++i) { auto e = openEditor (*b); }
+    CHECK (b->references().count (pns::refs::Tab::Eq) == 1);
+    CHECK (b->references().count (pns::refs::Tab::Compression) == 1);
+    CHECK (b->references().slot (pns::refs::Tab::Eq, 0)->name == "Frozen");
+}

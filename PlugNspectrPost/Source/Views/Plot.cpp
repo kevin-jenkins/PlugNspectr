@@ -9,68 +9,6 @@
 
 namespace pns::plot
 {
-PlotStyle PlotStyle::classic()
-{
-    PlotStyle s;
-    s.background = PnsTheme::kBgDark;
-    s.well       = PnsTheme::kBgPanel;
-    s.wellBorder = PnsTheme::kBorderSubtle;
-    s.wellRadius = 8.0f;
-    s.grid       = PnsTheme::kGridLine;
-    s.zeroLine   = PnsTheme::kZeroLine;
-    s.tickLabel  = PnsTheme::kGridLabel;
-    s.zeroLabel  = PnsTheme::kTextSecondary;
-    s.tickFont   = PnsTheme::fontLabel();
-
-    s.pre        = PnsTheme::kColorPre;
-    s.post       = PnsTheme::kColorPost;
-    s.reference  = PnsTheme::kTextSecondary;
-    s.preAlpha   = PnsTheme::kColorPreAlpha;
-    s.preStroke = 1.0f; s.postStroke = 2.0f; s.referenceStroke = 1.0f;
-    s.postFillAlpha = 0.10f; s.preFillAlpha = 0.05f;
-    s.glow = true;
-
-    s.cursorLine      = PnsTheme::kAccentPrimary.withAlpha (0.45f);
-    s.cursorBox       = PnsTheme::kBgDark.withAlpha (0.92f);
-    s.cursorBoxBorder = PnsTheme::kAccentPrimary.withAlpha (0.7f);
-    s.cursorText      = PnsTheme::kTextPrimary;
-    s.cursorTextDim   = PnsTheme::kTextSecondary;
-    s.lockDot         = PnsTheme::kAccentPrimary;
-    s.cursorFont      = PnsTheme::fontLabel();
-
-    s.title      = PnsTheme::kTextSecondary.brighter (0.25f);
-    s.titleDim   = PnsTheme::kGridLabel;
-    s.legendText = PnsTheme::kTextSecondary;
-    s.markLine   = PnsTheme::kTextSecondary;
-    s.markText   = PnsTheme::kTextSecondary;
-    s.titleFont  = juce::Font (juce::FontOptions().withName (juce::Font::getDefaultSansSerifFontName())
-                                                  .withHeight (10.5f).withStyle ("Bold"));
-    s.titleTechFont = PnsTheme::fontLabel();
-    s.legendFont = PnsTheme::fontLabel();
-
-    s.preAverage  = PnsTheme::kColorPreAvg;
-    s.postAverage = PnsTheme::kColorPostAvg;
-    s.averageAlpha = 0.75f;
-    s.gainChange  = PnsTheme::kColorGainRed;
-    s.ceiling     = PnsTheme::kClipLine;
-    s.warn        = PnsTheme::kWarn;
-    s.panel       = PnsTheme::kBgPanel.withAlpha (0.86f);       // PnsTheme::drawFrostedPanel
-    s.panelBorder = PnsTheme::kBorderSubtle.withAlpha (0.9f);
-    s.panelRadius = (float) PnsTheme::kCornerRadius;
-    s.panelText   = PnsTheme::kTextPrimary;
-    s.chip        = PnsTheme::kBgDark.withAlpha (0.78f);        // Dynamics' readout chips
-    s.chipBorder  = PnsTheme::kBorderSubtle;
-    s.chipRadius  = 8.0f;
-    s.highlight   = juce::Colours::white;
-    s.scrim       = PnsTheme::kBgDark;
-    s.readout       = PnsTheme::kBgWidget.withAlpha (0.85f);   // Stereo's readout table
-    s.readoutBorder = PnsTheme::kBorderSubtle;
-    s.threshold     = PnsTheme::kBorderActive;
-    s.valueFont   = PnsTheme::fontSized (16.0f, true);
-    s.messageFont = PnsTheme::fontPrimary();
-    return s;
-}
-
 //==============================================================================
 Plot::Plot (const PlotStyle& s, const PlotGeometry& geo, juce::Rectangle<float> area, Axis xAxis, Axis yAxis)
     : m_style (s), m_geo (geo), m_area (area), m_x (xAxis), m_y (yAxis)
@@ -82,6 +20,10 @@ Plot::Plot (const PlotStyle& s, const PlotGeometry& geo, juce::Rectangle<float> 
 
 namespace
 {
+// v kept within [lo, hi], or left as it is when the well is too small to have
+// an inside (lo > hi).
+float within (float lo, float hi, float v) { return lo <= hi ? juce::jlimit (lo, hi, v) : v; }
+
 void dashedLine (juce::Graphics& g, juce::Line<float> l, const float* dashes, int n, float width = 1.0f)
 {
     juce::Path src, dashed;
@@ -92,6 +34,13 @@ void dashedLine (juce::Graphics& g, juce::Line<float> l, const float* dashes, in
 }
 constexpr float kGridDash[] = { 3.0f, 6.0f };
 constexpr float kRefDash[]  = { 6.0f, 4.0f };
+// The reference patterns, kRefDash first: dots, long-and-dot, long and
+// sparse dots stay apart at a glance and in greyscale.
+struct DashPattern { float d[4]; int n; };
+constexpr DashPattern kRefDashes[kNumDashes] { { { 6.0f, 4.0f }, 2 }, { { 2.0f, 3.0f }, 2 },
+                                               { { 10.0f, 3.0f, 2.0f, 3.0f }, 4 }, { { 14.0f, 6.0f }, 2 },
+                                               { { 1.0f, 5.0f }, 2 } };
+const DashPattern& refDash (int i) { return kRefDashes[(size_t) juce::jlimit (0, kNumDashes - 1, i)]; }
 } // namespace
 
 void Plot::drawWell (juce::Graphics& g) const
@@ -107,7 +56,6 @@ void Plot::drawWell (juce::Graphics& g) const
 
 void Plot::clipToWell (juce::Graphics& g) const
 {
-    if (m_style.squareEdge) return;
     juce::Path well;
     well.addRoundedRectangle (m_rect, m_style.wellRadius);
     g.reduceClipRegion (well);
@@ -116,20 +64,46 @@ void Plot::clipToWell (juce::Graphics& g) const
 int Plot::lineRow (float y) const
 {
     const int row = juce::roundToInt (y);
-    return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
+    return juce::jmin (row, (int) m_rect.getBottom() - 1);
+}
+
+float Plot::yInWell (float y, float width) const
+{
+    const float lo = m_rect.getY() + 0.5f * width, hi = m_rect.getBottom() - 0.5f * width;
+    return lo > hi ? y : juce::jlimit (lo, hi, y);
+}
+
+int Plot::lineCol (float x) const
+{
+    const int col = juce::roundToInt (x);
+    return juce::jmin (col, (int) m_rect.getRight() - 1);
 }
 
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
-    const float py = m_rect.getY(), bottom = m_rect.getBottom();
+    const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
+    {
+        // The lines stay inside a rounded well: clipped to it, and one on its
+        // right edge (exclusive) moved onto the last column (#133).
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        g.setColour (m_style.grid);
+        for (const auto& t : ticks)
+        {
+            const float gx = x (t.value);
+            if (m_geo.dottedGrid)
+            {
+                const float dx = within (px + 0.5f, right - 0.5f, gx);
+                dashedLine (g, { dx, py, dx, bottom }, kGridDash, 2);
+            }
+            else g.drawVerticalLine (lineCol (gx), py, bottom);
+        }
+    }
     g.setFont (m_style.tickFont);
+    g.setColour (m_style.tickLabel);
     for (const auto& t : ticks)
     {
         const float gx = x (t.value);
-        g.setColour (m_style.grid);
-        if (m_geo.dottedGrid) dashedLine (g, { gx, py, gx, bottom }, kGridDash, 2);
-        else                  g.drawVerticalLine (juce::roundToInt (gx), py, bottom);
-        g.setColour (m_style.tickLabel);
         g.drawText (t.label, juce::roundToInt (gx) - (int) (m_geo.xLabelW / 2.0f),
                     juce::roundToInt (bottom) + (int) m_geo.xLabelGap,
                     (int) m_geo.xLabelW, (int) m_geo.xLabelH, juce::Justification::centred);
@@ -138,23 +112,37 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 
 void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
-    const float px = m_rect.getX(), right = m_rect.getRight();
+    const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
+    auto isZero = [&] (const Tick& t) { return std::abs (t.value) < 1.0e-3; };
+    {
+        // As drawXGrid: inside the well, a line on its bottom edge one row up.
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        for (const auto& t : ticks)
+        {
+            const float gy = y (t.value);
+            if (isZero (t))
+            {
+                g.setColour (m_style.zeroLine);
+                g.drawHorizontalLine (lineRow (gy), px, right);
+            }
+            else
+            {
+                g.setColour (m_style.grid);
+                if (m_geo.dottedGrid)
+                {
+                    const float dy = within (py + 0.5f, bottom - 0.5f, gy);
+                    dashedLine (g, { px, dy, right, dy }, kGridDash, 2);
+                }
+                else g.drawHorizontalLine (lineRow (gy), px, right);
+            }
+        }
+    }
     g.setFont (m_style.tickFont);
     for (const auto& t : ticks)
     {
-        const float gy   = y (t.value);
-        const bool  zero = m_geo.zeroLine && std::abs (t.value) < 1.0e-3;
-        if (zero)
-        {
-            g.setColour (m_style.zeroLine);
-            g.drawHorizontalLine (juce::roundToInt (gy), px, right);
-        }
-        else
-        {
-            g.setColour (m_style.grid);
-            if (m_geo.dottedGrid) dashedLine (g, { px, gy, right, gy }, kGridDash, 2);
-            else                  g.drawHorizontalLine (juce::roundToInt (gy), px, right);
-        }
+        const float gy  = y (t.value);
+        const bool zero = isZero (t);
         g.setColour (zero && m_geo.zeroLabelBright ? m_style.zeroLabel : m_style.tickLabel);
         const int half = (int) (m_geo.yLabelH / 2.0f);
         const int ly   = (m_geo.truncateLabelY ? (int) gy : juce::roundToInt (gy)) - half;
@@ -162,13 +150,6 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
         g.drawText (t.label, lx, ly, (int) m_geo.marginL - (int) m_geo.yLabelPad,
                     (int) m_geo.yLabelH, juce::Justification::centredRight);
     }
-}
-
-void Plot::drawOutline (juce::Graphics& g) const
-{
-    if (! m_geo.outline || ! m_style.squareEdge) return;
-    g.setColour (m_style.wellBorder);
-    g.drawRect (m_rect.getX(), m_rect.getY(), m_rect.getWidth(), m_rect.getHeight(), 1.0f);
 }
 
 void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::String& tech) const
@@ -232,7 +213,7 @@ void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items, 
         const float x0 = xr - tw - kLegGap - kLegSwatch;
         g.setColour (it->colour);
         const float my = yy + kLegRowH / 2.0f;
-        if (it->dashed) dashedLine (g, { x0, my, x0 + kLegSwatch, my }, kRefDash, 2, 2.0f);
+        if (it->dashed) dashedLine (g, { x0, my, x0 + kLegSwatch, my }, refDash (it->dash).d, refDash (it->dash).n, 2.0f);
         else            g.fillRect (x0, my - 1.0f, kLegSwatch, 2.0f);
         g.setColour (m_style.legendText);
         g.drawText (it->name, juce::Rectangle<float> (x0 + kLegSwatch + kLegGap, yy, tw + 1.0f, kLegRowH),
@@ -325,21 +306,62 @@ void Plot::strokePost (juce::Graphics& g, const juce::Path& p) const
 
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
 {
-    juce::Path dashed;
-    juce::PathStrokeType (m_style.referenceStroke).createDashedStroke (dashed, p, kRefDash, 2);
-    g.setColour (m_style.reference);
+    strokeReference (g, p, m_style.reference);
+}
+
+// Each sub-path dashed on its own: createDashedStroke over the whole path
+// can join one sub-path's end to the next's start with a solid line, which
+// would bridge a curve's break (a bin not trusted, a harmonic not read).
+void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c, int dash) const
+{
+    const juce::PathStrokeType stroke (m_style.referenceStroke);
+    const auto& pat = refDash (dash);
+    juce::Path dashed, part;
+    auto flush = [&]
+    {
+        if (part.isEmpty()) return;
+        juce::Path d;
+        stroke.createDashedStroke (d, part, pat.d, pat.n);
+        dashed.addPath (d);
+        part.clear();
+    };
+    for (juce::Path::Iterator it (p); it.next();)
+    {
+        switch (it.elementType)
+        {
+            case juce::Path::Iterator::startNewSubPath: flush(); part.startNewSubPath (it.x1, it.y1); break;
+            case juce::Path::Iterator::lineTo:          part.lineTo (it.x1, it.y1); break;
+            case juce::Path::Iterator::quadraticTo:     part.quadraticTo (it.x1, it.y1, it.x2, it.y2); break;
+            case juce::Path::Iterator::cubicTo:         part.cubicTo (it.x1, it.y1, it.x2, it.y2, it.x3, it.y3); break;
+            case juce::Path::Iterator::closePath:       part.closeSubPath(); break;
+        }
+    }
+    flush();
+    g.setColour (c);
     g.fillPath (dashed);
 }
 
 //==============================================================================
 void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
 {
-    g.setColour (m_style.cursorLine);
-    g.drawVerticalLine (juce::roundToInt (cx), m_rect.getY(), m_rect.getBottom());
+    {
+        // Inside a rounded well, on its last column at the right edge (#133).
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        g.setColour (m_style.cursorLine);
+        g.drawVerticalLine (lineCol (cx), m_rect.getY(), m_rect.getBottom());
+    }
+    // The dots follow the line only where it was moved in off the edge.
+    const int col = lineCol (cx);
+    drawCursorDots (g, col < juce::roundToInt (cx) ? (float) col : cx, dots);
+}
+
+void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
+{
     for (const auto& d : dots)
     {
         g.setColour (d.colour);
-        g.fillEllipse (cx - 3.0f, d.y - 3.0f, 6.0f, 6.0f);
+        g.fillEllipse (cx - 0.5f * kCursorDot, d.y - 0.5f * kCursorDot, kCursorDot, kCursorDot);
     }
 }
 

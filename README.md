@@ -25,7 +25,7 @@
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
   - [Measurement Safety](#measurement-safety)
-  - [Cursor Readouts & Curve Freeze](#cursor-readouts--curve-freeze)
+  - [Cursor Readouts & Stored Curves](#cursor-readouts--stored-curves)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
@@ -210,14 +210,14 @@ The measurement tabs replace your audio with a test signal — dangerous on a ma
 
 Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
-### Cursor Readouts & Curve Freeze
+### Cursor Readouts & Stored Curves
 
-- **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + magnitude/phase/group-delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
-- **Freeze (A/B):** the EQ Curve, Compression, and Distortion tabs have a **Freeze** button that snapshots the current curve as a dimmed reference overlaid under the live measurement — drop-in plugin A, freeze, swap to plugin B, and compare directly.
+- **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + level/phase/delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
+- **Keep a curve (A/B):** every TEST tab (EQ Curve, Compression, Attack/Rel, Distortion, Harmonics) has **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
 
 ### Saved With Your Project
 
-PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and any **frozen** reference curves on EQ Curve, Compression and Distortion. Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
+PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
 
 ---
 
@@ -363,17 +363,16 @@ Harmonic-distortion analysis using a pure sine test tone. Identifies the charact
 
 <img src="docs/screenshots/freq-response.png" width="820" alt="EQ Curve tab — magnitude, phase, group delay" />
 
-The full **linear transfer function** of the plugin, measured with a white-noise stimulus (cross-spectrum H1 = Pre→Post). Three stacked plots:
+The full **linear transfer function** of the plugin, measured with a white-noise stimulus (cross-spectrum H1 = Pre→Post). Two stacked plots:
 
-- **Magnitude (dB)** — the exact frequency response (boosts/cuts), beyond what the live Spectrum averaging can show.
-- **Phase (deg)** — phase response, with bulk latency de-rotated out.
-- **Group Delay (ms)** — frequency-dependent delay.
+- **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the live Spectrum averaging can show.
+- **Phase shift (degrees)** — phase response, with bulk latency de-rotated out.
 
-A **Latency** readout reports the measured Pre→Post delay in samples / ms. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout (frequency + magnitude/phase/group-delay at the hairline); **Freeze** to A/B against another plugin or setting.
+Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
 
 **One · L / R · M / S** picks one curve (on the analysis channel) or two. For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
-**16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a frozen curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
+**16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a stored curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
 
 ---
 

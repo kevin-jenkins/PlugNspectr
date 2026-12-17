@@ -444,15 +444,13 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
     auto& proc = *procPtr;
     const double sr = 48000.0;
     proc.prepareToPlay (sr, 4800);
-    proc.startHarmonicsBackground();
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);
     std::mt19937 rng (12);
     std::normal_distribution<double> g (0.0, 1.0);
     double phase = 0.0;
     std::vector<float> pre ((size_t) N), post ((size_t) N);
-    const uint32_t gen0 = proc.harmonicsThdnGeneration();
-    for (int f = 0; f < P::kHarmWarmup + 2; ++f)
+    auto feedFrame = [&]
     {
         for (int i = 0; i < N; ++i)
         {
@@ -463,20 +461,56 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
             post[(size_t) i] = (float) (x + 3.9e-4 * g (rng));
         }
         proc.injectHarmonicsBlock (pre.data(), post.data(), N);
-    }
-    // Wait (up to 5 s) for the worker to publish both frames of each channel.
-    P::HarmResult r;
-    for (int t = 0; t < 500; ++t)
+    };
+    // Polls until `done` or the shared worker budget runs out.
+    auto waitFor = [] (auto done)
     {
-        proc.getHarmonicsThdn (r);
-        if (proc.thdnAnalysedForTest() >= 4u && r.thdnPost().valid) break;
-        juce::Thread::sleep (10);
-    }
+        const auto end = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+        bool ok = done();
+        while (! ok && juce::Time::getMillisecondCounterHiRes() < end)
+        {
+            juce::Thread::sleep (10);
+            ok = done();
+        }
+        return ok;
+    };
+    const uint32_t gen0 = proc.harmonicsThdnGeneration();
+    for (int f = 0; f < P::kHarmWarmup + 2; ++f)
+        feedFrame();
+    // The worker starts once the frames are in. A frame that arrives while
+    // the worker holds the frames' lock is lost (the audio thread never
+    // waits), so starting it first would make the count depend on the
+    // scheduler. Started now, its first pass analyses all four.
+    proc.startHarmonicsBackground();
+    // Wait (a low-priority thread on a busy machine can be slow) for the
+    // worker to publish both frames of each channel.
+    P::HarmResult r;
+    waitFor ([&] { proc.getHarmonicsThdn (r); return proc.thdnAnalysedForTest() >= 4u && r.thdnPost().valid; });
     CHECK (proc.harmonicsThdnGeneration() != gen0);
     const auto analysed = proc.thdnAnalysedForTest();
     REQUIRE (analysed >= 4u);
     proc.getHarmonics (r);                         // the view's full read
     CHECK (proc.thdnAnalysedForTest() == analysed); // no FFT for THD+N on this thread
+    CHECK (proc.thdnInlineForTest() == 0u);
+    REQUIRE (r.thdnPost().valid);
+    CHECK (std::abs (r.thdnPost().db - -60.0) < 0.5);
+
+    // As in the plugin, frames keep coming while the worker runs: it sees
+    // each new one and publishes again. One at a time, so a frame lost to
+    // the worker's lock is simply followed by the next.
+    const uint32_t gen1 = proc.harmonicsThdnGeneration();
+    REQUIRE (waitFor ([&]
+    {
+        feedFrame();
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 500.0;
+        while (juce::Time::getMillisecondCounterHiRes() < until)
+        {
+            if (proc.thdnAnalysedForTest() > analysed && proc.harmonicsThdnGeneration() != gen1) return true;
+            juce::Thread::sleep (10);
+        }
+        return false;
+    }));
+    proc.getHarmonicsThdn (r);
     CHECK (proc.thdnInlineForTest() == 0u);
     REQUIRE (r.thdnPost().valid);
     CHECK (std::abs (r.thdnPost().db - -60.0) < 0.5);

@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 //==============================================================================
 // Spectrum analyzer view
@@ -25,7 +26,7 @@ public:
     enum class SmoothPreset { Fast, Medium, Slow };
     void setSmoothPreset (SmoothPreset p);
 
-    // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
+    // The plot's look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Test seam: known Pre, Post and average curves (magnitudes per bin), as
@@ -42,6 +43,8 @@ public:
         }
         repaint();
     }
+    // Test seam: the hairline locked at x.
+    void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
     // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
@@ -103,7 +106,7 @@ private:
     static constexpr float kLevelSmoothing     = 0.9f;    // per update: about 0.3 s
 
     bool m_showAvg = true;
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     // The one place Tone's margins and axes live: drawing, clipping,
     // hit-testing and marker spacing all map through it.

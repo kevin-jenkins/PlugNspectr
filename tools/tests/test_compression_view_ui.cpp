@@ -11,6 +11,7 @@
 #include "Theme/ScopeTheme.h"
 #include "Frame/FrameLayout.h"
 #include "Views/TransferView.h"
+#include "well_edges.h"
 
 #include <cstring>
 #include <functional>
@@ -78,7 +79,6 @@ TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain chan
     {
         CAPTURE (size.x);
         r.e->setSize (size.x, size.y);
-        REQUIRE (tv.isScopeLayout());
         REQUIRE (tv.isVisible());
         const auto level = tv.levelPlotRectForTest(), gain = tv.gainPlotRectForTest();
         CHECK (level.getWidth() > 150.0f);
@@ -89,25 +89,12 @@ TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain chan
     }
 }
 
-TEST_CASE ("Compression (#108): PlugNspectr Post keeps its one square plot")
-{
-    P p;
-    p.prepareToPlay (48000.0, 512);
-    TransferView v (p);
-    v.setSize (1000, 600);
-    CHECK_FALSE (v.isScopeLayout());
-    const auto r = v.levelPlotRectForTest();
-    CHECK (r.getWidth() == doctest::Approx (r.getHeight() - 16.0f));   // 1.x's margins round a square
-    CHECK (v.gainPlotRectForTest().isEmpty());
-}
-
 TEST_CASE ("Compression (#108): the plots span the RMS levels the ramp fills, out to 5 dB")
 {
     // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
     p.prepareToPlay (48000.0, 512);
     TransferView v (p);
-    v.setScopeLayout (true);
     v.setSize (1100, 500);
     CHECK (v.inputRangeForTest() == juce::Range<float> (-65.0f, 0.0f));
     v.setRamp ({ -95.0, -12.0, 1000.0, 6.0, true });
@@ -126,7 +113,6 @@ TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one wa
     s.postAverage = juce::Colour (0xffe01090);
     s.glow = false;
     v.setPlotStyle (s);
-    v.setScopeLayout (true);
     v.setSize (1100, 520);
 
     P::TransferResult t {};
@@ -149,12 +135,6 @@ TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one wa
     img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (countColour (img, s.post, level) > 40);
     CHECK (countColour (img, s.postAverage, v.getLocalBounds()) == 0);
-
-    // In 1.x's layout, every window's curve only.
-    v.setScopeLayout (false);
-    v.setTransferForTest (t);
-    img = v.createComponentSnapshot (v.getLocalBounds());
-    CHECK (countColour (img, s.postAverage, v.getLocalBounds()) == 0);
 }
 
 TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hysteresis when the ways differ")
@@ -175,7 +155,8 @@ TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hyster
     P::TransferResult flat {};
     fill (flat, E::AllWindows, -60.0, 0.0, [] (double x) { return x; });
     v.setTransferForTest (flat);
-    CHECK (v.summary().text == "No compression across the measured range  -  -60 to 0 dB");
+    // The range the ramp plays, in RMS: the default ramp peaks at 0 dBFS.
+    CHECK (v.summary().text == "No compression across the measured range  -  -60 to -3 dB");
 
     fill (t, E::Rising,  -60.0, 0.0, gate (-40.0));
     fill (t, E::Falling, -60.0, 0.0, gate (-50.0));
@@ -249,10 +230,12 @@ TEST_CASE ("Compression (#69): the ramp's settings survive save and reopen")
     CHECK (got == TransferView::Ramp { -84.0, -3.0, 2000.0, 20.0, true });
 }
 
-TEST_CASE ("Compression (#108): a frozen curve saved by 1.x (-60..0 dB) loads in place")
+TEST_CASE ("Compression (#108, #55): a frozen curve saved by 1.x (-60..0 dB) comes in as the first slot, in place")
 {
-    P p;
+    auto pp = std::make_unique<P>();   // on the heap: two processors overflow the test thread's stack
+    auto& p = *pp;
     p.prepareToPlay (48000.0, 512);
+    p.references().allowLegacy (p.stateGeneration());   // as a version-1 state does
     TransferView v (p);
     std::array<float, P::kDynBins> old {};
     std::array<bool,  P::kDynBins> valid {};
@@ -265,22 +248,33 @@ TEST_CASE ("Compression (#108): a frozen curve saved by 1.x (-60..0 dB) loads in
     REQUIRE (v.hasFrozen());
     CHECK (v.ramp() == TransferView::Ramp {});   // no ramp saved: the default
 
-    juce::ValueTree saved ("Compression");
-    v.saveState (saved);
-    std::vector<float> curve;
-    REQUIRE (pns::state::decodeFloats (saved["frozenCurveFull"].toString(), curve, (size_t) E::kBins));
-    const juce::String bits = saved["frozenValidFull"].toString();
+    const auto c = p.references().slot (pns::refs::Tab::Compression, 0);
+    REQUIRE (c.has_value());
+    CHECK (c->name == "Frozen");
+    const auto& curve = *c->get ("out");
+    const auto& bits  = *c->get ("valid");
+    REQUIRE (curve.size() == (size_t) E::kBins);
     const int from = (int) ((-60.0f - E::kMinDb) / E::kBinW);
-    CHECK (bits.substring (0, from).containsOnly ("0"));
+    for (int b = 0; b < from; ++b) CHECK (bits[(size_t) b] == 0.0f);
     for (int b = 0; b < P::kDynBins; ++b)
     {
         CHECK (curve[(size_t) (from + b)] == old[(size_t) b]);
-        CHECK ((bits[from + b] == '1') == valid[(size_t) b]);
+        CHECK ((bits[(size_t) (from + b)] == 1.0f) == valid[(size_t) b]);
     }
 
-    t.setProperty ("frozenCurve", pns::state::encodeFloats (old.data(), 50), nullptr);   // neither length: dropped
-    v.loadState (t);
-    CHECK_FALSE (v.hasFrozen());
+    // Saved again, the old keys are gone: the store has it.
+    juce::ValueTree saved ("Compression");
+    v.saveState (saved);
+    for (auto key : { "frozen", "frozenCurve", "frozenValid", "frozenCurveFull", "frozenValidFull" })
+        CHECK_FALSE (saved.hasProperty (key));
+
+    // Neither length: dropped.
+    auto q = std::make_unique<P>();
+    q->references().allowLegacy (q->stateGeneration());
+    TransferView w (*q);
+    t.setProperty ("frozenCurve", pns::state::encodeFloats (old.data(), 50), nullptr);
+    w.loadState (t);
+    CHECK_FALSE (w.hasFrozen());
 }
 
 TEST_CASE ("Compression (#108): render the Scope tab for a look (PNS_RENDER_DIR)")
@@ -323,7 +317,6 @@ struct ScopeView
     {
         p.prepareToPlay (48000.0, 512);
         v = std::make_unique<TransferView> (p);
-        v->setScopeLayout (true);
         v->setSize (1100, 520);
     }
 };
@@ -403,29 +396,39 @@ TEST_CASE ("Compression review: curves are read over the ramp they were measured
     CHECK (s.v->fitForTest().measured);
 }
 
-TEST_CASE ("Compression review: an older build still finds its -60..0 dB frozen curve")
+TEST_CASE ("Compression review (#55): an older project's whole -100..0 dB curve comes in, and 1.x's slice when it's unreadable")
 {
     ScopeView s;
-    P::TransferResult t {};
-    fill (t, E::AllWindows, -80.0, 0.0, [] (double x) { return x - 1.0; });
-    s.v->setTransferForTest (t);
-    s.v->freezeForTest();
+    std::array<float, E::kBins> out {};
+    std::array<bool,  E::kBins> valid {};
+    for (int b = 0; b < E::kBins; ++b) { out[(size_t) b] = E::kMinDb + (float) b * E::kBinW - 1.0f; valid[(size_t) b] = true; }
+    std::array<bool, P::kDynBins> slice {};
+    slice.fill (true);
+    const int from = E::kBins - P::kDynBins;
     juce::ValueTree saved ("Compression");
-    s.v->saveState (saved);
-    std::vector<float> old;
-    CHECK (pns::state::decodeFloats (saved["frozenCurve"].toString(), old, (size_t) P::kDynBins));
-    CHECK (saved["frozenValid"].toString().length() == P::kDynBins);
+    saved.setProperty ("frozen", true, nullptr);
+    saved.setProperty ("frozenCurve", pns::state::encodeFloats (out.data() + from, (size_t) P::kDynBins), nullptr);
+    saved.setProperty ("frozenValid", pns::state::encodeBools (slice), nullptr);
+    saved.setProperty ("frozenCurveFull", pns::state::encodeFloats (out.data(), out.size()), nullptr);
+    saved.setProperty ("frozenValidFull", pns::state::encodeBools (valid), nullptr);
 
-    TransferView back (s.p);
-    back.loadState (saved);   // and this build reads the whole -100..0 dB one back
-    juce::ValueTree again ("Compression");
-    back.saveState (again);
-    CHECK (again.isEquivalentTo (saved));
-
-    saved.setProperty ("frozenCurveFull", "not a curve", nullptr);   // unreadable: 1.x's slice still loads
-    TransferView slice (s.p);
-    slice.loadState (saved);
-    CHECK (slice.hasFrozen());
+    auto firstValid = [] (const pns::refs::Curve& c)
+    {
+        const auto& v = *c.get ("valid");
+        for (size_t b = 0; b < v.size(); ++b) if (v[b] == 1.0f) return (int) b;
+        return -1;
+    };
+    for (bool full : { true, false })
+    {
+        CAPTURE (full);
+        if (! full) saved.setProperty ("frozenCurveFull", "not a curve", nullptr);   // unreadable: 1.x's slice still loads
+        auto p = std::make_unique<P>();   // on the heap, beside ScopeView's
+        p->references().allowLegacy (p->stateGeneration());
+        TransferView v (*p);
+        v.loadState (saved);
+        REQUIRE (v.hasFrozen());
+        CHECK (firstValid (*p->references().slot (pns::refs::Tab::Compression, 0)) == (full ? 0 : from));
+    }
 }
 
 TEST_CASE ("Compression review: an upside-down or unreadable saved ramp plays the default")
@@ -463,7 +466,10 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
     s.v->setTransferForTest ({});
     const auto items = s.v->legendForTest();
     REQUIRE (items.size() == 2);
-    CHECK (items[1].name == "Stored");
+    CHECK (items[1].name == "Curve 1");
+    CHECK (items[1].dashed);
+    CHECK (items[1].dash == 1);   // "No change" keeps the first pattern
+    CHECK (items[0].dash == 0);
 }
 
 //==============================================================================
@@ -519,17 +525,6 @@ TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the 
     CHECK (tv.wayForTest() == 0);
 }
 
-TEST_CASE ("Compression (#69): 1.x shows no ramp controls")
-{
-    P p;
-    p.prepareToPlay (48000.0, 512);
-    TransferView v (p);
-    v.setSize (900, 500);
-    CHECK_FALSE (v.rampControlsShownForTest());
-    v.setScopeLayout (true);
-    CHECK (v.rampControlsShownForTest());
-}
-
 TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
 {
     ScopeRig r;
@@ -559,21 +554,23 @@ TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's
         CHECK (b->getHeight() == biltroy::theme::size::segmentHeight);
     }
     const auto mid = tv.rampButtonsForTest()[0]->getBounds().getCentreY();
-    for (auto* b : tv.toolbarButtonsForTest())   // Freeze, and Measure where the dock doesn't hold it
+    for (auto* b : tv.toolbarButtonsForTest())   // Store, and Measure where the dock doesn't hold it
     {
         CAPTURE (b->getButtonText());
         CHECK (b->getHeight() == biltroy::theme::size::controlHeight);
-        CHECK (b->getBounds().getCentreY() == mid);
+        CHECK (tv.getLocalArea (b, b->getLocalBounds()).getCentreY() == mid);
     }
 
-    // Where Distortion has its row: Freeze doesn't move between the tabs, and
+    // Where Distortion has its row: Store doesn't move between the tabs, and
     // the plots (here two, each under its own title) start at the same height.
     auto& c = r.e->frameForTest()->contentForTest();
     r.e->frameForTest()->tabForTest (PostTabIds::TabThd).onClick();
-    const auto distFreeze = c.thdView().freezeButtonForTest().getBounds();
+    auto& distStore = c.thdView().freezeButtonForTest();
+    const auto distFreeze = c.thdView().getLocalArea (&distStore, distStore.getLocalBounds());
     const float distTop = c.thdView().plotRectForTest().getY();
     r.e->frameForTest()->tabForTest (PostTabIds::TabTransfer).onClick();
-    CHECK (tv.toolbarButtonsForTest()[0]->getBounds() == distFreeze);
+    auto* store = tv.toolbarButtonsForTest()[0];
+    CHECK (tv.getLocalArea (store, store->getLocalBounds()) == distFreeze);
     CHECK (tv.levelPlotAreaForTest().getY() == distTop);
 }
 
@@ -659,4 +656,68 @@ TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under 
     fill (e, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -50.0 ? -50.0 + 2.0 * (x + 50.0) : comp (-20.0, 4.0) (x); });
     s.v->setTransferForTest (e);
     CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  expanding below -50 dB");
+}
+
+TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is drawn whole, inside the well (#134)")
+{
+    namespace we = welledge;
+    P p;
+    p.prepareToPlay (48000.0, 512);
+    TransferView v (p);
+    auto s = scope::theme::plotStyle();
+    s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
+    s.postAverage = juce::Colour (0xffe01090);
+    s.reference = juce::Colour (0xff2040f0);     // the unity line
+    s.glow = false;
+    v.setPlotStyle (s);
+    v.setSize (1100, 520);
+    REQUIRE (s.postStroke >= 2.0f);   // two whole rows of it inside the well
+
+    // Curves over the engine's whole range, so each starts at the left edge,
+    // in a corner; the cursor's dot on the flat stretch, at the edge.
+    auto check = [&] (const std::function<double (double)>& f, bool floor)
+    {
+        P::TransferResult t {};
+        fill (t, E::AllWindows, E::kMinDb, 0.0, f);
+        fill (t, E::Rising,     E::kMinDb, 0.0, f);
+        v.setTransferForTest (t);
+        REQUIRE ((floor ? v.gainAxisForTest().lo : v.gainAxisForTest().hi) == 0.0f);
+        const auto gain = v.gainPlotRectForTest(), level = v.levelPlotRectForTest();
+        const int left = (int) gain.getX() + 12, w = (int) gain.getWidth() / 3;
+        const int top = (int) gain.getY(), bottom = (int) gain.getBottom();
+
+        auto img = v.createComponentSnapshot (v.getLocalBounds());
+        if (floor)
+        {
+            CHECK (countColour (img, s.post, { left, bottom, w, 4 }) == 0);       // nothing under the well
+            CHECK (countColour (img, s.post, { left, bottom - 1, w, 1 }) > 50);   // the last row, the zero line's...
+            CHECK (countColour (img, s.post, { left, bottom - 2, w, 1 }) > 50);   // ...and the one above: the whole stroke
+        }
+        else
+        {
+            CHECK (countColour (img, s.post, { left, top - 4, w, 4 }) == 0);      // nothing above the well
+            CHECK (countColour (img, s.post, { left, top, w, 1 }) > 50);
+            CHECK (countColour (img, s.post, { left, top + 1, w, 1 }) > 50);
+        }
+        // Nor in the corners, where the curves and the unity line start and end.
+        CHECK (we::outside (img, we::fromRect (gain),  s.wellRadius, we::hue (s.post)) == 0);
+        CHECK (we::outside (img, we::fromRect (level), s.wellRadius, we::hue (s.post)) == 0);
+        CHECK (we::outside (img, we::fromRect (level), s.wellRadius, we::hue (s.reference)) == 0);
+
+        v.setCursorForTest (left + 20);
+        img = v.createComponentSnapshot (v.getLocalBounds());
+        const juce::Rectangle<int> past = floor ? juce::Rectangle<int> (left, bottom, w, 4) : juce::Rectangle<int> (left, top - 4, w, 4);
+        int dot = 0;
+        for (int y = past.getY(); y < past.getBottom(); ++y)
+            for (int x = past.getX(); x < past.getRight(); ++x)
+                dot += we::hue (s.post) (img.getPixelAt (x, y)) ? 1 : 0;
+        CHECK (dot == 0);   // the cursor's dot whole, inside
+        v.setCursorForTest (-1);
+    };
+    // Only ever more gain (upward expansion above -30 dB): the gain plot's
+    // floor is 0 dB, and below -30 the curve runs along it.
+    check ([] (double x) { return x < -30.0 ? x : x + 0.3 * (x + 30.0); }, true);
+    // A compressor: never more gain, so 0 dB is the top, and below the
+    // threshold the curve runs along it.
+    check (comp (-20.0, 4.0), false);
 }

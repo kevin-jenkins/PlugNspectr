@@ -1,0 +1,544 @@
+// The Waveform tab in Scope (kevin-jenkins/biltroy-bench-backlog#103): the
+// loudest moment of the last 2 seconds, going in and coming out, with the
+// output's peak marked; the window's length, level matching and Freeze in the
+// toolbar; drawn with the shared plot in Scope's plot style.
+
+#include "doctest.h"
+#include "ScopeProcessor.h"
+#include "ScopeEditor.h"
+#include "Frame/ScopeFrame.h"
+#include "Theme/ScopePlotStyle.h"
+#include "Theme/ScopeTheme.h"
+#include "Views/OscilloscopeView.h"
+#include "PnsNames.h"
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+namespace
+{
+using P = PlugNspectrPostProcessor;
+using V = OscilloscopeView;
+using Setting = BiltroyScopeProcessor::RoleSetting;
+namespace tk = biltroy::theme;
+constexpr double kSr = 48000.0;
+
+struct ScopeRig
+{
+    scope::RoleShared shared;
+    BiltroyScopeProcessor p;
+    std::unique_ptr<BiltroyScopeEditor> e;
+
+    ScopeRig()
+    {
+        std::memset ((void*) &shared, 0, sizeof (shared));
+        p.attachRoleForTest (&shared);
+        p.prepareToPlay (kSr, 512);
+        p.setRoleSetting (Setting::Post);
+    }
+    V& open()
+    {
+        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
+        REQUIRE (e != nullptr);
+        REQUIRE (e->frameForTest() != nullptr);
+        auto& tabs = e->frameForTest()->contentForTest();
+        tabs.switchTab (PostTabs::TabOscilloscope);
+        return tabs.oscilloscopeView();
+    }
+};
+
+// A view on its own, fed audio as the editor's drain would.
+struct ViewRig
+{
+    P p;
+    std::unique_ptr<V> v;
+    ViewRig()
+    {
+        p.setRateAndBufferSizeDetails (kSr, 512);
+        p.prepareToPlay (kSr, 512);
+        v = std::make_unique<V> (p);
+        v->setPlotStyle (scope::theme::plotStyle());
+        v->setSize (1264, 520);
+        v->setVisible (true);              // as the tab on show
+        v->setLagSamples (0, true);        // the delay known
+    }
+    // n samples of Pre and Post, in blocks.
+    void feed (const std::vector<float>& pre, const std::vector<float>& post)
+    {
+        if (pre.empty()) return;
+        for (size_t at = 0; at < pre.size(); at += 512)
+        {
+            const int n = (int) std::min<size_t> (512, pre.size() - at);
+            CaptureChunk c;
+            c.pre .setSize (1, n);
+            c.post.setSize (1, n);
+            c.pre .copyFrom (0, 0, pre.data()  + at, n);
+            c.post.copyFrom (0, 0, post.data() + at, n);
+            c.n = n;
+            c.elapsed = (uint64_t) n;
+            v->consumeCapture (c);
+        }
+    }
+};
+
+// A quiet 200 Hz tone with louder bursts where asked: Post is Pre, delayed.
+struct Audio { std::vector<float> pre, post; };
+Audio tone (int samples, int lag, std::initializer_list<std::pair<int, float>> bursts, float level = 0.1f)
+{
+    Audio a { std::vector<float> ((size_t) samples, 0.0f), std::vector<float> ((size_t) samples, 0.0f) };
+    for (int i = 0; i < samples; ++i)
+        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / kSr);
+    for (const auto& [at, peak] : bursts)
+        a.pre[(size_t) at] = peak;
+    for (int i = lag; i < samples; ++i)
+        a.post[(size_t) i] = a.pre[(size_t) (i - lag)];
+    return a;
+}
+
+// A click as the user makes it: JUCE delivers it from the message loop.
+void click (juce::Button& b)
+{
+    b.triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+}
+
+int argMaxAbs (const std::vector<float>& v)
+{
+    int at = 0;
+    for (int i = 1; i < (int) v.size(); ++i)
+        if (std::abs (v[(size_t) i]) > std::abs (v[(size_t) at])) at = i;
+    return at;
+}
+
+bool closeTo (juce::Colour a, juce::Colour b, int tol = 2)
+{
+    return std::abs (a.getRed() - b.getRed()) <= tol && std::abs (a.getGreen() - b.getGreen()) <= tol
+        && std::abs (a.getBlue() - b.getBlue()) <= tol;
+}
+
+// Nearer `to` than `from`, channel by channel: a line drawn over a background.
+bool towards (juce::Colour c, juce::Colour to, juce::Colour from)
+{
+    auto d = [] (juce::Colour a, juce::Colour b)
+    { return std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()); };
+    return d (c, to) < d (c, from);
+}
+
+int countNear (const juce::Image& img, juce::Colour c, juce::Rectangle<int> in, int tol = 2)
+{
+    int n = 0;
+    for (int y = in.getY(); y < in.getBottom(); ++y)
+        for (int x = in.getX(); x < in.getRight(); ++x)
+            n += closeTo (img.getPixelAt (x, y), c, tol) ? 1 : 0;
+    return n;
+}
+
+// One period of a sine, hard-clipped at `ceiling` in Post.
+void clippedSnapshot (V& v, float ceiling)
+{
+    const int n = (int) (kSr * v.windowMs() / 1000.0);
+    std::vector<float> pre ((size_t) n), post ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        pre[(size_t) i]  = 0.8f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 2.0 * i / n);
+        post[(size_t) i] = juce::jlimit (-ceiling, ceiling, pre[(size_t) i]);
+    }
+    v.setSnapshotForTest (pre, post);
+}
+} // namespace
+
+TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the last 2 s, Pre lined up by the plugin's delay")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);
+    const int total = (int) (kSr * 3.0);
+    // A louder burst 2.5 s back is out of reach; the loudest within 2 s wins.
+    const int old = (int) (kSr * 0.4), loud = (int) (kSr * 2.2), soft = (int) (kSr * 2.6);
+    const auto a = tone (total, kLag, { { old, 0.95f }, { loud, 0.6f }, { soft, 0.4f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+
+    const auto pre = r.v->shownForTest (false), post = r.v->shownForTest (true);
+    const int n = (int) (kSr * r.v->windowMs() / 1000.0);
+    REQUIRE ((int) post.size() == n);
+    // Post's burst sits in the middle, and Pre's, read kLag earlier, with it.
+    CHECK (argMaxAbs (post) == n / 2);
+    CHECK (post[(size_t) (n / 2)] == doctest::Approx (0.6f));
+    CHECK (argMaxAbs (pre) == n / 2);
+    CHECK (pre[(size_t) (n / 2)] == doctest::Approx (0.6f));
+    // The headline's number is that peak.
+    const auto s = r.v->summary();
+    CHECK (s.heroLabel == "Output peak");
+    CHECK (s.heroValue == juce::String (juce::Decibels::gainToDecibels (0.6f), 1));
+}
+
+TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it until let go")
+{
+    ViewRig r;
+    const int second = (int) kSr;
+    auto a = tone (second, 0, { { second / 2, 0.5f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    const auto first = r.v->shownForTest (true);
+
+    // Freeze, then a louder burst: the picture stays.
+    click (r.v->freezeButtonForTest());
+    CHECK (r.v->isFrozen());
+    CHECK (r.v->freezeButtonForTest().getButtonText() == "Frozen");
+    auto b = tone (second, 0, { { second / 2, 0.9f } });
+    r.feed (b.pre, b.post);
+    r.v->update();
+    CHECK (r.v->shownForTest (true) == first);
+
+    // Let go: the next tick takes the louder one.
+    click (r.v->freezeButtonForTest());
+    CHECK_FALSE (r.v->isFrozen());
+    r.v->update();
+    const auto now = r.v->shownForTest (true);
+    REQUIRE (! now.empty());
+    CHECK (now[(size_t) argMaxAbs (now)] == doctest::Approx (0.9f));
+
+    // Two seconds of silence (under -54 dBFS): the picture stays.
+    std::vector<float> quiet ((size_t) (2 * second), 0.001f);
+    r.feed (quiet, quiet);
+    click (r.v->freezeButtonForTest());   // freeze and let go: past the refresh interval
+    click (r.v->freezeButtonForTest());
+    r.v->update();
+    CHECK (r.v->shownForTest (true) == now);
+}
+
+TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen or not, after any silence")
+{
+    // Munger: freeze, stop, wait past the look-back, then zoom: the picture stayed.
+    for (const bool frozen : { true, false })
+    {
+        CAPTURE (frozen);
+        ViewRig r;
+        auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+        r.feed (a.pre, a.post);
+        r.v->update();
+        REQUIRE (r.v->hasSnapshot());
+        if (frozen) click (r.v->freezeButtonForTest());
+        std::vector<float> quiet ((size_t) (3 * kSr), 0.0f);   // 3 s: past the look-back, and the ring
+        r.feed (quiet, quiet);
+        r.v->update();
+        for (const int w : { 2, 0, 1 })
+        {
+            CAPTURE (w);
+            click (r.v->windowButtonForTest (w));
+            r.v->update();
+            REQUIRE (r.v->hasSnapshot());
+            const auto post = r.v->shownForTest (true);
+            CHECK ((int) post.size() == (int) std::lround (kSr * V::kWindowsMs[w] / 1000.0));
+            CHECK (post[(size_t) argMaxAbs (post)] == doctest::Approx (0.5f));
+            CHECK (argMaxAbs (post) == (int) post.size() / 2);
+            CHECK (r.v->summary().heroValue == juce::String (juce::Decibels::gainToDecibels (0.5f), 1));
+        }
+        CHECK (r.v->isFrozen() == frozen);
+        CHECK (r.v->isHeldFromEarlier() == ! frozen);   // and it says it is from earlier
+    }
+}
+
+TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and none off the tab on show")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    CHECK (r.v->summary().text == "Lining up Pre and Post first");
+    r.v->setLagSamples (0, true);
+    r.v->setVisible (false);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    r.v->setVisible (true);
+    r.v->update();
+    CHECK (r.v->hasSnapshot());
+}
+
+TEST_CASE ("Waveform (#103): a new sample rate starts again: no moment cut at the wrong rate")
+{
+    ViewRig r;
+    auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    r.p.setRateAndBufferSizeDetails (2 * kSr, 512);
+    r.feed ({ 0.0f }, { 0.0f });
+    CHECK_FALSE (r.v->hasSnapshot());
+}
+
+TEST_CASE ("Waveform (#103): audio lost to a stall goes in as silence, so Pre stays lined up with Post")
+{
+    ViewRig r;
+    constexpr int kLag = 400, kBurst = 24000;
+    r.v->setLagSamples (kLag, true);
+    auto a = tone (2 * (int) kSr, kLag, { { kBurst, 0.6f } });   // Pre's burst at kBurst, Post's kLag later
+    // A stall loses 200 samples between the two: they must still count.
+    const size_t cut = kBurst + 100, resume = kBurst + 300;
+    r.feed ({ a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) cut }, { a.post.begin(), a.post.begin() + (std::ptrdiff_t) cut });
+    CaptureChunk c;
+    const int n = 512;
+    c.pre.setSize (1, n); c.post.setSize (1, n);
+    c.pre .copyFrom (0, 0, a.pre.data()  + resume, n);
+    c.post.copyFrom (0, 0, a.post.data() + resume, n);
+    c.n = n; c.elapsed = (uint64_t) n + (resume - cut);
+    r.v->consumeCapture (c);
+    r.feed ({ a.pre.begin() + (std::ptrdiff_t) (resume + n), a.pre.end() }, { a.post.begin() + (std::ptrdiff_t) (resume + n), a.post.end() });
+    r.v->update();
+    const auto pre = r.v->shownForTest (false), post = r.v->shownForTest (true);
+    REQUIRE (! post.empty());
+    CHECK (argMaxAbs (post) == (int) post.size() / 2);
+    CHECK (argMaxAbs (pre)  == (int) pre.size() / 2);
+}
+
+TEST_CASE ("Waveform (#103): a one-sample click is drawn, at 100 ms in the smallest window")
+{
+    ViewRig r;
+    r.v->setSize (944, 400);
+    const int n = (int) (kSr * 0.1);
+    std::vector<float> pre ((size_t) n, 0.0f), post ((size_t) n, 0.0f);
+    // A few samples apart, so at least one falls inside a column, not on its edge.
+    for (const int at : { n / 2 + 2, n / 2 + 103, n / 2 + 251 })
+        post[(size_t) at] = pre[(size_t) at] = 0.9f;
+    click (r.v->levelButtonForTest (1));
+    r.v->setSnapshotForTest (pre, post);
+    const auto st = scope::theme::plotStyle();
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    const auto pr = r.v->plotRectForTest().toNearestInt();
+    const int top = juce::roundToInt (r.v->yForTest (0.85f));
+    // Each click reaches its height: post-coloured pixels near the top, three separate times.
+    int clicks = 0;
+    bool inRun = false;
+    for (int x = pr.getX(); x < pr.getRight(); ++x)
+    {
+        bool lit = false;
+        for (int y = top - 3; y <= top + 3; ++y)
+            lit = lit || towards (img.getPixelAt (x, y), st.post, st.well);
+        if (lit && ! inRun) ++clicks;
+        inRun = lit;
+    }
+    CHECK (clicks == 3);
+}
+
+TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the output's peak marked")
+{
+    ViewRig r;
+    const auto st = scope::theme::plotStyle();
+    clippedSnapshot (*r.v, 0.5f);
+    click (r.v->levelButtonForTest (1));   // as played: the ceiling at its real height
+    REQUIRE_FALSE (r.v->matchesLevels());
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    const auto pr = r.v->plotRectForTest().toNearestInt();
+
+    CHECK (countNear (img, st.post, pr) > 200);
+    CHECK (countNear (img, st.pre,  pr) > 50);
+    // The dashed ceiling lines, at +-0.5, cross the whole well.
+    for (const float s : { 1.0f, -1.0f })
+    {
+        const int y = (int) std::floor (r.v->yForTest (s * 0.5f));
+        int dashes = 0;
+        for (int x = pr.getX() + 4; x < pr.getRight() - 4; ++x)
+            dashes += towards (img.getPixelAt (x, y), st.ceiling, st.well) ? 1 : 0;
+        CAPTURE (s);
+        CHECK (dashes > pr.getWidth() / 5);
+    }
+    // Nothing of the old 1.x look.
+    CHECK (countNear (img, PnsTheme::kBgDark, img.getBounds(), 0) == 0);
+    // No stray stroke between the two lines (a dashed path's sub-paths are not joined).
+    // Traces held at +0.5, so nothing but a stray stroke could cross +-0.25.
+    const int n = (int) (kSr * r.v->windowMs() / 1000.0);
+    r.v->setSnapshotForTest (std::vector<float> ((size_t) n, 0.5f), std::vector<float> ((size_t) n, 0.5f));
+    // (JUCE joins them for some dash phases only, so at several widths.)
+    for (const int w : { 944, 1000, 1100, 1264, 1600, 2544 })
+    {
+        CAPTURE (w);
+        r.v->setSize (w, 520);
+        const auto flat = r.v->createComponentSnapshot (r.v->getLocalBounds());
+        const auto wr = r.v->plotRectForTest().toNearestInt();
+        int stray = 0;
+        for (const float v : { 0.25f, -0.25f })
+            for (int x = wr.getX() + 4; x < wr.getRight() - 4; ++x)
+                for (int dy = -2; dy <= 2; ++dy)
+                    stray += towards (flat.getPixelAt (x, juce::roundToInt (r.v->yForTest (v)) + dy), st.ceiling, st.well) ? 1 : 0;
+        CHECK (stray == 0);
+    }
+}
+
+TEST_CASE ("Waveform (#103): no grid line at the well's edges: its rounded corners stay round, nothing outside it")
+{
+    ViewRig r;
+    const auto st = scope::theme::plotStyle();
+    clippedSnapshot (*r.v, 0.5f);
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    const auto pr = r.v->plotRectForTest().toNearestInt();
+    // Just outside the right and bottom edges: the window's background, all along.
+    int off = 0;
+    for (int y = pr.getY() + 12; y < pr.getBottom() - 12; ++y)
+        off += img.getPixelAt (pr.getRight(), y) != st.background ? 1 : 0;
+    for (int x = pr.getX() + 12; x < pr.getRight() - 12; ++x)
+        off += img.getPixelAt (x, pr.getBottom()) != st.background ? 1 : 0;
+    CHECK (off == 0);
+    // The four corner pixels are cut by the rounding.
+    for (auto c : { pr.getTopLeft(), pr.getTopRight() - juce::Point<int> (1, 0),
+                    pr.getBottomLeft() - juce::Point<int> (0, 1), pr.getBottomRight() - juce::Point<int> (1, 1) })
+    {
+        CAPTURE (c.toString());
+        CHECK (img.getPixelAt (c.x, c.y) == st.background);
+    }
+    // The edge ticks keep their labels: something is drawn left of the top edge.
+    int label = 0;
+    for (int y = pr.getY() - 7; y <= pr.getY() + 7; ++y)
+        for (int x = pr.getX() - 30; x < pr.getX() - 4; ++x)
+            label += img.getPixelAt (x, y) != st.background ? 1 : 0;
+    CHECK (label > 0);
+}
+
+TEST_CASE ("Waveform (#103): level-matched, Post is drawn at Pre's loudness and so is its peak line")
+{
+    ViewRig r;
+    clippedSnapshot (*r.v, 0.4f);
+    REQUIRE (r.v->matchesLevels());
+    const float g = r.v->postGainForTest();
+    CHECK (g > 1.0f);
+    click (r.v->levelButtonForTest (1));
+    CHECK (r.v->postGainForTest() == 1.0f);
+    // The number stays the real peak either way.
+    CHECK (r.v->summary().heroValue == juce::String (juce::Decibels::gainToDecibels (0.4f), 1));
+}
+
+TEST_CASE ("Waveform (#103): the verdicts keep today's wording")
+{
+    ViewRig r;
+    CHECK (r.v->summary().text == PnsNames::kOscIdle);
+    clippedSnapshot (*r.v, 0.4f);
+    CHECK (r.v->summary().text.startsWith ("Flat tops  -  hard clipping squares off the peaks"));
+    clippedSnapshot (*r.v, 1.0f);   // no clipping under 1: the same shape, louder or not
+    CHECK (r.v->summary().text.startsWith ("Shape unchanged"));
+}
+
+TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's look")
+{
+    ScopeRig r;
+    auto& v = r.open();
+    auto& laf = r.e->frameForTest()->controlsLookForTest();
+    CHECK (V::kSegmentH == tk::size::segmentHeight);
+    CHECK (V::kControlH == tk::size::controlHeight);
+    std::vector<juce::TextButton*> segs;
+    for (int i = 0; i < V::kNumWindows; ++i) segs.push_back (&v.windowButtonForTest (i));
+    for (int i = 0; i < 2; ++i)              segs.push_back (&v.levelButtonForTest (i));
+    const auto mid = v.freezeButtonForTest().getBounds().getCentreY();
+    for (auto* b : segs)
+    {
+        CAPTURE (b->getButtonText());
+        CHECK (&b->getLookAndFeel() == &laf);
+        CHECK (b->getHeight() == tk::size::segmentHeight);
+        CHECK (b->getBounds().getCentreY() == mid);
+        CHECK (b->getRadioGroupId() != 0);
+        // The label fits its segment, with room either side.
+        const auto font = laf.getTextButtonFont (*b, b->getHeight());
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (font, b->getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 12.0f <= (float) b->getWidth());
+    }
+    // The window's segments are one joined group, as are the levels'.
+    for (int i = 0; i + 1 < V::kNumWindows; ++i)
+        CHECK (v.windowButtonForTest (i).getRight() == v.windowButtonForTest (i + 1).getX());
+    CHECK (v.levelButtonForTest (0).getRight() == v.levelButtonForTest (1).getX());
+    CHECK (v.freezeButtonForTest().getHeight() == tk::size::controlHeight);
+
+    // Freeze sits where Distortion's Store button does, and the plot starts at the same height.
+    auto& c = r.e->frameForTest()->contentForTest();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabThd).onClick();
+    // In the content's coordinates: Distortion's is its Store button, inside its slots control.
+    auto inContent = [&c] (juce::Component& b) { return c.getLocalArea (&b, b.getLocalBounds()); };
+    const auto distFreeze = inContent (c.thdView().freezeButtonForTest());
+    const float distTop = c.thdView().plotRectForTest().getY();
+    r.e->frameForTest()->tabForTest (PostTabIds::TabOscilloscope).onClick();
+    // Same place at the row's right end; Distortion's says "+ Store curve", so it's wider.
+    const auto waveFreeze = inContent (v.freezeButtonForTest());
+    CHECK (waveFreeze.getRight() == distFreeze.getRight());
+    CHECK (waveFreeze.getY() == distFreeze.getY());
+    CHECK (waveFreeze.getHeight() == distFreeze.getHeight());
+    CHECK (v.plotAreaForTest().getY() == distTop);
+}
+
+TEST_CASE ("Waveform (#103): the plot and toolbar fit the window at its smallest and largest")
+{
+    ScopeRig r;
+    auto& v = r.open();
+    clippedSnapshot (v, 0.5f);
+    for (auto size : { juce::Point<int> (960, 600), juce::Point<int> (1280, 800), juce::Point<int> (2560, 1600) })
+    {
+        CAPTURE (size.x);
+        r.e->setSize (size.x, size.y);
+        const auto vb = v.getLocalBounds().toFloat();
+        CHECK (vb.contains (v.plotRectForTest()));
+        CHECK (v.plotRectForTest().getHeight() > 200.0f);
+        // The toolbar doesn't run into the frame's delay note at the row's left.
+        CHECK (v.levelButtonForTest (0).getX() > v.getWidth() / 3);
+        for (auto* b : { &v.levelButtonForTest (0), &v.freezeButtonForTest() })
+            CHECK (v.getLocalBounds().contains (b->getBounds()));
+    }
+}
+
+TEST_CASE ("Waveform (#103): the window and level matching survive save and reopen; Freeze does not")
+{
+    juce::MemoryBlock blob;
+    {
+        ScopeRig a;
+        auto& v = a.open();
+        click (v.windowButtonForTest (0));
+        click (v.levelButtonForTest (1));
+        click (v.freezeButtonForTest());
+        REQUIRE (v.windowMs() == 5);
+        REQUIRE (v.isFrozen());
+        a.e.reset();   // closing the editor hands its state to the processor
+        a.p.getStateInformation (blob);
+    }
+    ScopeRig b;
+    b.p.setStateInformation (blob.getData(), (int) blob.getSize());
+    auto& v = b.open();
+    CHECK (v.windowMs() == 5);
+    CHECK_FALSE (v.matchesLevels());
+    CHECK_FALSE (v.isFrozen());
+    CHECK (v.windowButtonForTest (0).getToggleState());
+    CHECK (v.levelButtonForTest (1).getToggleState());
+}
+
+TEST_CASE ("Waveform (#103): a project saved with the old settings pill keeps its choice")
+{
+    ViewRig r;
+    juce::ValueTree t ("Waveform");
+    t.setProperty ("opt_Zoom", "10 ms", nullptr);
+    t.setProperty ("opt_Levels", "As played", nullptr);
+    t.setProperty ("opt_Update", "Hold", nullptr);
+    r.v->loadState (t);
+    CHECK (r.v->windowMs() == 5);
+    CHECK_FALSE (r.v->matchesLevels());
+    CHECK_FALSE (r.v->isFrozen());
+    t.setProperty ("opt_Zoom", "50 ms", nullptr);
+    r.v->loadState (t);
+    CHECK (r.v->windowMs() == 20);
+    t.setProperty ("opt_Zoom", "nonsense", nullptr);
+    r.v->loadState (t);
+    CHECK (r.v->windowMs() == 20);
+}
+
+TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    if (dir.isEmpty()) return;
+    ScopeRig r;
+    auto& v = r.open();
+    r.e->setSize (1280, 800);
+    clippedSnapshot (v, 0.5f);
+    const auto img = r.e->createComponentSnapshot (r.e->getLocalBounds());
+    juce::FileOutputStream out (juce::File (dir).getChildFile ("waveform.png"));
+    if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (img, out); }
+}

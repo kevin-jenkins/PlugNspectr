@@ -9,16 +9,16 @@
 #include "ViewCommon.h"
 #include "../PnsState.h"
 #include "Plot.h"
+#include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
 #include <vector>
 
 //==============================================================================
 // Transfer view — measured dynamics transfer curve (output level vs input level)
-//
-// Two layouts over the same curves. 1.x's: one square plot, -60..0 dB, the
-// curve over every window. Scope's (kevin-jenkins/biltroy-bench-backlog#108):
-// level in vs out beside the gain change, over the range the ramp plays, with
+// (kevin-jenkins/biltroy-bench-backlog#108): level in vs out beside the gain
+// change, over the range the ramp plays, with
 // the way up and the way down in two colours and the threshold marked.
 //==============================================================================
 class TransferView : public juce::Component
@@ -39,8 +39,10 @@ public:
                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     void freezeForTest();
-    // Saved state: the ramp settings and the frozen reference, if any.
-    bool hasFrozen() const { return m_hasFrozen; }
+    // Saved state: the ramp settings. The stored curves are the processor's
+    // reference store's (#55).
+    bool hasFrozen() const { return m_slots.any(); }
+    ReferenceSlots& slotsForTest() { return m_slots; }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
@@ -52,16 +54,14 @@ public:
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
                     repaint(); return true; }
 
-    // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
+    // The plot's look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Scope's layout: two plots side by side over the ramp's range, under the
-    // TEST tabs' row (#119): the controls at the heights of the frame's look
-    // (#125), the row where every TEST tab has it, so nothing moves between tabs.
-    void setScopeLayout (bool on);
+    // Two plots side by side over the ramp's range, under the TEST tabs' row
+    // (#119): the controls at the heights of the frame's look (#125), the row
+    // where every TEST tab has it, so nothing moves between tabs.
     static constexpr int   kControlH = 32, kSegmentH = 28;   // a test holds these to the theme's
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
-    bool isScopeLayout() const noexcept { return m_scope; }
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
     // over `seconds`, then back to the start, at once or ramping down as long
@@ -80,7 +80,7 @@ public:
     static constexpr double kRampMinDb = -100.0, kRampMaxDb = 0.0, kRampMinSpanDb = 1.0;
     static constexpr double kRampMinHz = 100.0, kRampMaxHz = 10000.0;
     static constexpr double kRampMinSeconds = 1.0, kRampMaxSeconds = 60.0;
-    // The toolbar's speeds (Scope): Fast is today's ramp, Slow lets a slow
+    // The toolbar's speeds: Fast is today's ramp, Slow lets a slow
     // release keep up.
     static constexpr double kFastRampSeconds = 6.0, kSlowRampSeconds = 20.0;
     static Ramp sanitize (Ramp r);
@@ -100,7 +100,7 @@ public:
     struct AxisForTest { float lo, hi, step; };
     AxisForTest gainAxisForTest() const { const auto r = gainRange(); return { r.lo, r.hi, r.step }; }
     float cursorInputDbForTest() const;
-    // The toolbar (Scope): the way back (0 up only, 1 up and down) and the
+    // The toolbar: the way back (0 up only, 1 up and down) and the
     // speed (0 slow, 1 fast; -1 for a length neither names).
     bool rampControlsShownForTest() const { return m_wayBtn[0].isVisible(); }
     int  wayForTest() const   { return m_wayBtn[1].getToggleState() ? 1 : m_wayBtn[0].getToggleState() ? 0 : -1; }
@@ -108,7 +108,7 @@ public:
     void clickWayForTest (int i)   { m_wayBtn[(size_t) i].onClick(); }
     void clickSpeedForTest (int i) { m_speedBtn[(size_t) i].onClick(); }
     std::vector<juce::TextButton*> rampButtonsForTest() { return { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] }; }
-    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_freezeBtn };
+    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_slots.storeButtonForTest() };
                                                              if (m_measureBtn.isVisible()) v.push_back (&m_measureBtn);
                                                              return v; }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
@@ -120,15 +120,22 @@ public:
 private:
     using Engine = pns::TransferEngine;
     static constexpr int   kBins = Engine::kBins;
-    static constexpr float kLoDb = -60.0f, kHiDb = 0.0f;   // 1.x's plot
-    void doFreeze();
+    // The stored curves, as the view draws them: every window's curve, its
+    // valid bins, and its slot's dash pattern.
+    struct Stored { std::array<float, kBins> out {}; std::array<bool, kBins> valid {}; int dash = 0; };
+    std::vector<Stored> stored() const;
+    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per bin
+    {
+        const auto* out = c.get ("out");
+        const auto* valid = c.get ("valid");
+        return out != nullptr && valid != nullptr && out->size() == (size_t) kBins && valid->size() == (size_t) kBins;
+    }
+    bool storable() const;
+    std::optional<pns::refs::Curve> captureCurve() const;
     pns::TransferFit fit() const;
     bool cursorInPlot (juce::Point<float>) const;
 
-    pns::plot::Plot classicPlot() const;
-    void paintClassic (juce::Graphics&);
-
-    // Scope's two plots and what they show.
+    // The two plots and what they show.
     struct Range { float lo, hi, step; };   // ticks at the step's multiples
     std::pair<double, double> shownRampDb() const;   // the curves' ramp, or (none yet) the settings'
     Range inRange() const;                  // the RMS levels the ramp fills, out to 5 dB
@@ -141,8 +148,7 @@ private:
     pns::plot::Plot gainPlot() const;
     void paintScope (juce::Graphics&);
 
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
-    bool                 m_scope = false;
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
 
     PlugNspectrPostProcessor& m_proc;
@@ -150,12 +156,8 @@ private:
     std::pair<double, double> m_curveRamp { -60.0, 0.0 };   // the ramp m_tr was measured with
     Ramp m_ramp;
 
-    bool m_hasFrozen = false;
-    std::array<float, kBins> m_frozenOut {};   // every window's curve, -100..0 dB
-    std::array<bool,  kBins> m_frozenValid {};
-
     juce::TextButton m_measureBtn { "Measure" };
-    juce::TextButton m_freezeBtn  { "Freeze"  };
+    ReferenceSlots   m_slots;   // the stored curves (#55)
     // Scope's toolbar: the ramp's way back and its speed, as segments.
     std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
     void syncRampButtons();

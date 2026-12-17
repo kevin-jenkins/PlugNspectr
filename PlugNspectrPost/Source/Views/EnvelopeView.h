@@ -7,6 +7,8 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
 #include <cmath>
@@ -58,6 +60,9 @@ public:
     juce::Path curveForTest() const { return curve (plot()); }
     std::optional<float> dotGrForTest (float ms) const { return grAt (ms, true); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    ReferenceSlots& slotsForTest() { return m_slots; }
+    void storeForTest() { m_slots.storeForTest(); }
+    bool hasStored() const { return m_slots.any(); }
     juce::String attackLabelForTest() const { return attackLabel(); }
     juce::String messageForTest() const { return wellMessage(); }
 
@@ -71,7 +76,8 @@ private:
     static constexpr float kCycleMs = 1000.0f, kStepDownMs = 500.0f;
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     // The title row is the controls' height on every tab (Measure, in 1.x, a
-    // plain button), so the title and the plot stay put from tab to tab.
+    // plain button; the stored curves'), so the title and the plot stay put
+    // from tab to tab.
     static constexpr int   kRowH = 32, kButtonW = 78;
     HoverCursor m_cursor;
 
@@ -93,6 +99,11 @@ private:
     juce::StringArray readoutRows (float ms) const;
     std::vector<pns::plot::Tick> gainTicks() const;
     juce::Path curve (const pns::plot::Plot&) const;
+    juce::Path curve (const pns::plot::Plot&, const float* grDb, const float* valid) const;
+    // The stored gain curves (#55): series "gr", the cut per bin, and
+    // "valid", 1 where it was read.
+    std::optional<pns::refs::Curve> captureCurve() const;
+    void drawStored (juce::Graphics&, const pns::plot::Plot&) const;
     juce::String attackLabel() const;   // "Attack 8 ms": where it reached 90 % of the cut
     juce::String wellMessage() const;   // nothing measured: what Measure does
     void drawStep   (juce::Graphics&, const pns::plot::Plot&, float ms, const char* name) const;
@@ -106,8 +117,9 @@ private:
     static const std::array<Range, 15>& ranges();
     Range m_range { 6.0f, 2.0f };
 
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     juce::TextButton m_measureBtn { "Measure" };
+    ReferenceSlots   m_slots;   // the stored curves (#55)
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EnvelopeView)

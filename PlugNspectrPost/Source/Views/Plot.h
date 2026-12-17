@@ -6,8 +6,7 @@
     series (Pre, Post with its fill, the stored reference), legend, marks and
     the cursor with its readout box. A view describes its plot (area, axes,
     ticks, geometry) and hands its data over; the look comes from a PlotStyle
-    value, so the same view draws 1.x's look in PlugNspectr Post and the Biltroy
-    theme in Scope without a second code path.
+    value, built from the Biltroy theme.
   ==============================================================================
 */
 
@@ -19,17 +18,17 @@
 namespace pns::plot
 {
 //==============================================================================
-// The look: colours, strokes and fonts. classic() is PlugNspectr 1.x; Scope
-// builds its own from the Biltroy theme tokens.
+// The look: colours, strokes and fonts. Scope builds it from the Biltroy
+// theme tokens (scope::theme::plotStyle()).
 struct PlotStyle
 {
     juce::Colour background, well, wellBorder;
     float        wellRadius = 8.0f;
-    bool         squareEdge = true;    // 1.x's square 1 px edge over the well; off, the rounded well is its own frame
     juce::Colour grid, zeroLine, tickLabel, zeroLabel;
     juce::Font   tickFont { juce::FontOptions() };
 
     juce::Colour pre, post, reference;
+    juce::Colour second;                       // a second live curve beside Post's (EQ curve's R, Side)
     float preAlpha = 1.0f;                     // the Pre line's opacity
     float preStroke = 1.0f, postStroke = 2.0f, referenceStroke = 1.0f;
     float postFillAlpha = 0.10f, preFillAlpha = 0.05f;
@@ -55,8 +54,6 @@ struct PlotStyle
     juce::Colour readout, readoutBorder, threshold;
     float        chipRadius = 8.0f;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
-
-    static PlotStyle classic();
 };
 
 //==============================================================================
@@ -70,11 +67,12 @@ struct PlotGeometry
     float yLabelInset = 2.0f, yLabelPad = 5.0f, yLabelH = 14.0f;
     bool  truncateLabelY = false;   // label y from (int) rather than rounding
     bool  zeroLabelBright = true;   // the 0 label in zeroLabel, not tickLabel
-    bool  outline = false;          // a square outline over the well, after the curves
-    bool  zeroLine = true;          // a 0 tick gets the zero line; off, it is an ordinary grid line
 };
 
-struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; };
+// dash picks one of kNumDashes patterns for a dashed item (0: the reference's
+// own); stored curves in one colour are told apart by it.
+struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; int dash = 0; };
+constexpr int kNumDashes = 5;   // four slots, past a tab's own reference line
 
 class Plot
 {
@@ -92,15 +90,20 @@ public:
     const Axis& yAxis() const noexcept { return m_y; }
 
     void drawWell    (juce::Graphics&) const;
-    // For views that draw inside the well themselves. 1.x's square-edged card
-    // lets lines sit on its edge; a rounded well keeps everything inside it:
-    // clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
-    // lineRow moves a horizontal line on the bottom edge one row up.
+    // For views that draw inside the well themselves. The rounded well keeps
+    // everything inside it: clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
+    // lineRow moves a horizontal line on the bottom edge one row up, and
+    // lineCol a vertical line on the right edge one column left.
     void clipToWell  (juce::Graphics&) const;
     int  lineRow     (float y) const;
+    int  lineCol     (float x) const;
+    // A curve's y kept half its stroke (`width`) inside the well, so one
+    // clamped to the floor or the top is drawn whole (#134); y as it is in a
+    // well too short for the stroke.
+    float yInWell    (float y, float width) const;
+    // The grids' lines stay inside the well (lineCol / lineRow on its edges).
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
-    void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
     void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
@@ -115,6 +118,7 @@ public:
     void strokePre       (juce::Graphics&, const juce::Path&) const;
     void strokePost      (juce::Graphics&, const juce::Path&) const;
     void strokeReference (juce::Graphics&, const juce::Path&) const;   // dashed
+    void strokeReference (juce::Graphics&, const juce::Path&, juce::Colour, int dash = 0) const;   // dashed, in its own colour and pattern
     void strokeLine      (juce::Graphics&, const juce::Path&, juce::Colour, float width, bool glow) const;
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 
@@ -122,7 +126,12 @@ public:
     // box beside it, which flips to the left when it would pass flipRight and
     // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
+    static constexpr float kCursorDot = 6.0f;   // a cursor dot's diameter
+    // The line is clipped to the well and, at a rounded well's right edge,
+    // drawn on its last column; the dots are drawn whole, on the line.
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
+    // The dots alone, for a view that places them itself.
+    void drawCursorDots (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
     static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
