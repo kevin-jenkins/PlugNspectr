@@ -44,8 +44,9 @@ namespace pns
            #elif JUCE_MAC || JUCE_IOS
             m_sem = dispatch_semaphore_create (0);
            #else
-            sem_init (&m_sem, 0, 0);
+            m_ok = sem_init (&m_sem, 0, 0) == 0;
            #endif
+            jassert (valid());
         }
 
         ~WakeSemaphore()
@@ -55,7 +56,7 @@ namespace pns
            #elif JUCE_MAC || JUCE_IOS
             if (m_sem != nullptr) dispatch_release (m_sem);
            #else
-            sem_destroy (&m_sem);
+            if (m_ok) sem_destroy (&m_sem);
            #endif
         }
 
@@ -66,6 +67,7 @@ namespace pns
         void post() noexcept
         {
             ++m_posts;
+            if (! valid()) return;
            #if JUCE_WINDOWS
             ReleaseSemaphore (m_sem, 1, nullptr);   // FALSE when a wake is already kept: fine
            #elif JUCE_MAC || JUCE_IOS
@@ -75,9 +77,12 @@ namespace pns
            #endif
         }
 
-        // The worker: true if posted, false after `timeoutMs`.
+        // The worker: true if posted, false after `timeoutMs`. With no
+        // semaphore (the system out of them) it sleeps the timeout instead
+        // of returning at once, so its caller never spins.
         bool wait (int timeoutMs) noexcept
         {
+            if (! valid()) { juce::Thread::sleep (juce::jmax (1, timeoutMs)); return false; }
            #if JUCE_WINDOWS
             return WaitForSingleObject (m_sem, (DWORD) juce::jmax (0, timeoutMs)) == WAIT_OBJECT_0;
            #elif JUCE_MAC || JUCE_IOS
@@ -95,6 +100,15 @@ namespace pns
            #endif
         }
 
+        bool valid() const noexcept
+        {
+           #if JUCE_WINDOWS || JUCE_MAC || JUCE_IOS
+            return m_sem != nullptr;
+           #else
+            return m_ok;
+           #endif
+        }
+
         // Every post so far, for tests.
         int posts() const noexcept { return m_posts.load(); }
 
@@ -105,6 +119,7 @@ namespace pns
         dispatch_semaphore_t m_sem = nullptr;
        #else
         sem_t m_sem;
+        bool  m_ok = false;
        #endif
         std::atomic<int> m_posts { 0 };
     };
