@@ -1902,18 +1902,24 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     const auto at = w.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
     auto mouse = [&] (juce::ModifierKeys m)
     {
-        // A touch source of its own: the main mouse source follows the real
-        // pointer on this desktop, which would take the click elsewhere.
-        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at, m,
+        // A pen, a source of its own: the main mouse source follows the real
+        // pointer on this desktop, which would take the click elsewhere. Not a
+        // touch: JUCE makes touch sources only where the system has touch
+        // (never on macOS), and drops a touch event elsewhere.
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::pen, at, m,
                                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                juce::Time::currentTimeMillis(), {}, 7);
+                                juce::Time::currentTimeMillis(), {}, 0);
     };
     auto edge = [b] { return snap (*b).getPixelAt (b->getWidth() / 2, 0).getARGB(); };
 
     mouse (juce::ModifierKeys());   // over it first, as a real pointer arrives
-    mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
-    REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
-    mouse (juce::ModifierKeys());
+    {
+        // Released however this block ends: a pen left down would drag through
+        // the rest of the run.
+        const auto release = juce::ErasedScopeGuard ([&] { mouse (juce::ModifierKeys()); });
+        mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
+        REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
+    }
     CHECK_FALSE (b->getToggleState());   // its outline is the focus question alone
     CHECK_FALSE (f.controlsLookForTest().focusVisible());
     CHECK (edge() != tk::colour::text::cursor);
