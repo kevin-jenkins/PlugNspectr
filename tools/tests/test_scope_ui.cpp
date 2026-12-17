@@ -88,6 +88,8 @@ TEST_CASE ("Scope UI: the Pre role shows the small Pre panel")
     CHECK (e.frameForTest() == nullptr);
     CHECK (e.getWidth()  == BiltroyScopeEditor::kPanelW);
     CHECK (e.getHeight() == BiltroyScopeEditor::kPanelH);
+    // Not linked, whatever else runs on this machine (the link is machine-wide).
+    e.setPreStatusForTest (false, false, 0.0f);
     CHECK (e.panelText().bar == "BEFORE THE PLUGIN");
     CHECK (e.panelText().title == "No Scope after your plugin yet");
     CHECK (e.showMainButtonForTest().isVisible());
