@@ -42,7 +42,8 @@ namespace beforeafter
     constexpr double kMaxMatchDb = 40.0;   // a bigger difference is not matched: Before goes silent
     constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
     constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
-    constexpr double kDropDb = 20.0;       // Post this far under what the match says, in 100 ms: drop it
+    constexpr double kDropDb = 20.0;       // Post this far under what the match says...
+    constexpr int    kDropSegments = 5;    // ...for 500 ms of Pre playing: drop it
 }
 
 class BeforeAfter
@@ -73,6 +74,7 @@ public:
         m_matchValid = m_hasMatch = false;
         m_matchDb = 0.0f;
         m_seen = m_droppedAt = 0;
+        m_dropRun = 0;
         m_preRef = -200.0;
     }
 
@@ -95,9 +97,11 @@ public:
     // made on (a trim pulled right down, a mute): the match is dropped, and
     // Before goes silent until there is a new one. A sudden drop is caught
     // in 100 ms, before the window shows it: Post's newest segment more than
-    // kDropDb under what the match says for Pre's, while Pre is playing
-    // (not in a gap, where a gate or a denoiser rightly leaves Post far
-    // under it). Only that direction: Post louder makes Before quieter,
+    // kDropDb under what the match says for Pre's, for kDropSegments in a
+    // row of Pre playing (not in a gap, where a gate or a denoiser rightly
+    // leaves Post far under it). In a row: a gate also takes the bleed
+    // between drum hits far under, but opens again on the next hit, while a
+    // trim pulled down stays down. Only that direction: Post louder makes Before quieter,
     // never louder, and a tail is Post louder. A dropped match still sets
     // After's gain, so After doesn't jump while Before waits.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
@@ -115,10 +119,13 @@ public:
             return window >= loudness::kSilentLufs && newest >= loudness::kSilentLufs
                 && newest >= window - beforeafter::kStoppingDb;
         };
-        if (m_matchValid && playing (pre, preNew) && postNew - preNew < m_matchDb - beforeafter::kDropDb)
+        if (playing (pre, preNew))
+            m_dropRun = postNew - preNew < m_matchDb - beforeafter::kDropDb ? m_dropRun + 1 : 0;
+        if (m_matchValid && m_dropRun >= beforeafter::kDropSegments)
         {
             m_matchValid = false;   // Post dropped away from the match: don't play it
             m_droppedAt  = m_seen;  // and make the next one on a window wholly after the drop
+            m_dropRun    = 0;
             return;
         }
         m_preRef = std::max (pre, m_preRef - beforeafter::kRelaxDbPerSegment);
@@ -209,6 +216,7 @@ private:
     bool  m_matchValid = false;
     bool  m_hasMatch = false;     // a match was made since forgetMatch(), dropped or not
     uint64_t m_seen = 0, m_droppedAt = 0;
+    int      m_dropRun = 0;   // segments in a row of Pre playing with Post dropped away
     double   m_preRef = -200.0;   // Pre's loudness while the music played, LUFS
 };
 } // namespace pns
