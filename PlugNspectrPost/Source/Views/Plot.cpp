@@ -70,7 +70,7 @@ int Plot::lineRow (float y) const
 float Plot::yInWell (float y, float width) const
 {
     const float lo = m_rect.getY() + 0.5f * width, hi = m_rect.getBottom() - 0.5f * width;
-    return m_style.squareEdge || lo > hi ? y : juce::jlimit (lo, hi, y);
+    return lo > hi ? y : juce::jlimit (lo, hi, y);
 }
 
 int Plot::lineCol (float x) const
