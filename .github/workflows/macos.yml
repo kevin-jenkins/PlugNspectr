@@ -49,12 +49,23 @@ jobs:
     # without it (unsigned), so the environment's rules can't refuse them.
     environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'macos-release' || '' }}
     timeout-minutes: 90      # a hung build would otherwise bill macOS minutes for 6 h
+    permissions:
+      contents: read
+      actions: read      # the batch-check gate reads this commit's test runs
     env:
       JUCE_REF: "8.0.12"            # same JUCE as the test suites and the Windows release
       PLUGINVAL_REF: "v1.0.4"       # pinned, not "latest"
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      # A tag ships only a commit the batch check passed on main.
+      - name: Batch check passed for this commit
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/require-batch-pass.sh "$GITHUB_SHA"
 
       - name: Release version
         env:
