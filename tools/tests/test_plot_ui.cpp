@@ -76,20 +76,20 @@ TEST_CASE ("Plot cursor: the readout box sits right of the line, and flips left 
     // The level panel's well, from 1.x's numbers: 8 px inset, 46 / 12 margins, controls row on top.
     CHECK (well.getX() == doctest::Approx (8.0f + 46.0f));
     CHECK (well.getRight() == doctest::Approx (1000.0f - 8.0f - 12.0f));
-    const int midY = (int) well.getY() + 4 + 30;   // inside the 4-row box (60 high)
+    const int midY = (int) well.getY() + 28 + 30;   // inside the 4-row box (under the legend, 60 high)
     {
-        const float cx = 300.0f;                    // room on the right: box at cx+10 .. cx+110
+        const float cx = 300.0f;                    // room on the right: box from cx+10, sized to its rows
         v.setCursorForTest ((int) cx);
         const auto img = v.createComponentSnapshot (v.getLocalBounds());
-        CHECK (img.getPixelAt ((int) cx + 100, midY).getARGB() == tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx + 50, midY).getARGB() == tk::colour::surface::tooltip);
         CHECK (img.getPixelAt ((int) cx - 60,  midY).getARGB() != tk::colour::surface::tooltip);
         CHECK (img.getPixelAt ((int) cx, (int) well.getBottom() - 4).getARGB() == tk::colour::text::cursor);
     }
     {
-        const float cx = well.getRight() - 20.0f;   // no room: box at cx-110 .. cx-10
+        const float cx = well.getRight() - 20.0f;   // no room: box ends at cx-10
         v.setCursorForTest ((int) cx);
         const auto img = v.createComponentSnapshot (v.getLocalBounds());
-        CHECK (img.getPixelAt ((int) cx - 100, midY).getARGB() == tk::colour::surface::tooltip);
+        CHECK (img.getPixelAt ((int) cx - 50, midY).getARGB() == tk::colour::surface::tooltip);
         CHECK (img.getPixelAt ((int) cx + 12,  midY).getARGB() != tk::colour::surface::tooltip);
         CHECK (img.getPixelAt ((int) cx, (int) well.getBottom() - 4).getARGB() == tk::colour::text::cursor);
     }

@@ -61,7 +61,7 @@ TEST_CASE ("Theme: selection is a grey lift, and no data colour is the warning a
     }
     // No data colour is the warning amber or the brand orange.
     const auto& d = tk::palette::standard;
-    for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage })
+    for (auto c : { d.pre, d.post, d.reference, d.preAverage, d.postAverage, d.second })
     {
         CHECK (c != tk::colour::accent::warning);
         CHECK (c != tk::colour::accent::brand);
@@ -82,6 +82,11 @@ TEST_CASE ("Theme: the data palette is Pre grey, Post cyan with a 10 % fill, ref
     for (auto avg : { d.preAverage, d.postAverage })
         for (auto live : { d.pre, d.post, d.reference })
             CHECK (avg != live);
+    // A second live curve beside Post's (EQ curve's R or Side, #107): the
+    // colour-blind-safe reddish purple that pairs with sky blue, none of the others.
+    CHECK (d.second == 0xFFCC79A7u);
+    for (auto other : { d.pre, d.post, d.reference, d.preAverage, d.postAverage })
+        CHECK (d.second != other);
 }
 
 TEST_CASE ("Theme: the window sizes and frame heights the frame is built on")

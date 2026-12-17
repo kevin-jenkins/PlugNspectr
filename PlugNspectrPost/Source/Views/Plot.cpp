@@ -25,6 +25,7 @@ PlotStyle PlotStyle::classic()
     s.pre        = PnsTheme::kColorPre;
     s.post       = PnsTheme::kColorPost;
     s.reference  = PnsTheme::kTextSecondary;
+    s.second     = juce::Colour (232, 121, 249);   // 1.x's second EQ curve: a soft magenta
     s.preAlpha   = PnsTheme::kColorPreAlpha;
     s.preStroke = 1.0f; s.postStroke = 2.0f; s.referenceStroke = 1.0f;
     s.postFillAlpha = 0.10f; s.preFillAlpha = 0.05f;
@@ -325,9 +326,14 @@ void Plot::strokePost (juce::Graphics& g, const juce::Path& p) const
 
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
 {
+    strokeReference (g, p, m_style.reference);
+}
+
+void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c) const
+{
     juce::Path dashed;
     juce::PathStrokeType (m_style.referenceStroke).createDashedStroke (dashed, p, kRefDash, 2);
-    g.setColour (m_style.reference);
+    g.setColour (c);
     g.fillPath (dashed);
 }
 
