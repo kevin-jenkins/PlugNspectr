@@ -1,4 +1,4 @@
-Biltroy Scope {VERSION}  -  Windows x64 (VST3)
+Biltroy Scope {VERSION}  -  Windows x64 ({FORMATS})
 
 Biltroy Scope is one plugin for both ends of the chain: put one before and
 one after the plugin you want to see, on the same track or bus, and each
@@ -10,12 +10,16 @@ releases page for projects that use them; keep it installed for those.
 INSTALL
   1. Copy the .vst3 folder into your VST3 plugin directory:
        C:\Program Files\Common Files\VST3\
-  2. Rescan plugins in your DAW.
+{AAX}  2. For Pro Tools, copy the .aaxplugin folder into
+{AAX}       C:\Program Files\Common Files\Avid\Audio\Plug-Ins\
+  Then rescan plugins in your DAW.
+{AAX}  Pro Tools: restart it.
 
 The plugin appears under "Biltroy Audio" as "Biltroy Scope".
 Manual: https://www.biltroyaudio.com/scope/manual
 
 Requires Windows 10/11 (64-bit) and a VST3 host (Cubase, Reaper, Live, ...).
+{AAX}Pro Tools loads the AAX.
 
 Licensed under the GNU Affero General Public License v3.0 (AGPLv3).
 Biltroy Scope is built with the JUCE framework, used under its AGPLv3
