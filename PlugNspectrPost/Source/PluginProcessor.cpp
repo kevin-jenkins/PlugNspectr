@@ -657,6 +657,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
     resetDynamics();
     resetEnvelope();
     resetNull();
+    clearDriveFamily();   // one family, one channel
 }
 
 void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
@@ -1745,7 +1746,6 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
     root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
     root.setProperty ("driveLevels", pns::state::encodeFloats (getDriveLevels()), nullptr);
-    root.setProperty ("driveFamily", isDriveFamilyOn(), nullptr);
     root.setProperty ("loudnessMatch", isLoudnessMatchOn(), nullptr);
     root.appendChild (getUiState(), nullptr);
     root.appendChild (m_refs.toTree(), nullptr);
@@ -1785,7 +1785,10 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         std::vector<float> levels;
         if (! (pns::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))
             setDriveLevels (pns::drive::defaultLevels());
-        setDriveFamilyOn ((bool) root.getProperty ("driveFamily", false));
+        // The family is a run, not a setting: a project loads with it off,
+        // whatever an older build saved, so no sweep starts with no view
+        // asking for it.
+        setDriveFamilyOn (false);
         setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", true));
     }
     const auto ui = root.getChildWithName ("UI");
