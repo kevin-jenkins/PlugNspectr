@@ -8,6 +8,7 @@
 */
 #pragma once
 
+#include "PnsAnalysis.h"   // kBh7Lobe: the window the spectra are made with
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -67,7 +68,7 @@ namespace pns::analysis
         ThdnPower r;
         const int bins = (int) ampSpec.size();
         if (n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || bins < n / 2 + 1) return r;
-        constexpr int kThdnLobe = 7;   // the 7-term window's main lobe, as measureHarmonics
+        constexpr int kThdnLobe = kBh7Lobe;   // the 7-term window's main lobe, as measureHarmonics
         const double binW = sampleRate / n;
         r.loHz = loHz;
         r.hiHz = std::min (hiHz, 0.5 * sampleRate);
