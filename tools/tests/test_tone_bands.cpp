@@ -351,3 +351,42 @@ TEST_CASE ("Processor: the audio thread never waits for the spectra's reader")
     Spec p {}, q {}, ref {};
     CHECK (proc->getToneSpectra (p, q, ref) == P::ChanSide);
 }
+
+// While a channel change waits for the lock, no frame is published (#139):
+// it would hold the new channel's audio under the old channel's label. Post
+// is the same in L and R, so its L+R spectrum is full and its Side empty; a
+// frame published under L+R while Side is analysed would empty it.
+TEST_CASE ("Processor: a channel change waiting for the lock publishes nothing in between")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    auto feedMono = [&] (int blocks)
+    {
+        juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+        juce::Random rng (11);
+        for (int blk = 0; blk < blocks; ++blk)
+        {
+            for (int i = 0; i < 4800; ++i)
+            {
+                const float x = rng.nextFloat() - 0.5f;
+                for (int c = 0; c < 2; ++c) { pre.setSample (c, i, x); post.setSample (c, i, x); }
+            }
+            proc->injectProgramBlock (pre, post);
+        }
+    };
+    feedMono (2);
+    Spec pre0 {}, post0 {}, ref {};
+    REQUIRE (proc->getToneSpectra (pre0, post0, ref) == P::ChanLR);
+
+    proc->setSpectraBusyForTest (true);
+    proc->setChannelMode (P::ChanSide);
+    feedMono (2);                       // frames finish, the lock is free, the change waits
+    Spec pre1 {}, post1 {};
+    CHECK (proc->getToneSpectra (pre1, post1, ref) == P::ChanLR);
+    CHECK (post1 == post0);             // nothing published under the old label
+
+    proc->setSpectraBusyForTest (false);
+    feedMono (1);
+    CHECK (proc->getToneSpectra (pre1, post1, ref) == P::ChanSide);
+}

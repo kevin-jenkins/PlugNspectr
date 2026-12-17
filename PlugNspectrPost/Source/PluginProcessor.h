@@ -162,6 +162,9 @@ public:
     RmsPair getRms() const;
     // The spectra's lock, so a test can hold it as the editor does (#139).
     const juce::CriticalSection& spectraLockForTest() const { return m_specLock; }
+    // Test seam: a channel change finds the spectra's lock busy, as if the
+    // editor held it, while frames still publish (#139).
+    void setSpectraBusyForTest (bool b) { m_spectraBusyForTest = b; }
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
@@ -726,6 +729,7 @@ private:
     std::atomic<float>                   m_postInputDb { -120.0f };
     int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
     bool                                 m_specChangePending = false;   // audio thread only: a channel change waits for the lock
+    bool                                 m_spectraBusyForTest = false;
     mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================

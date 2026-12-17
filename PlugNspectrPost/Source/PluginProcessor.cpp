@@ -896,7 +896,7 @@ void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
     // wait for the lock on the audio thread (#139).
     m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
     const juce::ScopedTryLock sl (m_specLock);
-    m_specChangePending = ! sl.isLocked();
+    m_specChangePending = ! sl.isLocked() || m_spectraBusyForTest;
     if (m_specChangePending) return;
     m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
     m_preSpectrum.fill (0.0f);
