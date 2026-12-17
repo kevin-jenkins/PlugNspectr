@@ -133,7 +133,8 @@ TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a kne
 {
     E::Curves c {};
     fill (c, E::AllWindows, -30.0, 0.0, comp (-40.0, 4.0));
-    auto f = pns::fitTransfer (c, -30.0, 0.0);
+    CHECK_FALSE (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x's fit: the knee rule alone
+    auto f = pns::fitRamp (c, -27.0, 3.0);
     CHECK (f.compresses);
     CHECK (f.fromStart);
     CHECK (f.kneeDb == doctest::Approx (-30.0));
@@ -142,7 +143,7 @@ TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a kne
     // Uncompressed at the start (1:1): the knee rule as before.
     E::Curves d {};
     fill (d, E::AllWindows, -60.0, 0.0, [] (double x) { return x <= -30.0 ? x : -30.0 + (x + 30.0) / 4.0; });
-    f = pns::fitTransfer (d, -60.0, 0.0);
+    f = pns::fitRamp (d, -57.0, 3.0);
     CHECK_FALSE (f.fromStart);
     CHECK (f.kneeDb == doctest::Approx (-29.0));
 }
@@ -155,4 +156,23 @@ TEST_CASE ("Transfer fit: a ramp's peak levels read the RMS bins its sine fills"
     const auto f = pns::fitRamp (c, -20.0, -17.0);
     CHECK (f.measured);
     CHECK (f.fromDb == doctest::Approx (-23.0));
+}
+
+TEST_CASE ("Transfer fit: a floor at the start (a gate's silence, a noise floor) is not compression already")
+{
+    // A gate that outputs silence while closed: the engine reads -140 dB.
+    // (How the knee rule reads a floor is its own question; this pins the
+    // start rule alone, and that 1.x's fit never takes it.)
+    E::Curves g {};
+    fill (g, E::AllWindows, -60.0, 0.0, [] (double x) { return x < -40.0 ? -140.0 : x; });
+    CHECK_FALSE (pns::fitTransfer (g, -60.0, 0.0).fromStart);
+    CHECK_FALSE (pns::fitRamp (g, -57.0, 3.0).fromStart);
+
+    // A 4:1 compressor at -20 over a noise floor at -90, from a ramp at -100:
+    // the slope climbs out of the floor (0.13, then 0.22 dB/dB).
+    auto noisy = [] (double x) { const double y = x <= -20.0 ? x : -20.0 + (x + 20.0) / 4.0;
+                                 return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, -9.0)); };
+    E::Curves n {};
+    fill (n, E::AllWindows, -100.0, 0.0, noisy);
+    CHECK_FALSE (pns::fitRamp (n, -97.0, 3.0).fromStart);
 }

@@ -419,6 +419,11 @@ TEST_CASE ("Compression review: an older build still finds its -60..0 dB frozen 
     juce::ValueTree again ("Compression");
     back.saveState (again);
     CHECK (again.isEquivalentTo (saved));
+
+    saved.setProperty ("frozenCurveFull", "not a curve", nullptr);   // unreadable: 1.x's slice still loads
+    TransferView slice (s.p);
+    slice.loadState (saved);
+    CHECK (slice.hasFrozen());
 }
 
 TEST_CASE ("Compression review: an upside-down or unreadable saved ramp plays the default")

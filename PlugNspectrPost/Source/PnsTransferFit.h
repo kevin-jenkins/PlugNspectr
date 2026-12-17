@@ -7,9 +7,10 @@
       • where compression starts (the knee): the first input level whose gain
         reduction, counted from the quietest point so make-up gain doesn't
         read as compression, passes 1 dB; and the ratio above it, or that the
-        output stops rising (limiting). When the curve already rises slower
-        than its input at the quietest point, compression started below the
-        ramp: the knee is its start;
+        output stops rising (limiting). Over a ramp (fitRamp), a curve that
+        rises slower than its input from the quietest point on, steadily
+        (not a flat floor, a gate's silence or a noise floor, whose slope
+        climbs), compressed from below the ramp: the knee is its start;
       • where the curve on the ramp's way down (Falling) differs from the way
         up (Rising) by more than 1 dB. A gate or expander with two thresholds
         shows it, and so does a release slower than the ramp: the curves
@@ -46,14 +47,16 @@ struct TransferFit
     float hystMaxDb  = 0.0f;                    // the largest difference there
 };
 
-inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStartDb = -60.0, double rampEndDb = 0.0)
+inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStartDb = -60.0, double rampEndDb = 0.0,
+                                bool kneeBelowStart = false)
 {
     using E = TransferEngine;
     constexpr float kKneeDb = 1.0f;       // gain reduction that counts as compressing
     constexpr float kHystDb = 1.0f;       // a difference between the ways up and down that counts
     constexpr int   kHystBins = 3;        // ... over at least this many bins (1.5 dB of input)
-    constexpr int   kStartBins = 6;       // the start's slope, over 3 dB of input
-    constexpr float kStartSlope = 0.8f;   // ... below this (a ratio above 1.25:1), compressing already
+    constexpr int   kStartBins = 6;       // the start's slope, over 3 dB of input, and the next 3 dB's
+    constexpr float kStartSlopeLo = 0.1f, kStartSlopeHi = 0.8f;   // compressing (1.25:1 to 10:1), not a floor
+    constexpr float kStartSlopeSteady = 0.25f;                     // ... and within 25% of it over the next 3 dB
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -95,9 +98,13 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     f.toDb   = inDb (last);
 
     // Compressing already where the ramp starts: the knee is below it.
-    int s2 = std::min (last, first + kStartBins);
-    while (s2 > first && ! valid[(size_t) s2]) --s2;
-    if (s2 > first && (out[(size_t) s2] - out[(size_t) first]) / (inDb (s2) - inDb (first)) < kStartSlope)
+    auto validAtOrBelow = [&] (int b, int floor) { b = std::min (last, b); while (b > floor && ! valid[(size_t) b]) --b; return b; };
+    auto slope = [&] (int a, int b) { return (out[(size_t) b] - out[(size_t) a]) / (inDb (b) - inDb (a)); };
+    const int s1 = validAtOrBelow (first + kStartBins, first);
+    const int s2 = validAtOrBelow (s1 + kStartBins, s1);
+    if (kneeBelowStart && s1 > first && s2 > s1
+        && slope (first, s1) >= kStartSlopeLo && slope (first, s1) < kStartSlopeHi
+        && std::abs (slope (s1, s2) - slope (first, s1)) < kStartSlopeSteady * slope (first, s1))
     {
         f.compresses = f.fromStart = true;
         f.kneeDb = inDb (first);
@@ -131,7 +138,7 @@ inline constexpr double kSineRmsUnderPeakDb = 3.0103;
 // The fit over the bins a ramp from startDb to endDb (peak dBFS) fills.
 inline TransferFit fitRamp (const TransferEngine::Curves& c, double startDb, double endDb)
 {
-    return fitTransfer (c, startDb - kSineRmsUnderPeakDb, endDb - kSineRmsUnderPeakDb);
+    return fitTransfer (c, startDb - kSineRmsUnderPeakDb, endDb - kSineRmsUnderPeakDb, true);
 }
 
 } // namespace pns

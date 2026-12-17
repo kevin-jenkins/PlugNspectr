@@ -567,26 +567,29 @@ void TransferView::loadState (const juce::ValueTree& v)
     r.back    = (bool) v.getProperty ("rampBack", d.back);
     setRamp (r);
 
-    // The frozen curve: -100..0 dB under its own keys; 1.x's -60..0 dB alone.
-    const bool full = v.hasProperty ("frozenCurveFull");
-    std::vector<float> curve;
-    bool ok = (bool) v.getProperty ("frozen", false)
-           && pns::state::decodeFloats (v[full ? "frozenCurveFull" : "frozenCurve"].toString(), curve);
+    // The frozen curve: -100..0 dB under its own keys, else (1.x's, or the
+    // full one unreadable) 1.x's -60..0 dB.
     std::array<float, kBins> out {};
     std::array<bool,  kBins> valid {};
-    if (ok && curve.size() == (size_t) kBins)
+    auto read = [&] (const char* curveKey, const char* validKey)
     {
-        std::copy (curve.begin(), curve.end(), out.begin());
-        ok = pns::state::decodeBools (v[full ? "frozenValidFull" : "frozenValid"].toString(), valid);
-    }
-    else if (ok && curve.size() == (size_t) kClassicBins)
-    {
+        std::vector<float> curve;
+        if (! pns::state::decodeFloats (v[curveKey].toString(), curve)) return false;
+        out = {}; valid = {};
+        if (curve.size() == (size_t) kBins)
+        {
+            std::copy (curve.begin(), curve.end(), out.begin());
+            return pns::state::decodeBools (v[validKey].toString(), valid);
+        }
+        if (curve.size() != (size_t) kClassicBins) return false;
         std::array<bool, kClassicBins> old {};
-        ok = pns::state::decodeBools (v["frozenValid"].toString(), old);
+        if (! pns::state::decodeBools (v[validKey].toString(), old)) return false;
         std::copy (curve.begin(), curve.end(), out.begin() + kClassicFrom);
         std::copy (old.begin(), old.end(), valid.begin() + kClassicFrom);
-    }
-    else ok = false;
+        return true;
+    };
+    const bool ok = (bool) v.getProperty ("frozen", false)
+                 && (read ("frozenCurveFull", "frozenValidFull") || read ("frozenCurve", "frozenValid"));
 
     m_hasFrozen = ok;
     if (ok) { m_frozenOut = out; m_frozenValid = valid; }
