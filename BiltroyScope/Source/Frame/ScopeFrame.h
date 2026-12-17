@@ -17,7 +17,8 @@
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
-#include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"   // PnsLookAndFeel, for the tabs' own controls
+#include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"
+#include "ScopeControls.h"   // the tabs' own controls
 
 namespace scope
 {
@@ -121,8 +122,10 @@ public:
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }
+    ControlsLookAndFeel&         controlsLookForTest()       { return m_controlsLaf; }
     const frame::Layout&         layoutForTest() const       { return m_layout; }
     FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
+    PostTabs::TestPanel&         testPanelForTest()          { return m_panel; }
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     juce::Button&                channelButtonForTest (int i);
@@ -149,7 +152,8 @@ private:
     void paintDock (juce::Graphics&);
 
     PlugNspectrPostProcessor& m_proc;
-    PnsLookAndFeel            m_postLaf;   // the tabs keep the look they have in 1.x until #96 redraws them
+    ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look (#125)
+    FocusVisibility           m_focusCue { *this, m_controlsLaf };   // focus rings for the keyboard only
     PostTabs                  m_content;
     frame::Layout             m_layout;
 

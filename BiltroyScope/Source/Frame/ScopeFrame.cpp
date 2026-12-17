@@ -228,7 +228,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
       m_infoBtn (std::make_unique<AboutButton>()),
       m_about (std::make_unique<ScopeAbout>())
 {
-    m_content.setLookAndFeel (&m_postLaf);
+    m_content.setLookAndFeel (&m_controlsLaf);
     m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
     m_content.setScopeLayout (true);               // and the TEST tabs in Scope's layouts
     addAndMakeVisible (m_content);
@@ -255,6 +255,9 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             if (auto* spec = knobSpec (j))
             {
                 spec->set (m_knobs[(size_t) j].getValue());
+                // A tab may keep the value to its rules (a ramp's start under
+                // its end): the arc shows what was kept, as the readout does.
+                m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
             }
         };
