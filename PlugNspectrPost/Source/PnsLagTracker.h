@@ -23,11 +23,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -58,9 +60,9 @@ namespace pns
         void update (const float* pre, const float* post, int n, double sampleRate, uint64_t endPos)
         {
             if (sampleRate <= 0.0) return;
-            takeEstimate();
             const int need = analysis::requiredLagSamples (sampleRate);
-            if (sampleRate != m_sr) restart (sampleRate, need);
+            if (sampleRate != m_sr) restart (sampleRate, need);   // first: an answer for the old rate is dropped
+            takeEstimate();
             if (n <= 0) return;
 
             // Heard already (the capture restarted from 0 if endPos went back).
@@ -108,10 +110,10 @@ namespace pns
         // the last window heard too: that may be the old chain's audio.
         void reconfirm()
         {
+            ++m_gen;   // an estimate under way heard the old window's audio, kept lag or not
             if (! m_locked && ! m_confirming) return;   // nothing kept to confirm
             m_locked = false;
             m_confirming = true;
-            ++m_gen;                                    // an estimate under way heard the old audio
             m_write = m_filled = m_sinceEstimate = 0;   // only audio from now on
             m_heardUnlocked = 0;
         }
@@ -124,11 +126,14 @@ namespace pns
         // Test seams. Run on the worker before each estimate (set before the
         // first one starts the worker). update() waits for the estimate it
         // hands over and applies it before returning, as when it ran inline.
-        // How many estimates ran, and how many on the thread calling update().
-        void setEstimateHookForTest (std::function<void()> f) { m_estimateHookForTest = std::move (f); }
+        // How many estimates the worker has run, and whether one is out.
+        void setEstimateHookForTest (std::function<void()> f)
+        {
+            assert (! m_worker.joinable());   // the worker reads it unguarded
+            m_estimateHookForTest = std::move (f);
+        }
         void setWaitForEstimateForTest (bool w)               { m_waitForEstimateForTest = w; }
         int  estimatesForTest() const                         { return m_estimates.load(); }
-        int  estimatesOnCallerForTest() const                 { return m_estimatesOnCaller.load(); }
         bool estimateRunningForTest() const                   { return m_jobBusy; }
 
     private:
@@ -169,10 +174,12 @@ namespace pns
             m_jobN = need;
             m_jobSr = m_sr;
             m_jobGen = m_gen;
-            m_jobBusy = true;
-            m_caller = std::this_thread::get_id();
             if (! m_worker.joinable())
-                m_worker = std::thread ([this] { run(); });
+            {
+                try { m_worker = std::thread ([this] { run(); }); }
+                catch (const std::system_error&) { return; }   // no thread to be had: try again when next due
+            }
+            m_jobBusy = true;
             { std::lock_guard<std::mutex> g (m_jobLock); m_jobGo = true; }
             m_jobWake.notify_one();
         }
@@ -212,7 +219,6 @@ namespace pns
                 if (m_estimateHookForTest) m_estimateHookForTest();
                 m_jobLag = analysis::estimateLag (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr);
                 ++m_estimates;
-                if (std::this_thread::get_id() == m_caller) ++m_estimatesOnCaller;
                 m_jobDone.store (true, std::memory_order_release);
             }
         }
@@ -231,10 +237,9 @@ namespace pns
         std::mutex  m_jobLock;              // the worker's wake-up only; never held for an estimate
         std::condition_variable m_jobWake;
         bool     m_jobGo = false, m_exit = false;
-        std::thread::id m_caller;
         std::function<void()> m_estimateHookForTest;
         bool     m_waitForEstimateForTest = false;
-        std::atomic<int> m_estimates { 0 }, m_estimatesOnCaller { 0 };
+        std::atomic<int> m_estimates { 0 };
         int     m_write = 0, m_filled = 0, m_sinceEstimate = 0, m_lag = 0;
         double  m_sr = 0.0;
         analysis::LagHold m_hold { 0.0 };   // rebuilt for the sample rate on the first update

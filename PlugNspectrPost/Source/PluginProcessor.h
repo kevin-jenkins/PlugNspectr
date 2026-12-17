@@ -773,7 +773,7 @@ private:
     uint64_t                               m_alignWrite = 0;
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
-    pns::LagTracker                        m_lagTracker;   // message thread only (lagTracker())
+    pns::LagTracker                        m_lagTracker;   // used from the message thread only (lagTracker()); its estimates run on its own worker
     pns::refs::Store                       m_refs;
 
     // Null measurement, fed from m_anaPreAligned and m_anaPost.

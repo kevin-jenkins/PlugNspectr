@@ -19,10 +19,10 @@ constexpr double kSr = 48000.0;
 
 struct Feed
 {
+    std::atomic<bool> hold { false };   // first: outlives the tracker, whose worker reads it
     pns::LagTracker t;
     std::vector<float> pre, post;
     uint64_t pos = 0;
-    std::atomic<bool> hold { false };
 
     Feed (int lag, double seconds = 30.0)
     {
@@ -31,6 +31,7 @@ struct Feed
         for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = 0.5f * pre[i - (size_t) lag];
         t.setEstimateHookForTest ([this] { while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1)); });
     }
+    ~Feed() { hold = false; }
     // One editor tick's capture (1/60 s), as PostTabs hands it over.
     void tick (double sr = kSr)
     {
@@ -82,7 +83,6 @@ TEST_CASE ("Delay estimate (#154): update hands the estimate to a worker and ret
     f.tick();
     CHECK (f.t.locked());
     CHECK (f.t.lagSamples() == 300);
-    CHECK (f.t.estimatesOnCallerForTest() == 0);
 }
 
 TEST_CASE ("Delay estimate (#154): the answer is the same as when the estimate ran inline")
@@ -98,7 +98,6 @@ TEST_CASE ("Delay estimate (#154): the answer is the same as when the estimate r
         while (! f.t.locked() && ticks < 60 * 20) { f.tick(); ++ticks; }
         REQUIRE (f.t.locked());
         CHECK (f.t.lagSamples() == lag);
-        CHECK (f.t.estimatesOnCallerForTest() == 0);
     }
 }
 
@@ -134,4 +133,33 @@ TEST_CASE ("Delay estimate (#154): an answer for the old sample rate is dropped"
     f.tick (96000.0);
     CHECK_FALSE (f.t.locked());
     CHECK_FALSE (f.t.aligning());
+}
+
+TEST_CASE ("Delay estimate (#154): a first estimate still out when the window closes doesn't lock the reopened one")
+{
+    // Nothing kept yet: the answer from the old window's audio would lock
+    // the new one, Null Listen and all, with no fresh measurement.
+    Feed f (300);
+    f.hold = true;
+    f.tickUntilRunning();
+    REQUIRE_FALSE (f.t.locked());
+    const int before = f.t.estimatesForTest();
+    f.t.reconfirm();          // the window closed and a new one opened
+    f.hold = false;
+    f.waitForEstimates (before + 1);
+    f.tick();
+    CHECK_FALSE (f.t.locked());
+}
+
+TEST_CASE ("Delay estimate (#154): an answer for the old rate that finished before the rate change is dropped too")
+{
+    Feed f (300);
+    f.hold = true;
+    f.tickUntilRunning();
+    const int before = f.t.estimatesForTest();
+    f.hold = false;
+    f.waitForEstimates (before + 1);   // finished, not yet taken
+    f.tick (96000.0);
+    CHECK_FALSE (f.t.locked());
+    CHECK (f.t.lagSamples() == 0);     // never applied
 }
