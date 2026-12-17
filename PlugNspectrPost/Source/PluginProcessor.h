@@ -463,6 +463,14 @@ public:
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
     void postCommand (pns::PNS_CmdBlock c)
     {
+        if (m_released.load())
+        {
+            // Released by the host: nothing here measures what Pre would
+            // play, so a start goes to Pre as a stop (#127).
+            c.testToneActive = 0;
+            c.measureActive  = 0;
+            c.dynMeasureMode = pns::StimOff;
+        }
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
         if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
         if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
@@ -491,6 +499,9 @@ public:
     // shouldn't keep running once you stop the transport). Defaults to "playing"
     // so hosts that don't report a playhead never trigger a false auto-stop.
     bool isTransportPlaying() const { return m_transportPlaying.load(); }
+    // True between the host's releaseResources and its next prepareToPlay:
+    // the editor disarms every stimulus, and postCommand starts none (#127).
+    bool isReleased() const { return m_released.load(); }
 
     // Gate the Linear (magnitude/phase/group-delay) measurement so it only
     // accumulates while its noise stimulus is armed. Off → the last measured
@@ -575,6 +586,7 @@ private:
                            int n, int preN);
     bool                          m_testPreActive = false;   // forced by render harness
     std::atomic<bool>             m_transportPlaying { true };
+    std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
 

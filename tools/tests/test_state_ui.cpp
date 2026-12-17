@@ -152,3 +152,18 @@ TEST_CASE ("State UI: closing the editor right after a host load keeps the load"
     }   // closed before its timer saw the load
     CHECK (b.getUiState()["tab"].toString() == "distortion");
 }
+
+TEST_CASE ("State UI (#127): the host releasing Post disarms a measurement")
+{
+    auto pp = std::make_unique<P>(); auto& p = *pp;
+    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (p);
+    e->selectTabForTest (E::TabLinear);
+    e->armMeasureForTest();
+    e->tickForTest();
+    REQUIRE (e->isStimulusActiveForTest());            // prepared: the stimulus stays armed
+    p.releaseResources();
+    e->tickForTest();
+    CHECK_FALSE (e->isStimulusActiveForTest());
+    CHECK (p.lastCommandForTest().measureActive == 0);   // and Pre is told to stop
+}

@@ -346,11 +346,12 @@ void PostTabs::tick()
 }
 
 // A measurement stimulus replaces your audio; when the host transport goes
-// from playing to stopped, auto-disarm it so a tone can't keep running.
+// from playing to stopped, auto-disarm it so a tone can't keep running. The
+// same while the host has released Post: nothing measures it (#127).
 void PostTabs::followTransport()
 {
     const bool playing = m_proc.isTransportPlaying();
-    if (m_wasTransportPlaying && ! playing)
+    if ((m_wasTransportPlaying && ! playing) || m_proc.isReleased())
         disarmAllStimuli();
     m_wasTransportPlaying = playing;
 }

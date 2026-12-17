@@ -199,3 +199,25 @@ TEST_CASE ("Post (#127): releaseResources keeps the IPC segment mapped, and the 
     ui.join();
     CHECK (p.ipcOpenForTest());
 }
+
+// #127: kept mapped, a released Post still reaches Pre, so it sends no start.
+TEST_CASE ("Post (#127): while the host has released Post, a command starts no stimulus")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 256);
+    pns::PNS_CmdBlock start {};
+    start.measureActive = 1;
+    start.testToneActive = 1;
+    start.dynMeasureMode = pns::StimLevelRamp;
+
+    p.releaseResources();
+    p.postCommand (start);
+    CHECK (p.lastCommandForTest().measureActive == 0);
+    CHECK (p.lastCommandForTest().testToneActive == 0);
+    CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimOff);
+
+    p.prepareToPlay (48000.0, 256);                    // prepared again: starts go through
+    p.postCommand (start);
+    CHECK (p.lastCommandForTest().measureActive == 1);
+    CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimLevelRamp);
+}

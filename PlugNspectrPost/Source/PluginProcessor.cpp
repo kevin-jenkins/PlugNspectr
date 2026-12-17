@@ -38,6 +38,7 @@ PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
 void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
+    m_released.store (false);
     m_measSampleRate = sampleRate;
     m_null.prepare (sampleRate);
     m_sweep.prepare (sampleRate);
@@ -128,7 +129,10 @@ void PlugNspectrPostProcessor::releaseResources()
 {
     // The segment stays mapped: a host may call this off the message thread
     // while the editor reads the link status from it (#127). Post's
-    // heartbeat stops with its blocks; the destructor unmaps it.
+    // heartbeat stops with its blocks; the destructor unmaps it. Kept
+    // mapped, it would still carry the editor's commands to Pre, so no
+    // stimulus starts until the host prepares Post again.
+    m_released.store (true);
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
