@@ -45,6 +45,7 @@ public:
     juce::String barLabelForTest (int h) const { return barLabel (h); }
     juce::String floorLabelForTest() const { return floorLabel(); }
     juce::String wellMessageForTest() const { return wellMessage(); }
+    juce::String thdPostTextForTest() const;   // the panel's THD Post row
     static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
     juce::StringArray readoutForTest (int h) const { return readoutRows (h); }
     void hoverForTest (int h) { m_hovered = h; repaint(); }

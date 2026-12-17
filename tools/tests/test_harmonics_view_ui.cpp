@@ -283,6 +283,8 @@ TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars an
     res.post.amp[0] = belowTone (1.0, -125.0);   // 5 dB over its -130 dBFS floor
     r.v->setResultForTest (res);
     CHECK (r.v->wellMessageForTest().contains ("isn't coming through your plugin"));
+    CHECK (r.v->summary().text.startsWith ("Can't measure"));   // not "Clean"
+    CHECK (r.v->thdPostTextForTest() == "---");
     CHECK (r.v->barLabelForTest (1).isEmpty());
     CHECK (r.v->floorLabelForTest().isEmpty());
     CHECK (r.v->readoutForTest (1)[1] == "Through your plugin  -44 dBFS");   // the level alone

@@ -426,6 +426,8 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawReadouts (g, p);
 }
 
+juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.post.thdPct, postRead()); }
+
 juce::String HarmonicsView::wellMessage() const
 {
     if (! hasResult())
@@ -487,9 +489,10 @@ int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
 {
     drawSectionTitle (g, col, y, "DISTORTION (THD)");
     y += 14;
-    drawReadoutRow (g, col, y, "Pre", fmtThd (m_res.pre.thdPct, m_res.preFrames > 0), m_style.panelText);
+    // THD is a ratio to the tone: none without one standing clear of the floor.
+    drawReadoutRow (g, col, y, "Pre", fmtThd (m_res.pre.thdPct, preRead()), m_style.panelText);
     y += kReadoutRowH;
-    drawReadoutRow (g, col, y, "Post", fmtThd (m_res.post.thdPct, m_res.frames > 0), m_style.post);
+    drawReadoutRow (g, col, y, "Post", fmtThd (m_res.post.thdPct, postRead()), m_style.post);
     return y + kReadoutRowH + 4;
 }
 
@@ -556,6 +559,8 @@ PnsTheme::Summary HarmonicsView::summary() const
         return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
     if (m_res.frames == 0)
         return { "Measuring...  the first reading takes about a second." };
+    if (! postRead())
+        return { "Can't measure  -  the tone isn't coming through your plugin clearly" };
 
     const float added = thdPost() - thdPre();
     const juce::String hero = PnsTheme::fmtPct (thdPost()).dropLastCharacters (1);
