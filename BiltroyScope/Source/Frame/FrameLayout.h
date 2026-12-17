@@ -50,6 +50,9 @@ inline constexpr int kCpuW = 300;
 inline constexpr int kKnobColumnW = 96;    // knob plus its readout
 inline constexpr int kTabCount    = 10;
 inline constexpr int kListenTabs  = 5;     // the tabs left of the LISTEN | TEST divider
+// A tab's pad, both sides together, in a dock tightened for labels that don't
+// fit (1 px a side; the frame's tabs use 2 px a side otherwise).
+inline constexpr int kTightTabPad = 2;
 
 struct Layout
 {
@@ -205,6 +208,14 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         }
         const Spacing& sp = squeezed ? tight : normal;
         L.dockTight = squeezed;
+        // ...and each tab's pad goes to a pixel a side.
+        TabNeeds tightNeeds;
+        if (squeezed)
+        {
+            tightNeeds = *tabNeeds;
+            tightNeeds.pad = juce::jmin (tightNeeds.pad, kTightTabPad);
+        }
+        const TabNeeds* needs = squeezed ? &tightNeeds : tabNeeds;
 
         auto row = L.dock.withTrimmedLeft (sp.left).withTrimmedRight (m);
         const int y = L.dock.getY() + (sz::dock - sz::tabH) / 2;
@@ -219,7 +230,7 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
 
         // Tabs share what's left (see tabWidths); the divider takes its gap
         // between the groups.
-        const auto widths = tabWidths (L.tabs.getWidth() - sp.divider, tabNeeds);
+        const auto widths = tabWidths (L.tabs.getWidth() - sp.divider, needs);
         int x = L.tabs.getX();
         for (int i = 0; i < kTabCount; ++i)
         {

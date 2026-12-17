@@ -335,7 +335,8 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             {
                 auto& ft = f.tabForTest (i);
                 CAPTURE (ft.getName());
-                CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * scope::FrameTab::kLabelPad);
+                CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * ft.labelPad());
+                CHECK (ft.labelPad() >= 1);
                 // ...at (all but) its design size from 1280 up: "Compression" is a
                 // pixel or two wider than the 74 px design tab. Only a narrower
                 // window shrinks it further, and never to the floor.

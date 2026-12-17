@@ -97,7 +97,7 @@ juce::Font FrameTab::scaled (juce::Font f, float s) const
 
 bool FrameTab::labelFitsAt (float s) const
 {
-    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * kLabelPad;
+    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * m_labelPad;
 }
 
 float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
@@ -108,7 +108,7 @@ float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
     float scale = 1.0f;
     for (auto* t : tabs)
     {
-        const int room = t->getWidth() - 2 * kLabelPad;
+        const int room = t->getWidth() - 2 * t->labelPad();
         const int need = t->labelWidth();
         if (need > room && need > 0)
             scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
@@ -160,7 +160,7 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
     const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
     g.setColour (colour (ink));
     g.setFont (f);
-    g.drawText (getName(), block.reduced (kLabelPad, 0), juce::Justification::centredTop, false);
+    g.drawText (getName(), block.reduced (m_labelPad, 0), juce::Justification::centredTop, false);
 
     // Keyboard focus shows as a ring inside the tab.
     if (hasKeyboardFocus (false))
@@ -951,7 +951,10 @@ void ScopeFrame::resized()
 
     m_content.setBounds (L.plot);
     for (int i = 0; i < TabCount; ++i)
+    {
         m_tabs[i]->setBounds (L.tab[(size_t) i]);
+        m_tabs[i]->setLabelPad (L.dockTight ? frame::kTightTabPad / 2 : FrameTab::kLabelPad);
+    }
 
     // One label scale for the whole dock, so labels shrink alike.
     juce::Array<FrameTab*> tabs;

@@ -198,7 +198,8 @@ TEST_CASE ("Scope frame: at 960 px a dock whose labels run wide tightens its spa
     auto labelRoom = [] (const scope::frame::Layout& L, const TabNeeds& n)
     {
         int room = 0;
-        for (const auto& t : L.tab) room += t.getWidth() - n.pad;
+        const int pad = L.dockTight ? juce::jmin (n.pad, scope::frame::kTightTabPad) : n.pad;
+        for (const auto& t : L.tab) room += t.getWidth() - pad;
         return room;
     };
 
@@ -216,7 +217,7 @@ TEST_CASE ("Scope frame: at 960 px a dock whose labels run wide tightens its spa
     CHECK (L.dockTight);
     // Every label keeps 0.8 of its design width or more, the floor the frame's
     // tests hold every label's height to, with room to spare for rounding.
-    CHECK ((double) labelRoom (L, mac) / sumText >= 0.81);
+    CHECK ((double) labelRoom (L, mac) / sumText >= 0.85);
     // Still inside the window, clear of the knobs, with the divider between the groups.
     CHECK (L.tabs.getX() >= sz::gapSmall);
     CHECK (L.tab[9].getRight() + sz::gap <= L.knob[0].getX());
