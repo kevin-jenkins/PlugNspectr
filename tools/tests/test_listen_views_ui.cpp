@@ -5,6 +5,7 @@
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/SpectrumView.h"
+#include "Views/DynamicsView.h"
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
@@ -142,3 +143,139 @@ TEST_CASE ("Tone: averages, peak pills, the cut pill and both panels draw in the
     CHECK (edge > 100);
 }
 
+
+//==============================================================================
+// Dynamics (#102)
+namespace
+{
+struct DynRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<DynamicsView> v;   // ~4.6 MB of sample ring: not on the stack
+    DynRig()
+    {
+        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        v = std::make_unique<DynamicsView> (p);
+        v->setSize (1000, 600);
+        v->fillForTest();
+    }
+    juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
+};
+
+// Pixels whose colour is mostly the one primary or secondary that `want`
+// names: catches a field's antialiased lines and text as well as its fills.
+int countHue (const juce::Image& img, juce::Colour want)
+{
+    auto on = [] (juce::uint8 v) { return v > 0x80; };
+    int n = 0;
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+        {
+            const auto c = img.getPixelAt (x, y);
+            const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
+            const int hi = juce::jmax (r, g, b);
+            if (hi < 60) continue;
+            auto lit = [&] (int v) { return v > hi / 2 + 20; };
+            n += (lit (r) == on (want.getRed()) && lit (g) == on (want.getGreen()) && lit (b) == on (want.getBlue())) ? 1 : 0;
+        }
+    return n;
+}
+
+int countExact (const juce::Image& img, juce::Colour want)
+{
+    int n = 0;
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+            n += img.getPixelAt (x, y) == want ? 1 : 0;
+    return n;
+}
+} // namespace
+
+TEST_CASE ("Dynamics: the window, chips, ceiling, cut trace and empty-plot cover come from the plot style (#102)")
+{
+    // Each field gets a colour nothing else on the tab uses. A view that went
+    // back to a 1.x constant for any of them would leave that count at zero.
+    DynRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour window (0xFF006000u), chip (0xFF0000FFu), ceiling (0xFFFFFF00u),
+                       cut (0xFFFF0000u), scrim (0xFFFF00FFu), chipBorder (0xFFFF8000u);
+    style.background = window; style.chip = chip; style.chipBorder = chipBorder;
+    style.ceiling = ceiling; style.gainChange = cut; style.scrim = scrim;
+    r.v->setPlotStyle (style);
+
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2) == window);
+    CHECK (countExact (img, chip) > 4 * 100 * 30);   // four readout chips
+    CHECK (countExact (img, chipBorder) > 4 * 200);  // their edges' straight runs
+    CHECK (countExact (img, ceiling) > 2 * 800);     // both clip lines, at full scale
+    CHECK (countHue (img, cut) > 5000);              // the cut lane's fill and trace, and "Cut now"
+    const int uncovered = countHue (img, scrim);   // a few: red text antialiased on the blue chips
+
+    r.v->setPreConnectedForTest (false);
+    CHECK (countHue (r.snap(), scrim) > uncovered + 800 * 150);   // the cut lane, covered
+}
+
+TEST_CASE ("Plot style: Scope's readout chips and empty-plot cover are theme tokens (#102)")
+{
+    const auto s = scope::theme::plotStyle();
+    CHECK (s.panelText.getARGB()  == tk::colour::text::primary);
+    CHECK (s.chip.getARGB()       == tk::colour::surface::tooltip);
+    CHECK (s.chipBorder.getARGB() == tk::colour::surface::hairline);
+    CHECK (s.chipRadius == (float) tk::size::radiusWell);
+    CHECK (s.highlight.getARGB()  == tk::palette::standard.post);   // not the chips' own text colour
+    CHECK (s.highlight != s.panelText);
+    CHECK (s.scrim.getARGB()      == tk::colour::surface::plotWell);
+    CHECK (s.valueFont.getHeight() == doctest::Approx (scope::theme::font (tk::font::measure).getHeight()));
+}
+
+TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's (#102)")
+{
+    DynRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+    // Inside the cut lane's well, below the deepest cut (-4 dB on a -6 dB lane): the plot well.
+    const int laneBottom = 600 - 20;
+    CHECK (img.getPixelAt (500, laneBottom - 3).getARGB() == tk::colour::surface::plotWell);
+    // A readout chip, left of its text: the tooltip surface.
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 4 * 100 * 30);
+    // No 1.x colour drawn opaque anywhere.
+    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kClipLine, PnsTheme::kZeroLine,
+                      PnsTheme::kBorderSubtle, PnsTheme::kColorGainRed })
+        CHECK (countExact (img, old) == 0);
+}
+
+TEST_CASE ("Dynamics in PlugNspectr Post: 1.x's colours (#102)")
+{
+    DynRig r;   // classic() by default
+    r.v->setPreConnectedForTest (false);   // with the cover, to pin its strength
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
+    CHECK (countExact (img, PnsTheme::kClipLine) > 2 * 800);
+    // Both clip lines on the card's square edges, as 1.x drew them.
+    CHECK (img.getPixelAt (500, 20)  == PnsTheme::kClipLine);
+    CHECK (img.getPixelAt (500, 312) == PnsTheme::kClipLine);
+    // The cut lane under the cover: the card under 1.x's 2/3 dark.
+    const auto want = PnsTheme::kBgPanel.overlaidWith (PnsTheme::kBgDark.withAlpha ((juce::uint8) 0xaa));
+    const auto got  = img.getPixelAt (500, 600 - 20 - 3);
+    CHECK (std::abs (got.getRed()   - want.getRed())   <= 2);
+    CHECK (std::abs (got.getGreen() - want.getGreen()) <= 2);
+    CHECK (std::abs (got.getBlue()  - want.getBlue())  <= 2);
+    CHECK (got != PnsTheme::kBgPanel);
+}
+
+TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
+{
+    DynRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    const auto img = r.snap();
+    const juce::Colour window (tk::colour::surface::window), ceiling (tk::palette::standard.reference);
+    // The level plot's well runs from y 20 to 312 (x 42 to 988), at full scale.
+    CHECK (img.getPixelAt (500, 20)  == ceiling);   // the top clip line, inside
+    CHECK (img.getPixelAt (500, 311) == ceiling);   // the bottom one, moved up inside
+    CHECK (img.getPixelAt (500, 312) == window);    // nothing on the row below
+    // The rounded corners stay the window, not a square end of a line or fill.
+    for (auto c : { juce::Point<int> { 42, 20 }, juce::Point<int> { 987, 20 }, juce::Point<int> { 42, 311 }, juce::Point<int> { 987, 311 } })
+        CHECK (img.getPixelAt (c.x, c.y) != ceiling);
+}

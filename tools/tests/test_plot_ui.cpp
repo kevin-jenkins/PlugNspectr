@@ -295,6 +295,15 @@ TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
     CHECK (s.panel       == PnsTheme::kBgPanel.withAlpha (0.86f));      // PnsTheme::drawFrostedPanel
     CHECK (s.panelBorder == PnsTheme::kBorderSubtle.withAlpha (0.9f));
     CHECK (s.panelRadius == doctest::Approx ((float) PnsTheme::kCornerRadius));
+    CHECK (s.panelText   == PnsTheme::kTextPrimary);                 // (#102)
+    CHECK (s.chip        == PnsTheme::kBgDark.withAlpha (0.78f));
+    CHECK (s.chipBorder  == PnsTheme::kBorderSubtle);
+    CHECK (s.chipRadius  == doctest::Approx (8.0f));
+    CHECK (s.highlight   == juce::Colours::white);
+    CHECK (s.scrim       == PnsTheme::kBgDark);                      // each view lays it on at its own strength
+    CHECK (s.valueFont.getHeight()   == doctest::Approx (PnsTheme::fontSized (16.0f, true).getHeight()));
+    CHECK (s.valueFont.isBold());
+    CHECK (s.messageFont.getHeight() == doctest::Approx (PnsTheme::fontPrimary().getHeight()));
     const pns::plot::PlotGeometry tone;   // the default geometry is Tone's
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
     CHECK (tone.marginT == 10.0f); CHECK (tone.marginB == 24.0f);
