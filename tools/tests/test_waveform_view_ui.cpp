@@ -695,3 +695,19 @@ TEST_CASE ("Waveform (#135): a silenced output's residue is drawn as played, not
     CHECK (r.v->summary().text.startsWith ("Silent output"));
     CHECK (r.v->postGainForTest() == 1.0f);
 }
+
+TEST_CASE ("Waveform (#138): a runaway level from the plugin is not the peak, and diagnoses no clipping")
+{
+    ViewRig r;
+    const int total = (int) (kSr * 3.0);
+    auto a = tone (total, 0, { { (int) (kSr * 2.2), 0.6f } });
+    a.post[(size_t) (kSr * 2.5)] = 1.0e6f;   // the plugin runs away for a sample
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    const auto post = r.v->shownForTest (true);
+    CHECK (post[(size_t) argMaxAbs (post)] == doctest::Approx (0.6f));
+    const auto s = r.v->summary();
+    CHECK (s.heroValue == juce::String (juce::Decibels::gainToDecibels (0.6f), 1));
+    CHECK_FALSE (s.text.containsIgnoreCase ("clipping"));
+}

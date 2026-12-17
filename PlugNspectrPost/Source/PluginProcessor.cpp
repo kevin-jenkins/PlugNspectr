@@ -78,6 +78,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_capEpoch.fetch_add (1);
     m_capReserve .store (0);
     m_capWritePos.store (0);
+    m_capInvalidEnd.store (0);   // a position in the old numbering would hold readings for that long
 
     resetMeasurement();
     resetStereoMeasurement();

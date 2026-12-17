@@ -97,6 +97,7 @@ struct DynFeed
     uint64_t pos = 0;
     int k = 0;
     float bad;
+    float gain = 0.5f;   // Post / Pre: a 6 dB cut
     static inline uint32_t now = 5000;
 
     explicit DynFeed (float badValue) : bad (badValue)
@@ -119,7 +120,7 @@ struct DynFeed
                 {
                     const float x = 0.4f * (float) std::sin (0.031 * (k * blk + i)) * (0.6f + 0.4f * (float) std::sin (0.0007 * (k * blk + i)));
                     pre.setSample (c, i, x);
-                    post.setSample (c, i, spoil ? bad : 0.5f * x);
+                    post.setSample (c, i, spoil ? bad : gain * x);
                 }
             p->injectProgramBlock (pre, post);
             now += 11;
@@ -176,6 +177,22 @@ TEST_CASE ("Plugin output UI (#138): Dynamics drained late, after the warning ha
         CHECK (f.v->avgGrForTest() == doctest::Approx (avg).epsilon (0.01));
         CHECK (f.v->cutNowForTest() == cut);
     }
+}
+
+TEST_CASE ("Plugin output UI (#138): after the plugin is prepared again, Dynamics reads its new audio")
+{
+    // The ring counts from 0 again: where the last bad sample went in the
+    // old count must not hold the readings for that long.
+    DynFeed f (std::numeric_limits<float>::quiet_NaN());
+    f.play (DynFeed::blocksFor (20.0), false);
+    f.play (DynFeed::blocksFor (0.25), true);
+    REQUIRE (f.p->captureInvalidEnd() > (uint64_t) (20.0 * pnst::kSR));
+    f.p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    CHECK (f.p->captureInvalidEnd() == 0);
+    f.pos = 0;   // the editor's cursor, clamped to the new count
+    f.gain = 0.25f;   // and now a 12 dB cut, so a held reading can't pass for it
+    f.play (DynFeed::blocksFor (3.0), false);
+    CHECK (f.v->cutNowForTest() < -11.0f);
 }
 
 TEST_CASE ("Plugin output UI (#138): a runaway level while Dynamics calibrates its scale doesn't set it")
