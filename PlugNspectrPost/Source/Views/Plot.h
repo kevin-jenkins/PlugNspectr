@@ -97,6 +97,10 @@ public:
     void clipToWell  (juce::Graphics&) const;
     int  lineRow     (float y) const;
     int  lineCol     (float x) const;
+    // A curve's y kept half its stroke (`width`) inside a rounded well, so one
+    // clamped to the floor or the top is drawn whole (#134); y as it is in the
+    // square-edged style, or in a well too short for the stroke.
+    float yInWell    (float y, float width) const;
     // The grids' lines stay inside the well (lineCol / lineRow on its edges).
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
@@ -122,6 +126,7 @@ public:
     // box beside it, which flips to the left when it would pass flipRight and
     // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
+    static constexpr float kCursorDot = 6.0f;   // a cursor dot's diameter
     // The line is clipped to the well and, at a rounded well's right edge,
     // drawn on its last column; the dots are drawn whole, on the line.
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;

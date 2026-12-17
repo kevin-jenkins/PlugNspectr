@@ -386,6 +386,9 @@ void TransferView::paintScope (juce::Graphics& g)
     const auto series = shownSeries();
     const auto storedNow = stored();
 
+    // A curve clamped to the axis's ends stays half the wider stroke (live or
+    // stored) inside the well, drawn whole on the floor or the top (#134).
+    const float inset = juce::jmax (m_style.postStroke, m_style.referenceStroke);
     auto pathOf = [&] (const pns::plot::Plot& p, const std::array<float, kBins>& out,
                        const std::array<bool, kBins>& valid, bool gain)
     {
@@ -397,7 +400,7 @@ void TransferView::paintScope (juce::Graphics& g)
             const float x = binDb (b);
             if (! valid[(size_t) b] || x < in.lo || x > in.hi) continue;
             const float v = gain ? out[(size_t) b] - x : out[(size_t) b];
-            const float px = p.x (x), py = p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v));
+            const float px = p.x (x), py = p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset);
             if (! started) { path.startNewSubPath (px, py); started = true; }
             else             path.lineTo (px, py);
         }
@@ -415,18 +418,25 @@ void TransferView::paintScope (juce::Graphics& g)
         p.drawYGrid (g, gain ? grTicks : inTicks);
         p.drawXGrid (g, inTicks);
 
-        if (! gain)
         {
-            juce::Path unity;
-            unity.startNewSubPath (p.x (in.lo), p.y (in.lo));
-            unity.lineTo (p.x (in.hi), p.y (in.hi));
-            p.strokeReference (g, unity);
+            // Curves keep half a stroke inside the well (pathOf), and its rounded
+            // corners trim them and the unity line, which runs corner to corner (#134).
+            juce::Graphics::ScopedSaveState inWell (g);
+            p.clipToWell (g);
+            if (! gain)
+            {
+                juce::Path unity;
+                unity.startNewSubPath (p.x (in.lo), p.y (in.lo));
+                unity.lineTo (p.x (in.hi), p.y (in.hi));
+                p.strokeReference (g, unity);
+            }
+            // Stored curves offset as the live one is, so they coincide at an edge.
+            for (const auto& s : storedNow)
+                p.strokeReference (g, pathOf (p, s.out, s.valid, gain), m_style.reference, s.dash);
+            for (const auto& s : series)
+                p.strokeLine (g, pathOf (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain), s.colour,
+                              m_style.postStroke, m_style.glow);
         }
-        for (const auto& s : storedNow)
-            p.strokeReference (g, pathOf (p, s.out, s.valid, gain), m_style.reference, s.dash);
-        for (const auto& s : series)
-            p.strokeLine (g, pathOf (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain), s.colour,
-                          m_style.postStroke, m_style.glow);
         if (f.compresses)   // named once, where the curve leaves the top of the well clear
             p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
     };
@@ -466,8 +476,9 @@ void TransferView::paintScope (juce::Graphics& g)
             const float out = m_tr.outDb[s.curve][(size_t) b];
             const juce::String tag = s.shortName.isEmpty() ? juce::String() : s.shortName + "  ";
             rows.add (tag + juce::String (out, 1) + " dB out, " + juce::String (out - inDb, 1) + " dB");
-            lDots.push_back ({ lp.y (juce::jlimit (in.lo, in.hi, out)), s.colour });
-            gDots.push_back ({ gp.y (juce::jlimit ((float) gp.yAxis().lo, (float) gp.yAxis().hi, out - inDb)), s.colour });
+            const float w = pns::plot::Plot::kCursorDot;   // whole, inside the well, over the curve there
+            lDots.push_back ({ lp.yInWell (lp.y (juce::jlimit ((float) lp.yAxis().lo, (float) lp.yAxis().hi, out)), w), s.colour });
+            gDots.push_back ({ gp.yInWell (gp.y (juce::jlimit ((float) gp.yAxis().lo, (float) gp.yAxis().hi, out - inDb)), w), s.colour });
         }
         const float gx = gp.x (inDb);
         lp.drawCursorLine (g, lp.x (inDb), lDots);
