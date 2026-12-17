@@ -60,10 +60,13 @@ struct ViewRig
         v = std::make_unique<V> (p);
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1264, 520);
+        v->setVisible (true);              // as the tab on show
+        v->setLagSamples (0, true);        // the delay known
     }
     // n samples of Pre and Post, in blocks.
     void feed (const std::vector<float>& pre, const std::vector<float>& post)
     {
+        if (pre.empty()) return;
         for (size_t at = 0; at < pre.size(); at += 512)
         {
             const int n = (int) std::min<size_t> (512, pre.size() - at);
@@ -73,6 +76,7 @@ struct ViewRig
             c.pre .copyFrom (0, 0, pre.data()  + at, n);
             c.post.copyFrom (0, 0, post.data() + at, n);
             c.n = n;
+            c.elapsed = (uint64_t) n;
             v->consumeCapture (c);
         }
     }
@@ -148,7 +152,7 @@ TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the la
 {
     ViewRig r;
     constexpr int kLag = 300;
-    r.v->setLagSamples (kLag);
+    r.v->setLagSamples (kLag, true);
     const int total = (int) (kSr * 3.0);
     // A louder burst 2.5 s back is out of reach; the loudest within 2 s wins.
     const int old = (int) (kSr * 0.4), loud = (int) (kSr * 2.2), soft = (int) (kSr * 2.6);
@@ -207,20 +211,119 @@ TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it unt
     CHECK (r.v->shownForTest (true) == now);
 }
 
-TEST_CASE ("Waveform (#103): a new window length takes a fresh picture, frozen or not")
+TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen or not, after any silence")
+{
+    // Munger: freeze, stop, wait past the look-back, then zoom: the picture stayed.
+    for (const bool frozen : { true, false })
+    {
+        CAPTURE (frozen);
+        ViewRig r;
+        auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+        r.feed (a.pre, a.post);
+        r.v->update();
+        REQUIRE (r.v->hasSnapshot());
+        if (frozen) click (r.v->freezeButtonForTest());
+        std::vector<float> quiet ((size_t) (3 * kSr), 0.0f);   // 3 s: past the look-back, and the ring
+        r.feed (quiet, quiet);
+        r.v->update();
+        for (const int w : { 2, 0, 1 })
+        {
+            CAPTURE (w);
+            click (r.v->windowButtonForTest (w));
+            r.v->update();
+            REQUIRE (r.v->hasSnapshot());
+            const auto post = r.v->shownForTest (true);
+            CHECK ((int) post.size() == (int) std::lround (kSr * V::kWindowsMs[w] / 1000.0));
+            CHECK (post[(size_t) argMaxAbs (post)] == doctest::Approx (0.5f));
+            CHECK (argMaxAbs (post) == (int) post.size() / 2);
+            CHECK (r.v->summary().heroValue == juce::String (juce::Decibels::gainToDecibels (0.5f), 1));
+        }
+        CHECK (r.v->isFrozen() == frozen);
+        CHECK (r.v->isHeldFromEarlier() == ! frozen);   // and it says it is from earlier
+    }
+}
+
+TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and none off the tab on show")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    CHECK (r.v->summary().text == "Lining up Pre and Post first");
+    r.v->setLagSamples (0, true);
+    r.v->setVisible (false);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    r.v->setVisible (true);
+    r.v->update();
+    CHECK (r.v->hasSnapshot());
+}
+
+TEST_CASE ("Waveform (#103): a new sample rate starts again: no moment cut at the wrong rate")
 {
     ViewRig r;
     auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
     r.feed (a.pre, a.post);
     r.v->update();
-    click (r.v->freezeButtonForTest());
-    click (r.v->windowButtonForTest (2));
-    CHECK (r.v->windowMs() == 100);
-    CHECK_FALSE (r.v->hasSnapshot());
-    r.v->update();
     REQUIRE (r.v->hasSnapshot());
-    CHECK ((int) r.v->shownForTest (true).size() == (int) (kSr * 0.1));
-    CHECK (r.v->isFrozen());
+    r.p.setRateAndBufferSizeDetails (2 * kSr, 512);
+    r.feed ({ 0.0f }, { 0.0f });
+    CHECK_FALSE (r.v->hasSnapshot());
+}
+
+TEST_CASE ("Waveform (#103): audio lost to a stall goes in as silence, so Pre stays lined up with Post")
+{
+    ViewRig r;
+    constexpr int kLag = 400, kBurst = 24000;
+    r.v->setLagSamples (kLag, true);
+    auto a = tone (2 * (int) kSr, kLag, { { kBurst, 0.6f } });   // Pre's burst at kBurst, Post's kLag later
+    // A stall loses 200 samples between the two: they must still count.
+    const size_t cut = kBurst + 100, resume = kBurst + 300;
+    r.feed ({ a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) cut }, { a.post.begin(), a.post.begin() + (std::ptrdiff_t) cut });
+    CaptureChunk c;
+    const int n = 512;
+    c.pre.setSize (1, n); c.post.setSize (1, n);
+    c.pre .copyFrom (0, 0, a.pre.data()  + resume, n);
+    c.post.copyFrom (0, 0, a.post.data() + resume, n);
+    c.n = n; c.elapsed = (uint64_t) n + (resume - cut);
+    r.v->consumeCapture (c);
+    r.feed ({ a.pre.begin() + (std::ptrdiff_t) (resume + n), a.pre.end() }, { a.post.begin() + (std::ptrdiff_t) (resume + n), a.post.end() });
+    r.v->update();
+    const auto pre = r.v->shownForTest (false), post = r.v->shownForTest (true);
+    REQUIRE (! post.empty());
+    CHECK (argMaxAbs (post) == (int) post.size() / 2);
+    CHECK (argMaxAbs (pre)  == (int) pre.size() / 2);
+}
+
+TEST_CASE ("Waveform (#103): a one-sample click is drawn, at 100 ms in the smallest window")
+{
+    ViewRig r;
+    r.v->setSize (944, 400);
+    const int n = (int) (kSr * 0.1);
+    std::vector<float> pre ((size_t) n, 0.0f), post ((size_t) n, 0.0f);
+    // A few samples apart, so at least one falls inside a column, not on its edge.
+    for (const int at : { n / 2 + 2, n / 2 + 103, n / 2 + 251 })
+        post[(size_t) at] = pre[(size_t) at] = 0.9f;
+    click (r.v->levelButtonForTest (1));
+    r.v->setSnapshotForTest (pre, post);
+    const auto st = scope::theme::plotStyle();
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    const auto pr = r.v->plotRectForTest().toNearestInt();
+    const int top = juce::roundToInt (r.v->yForTest (0.85f));
+    // Each click reaches its height: post-coloured pixels near the top, three separate times.
+    int clicks = 0;
+    bool inRun = false;
+    for (int x = pr.getX(); x < pr.getRight(); ++x)
+    {
+        bool lit = false;
+        for (int y = top - 3; y <= top + 3; ++y)
+            lit = lit || towards (img.getPixelAt (x, y), st.post, st.well);
+        if (lit && ! inRun) ++clicks;
+        inRun = lit;
+    }
+    CHECK (clicks == 3);
 }
 
 TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the output's peak marked")

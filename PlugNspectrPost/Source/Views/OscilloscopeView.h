@@ -21,7 +21,7 @@ public:
     explicit OscilloscopeView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
-    void update  ();
+    void update  ();   // the tab on show: a new picture at most every kRefreshMs
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Saved: the window's length and the level matching. Freeze is not: a
@@ -29,10 +29,12 @@ public:
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
 
-    // Post-vs-Pre latency (measured by the LagTracker): Pre is read this many
-    // samples earlier so both traces show the same moment of audio.
-    void setLagSamples (int lag) { m_lag = juce::jlimit (0, kMaxLag, lag); }
-    void consumeCapture (const CaptureChunk& cap);   // every tick; update() may run less often
+    // Post-vs-Pre latency (from the LagTracker): Pre is read this many samples
+    // earlier so both traces show the same moment. Until the lag is known
+    // (`aligned`), no new picture is taken: an unaligned Pre reads as a
+    // change of shape.
+    void setLagSamples (int lag, bool aligned) { m_lag = juce::jmax (0, lag); m_aligned = aligned; }
+    void consumeCapture (const CaptureChunk& cap);   // every tick, whichever tab shows
     void setToneActive (bool on) { m_toneOn = on; }   // steers the headline's advice
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
@@ -41,7 +43,8 @@ public:
     static constexpr int    kWindowsMs[kNumWindows] { 5, 20, 100 };
     static constexpr int    kDefaultWindow = 1;
     static constexpr double kLookBackSeconds = 2.0;   // the loudest moment is looked for this far back
-    static constexpr double kRefreshMs = 250.0;       // how often a new snapshot may replace the picture
+    static constexpr double kMaxLagSeconds = 0.25;    // the LagTracker's longest delay
+    static constexpr double kRefreshMs = 250.0;       // how often the look-back is scanned
 
     // The toolbar, as the TEST tabs' row (TransferView's sizes).
     static constexpr int   kControlH = 32, kSegmentH = 28;
@@ -52,53 +55,59 @@ public:
     bool matchesLevels() const noexcept { return m_matchLevels; }
     bool isFrozen() const noexcept      { return m_frozen; }
     bool hasSnapshot() const noexcept   { return m_hasDisplay; }
+    // The picture is older than the look-back: the audio since has been quiet.
+    bool isHeldFromEarlier() const;
 
     // Test seams
     juce::TextButton& windowButtonForTest (int i) { return m_windowBtn[(size_t) i]; }
     juce::TextButton& levelButtonForTest (int i)  { return m_levelBtn[(size_t) i]; }
     juce::TextButton& freezeButtonForTest()       { return m_freezeBtn; }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
-    // A snapshot without audio: the window's length of samples, Pre then Post.
+    juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
+    // A held moment without audio, Pre then Post, centred on its peak; the
+    // window on show is its middle.
     void setSnapshotForTest (const std::vector<float>& pre, const std::vector<float>& post);
     // The y of an amplitude in the plot as drawn now (its range and Post's gain).
     float yForTest (float amplitude) const { return plot().y (amplitude); }
     float postGainForTest() const { return postGain(); }
-    // The snapshot on show: Pre's or Post's samples, the window's length.
-    std::vector<float> shownForTest (bool post) const
-    {
-        const auto& b = post ? m_displayPost : m_displayPre;
-        return { b.begin(), b.begin() + (m_hasDisplay ? m_displayCount : 0) };
-    }
-    juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
+    // The window on show: Pre's or Post's samples.
+    std::vector<float> shownForTest (bool post) const;
 
 private:
-    // Room for the look-back plus the longest window plus the LagTracker's
-    // 250 ms of latency, at up to 192 kHz.
-    static constexpr int kMaxCapture = 20000;                  // 100 ms at 192 kHz
-    static constexpr int kMaxLag     = 48000;                  // 250 ms at 192 kHz
-    static constexpr int kRingLen    = 384000 + kMaxCapture + kMaxLag + 1024;
-
+    // The ring: the look-back, plus the longest window, plus the longest lag,
+    // at the host's rate. A new rate starts it again.
     std::vector<float> m_ringPre, m_ringPost;
-    int      m_ringWrite  = 0;
-    int      m_ringAvail  = 0;
+    int      m_ringLen   = 0;
+    double   m_ringRate  = 0.0;
+    int      m_ringWrite = 0;
+    int      m_ringAvail = 0;
     uint64_t m_totalWritten = 0;
+    void resetRing (double sr);
+    void push (float pre, float post);
+    uint64_t oldest() const { return m_totalWritten - (uint64_t) m_ringAvail; }
+    int  ringPos (uint64_t idx) const;   // idx in [oldest(), m_totalWritten)
 
-    // Display buffer: written by update(), read by paint().
-    std::vector<float> m_displayPre, m_displayPost;
-    int  m_displayCount = 0;
-    bool m_hasDisplay   = false;
+    // The held moment: the longest window round the peak, so every window is
+    // a slice of the same moment and a new one never needs the ring.
+    std::vector<float> m_heldPre, m_heldPost;
+    uint64_t m_heldAt = 0;        // the peak's index in the ring's count
+    bool     m_hasDisplay = false;
+    int  shownCount() const;      // the window's samples within the held moment
+    int  shownFirst() const { return ((int) m_heldPost.size() - shownCount()) / 2; }
+    void measureShown();          // the shapes of the window on show
 
     int    m_window = kDefaultWindow;
     bool   m_frozen = false;
-    double m_lastCaptureMs = 0.0;
+    double m_lastScanMs = 0.0;
     int    m_lag = 0;
+    bool   m_aligned = false;
     bool   m_toneOn = false;
 
     // Level matching: Post is drawn scaled to Pre's loudness so only the shape
     // difference is left to see. Off shows the real levels.
     bool m_matchLevels = true;
 
-    // Shape of the current snapshot, behind the headline's verdict (PnsAnalysis.h).
+    // Shape of the window on show, behind the headline's verdict (PnsAnalysis.h).
     pns::analysis::Shape m_shapePre, m_shapePost;
 
     std::array<juce::TextButton, kNumWindows> m_windowBtn;
@@ -109,9 +118,8 @@ private:
     void setMatchLevels (bool on);
     void setFrozen (bool on);
     void syncButtons();
-    void takeSnapshot (uint64_t peakAt, int count);
+    void hold (uint64_t peakAt, int count);
 
-    float ringGet (const std::vector<float>& buf, uint64_t idx) const;
     float postGain() const;      // Post's display gain: matched to Pre's RMS, or 1
     float shownRange() const;    // the vertical range: 1, 0.5, 0.25 or 0.125
     juce::Rectangle<float> titleRow() const;
