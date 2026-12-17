@@ -645,7 +645,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing with a scan for where it starts on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; Out vs in and square, saw and triangle test waves on Waveform; the plugin's processing cost on every tab; your own defaults and colour-blind-safe colours
 
 ### Planned
 - Linear-vs-minimum-phase readout
