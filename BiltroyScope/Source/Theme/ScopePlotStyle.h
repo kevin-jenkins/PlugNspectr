@@ -33,6 +33,7 @@ inline pns::plot::PlotStyle plotStyle()
     s.pre        = colour (pal.pre);
     s.post       = colour (pal.post);
     s.reference  = colour (pal.reference);
+    s.second     = colour (pal.second);
     s.preAlpha   = 1.0f;
     s.preStroke  = tk::stroke::pre;
     s.postStroke = tk::stroke::post;

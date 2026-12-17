@@ -30,6 +30,7 @@ struct PlotStyle
     juce::Font   tickFont { juce::FontOptions() };
 
     juce::Colour pre, post, reference;
+    juce::Colour second;                       // a second live curve beside Post's (EQ curve's R, Side)
     float preAlpha = 1.0f;                     // the Pre line's opacity
     float preStroke = 1.0f, postStroke = 2.0f, referenceStroke = 1.0f;
     float postFillAlpha = 0.10f, preFillAlpha = 0.05f;

@@ -46,7 +46,8 @@
       "postFill":  "#4CC9F01A",
       "reference": "#B7BEC6",
       "preAverage":  "#C9CED6",
-      "postAverage": "#A8E4F8"
+      "postAverage": "#A8E4F8",
+      "second":      "#CC79A7"
     }
   },
 
@@ -158,6 +159,7 @@
     { "text": "palette.standard.reference", "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.preAverage",  "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.postAverage", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.standard.second",      "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.post",        "on": "surface.tooltip",  "min": 4.5 },
     { "text": "palette.standard.postAverage", "on": "surface.tooltip",  "min": 4.5 }
   ]

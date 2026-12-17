@@ -25,6 +25,7 @@ PlotStyle PlotStyle::classic()
     s.pre        = PnsTheme::kColorPre;
     s.post       = PnsTheme::kColorPost;
     s.reference  = PnsTheme::kTextSecondary;
+    s.second     = juce::Colour (232, 121, 249);   // 1.x's second EQ curve: a soft magenta
     s.preAlpha   = PnsTheme::kColorPreAlpha;
     s.preStroke = 1.0f; s.postStroke = 2.0f; s.referenceStroke = 1.0f;
     s.postFillAlpha = 0.10f; s.preFillAlpha = 0.05f;
