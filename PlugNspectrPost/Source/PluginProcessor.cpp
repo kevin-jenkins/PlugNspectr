@@ -1285,7 +1285,10 @@ void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float
 
 void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    const bool active = m_baOn.load() && ! isNonRealtime() && ! (m_nullListen.load() && m_nullActive.load());
+    // An offline render is the track from its first sample: no fade out of
+    // the monitor into it.
+    if (isNonRealtime()) { m_ba.reset(); return; }
+    const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), pns::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
                   in.numSmp, active, m_baBefore.load(), m_baMatch.load());

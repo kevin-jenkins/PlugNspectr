@@ -277,6 +277,19 @@ TEST_CASE ("Before/after: an offline render never plays it")
     for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
 }
 
+TEST_CASE ("Before/after: a bounce started while listening to Before is the track from its first sample")
+{
+    // No fade out of the monitor into an offline render: it would be printed.
+    const auto x = programme (48000 * 5, 25), y = scaled (x, 0.5f);
+    auto p = monitoringProcessor();
+    p->setBeforeAfterOn (true);
+    p->setHearBefore (true);
+    const size_t bounceAt = blockAt (4);
+    const auto out = run (*p, x, y, [&] (size_t s) { p->setNonRealtime (s >= bounceAt); });
+    REQUIRE (out[bounceAt - 1] != y[bounceAt - 1]);   // it was playing Before
+    for (size_t i = bounceAt; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+}
+
 TEST_CASE ("Before/after: listening to the difference wins")
 {
     const auto x = programme (48000 * 4, 17), y = trebleBoost (x, 0.5f);
