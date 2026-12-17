@@ -33,6 +33,7 @@ class InvalidOutputWatch
 public:
     static constexpr double kHoldSeconds = 0.5;    // the warning outlasts the last bad block by this
     static constexpr float  kMaxValid    = 1e30f;  // ~600 dBFS: beyond it the analysis overflows
+    static constexpr uint32_t kAheadMs   = 1000;   // a stamp this far past a reader's clock is a race, not old
 
     static bool invalid (float x) noexcept { return ! (std::abs (x) <= kMaxValid); }   // NaN too
 
@@ -70,14 +71,14 @@ public:
         }
     }
 
-    // An invalid sample within the hold, of audio and of time. A stamp newer
-    // than `nowMs` (the audio thread moved on since the caller read its
-    // clock) counts as recent.
+    // An invalid sample within the hold, of audio and of time. A stamp up to
+    // a second newer than `nowMs` (the audio thread moved on since the caller
+    // read its clock) counts as recent; any other is old, however long ago.
     bool recent (uint32_t nowMs) const noexcept
     {
         if (! m_recent.load (std::memory_order_acquire)) return false;
-        const int32_t since = (int32_t) (nowMs - m_lastBadMs.load (std::memory_order_relaxed));   // wraps safely
-        return since < (int32_t) m_holdMs.load (std::memory_order_relaxed);
+        const uint32_t since = nowMs - m_lastBadMs.load (std::memory_order_relaxed);   // wraps safely
+        return since < m_holdMs.load (std::memory_order_relaxed) || since > 0u - kAheadMs;
     }
 
 private:

@@ -206,13 +206,17 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             // the spectra: skip publishing this frame rather than label it
             // wrong or wait for the lock on the audio thread (#139).
             if (m_specChangePending) continue;
+            // A frame holding NaN or Inf is left out, so the views' running
+            // averages and peaks hold rather than turn NaN for good (#138).
+            if (! allFinite (m_fftWorkBuf.data(), (size_t) (2 * kNumSpecBins))) continue;
             const juce::ScopedTryLock sl (m_specLock);
             if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)
             {
-                const float re = m_fftWorkBuf[k * 2];
-                const float im = m_fftWorkBuf[k * 2 + 1];
-                outSpectrum[k] = std::sqrt (re * re + im * im) / (float)(kFftSize / 2);
+                // In double: a loud enough frame's re * re overflows a float.
+                const double re = m_fftWorkBuf[k * 2];
+                const double im = m_fftWorkBuf[k * 2 + 1];
+                outSpectrum[k] = (float) (std::sqrt (re * re + im * im) / (kFftSize / 2));
             }
         }
     }
@@ -1229,9 +1233,17 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
     if (in.preSmp > 0)
     {
         const double preMs = validMeanSquare (m_anaPre.data(), in.preSmp);
-        if (preMs < 0.0) return;
-        preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), 1.0e-6f));
-        preValid = true;
+        if (preMs < 0.0)
+        {
+            const auto last = getRms();   // Pre's level holds; Post's still moves
+            preDb = last.preDb;
+            preValid = last.preValid;
+        }
+        else
+        {
+            preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), 1.0e-6f));
+            preValid = true;
+        }
     }
     publishRms ({ preDb, postDb, preValid });
 }

@@ -4,6 +4,9 @@
 #include "doctest.h"
 #include "PluginProcessor.h"
 #include "PnsInvalidOutput.h"
+#include "PnsAnalysis.h"
+
+#include <array>
 
 #include <cmath>
 #include <limits>
@@ -12,6 +15,7 @@
 
 namespace
 {
+using P = PlugNspectrPostProcessor;
 constexpr double kSr = 48000.0;
 constexpr int    kBlk = 512;
 const int kHold = (int) (pns::InvalidOutputWatch::kHoldSeconds * kSr);
@@ -130,6 +134,27 @@ TEST_CASE ("Plugin output (#138): a reader whose clock is behind the audio threa
     CHECK (w.recent (2000));   // read its clock a moment before the block was stamped
 }
 
+TEST_CASE ("Plugin output (#138): an old stamp is old however long ago, not on again after 25 days")
+{
+    pns::InvalidOutputWatch w;
+    w.prepare (kSr);
+    pushBlock (w, 0, 0);   // and then the host never calls again (bypassed)
+    CHECK_FALSE (w.recent (0x80000000u + 10u));
+    CHECK_FALSE (w.recent (0xFFFFF000u));
+    CHECK (w.recent (0xFFFFFF00u));   // a reader whose clock is a little behind the stamp
+}
+
+TEST_CASE ("Plugin output (#138): gain reduction leaves out windows holding NaN or Inf")
+{
+    std::vector<float> pre (4096, 0.5f), post (4096, 0.25f);
+    post[100] = std::numeric_limits<float>::quiet_NaN();
+    post[3000] = std::numeric_limits<float>::infinity();
+    const auto gr = pns::analysis::gainReduction (pre.data(), post.data(), 4096, 512);
+    CHECK (gr.audible);
+    CHECK (std::isfinite (gr.meanDb));
+    CHECK (gr.meanDb == doctest::Approx (-6.02).epsilon (0.01));
+}
+
 TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output before anything writes it")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
@@ -169,6 +194,40 @@ TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output bef
     CHECK (p->pluginOutputInvalid());
     now += 1;
     CHECK_FALSE (p->pluginOutputInvalid());
+
+    // The spectra hold through a NaN block and a blow-up just short of
+    // kMaxValid's overflow in float: never NaN or Inf.
+    std::array<float, P::kNumSpecBins> sp {}, sq {}, sr {};
+    auto finite = [&] { p->getToneSpectra (sp, sq, sr);
+                        for (int k = 0; k < P::kNumSpecBins; ++k)
+                            if (! std::isfinite (sq[(size_t) k]) || ! std::isfinite (sp[(size_t) k])) return false;
+                        return true; };
+    run (8, true);
+    CHECK (finite());
+    for (float big : { 1.0e20f, 1.0e29f })
+    {
+        CAPTURE (big);
+        for (int b = 0; b < 8; ++b)
+        {
+            juce::AudioBuffer<float> pre (2, kBlk), post (2, kBlk);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < kBlk; ++i)
+                    pre.setSample (c, i, 0.25f * (float) std::sin (0.03 * i)), post.setSample (c, i, big * (float) std::sin (0.03 * i));
+            p->injectProgramBlock (pre, post);
+        }
+        CHECK (finite());
+    }
+
+    // Pre's own NaN: Post's level still moves.
+    {
+        juce::AudioBuffer<float> pre (2, kBlk), post (2, kBlk);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < kBlk; ++i)
+                pre.setSample (c, i, std::numeric_limits<float>::quiet_NaN()), post.setSample (c, i, 0.01f);
+        p->injectProgramBlock (pre, post);
+        CHECK (p->getRms().postDb == doctest::Approx (-40.0).epsilon (0.01));
+        CHECK (std::isfinite (p->getRms().preDb));
+    }
 
     // A new session starts clear.
     run (1, true);
