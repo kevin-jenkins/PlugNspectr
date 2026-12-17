@@ -8,6 +8,9 @@
 #include "ViewCommon.h"
 #include "Plot.h"
 
+#include <array>
+#include <vector>
+
 //==============================================================================
 // Envelope view: how fast the plugin's gain follows a step in level. Pre
 // steps the level up at 0 ms and back down at 500 ms; the plugin's gain
@@ -48,7 +51,9 @@ public:
     void setResultForTest (const PlugNspectrPostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     pns::plot::Axis gainAxisForTest() const { return plot().yAxis(); }
-    juce::StringArray readoutForTest (int bin) const { return readoutRows (bin); }
+    juce::StringArray readoutForTest (float ms) const { return readoutRows (ms); }
+    std::vector<pns::plot::Tick> gainTicksForTest() const { return gainTicks(); }
+    juce::Path curveForTest() const { return curve (plot()); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String attackLabelForTest() const { return attackLabel(); }
     juce::String messageForTest() const { return wellMessage(); }
@@ -77,7 +82,9 @@ private:
     void rescale();
     int  validBins() const;
     std::vector<pns::plot::LegendItem> legend() const;
-    juce::StringArray readoutRows (int bin) const;
+    juce::StringArray readoutRows (float ms) const;
+    std::vector<pns::plot::Tick> gainTicks() const;
+    juce::Path curve (const pns::plot::Plot&) const;
     juce::String attackLabel() const;   // "Attack 8 ms": where it reached 90 % of the cut
     juce::String wellMessage() const;   // nothing measured: what Measure does
     void drawStep   (juce::Graphics&, const pns::plot::Plot&, float ms, const char* name) const;
@@ -87,7 +94,9 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     PlugNspectrPostProcessor::EnvResult m_env;
-    float m_grHi = 6.0f;   // auto-scaled gain reduction range
+    struct Range { float span, step; };   // the axis: -span to +step, ticks every step
+    static const std::array<Range, 15>& ranges();
+    Range m_range { 6.0f, 2.0f };
 
     pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
     juce::TextButton m_measureBtn { "Measure" };

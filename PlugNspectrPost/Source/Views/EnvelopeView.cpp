@@ -51,13 +51,38 @@ void EnvelopeView::update()
     rescale();
 }
 
-// The cut's range: 20 % past the most it reached, never under 6 dB.
+// The cut's range, from a ladder of round ranges, each with its tick step:
+// the smallest at least 20 % past the most it cut. It moves only when the
+// cut no longer fits, or fills under half of it, so a live reading near an
+// edge doesn't make the axis jump from tick to tick.
+const std::array<EnvelopeView::Range, 15>& EnvelopeView::ranges()
+{
+    static const std::array<Range, 15> r { { { 6, 2 }, { 8, 2 }, { 10, 2 }, { 12, 3 }, { 15, 3 }, { 20, 5 },
+                                             { 25, 5 }, { 30, 5 }, { 40, 10 }, { 50, 10 }, { 60, 10 },
+                                             { 80, 20 }, { 100, 20 }, { 120, 20 }, { 160, 40 } } };
+    return r;
+}
+
 void EnvelopeView::rescale()
 {
-    float hi = 0.0f;
+    float peak = 0.0f;
     for (int b = 0; b < kBins; ++b)
-        if (m_env.valid[(size_t) b]) hi = juce::jmax (hi, m_env.grDb[(size_t) b]);
-    m_grHi = juce::jmax (6.0f, hi * 1.2f);
+        if (m_env.valid[(size_t) b]) peak = juce::jmax (peak, m_env.grDb[(size_t) b]);
+    const float want = peak * 1.2f;
+    const auto& r = ranges();
+    if (want <= m_range.span && want >= 0.5f * m_range.span) return;
+    if (want <= m_range.span && m_range.span == r.front().span) return;
+    m_range = r.back();
+    for (const auto& c : r)
+        if (c.span >= want) { m_range = c; break; }
+}
+
+std::vector<pns::plot::Tick> EnvelopeView::gainTicks() const
+{
+    std::vector<pns::plot::Tick> t;
+    for (float v = -m_range.span; v <= m_range.step + 0.01f; v += m_range.step)
+        t.push_back ({ (double) v, juce::String (juce::roundToInt (v)) });
+    return t;
 }
 
 int EnvelopeView::validBins() const
@@ -92,9 +117,8 @@ pns::plot::Plot EnvelopeView::plot() const
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    const float step = m_grHi <= 12.0f ? 2.0f : m_grHi <= 30.0f ? 6.0f : 12.0f;
-    const float lo = -std::ceil (m_grHi / step) * step;
-    return { m_style, geo, area, pns::plot::Axis::linear (0.0, kCycleMs), pns::plot::Axis::linear (lo, step) };
+    return { m_style, geo, area, pns::plot::Axis::linear (0.0, kCycleMs),
+             pns::plot::Axis::linear (-m_range.span, m_range.step) };
 }
 
 std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
@@ -130,15 +154,27 @@ void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float 
                 juce::Justification::centredLeft, false);
 }
 
-// The gain through the cycle; a bin not read breaks the line.
+// The gain through the cycle, joined across bins not read: at some rates
+// the window never ends in some bins, so they stay empty every cycle.
+juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
+{
+    juce::Path path;
+    bool started = false;
+    for (int b = 0; b < kBins; ++b)
+    {
+        if (! m_env.valid[(size_t) b]) continue;
+        const float x = p.x (binMs (b));
+        const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -m_env.grDb[(size_t) b]));
+        if (! started) { path.startNewSubPath (x, y); started = true; }
+        else             path.lineTo (x, y);
+    }
+    return path;
+}
+
 void EnvelopeView::drawCurve (juce::Graphics& g, const pns::plot::Plot& p) const
 {
     if (validBins() < 2) return;
-    const auto path = pns::plot::curvePath (p, kBins,
-                                            [] (int b) { return (double) binMs (b); },
-                                            [this] (int b) { return -(double) m_env.grDb[(size_t) b]; },
-                                            [this] (int b) { return m_env.valid[(size_t) b] ? 1.0 : 0.0; },
-                                            pns::plot::Reduce::None, 0.5);
+    const auto path = curve (p);
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
     p.strokePost (g, path);
@@ -169,11 +205,13 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
     g.drawText (label, box, juce::Justification::centredLeft, false);
 }
 
-// The readout at bin b: the time, then the gain reduction there.
-juce::StringArray EnvelopeView::readoutRows (int b) const
+// The readout at the cursor's time: the time, then the gain reduction in
+// its bin.
+juce::StringArray EnvelopeView::readoutRows (float ms) const
 {
+    const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
     juce::StringArray rows;
-    rows.add (juce::String (juce::roundToInt (binMs (b))) + " ms");
+    rows.add (juce::String (juce::roundToInt (ms)) + " ms");
     rows.add ("GR " + juce::String (m_env.grDb[(size_t) b], 2) + " dB");
     return rows;
 }
@@ -188,7 +226,7 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
     if (! m_env.valid[(size_t) b]) return;
     const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (-m_env.grDb[(size_t) b]));
     p.drawCursorLine (g, cx, { { dotY, m_style.post } });
-    const auto rows = readoutRows (b);
+    const auto rows = readoutRows (ms);
     float w = 0.0f;
     for (const auto& row : rows) w = juce::jmax (w, textWidth (m_style.cursorFont, row));
     p.drawCursorBox (g, cx, r.getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, r.getRight());
@@ -207,7 +245,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     if (! p.isValid()) return;
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
-    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
+    p.drawYGrid (g, gainTicks());
     std::vector<pns::plot::Tick> ticks;
     for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
         ticks.push_back ({ (double) ms, juce::String (ms) });

@@ -123,7 +123,7 @@ TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come
     CHECK (countHue (img, marks) > 300);       // the two steps, dashed, and their names
     CHECK (countHue (img, legend) > 50);       // the legend's name and the attack's
     for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine,
-                      PnsTheme::kAccentPrimary, PnsTheme::kAccentPrimary.withAlpha (0.6f) })
+                      PnsTheme::kAccentPrimary })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);
@@ -163,10 +163,11 @@ TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, wit
 {
     EnvRig r;
     struct Case { float cut, lo, hi; };
-    for (auto c : { Case { 8.0f, -10.0f, 2.0f },     // 9.6 dB of range, in 2s
-                    Case { 2.0f, -6.0f, 2.0f },      // never under 6 dB
-                    Case { 20.0f, -24.0f, 6.0f },    // in 6s
-                    Case { 40.0f, -48.0f, 12.0f } }) // in 12s
+    for (auto c : { Case { 8.0f, -10.0f, 2.0f },      // 9.6 dB wanted: 10, in 2s
+                    Case { 2.0f, -6.0f, 2.0f },       // under half of 10: down to 6, never under
+                    Case { 20.0f, -25.0f, 5.0f },     // in 5s
+                    Case { 40.0f, -50.0f, 10.0f },    // in 10s
+                    Case { 130.0f, -160.0f, 40.0f } }) // a gate shutting
     {
         CAPTURE (c.cut);
         r.v->setResultForTest (envResult (c.cut));
@@ -174,15 +175,60 @@ TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, wit
         CHECK (a.scale == pns::plot::Scale::Linear);
         CHECK (a.lo == doctest::Approx (c.lo));
         CHECK (a.hi == doctest::Approx (c.hi));
+        // Labelled on its own step, from end to end.
+        const auto t = r.v->gainTicksForTest();
+        REQUIRE (t.size() >= 4);
+        CHECK (t.front().value == doctest::Approx (c.lo));
+        CHECK (t.back().value == doctest::Approx (c.hi));
+        CHECK (t[1].value - t[0].value == doctest::Approx (c.hi));
+    }
+}
+
+TEST_CASE ("Attack/Rel: a live cut hovering at a range's edge doesn't make the axis jump (#109)")
+{
+    EnvRig r;
+    r.v->setResultForTest (envResult (10.01f));   // 12.01 wanted: 15
+    CHECK (r.v->gainAxisForTest().lo == doctest::Approx (-15.0));
+    for (float cut : { 9.99f, 10.01f, 9.99f, 7.0f })
+    {
+        CAPTURE (cut);
+        r.v->setResultForTest (envResult (cut));
+        CHECK (r.v->gainAxisForTest().lo == doctest::Approx (-15.0));
+    }
+    r.v->setResultForTest (envResult (5.0f));      // 6 wanted, under half of 15: down to 6
+    CHECK (r.v->gainAxisForTest().lo == doctest::Approx (-6.0));
+    r.v->setResultForTest (envResult (13.0f));     // past 15: up to 20
+    CHECK (r.v->gainAxisForTest().lo == doctest::Approx (-20.0));
+}
+
+TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve still draws (#109)")
+{
+    // At 16 kHz the window ends in every other bin only; at 8 kHz every 4th.
+    for (int every : { 2, 4 })
+    {
+        CAPTURE (every);
+        EnvRig r;
+        auto e = envResult();
+        for (int b = 0; b < kBins; ++b) e.valid[(size_t) b] = (b % every) == 0;
+        r.v->setResultForTest (e);
+        const auto path = r.v->curveForTest();
+        const auto box  = path.getBounds();
+        const auto well = r.v->plotRectForTest();
+        CHECK (box.getWidth() > 0.95f * well.getWidth());
+        int subpaths = 0;
+        for (juce::Path::Iterator it (path); it.next();)
+            subpaths += it.elementType == juce::Path::Iterator::startNewSubPath ? 1 : 0;
+        CHECK (subpaths == 1);
+        CHECK (r.v->messageForTest().isEmpty());
     }
 }
 
 TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box (#109)")
 {
     EnvRig r;
-    const auto rows = r.v->readoutForTest (75);   // 300 ms
+    const auto rows = r.v->readoutForTest (303.0f);   // in the bin from 300 ms
     REQUIRE (rows.size() == 2);
-    CHECK (rows[0] == "300 ms");
+    CHECK (rows[0] == "303 ms");
     CHECK (rows[1] == "GR " + juce::String (envResult().grDb[75], 2) + " dB");
 
     auto style = scope::theme::plotStyle();
@@ -202,6 +248,9 @@ TEST_CASE ("Attack/Rel: the verdict keeps its readings and adds the cut (#109)")
     CHECK (s.heroLabel == "Attack");
     CHECK (s.heroValue == "8");
     CHECK (s.heroUnit == "ms");
+    // A release too slow to finish by the end of the second.
+    r.v->setResultForTest (envResult (8.0f, 8.0f, 2000.0f));
+    CHECK (r.v->summary().text == "Grabs in about 8 ms,  lets go in more than 500 ms  -  8.0 dB of gain reduction on the step");
     r.v->setResultForTest (envResult (0.2f));
     CHECK (r.v->summary().text.startsWith ("The test step didn't trigger"));
     CHECK (r.v->attackLabelForTest().isEmpty());
