@@ -1593,9 +1593,11 @@ TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipbo
     e.frameForTest()->aboutButtonForTest().onClick();
     juce::URL opened;
     about.launch = [&opened] (const juce::URL& u) { opened = u; return false; };   // no mail client
+    juce::String copied;
+    about.copyText = [&copied] (const juce::String& t) { copied = t; };   // not the machine's clipboard (#150)
     about.linkButtonForTest (2).onClick();
     CHECK (opened.toString (false) == scope::ScopeAbout::kSupportUrl);
-    CHECK (juce::SystemClipboard::getTextFromClipboard() == scope::ScopeAbout::kSupportAddress);
+    CHECK (copied == scope::ScopeAbout::kSupportAddress);
     CHECK (about.noteForTest().contains (scope::ScopeAbout::kSupportAddress));
 
     // A link that opens says nothing.
