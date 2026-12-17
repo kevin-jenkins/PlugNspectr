@@ -193,7 +193,10 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
     tx.openForTest (mem.get());
 
     REQUIRE (tx.claimPre (11u, 500));
-    CHECK_FALSE (tx.claimPre (22u, 20));
+    // Fresh: a generous timeout, so a descheduled test thread can't make the
+    // owner look stale (#150). Then stale against a short one: the sleep
+    // only has to be longer than it, which no stall can break.
+    CHECK_FALSE (tx.claimPre (22u, 60000));
     juce::Thread::sleep (40);            // owner's heartbeat goes stale
     CHECK (tx.claimPre (22u, 20));
 }

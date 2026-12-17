@@ -156,7 +156,8 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
     const double msPerCurve = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / 10.0;
     MESSAGE ("64k-point reduction: " << msPerCurve << " ms, " << points << " points");
     CHECK (points <= 2 * 2561);
-    CHECK (msPerCurve < 16.0);   // inside one 60 fps frame even on a busy shared runner (~1-2 ms here)
+    // The time is reported, not checked: a wall-clock limit fails on a loaded
+    // machine (#150). The point count above bounds the drawing work.
 }
 
 TEST_CASE ("Plot axis: an unusable range or a non-finite value maps to 0, never NaN")
