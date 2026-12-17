@@ -492,3 +492,22 @@ TEST_CASE ("Test waves in Scope's window (#67): a plugin that flips the wave ove
     REQUIRE (v.hasSnapshot());
     CHECK (worstPair (v, -1.0f) < 0.01f);
 }
+
+TEST_CASE ("Test waves in Scope's window (#67): a clean plugin is never drawn flipped, whatever its delay against the wave's half cycle")
+{
+    struct Case { uint32_t shape; double hz; int delay; };
+    for (auto c : { Case { pns::ToneSquare, 100.0, 300 }, Case { pns::ToneTriangle, 100.0, 300 },
+                    Case { pns::ToneSquare, 1000.0, 30 }, Case { pns::ToneTriangle, 1000.0, 30 },
+                    Case { pns::ToneSaw, 100.0, 300 } })
+    {
+        CAPTURE (c.shape); CAPTURE (c.hz); CAPTURE (c.delay);
+        WaveRig r;
+        r.tabs().setWave (c.shape);
+        r.tabs().setWaveFreq (c.hz);
+        r.measure (true);
+        playThrough (r, c.shape, c.hz, r.tabs().waveLevel(), c.delay, 3.0);
+        auto& v = r.tabs().oscilloscopeView();
+        REQUIRE (v.hasSnapshot());
+        CHECK (worstPair (v, 1.0f) < 0.01f);   // the same way up, lined up
+    }
+}

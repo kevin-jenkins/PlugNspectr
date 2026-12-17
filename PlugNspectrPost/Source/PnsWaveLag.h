@@ -11,8 +11,9 @@
     range the tracker searches (0 to kMaxLagMs), once the wave has played long
     enough for both windows to hold it.
 
-    The best match is taken by its size, so a plugin that flips the wave
-    over is lined up flipped. On a wave that repeats in a whole number of
+    A plugin that flips the wave over is lined up flipped, where the wave
+    shows it (a saw); a square, triangle or sine flipped over is the same
+    wave half a cycle on, and is lined up the same way up. On a wave that repeats in a whole number of
     samples, the delays a repeat apart match equally well, and each shows the
     same picture of a steady wave: Post beside the Pre that made it. The
     smallest is taken, so no Post is paired with Pre from before the wave
@@ -126,15 +127,22 @@ private:
             ar[k] = re; ai[k] = -im;
         }
         fftInPlace (ar, ai);
-        // The best match by size (flipped over is a match too); among delays
-        // that match it (a wave repeating in a whole number of samples
-        // matches equally a repeat apart) the smallest, so Post is paired
-        // only with Pre that is the wave too, even just after it began.
-        double bestV = 0.0;
-        for (int e = 0; e <= D; ++e) bestV = std::max (bestV, std::abs (ar[(size_t) e]));   // the real part, times N
+        // The best match, the same way up where one is as good as any:
+        // a square, a triangle or a sine flipped over is the same wave half
+        // a cycle on, and a plugin that changes nothing must not be drawn
+        // flipped. Flipped over only when that matches clearly better (a
+        // plugin that flips a saw). Among delays that match it (a wave
+        // repeating in a whole number of samples matches equally a repeat
+        // apart) the smallest, so Post is paired only with Pre that is the
+        // wave too, even just after it began.
+        constexpr double kTie = 1.0 - 1.0e-7;
+        double up = 0.0, down = 0.0;   // the real part, times N
+        for (int e = 0; e <= D; ++e) { up = std::max (up, ar[(size_t) e]); down = std::max (down, -ar[(size_t) e]); }
+        const double sign = down * kTie > up ? -1.0 : 1.0;
+        const double bestV = sign > 0.0 ? up : down;
         int best = -1;
         for (int e = D; e >= 0 && best < 0; --e)
-            if (bestV > 0.0 && std::abs (ar[(size_t) e]) >= bestV * (1.0 - 1.0e-7)) best = e;
+            if (bestV > 0.0 && sign * ar[(size_t) e] >= bestV * kTie) best = e;
         if (best < 0) return -1;
         // The match must be a real one: Post's energy against Pre's at that delay.
         double ePre = 0.0;
