@@ -23,6 +23,7 @@
 #include <JuceHeader.h>
 #include "PnsSweep.h"
 #include "PnsSweepDistortion.h"
+#include "PnsDriveFamily.h"
 
 #include <atomic>
 #include <memory>
@@ -72,6 +73,7 @@ public:
         m_status.store ((int) d.status);
         const juce::ScopedLock sl (m_resultLock);
         if (d.valid) m_result = std::move (d);
+        if (ok && m_family.add (r)) m_familyGen.fetch_add (1);
         m_gen.fetch_add (1);
         return true;
     }
@@ -86,6 +88,41 @@ public:
     {
         const juce::ScopedLock sl (m_resultLock);
         out = m_result;
+    }
+
+    // The response at several drive levels (backlog #62): every capture is
+    // filed under the level Pre played it at (PnsDriveFamily.h). A new set
+    // of levels forgets the curves; false, nothing changed, for a set
+    // DriveFamily refuses.
+    bool setDriveLevels (const std::vector<float>& levels)
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        if (! m_family.setLevels (levels)) return false;
+        m_familyGen.fetch_add (1);
+        return true;
+    }
+    std::vector<float> driveLevels() const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        return m_family.levels();
+    }
+    float nextDriveLevelDb() const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        return m_family.nextLevelDb();
+    }
+    void clearDriveFamily()
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        m_family.clear();
+        m_familyGen.fetch_add (1);
+    }
+    // Moves whenever a curve is filed or the curves are forgotten.
+    uint32_t driveGeneration() const { return m_familyGen.load(); }
+    void readDriveFamily (DriveFamilyResult& out) const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        out = m_family.result();
     }
 
 private:
@@ -111,6 +148,8 @@ private:
     uint32_t                      m_analysed = 0;    // m_analyseLock: the capture last analysed
     mutable juce::CriticalSection m_resultLock;
     SweepDistortion               m_result;          // m_resultLock
+    DriveFamily                   m_family;          // m_resultLock
+    std::atomic<uint32_t>         m_familyGen { 0 };
     std::atomic<uint32_t>         m_gen { 0 };
     std::atomic<int>              m_status { (int) SweepStatus::None };
     std::unique_ptr<Worker>       m_worker;

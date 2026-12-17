@@ -250,6 +250,17 @@ public:
     void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
     pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
+    // The response at several drive levels (backlog #62). While on, the
+    // sweep steps through the levels (withSweepCommand asks Pre for the next
+    // one each time a capture is filed) in place of getSweepLevelDb; every
+    // capture at a listed level is filed under it, on or off.
+    void     setDriveFamilyOn (bool b)                                   { m_driveFamilyOn.store (b); }
+    bool     isDriveFamilyOn () const                                    { return m_driveFamilyOn.load(); }
+    bool     setDriveLevels (const std::vector<float>& levelsDb)         { return m_sweepAnalyser.setDriveLevels (levelsDb); }
+    std::vector<float> getDriveLevels () const                           { return m_sweepAnalyser.driveLevels(); }
+    void     clearDriveFamily ()                                         { m_sweepAnalyser.clearDriveFamily(); }
+    uint32_t driveFamilyGeneration () const                              { return m_sweepAnalyser.driveGeneration(); }
+    void     getDriveFamily (pns::DriveFamilyResult& out) const          { m_sweepAnalyser.readDriveFamily (out); }
     // Listen to the difference (backlog #53): Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
@@ -634,6 +645,7 @@ private:
     pns::SweepEngine                       m_sweep;
     std::atomic<bool>                      m_sweepMeasuring { false };
     std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
+    std::atomic<bool>                      m_driveFamilyOn { false };
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread

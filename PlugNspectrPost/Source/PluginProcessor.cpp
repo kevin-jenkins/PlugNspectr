@@ -1142,7 +1142,7 @@ pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock 
     if (! m_sweepMeasuring.load() || other) return c;
     c.dynMeasureMode  = pns::StimSweep;
     c.sweepLength     = (uint32_t) m_sweep.length();
-    c.testToneLevelDb = m_sweepLevelDb.load();
+    c.testToneLevelDb = m_driveFamilyOn.load() ? m_sweepAnalyser.nextDriveLevelDb() : m_sweepLevelDb.load();
     return c;
 }
 

@@ -63,6 +63,9 @@ struct SweepResult
     bool     valid = false;         // false too when Pre was silent: nothing to divide by
     uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
     int      delaySamples = 0;      // where the linear response peaks, from Pre's alignment (windows only)
+    // The sweep's peak in Pre's capture, dBFS: the level Pre played it at,
+    // read from what it played (backlog #62 files each capture by it).
+    double   preLevelDb = -200.0;
     sweep::Plan plan;
     std::vector<double> freqHz;
     std::vector<std::complex<double>> linear;
@@ -192,6 +195,10 @@ public:
         out = {};
         out.plan = plan;
         if (! plan.valid) return;
+        float peak = 0.0f;
+        for (int i = 0, n = std::min (plan.sweepSamples, (int) pre.size()); i < n; ++i)
+            peak = std::max (peak, std::abs (pre[(size_t) i]));
+        out.preLevelDb = peak > 0.0f ? 20.0 * std::log10 ((double) peak) : -200.0;
         const auto h = deconvolve (plan, pre, post);
         if (h.empty()) return;
         out.delaySamples = peakDelay (plan, h);
