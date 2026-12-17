@@ -244,6 +244,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_compression_view_ui.cpp"
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
     "${TESTS_DIR}/test_harmonics_view_ui.cpp"
+    "${TESTS_DIR}/test_attack_release_view_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"

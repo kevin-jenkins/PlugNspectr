@@ -124,7 +124,7 @@ public:
     StereoView&       stereoView()       noexcept { return m_stereoView; }
     HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
     // The plots' look, for the views drawn with the shared plot component
-    // (Tone, Dynamics, Stereo, EQ curve, Compression, Distortion and Harmonics so far; the other tabs move with their own issues).
+    // (Tone, Dynamics, Stereo, EQ curve, Compression, Attack/Rel, Distortion and Harmonics so far; the other tabs move with their own issues).
     void setPlotStyle (const pns::plot::PlotStyle& s)
     {
         m_specView.setPlotStyle (s);
@@ -134,6 +134,7 @@ public:
         m_transferView.setPlotStyle (s);
         m_thdView.setPlotStyle (s);
         m_harmView.setPlotStyle (s);
+        m_envelopeView.setPlotStyle (s);
     }
     // Scope's layouts for the TEST tabs that have one (Compression so far);
     // off, every tab keeps 1.x's.
