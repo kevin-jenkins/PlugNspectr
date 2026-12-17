@@ -4,16 +4,20 @@
     What the Compression tab reads off its transfer curves (PnsTransfer.h),
     over the input range the ramp played:
 
-      • where compression starts (the knee): the first input level whose gain
-        reduction passes 1 dB, counted from where the output first tracks its
-        input (3 dB rising 0.9 to 1.1 dB per dB), so neither make-up gain nor
-        a gate's silence or a noise floor below it reads as compression; and
-        the ratio above it, or that the output stops rising (limiting);
-      • below that point, a gate (the output falls away) or a noise floor
-        (the output stops falling), up to where tracking starts (#121);
-      • a curve that never tracks its input but rises steadily slower than
-        it (not a floor, whose slope climbs) compressed from below the ramp:
-        the knee is its start;
+      • the curve as up to three straight segments, fitted by least squares
+        (#121): a floor below, a stretch tracking the input (slope 1, any
+        offset, so make-up gain is not compression), and a compression
+        segment above. Each segment costs squared error, so jitter can't buy
+        one the curve doesn't have;
+      • where compression starts (the knee): the input level, to the bin
+        before it, where the compression segment falls 1 dB under the
+        tracking line; its ratio, or that the output stops rising (limiting).
+        With no tracking stretch, a compression segment that rises slower
+        than its input compresses from where it starts;
+      • below the tracking stretch, a floor: a gate (the output falls away
+        from the line), an expander (falls away, steeper than it), or raised
+        (above it: a noise floor, or upward compression, which parallel
+        compression is too: the curve alone can't tell them apart);
       • where the curve on the ramp's way down (Falling) differs from the way
         up (Rising) by more than 1 dB. A gate or expander with two thresholds
         shows it, and so does a release slower than the ramp: the curves
@@ -29,6 +33,8 @@
 #pragma once
 #include "PnsTransfer.h"
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <cmath>
 
 namespace pns
@@ -47,7 +53,7 @@ struct TransferFit
 
     // Below where the output tracks its input: nothing, a gate (the output
     // falls away) or a noise floor (it stops falling), up to floorToDb.
-    enum class Floor { None, Gate, Noise };
+    enum class Floor { None, Gate, Expander, Raised };
     Floor floor = Floor::None;
     float floorToDb = 0.0f;
 
@@ -62,11 +68,11 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr float kKneeDb = 1.0f;       // gain reduction that counts as compressing
     constexpr float kHystDb = 1.0f;       // a difference between the ways up and down that counts
     constexpr int   kHystBins = 3;        // ... over at least this many bins (1.5 dB of input)
-    constexpr int   kStartBins = 6;       // the start's slope, over 3 dB of input, and the next 3 dB's
-    constexpr float kStartSlopeLo = 0.1f, kStartSlopeHi = 0.8f;   // compressing (1.25:1 to 10:1), not a floor
-    constexpr float kStartSlopeSteady = 0.25f;                     // ... and within 25% of it over the next 3 dB
-    constexpr float kTrackLo = 0.9f, kTrackHi = 1.1f;             // the output tracks its input
-    constexpr float kFloorDb = 1.0f;                              // off the tracking line by this, below it: a floor
+    constexpr int    kMinSegBins = 3;     // a segment spans at least this many valid bins
+    constexpr double kParamCostDb2 = 1.0; // squared error (dB^2) each parameter or breakpoint must save
+    constexpr double kCompressSlope = 0.9;   // a compression segment rises slower than this (over 1.11:1)
+    constexpr double kFloorDb = 1.0;      // a floor off the reference line by this, on average
+    constexpr double kExpanderSlope = 1.25;   // falling away steeper than this: an expander, not a gate
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -107,64 +113,118 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     f.fromDb = inDb (first);
     f.toDb   = inDb (last);
 
-    auto validAtOrBelow = [&] (int b, int floor) { b = std::min (last, b); while (b > floor && ! valid[(size_t) b]) --b; return b; };
-    auto slope = [&] (int a, int b) { return (out[(size_t) b] - out[(size_t) a]) / (inDb (b) - inDb (a)); };
-
-    // Where the output first tracks its input, over 3 dB of it.
-    int track = -1;
-    for (int b = first; b <= last && track < 0; ++b)
+    // The valid bins' prefix sums: x, y, x², xy, y², and r = y - x, r².
+    std::array<double, E::kBins> xs {};
+    std::array<double, E::kBins + 1> Sx {}, Sy {}, Sxx {}, Sxy {}, Syy {}, Sr {}, Srr {};
+    int n = 0;
+    for (int b = first; b <= last; ++b)
     {
         if (! valid[(size_t) b]) continue;
-        const int e = validAtOrBelow (b + kStartBins, b);
-        if (e - b >= kStartBins / 2 && slope (b, e) >= kTrackLo && slope (b, e) <= kTrackHi) track = b;
+        const double x = inDb (b), y = out[(size_t) b], r = y - x;
+        xs[(size_t) n] = x;
+        Sx [(size_t) n + 1] = Sx [(size_t) n] + x;     Sy [(size_t) n + 1] = Sy [(size_t) n] + y;
+        Sxx[(size_t) n + 1] = Sxx[(size_t) n] + x * x; Sxy[(size_t) n + 1] = Sxy[(size_t) n] + x * y;
+        Syy[(size_t) n + 1] = Syy[(size_t) n] + y * y;
+        Sr [(size_t) n + 1] = Sr [(size_t) n] + r;     Srr[(size_t) n + 1] = Srr[(size_t) n] + r * r;
+        ++n;
     }
-
-    if (track < 0)
+    auto sum = [] (const std::array<double, E::kBins + 1>& s, int i, int j) { return s[(size_t) j] - s[(size_t) i]; };
+    struct Line { double a = 0.0, b = 1.0, sse = 0.0; };
+    auto freeLine = [&] (int i, int j)   // y = a + b x over valid bins [i, j)
     {
-        // Never tracking: compressing already where the ramp starts, if the
-        // curve rises steadily slower than its input; else nothing to read.
-        const int s1 = validAtOrBelow (first + kStartBins, first);
-        const int s2 = validAtOrBelow (s1 + kStartBins, s1);
-        if (s1 > first && s2 > s1
-            && slope (first, s1) >= kStartSlopeLo && slope (first, s1) < kStartSlopeHi
-            && std::abs (slope (s1, s2) - slope (first, s1)) < kStartSlopeSteady * slope (first, s1))
+        Line L;
+        const double m = j - i, sx = sum (Sx, i, j), sy = sum (Sy, i, j);
+        const double vx = sum (Sxx, i, j) - sx * sx / m, cxy = sum (Sxy, i, j) - sx * sy / m;
+        const double vy = sum (Syy, i, j) - sy * sy / m;
+        if (vx <= 1e-9) { L.b = 1.0; L.a = (sy - sx) / m; L.sse = std::max (0.0, vy); return L; }
+        L.b = cxy / vx;
+        L.a = (sy - L.b * sx) / m;
+        L.sse = std::max (0.0, vy - L.b * cxy);
+        return L;
+    };
+    auto unitLine = [&] (int i, int j)   // y = a + x
+    {
+        Line L;
+        const double m = j - i, sr = sum (Sr, i, j);
+        L.a = sr / m;
+        L.sse = std::max (0.0, sum (Srr, i, j) - sr * sr / m);
+        return L;
+    };
+
+    // Every split: floor [0, A), tracking [A, K), compression [K, n); a
+    // segment is empty or at least kMinSegBins long, and a floor needs
+    // something above it.
+    int bestA = 0, bestK = n;
+    double bestCost = std::numeric_limits<double>::max();
+    auto okLen = [&] (int len) { return len == 0 || len >= kMinSegBins; };
+    for (int A = 0; A < n; ++A)
+    {
+        if (! okLen (A)) continue;
+        const double c1 = A > 0 ? freeLine (0, A).sse + 3.0 * kParamCostDb2 : 0.0;   // a, b, its breakpoint
+        for (int K = A; K <= n; ++K)
         {
-            f.compresses = f.fromStart = true;
-            f.kneeDb = inDb (first);
-            const float dOut = out[(size_t) last] - out[(size_t) first];
-            f.limiting = dOut <= 0.1f;
-            f.ratio    = f.limiting ? 0.0f : (inDb (last) - inDb (first)) / dOut;
+            if (! okLen (K - A) || ! okLen (n - K)) continue;
+            const bool t = K > A, k = K < n;
+            if (! t && ! k) continue;
+            double cost = c1;
+            if (t) cost += unitLine (A, K).sse + kParamCostDb2;
+            if (k) cost += freeLine (K, n).sse + 2.0 * kParamCostDb2 + (t ? kParamCostDb2 : 0.0);
+            if (cost < bestCost) { bestCost = cost; bestA = A; bestK = K; }
         }
-        return f;
     }
+    const int A = bestA, K = bestK;
+    const bool hasFloor = A > 0, hasTrack = K > A, hasComp = K < n;
+    const double xLast = xs[(size_t) n - 1];
+    const Line track = hasTrack ? unitLine (A, K) : Line {};
+    const Line comp  = hasComp  ? freeLine (K, n) : Line {};
 
-    // Gain change counted from the tracking line, so make-up gain is none.
-    const float offset = inDb (track) - out[(size_t) track];
-    auto grAt = [&] (int b) { return (inDb (b) - out[(size_t) b]) - offset; };
-
-    // Below it: a gate, where the output falls away from the line, or a noise
-    // floor, where it stays above it.
-    if (track > first)
+    if (hasComp)
     {
-        const float off = grAt (first);
-        if (off > kFloorDb || off < -kFloorDb)
+        double kneeX = 0.0;
+        bool compresses = false;
+        if (hasTrack)
         {
-            f.floor = off > 0.0f ? TransferFit::Floor::Gate : TransferFit::Floor::Noise;
-            f.floorToDb = inDb (track);
+            // Gain change against the tracking line: past 1 dB at the top?
+            const double grLast = (xLast + track.a) - (comp.a + comp.b * xLast);
+            if (comp.b <= kCompressSlope && grLast > kKneeDb)
+            {
+                // Where the reduction reaches 1 dB, to the bin before it.
+                const double at1Db = (comp.a - track.a + kKneeDb) / (1.0 - comp.b);
+                const double bin = std::ceil ((at1Db - E::kMinDb) / E::kBinW - 1e-6) - 1.0;
+                kneeX = std::clamp (E::kMinDb + bin * E::kBinW, xs[(size_t) A], xLast);
+                compresses = true;
+            }
+        }
+        else if (comp.b <= kCompressSlope)
+        {
+            kneeX = xs[(size_t) K];
+            compresses = true;
+            f.fromStart = ! hasFloor;
+        }
+        if (compresses)
+        {
+            f.compresses = true;
+            f.kneeDb     = (float) kneeX;
+            f.limiting   = comp.b * (xLast - kneeX) <= 0.1;
+            f.ratio      = f.limiting ? 0.0f : (float) (1.0 / comp.b);
         }
     }
 
-    int knee = -1;
-    for (int b = track; b <= last; ++b)
-        if (valid[(size_t) b] && grAt (b) > kKneeDb) { knee = std::max (track, b - 1); break; }
-    if (knee >= 0)
+    if (hasFloor)
     {
-        f.compresses = true;
-        f.kneeDb = inDb (knee);
-        const float dIn  = inDb (last) - inDb (knee);
-        const float dOut = out[(size_t) last] - out[(size_t) knee];
-        f.limiting = dOut <= 0.1f;
-        f.ratio    = f.limiting ? 0.0f : dIn / dOut;
+        // The floor's mean offset from the reference line: the tracking
+        // stretch, or (with none) the compression segment carried down.
+        const Line floorLine = freeLine (0, A);
+        const Line& ref = hasTrack ? track : comp;
+        const double refB = hasTrack ? 1.0 : comp.b;
+        const double mx = sum (Sx, 0, A) / A;
+        const double off = (floorLine.a + floorLine.b * mx) - (ref.a + refB * mx);
+        if (std::abs (off) > kFloorDb)
+        {
+            f.floor = off > 0.0 ? TransferFit::Floor::Raised
+                    : floorLine.b > kExpanderSlope ? TransferFit::Floor::Expander : TransferFit::Floor::Gate;
+            f.floorToDb = (float) xs[(size_t) A];
+        }
     }
 
     return f;

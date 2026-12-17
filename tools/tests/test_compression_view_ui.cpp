@@ -480,5 +480,5 @@ TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under 
     const auto text = s.v->summary().text;
     CAPTURE (text);
     CHECK (text.startsWith ("No compression across the measured range"));
-    CHECK (text.contains ("  -  noise floor below -8"));
+    CHECK (text.contains ("  -  noise floor or upward compression below -8"));
 }

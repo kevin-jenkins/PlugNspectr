@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <functional>
+#include <random>
 
 namespace
 {
@@ -161,12 +162,14 @@ TEST_CASE ("Transfer fit: a ramp's peak levels read the RMS bins its sine fills"
 TEST_CASE ("Transfer fit: a floor at the start (a gate's silence, a noise floor) is not compression already")
 {
     // A gate that outputs silence while closed: the engine reads -140 dB.
-    // (How the knee rule reads a floor is its own question; this pins the
-    // start rule alone, and that 1.x's fit never takes it.)
     E::Curves g {};
     fill (g, E::AllWindows, -60.0, 0.0, [] (double x) { return x < -40.0 ? -140.0 : x; });
-    CHECK_FALSE (pns::fitTransfer (g, -60.0, 0.0).fromStart);
-    CHECK_FALSE (pns::fitRamp (g, -57.0, 3.0).fromStart);
+    for (const auto& f : { pns::fitTransfer (g, -60.0, 0.0), pns::fitRamp (g, -57.0, 3.0) })
+    {
+        CHECK_FALSE (f.fromStart);
+        CHECK_FALSE (f.compresses);
+        CHECK (f.floor == pns::TransferFit::Floor::Gate);
+    }
 
     // A 4:1 compressor at -20 over a noise floor at -90, from a ramp at -100:
     // the slope climbs out of the floor (0.13, then 0.22 dB/dB).
@@ -214,7 +217,7 @@ TEST_CASE ("Transfer fit (#121): a noise floor at the ramp's bottom isn't compre
     const auto f = pns::fitTransfer (c, -100.0, 0.0);
     CHECK (f.measured);
     CHECK_FALSE (f.compresses);
-    CHECK (f.floor == pns::TransferFit::Floor::Noise);
+    CHECK (f.floor == pns::TransferFit::Floor::Raised);
     CHECK (f.floorToDb > -90.0f);   // up to where the output tracks its input again
     CHECK (f.floorToDb < -75.0f);
 
@@ -224,7 +227,7 @@ TEST_CASE ("Transfer fit (#121): a noise floor at the ramp's bottom isn't compre
     CHECK (g.compresses);
     CHECK (g.kneeDb > -21.0f);
     CHECK (g.kneeDb < -18.0f);
-    CHECK (g.floor == pns::TransferFit::Floor::Noise);
+    CHECK (g.floor == pns::TransferFit::Floor::Raised);
 }
 
 TEST_CASE ("Transfer fit (#121): a clean compressor's knee is unchanged, with no floor")
@@ -235,4 +238,163 @@ TEST_CASE ("Transfer fit (#121): a clean compressor's knee is unchanged, with no
     CHECK (f.kneeDb == doctest::Approx (-19.0));
     CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.02));
     CHECK (f.floor == pns::TransferFit::Floor::None);
+}
+
+//==============================================================================
+// #121, after review: the fit is three straight segments (an optional floor,
+// a stretch tracking the input, a compression segment), so it holds up under
+// jitter, sparse bins and the curves below.
+namespace
+{
+std::function<double (double)> softKnee (double t, double r, double w)
+{
+    return [=] (double x)
+    {
+        if (x < t - w / 2) return x;
+        if (x > t + w / 2) return t + (x - t) / r;
+        const double d = x - t + w / 2;
+        return x + (1.0 / r - 1.0) * d * d / (2.0 * w);
+    };
+}
+// Fills with f plus uniform jitter of +-j dB, dropping each bin with probability `drop`.
+void fillJitter (E::Curves& c, double lo, double hi, const std::function<double (double)>& f,
+                 double j, unsigned seed, double drop = 0.0)
+{
+    std::mt19937 rng (seed);
+    std::uniform_real_distribution<double> u (-j, j), p (0.0, 1.0);
+    for (int b = 0; b < E::kBins; ++b)
+        if (binDb (b) >= lo - 1e-9 && binDb (b) <= hi + 1e-9)
+        {
+            const double jitter = u (rng);
+            if (p (rng) < drop) continue;
+            c.outDb[E::AllWindows][(size_t) b] = (float) (f (binDb (b)) + jitter);
+            c.valid[E::AllWindows][(size_t) b] = true;
+        }
+}
+} // namespace
+
+TEST_CASE ("Transfer fit (#121): with +-0.3 dB jitter, a noise floor is never a knee, and a real knee stays put")
+{
+    int falseKnee = 0, wrongKnee = 0;
+    for (unsigned seed = 0; seed < 100; ++seed)
+    {
+        E::Curves lin {}, cmp {};
+        fillJitter (lin, -100.0, -3.0, overNoise (-90.0, false), 0.3, seed);
+        fillJitter (cmp, -100.0, -3.0, overNoise (-90.0, true), 0.3, seed + 1000);
+        const auto a = pns::fitTransfer (lin, -100.0, -3.0), b = pns::fitTransfer (cmp, -100.0, -3.0);
+        falseKnee += a.compresses ? 1 : 0;
+        wrongKnee += (b.compresses && b.kneeDb > -22.0f && b.kneeDb < -17.0f && std::abs (b.ratio - 4.0f) < 0.6f) ? 0 : 1;
+    }
+    CHECK (falseKnee == 0);
+    CHECK (wrongKnee == 0);
+}
+
+TEST_CASE ("Transfer fit (#121): compression that never tracks its input, or tracks briefly, still reads")
+{
+    auto knee = [] (const std::function<double (double)>& fn, double lo = -60.0, double hi = 0.0)
+    {
+        E::Curves c {};
+        fill (c, E::AllWindows, lo, hi, fn);
+        return pns::fitTransfer (c, lo, hi);
+    };
+    for (const double t : { -59.0, -58.0, -57.5 })   // a hard knee in the window's first 3 dB
+    {
+        CAPTURE (t);
+        const auto f = knee (comp (t, 4.0));
+        CHECK (f.compresses);
+        CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.05));
+        CHECK (knee (comp (t, 4.0, 12.0)).compresses);   // with make-up gain
+    }
+    for (const double r : { 10.0, 20.0 })            // steep, below the start
+    {
+        CAPTURE (r);
+        const auto f = knee (comp (-70.0, r));
+        CHECK (f.compresses);
+        CHECK (f.fromStart);
+    }
+    CHECK (knee (comp (-70.0, 1000.0)).limiting);    // a limiter below the start
+    for (const double r : { 1.15, 1.2 })             // gentle, from the start
+    {
+        CAPTURE (r);
+        const auto f = knee (comp (-70.0, r));
+        CHECK (f.compresses);
+        CHECK (f.ratio == doctest::Approx (r).epsilon (0.03));
+    }
+    CHECK (knee (softKnee (-50.0, 2.0, 30.0)).compresses);   // a soft knee straddling the start
+    CHECK (knee (softKnee (-50.0, 4.0, 30.0)).compresses);
+
+    // A gate opening 2 dB under the threshold: both read.
+    const auto g = knee ([] (double x) { return x < -40.0 ? -140.0 : comp (-38.0, 4.0) (x); });
+    CHECK (g.compresses);
+    CHECK (g.kneeDb > -40.5f);
+    CHECK (g.kneeDb < -35.0f);
+    CHECK (g.floor == pns::TransferFit::Floor::Gate);
+}
+
+TEST_CASE ("Transfer fit (#121): a gate with a range is a gate, and the knee above it is the compressor's")
+{
+    for (const double range : { 10.0, 20.0, 40.0 })
+    {
+        CAPTURE (range);
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, [=] (double x) { return x < -70.0 ? x - range : comp (-20.0, 4.0) (x); });
+        const auto f = pns::fitTransfer (c, -100.0, -3.0);
+        CHECK (f.floor == pns::TransferFit::Floor::Gate);
+        CHECK (f.floorToDb == doctest::Approx (-70.0).epsilon (0.02));
+        CHECK (f.compresses);
+        CHECK (f.kneeDb == doctest::Approx (-19.0));
+    }
+}
+
+TEST_CASE ("Transfer fit (#121): below the tracking line, an expander, upward compression and a gate over noise read as such")
+{
+    auto fit = [] (const std::function<double (double)>& fn)
+    {
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, fn);
+        return pns::fitTransfer (c, -100.0, -3.0);
+    };
+    // A 1:2 expander below -50, then 4:1 at -20.
+    auto e = fit ([] (double x) { return x < -50.0 ? -50.0 + 2.0 * (x + 50.0) : comp (-20.0, 4.0) (x); });
+    CHECK (e.floor == pns::TransferFit::Floor::Expander);
+    CHECK (e.floorToDb == doctest::Approx (-50.0).epsilon (0.02));
+    CHECK (e.kneeDb == doctest::Approx (-19.0));
+    // 2:1 upward compression below -40.
+    auto u = fit ([] (double x) { return x < -40.0 ? -40.0 + (x + 40.0) / 2.0 : comp (-20.0, 4.0) (x); });
+    CHECK (u.floor == pns::TransferFit::Floor::Raised);
+    CHECK (u.kneeDb == doctest::Approx (-19.0));
+    // A gate silent below -70, over the plugin's own noise at -90.
+    auto n = fit ([] (double x) { return x < -70.0 ? -90.0 : x; });
+    CHECK (n.floor == pns::TransferFit::Floor::Gate);
+    CHECK_FALSE (n.compresses);
+}
+
+TEST_CASE ("Transfer fit (#121): parallel compression reads where it acts, not a knee at the top")
+{
+    // 50/50 dry and 10:1 at -60: the curve leaves the line 3 dB lower by
+    // -45 dB and tracks it there, which the curve alone can't tell from
+    // upward compression below -45 dB. Either reading is about the bottom.
+    E::Curves c {};
+    fill (c, E::AllWindows, -60.0, 0.0, [] (double x)
+          { const double w = comp (-60.0, 10.0) (x);
+            return 10.0 * std::log10 (0.5 * std::pow (10.0, x / 10.0) + 0.5 * std::pow (10.0, w / 10.0)); });
+    const auto f = pns::fitTransfer (c, -60.0, 0.0);
+    CAPTURE (f.kneeDb);
+    CAPTURE (f.floorToDb);
+    const bool lowKnee = f.compresses && f.kneeDb < -45.0f;
+    const bool raised  = ! f.compresses && f.floor == pns::TransferFit::Floor::Raised && f.floorToDb > -55.0f && f.floorToDb < -35.0f;
+    CHECK ((lowKnee || raised));
+}
+
+TEST_CASE ("Transfer fit (#121): sparse, jittered bins don't invent a knee mid-curve")
+{
+    int wrong = 0;
+    for (unsigned seed = 0; seed < 100; ++seed)
+    {
+        E::Curves c {};
+        fillJitter (c, -60.0, 0.0, comp (-70.0, 1.5), 0.3, seed, 0.5);
+        const auto f = pns::fitTransfer (c, -60.0, 0.0);
+        wrong += (f.compresses && f.kneeDb < -55.0f) ? 0 : 1;
+    }
+    CHECK (wrong == 0);
 }

@@ -506,7 +506,7 @@ PnsTheme::Summary TransferView::summary() const
     // Under the line the output tracks: a gate or a noise floor, named (#121).
     juce::String floor;
     if (f.floor == pns::TransferFit::Floor::Gate)  floor = "  -  gated below " + dbText (f.floorToDb) + " dB";
-    if (f.floor == pns::TransferFit::Floor::Noise) floor = "  -  noise floor below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Raised) floor = "  -  noise floor or upward compression below " + dbText (f.floorToDb) + " dB";
 
     juce::String hyst;
     if (f.hysteresis)
