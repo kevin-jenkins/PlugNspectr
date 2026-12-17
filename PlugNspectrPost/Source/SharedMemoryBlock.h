@@ -378,7 +378,9 @@ public:
         return m_ok;
     }
 
-    void close() { m_region.close(); m_hdr = nullptr; m_ok = false; }
+    // Readers on another thread check m_ok before hdr(): clear it before
+    // the mapping goes (#127).
+    void close() { m_ok = false; m_region.close(); m_hdr = nullptr; }
     bool isOpen() const { return m_ok; }
 
     // Test hook — drive the seqlocks over caller-owned memory (no OS mapping),
@@ -539,7 +541,10 @@ private:
 
     SharedRegion  m_region;
     SharedHeader* m_hdr = nullptr;
-    bool m_ok = false;
+    // Set after m_hdr (and cleared before it goes), so a reader that sees
+    // it true on another thread, such as the editor's link status, sees
+    // the mapping too (#127).
+    std::atomic<bool> m_ok { false };
 };
 
 //==============================================================================
