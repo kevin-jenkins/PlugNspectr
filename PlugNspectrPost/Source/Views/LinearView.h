@@ -232,8 +232,8 @@ private:
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void selectCurves (int c);
     void selectFftSize (int n);
-    // Phase de-rotated by the bulk delay, and group delay from it.
-    // Fills c.phaseDeg / c.groupMs.
+    // Phase de-rotated by the bulk delay, and group delay from it, into
+    // c.phaseDeg / c.groupMs (pns::phase::phaseAndGroupDelay).
     void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;

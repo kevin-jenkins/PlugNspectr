@@ -350,11 +350,7 @@ pns::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAx
 // Fewer than 3 bins leaves the curve's last phase as it was.
 void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const
 {
-    if (auto pd = pns::phase::phaseAndGroupDelay (phaseRad, latency, m_n, m_sampleRate))
-    {
-        c.phaseDeg = std::move (pd->phaseDeg);
-        c.groupMs  = std::move (pd->groupMs);
-    }
+    pns::phase::phaseAndGroupDelay (phaseRad, latency, m_n, m_sampleRate, c.phaseDeg, c.groupMs);
 }
 
 void LinearView::update()
@@ -1149,7 +1145,7 @@ PnsTheme::Summary LinearView::levelSummary() const
     // difference, 30 Hz to the top. The tone's spread is what is left apart
     // at any point two or more read; the level's, how far the line-ups differ.
     const double top = levelTopHz();
-    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= 30.0 && f <= top; };
+    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= pns::coherence::kJudgeLoHz && f <= top; };
     const int ref = heard.front();
     std::vector<float> offset (heard.size(), 0.0f);
     for (size_t h = 1; h < heard.size(); ++h)

@@ -5,8 +5,8 @@
     coherence.
 
     Two bars. A stretch of the curve is trusted, drawn bright and read by the
-    cursor, at kTrustCoh. The verdict, Store and the group-delay scale judge
-    a curve only from bins at kJudgeCoh: a single noisy bin at 0.6 can still
+    cursor, at kTrustCoh. The verdict and Store judge a curve only from bins
+    at kJudgeCoh, in the judged band: a single noisy bin at 0.6 can still
     read 10 dB off, and one is enough to hijack a "biggest boost". Coherence
     from fewer than kMinTrustFrames frames means nothing (one frame reads
     exactly 1 in every bin), so no bin is trusted before then.
@@ -36,13 +36,24 @@ struct JudgeBand { double sampleRate; int fftSize; double topHz; };
 // there is none.
 struct Extremes { float hiV = -1.0e9f, loV = 1.0e9f; double hiF = 0.0, loF = 0.0; };
 
+// The one test the verdict, Store and the extremes share: bin k (k >= 1)
+// of a curve, in the band at kJudgeCoh or more. Its frequency in f.
+inline bool judgedBin (const std::vector<float>& coh, size_t k, const JudgeBand& b, double& f)
+{
+    f = (double) k * b.sampleRate / b.fftSize;
+    return f >= kJudgeLoHz && f <= b.topHz && coh[k] >= kJudgeCoh;
+}
+
+inline bool validBand (const JudgeBand& b) { return b.sampleRate > 0.0 && b.fftSize > 0; }
+
 inline Extremes extremes (const std::vector<float>& magDb, const std::vector<float>& coh, const JudgeBand& b)
 {
     Extremes e;
+    if (! validBand (b)) return e;
     for (size_t k = 1; k < magDb.size() && k < coh.size(); ++k)
     {
-        const double f = (double) k * b.sampleRate / b.fftSize;
-        if (f < kJudgeLoHz || f > b.topHz || coh[k] < kJudgeCoh) continue;
+        double f;
+        if (! judgedBin (coh, k, b, f)) continue;
         const float v = magDb[k];
         if (v > e.hiV) { e.hiV = v; e.hiF = f; }
         if (v < e.loV) { e.loV = v; e.loF = f; }
@@ -50,15 +61,13 @@ inline Extremes extremes (const std::vector<float>& magDb, const std::vector<flo
     return e;
 }
 
-// A curve the verdict can judge: one bin in the band at kJudgeCoh or more.
+// A curve the verdict can judge: what extremes would find a bin in.
 inline bool judged (const std::vector<float>& magDb, const std::vector<float>& coh, const JudgeBand& b)
 {
-    if (b.sampleRate <= 0.0 || b.fftSize <= 0) return false;
+    if (! validBand (b)) return false;
+    double f;
     for (size_t k = 1; k < magDb.size() && k < coh.size(); ++k)
-    {
-        const double f = (double) k * b.sampleRate / b.fftSize;
-        if (f >= kJudgeLoHz && f <= b.topHz && coh[k] >= kJudgeCoh) return true;
-    }
+        if (judgedBin (coh, k, b, f)) return true;
     return false;
 }
 
