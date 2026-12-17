@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
@@ -179,25 +180,42 @@ TEST_CASE ("Tone view: a side near the floor gives no figure, and words only onc
 TEST_CASE ("Tone view: noise at the floor doesn't make the words come and go")
 {
     constexpr float floorDb = SpectrumView::kValidFloorDb, margin = SpectrumView::kPresentMarginDb;
+    constexpr int hold = SpectrumView::kHoldFrames;
+    const juce::String added = "added by your plugin";
+    {
+        // A first reading counts at once: in the band between, not there.
+        SpectrumView::Presence held;
+        CHECK (SpectrumView::changePill (-120.0f, floorDb + 0.9f * margin, held).text.isEmpty());
+    }
     SpectrumView::Presence held;
-    auto read = [&held] (float post) { return SpectrumView::changePill (-120.0f, post, held).text; };
-    // Rising: on only once clearly over the floor.
-    CHECK (read (floorDb + 0.6f * margin).isEmpty());
-    CHECK (read (floorDb + 0.9f * margin).isEmpty());
-    CHECK (read (floorDb + 1.2f * margin) == "added by your plugin");
-    // Noise in the band between: held on.
-    for (float f : { 0.9f, 0.6f, 0.95f, 0.55f, 1.1f, 0.7f })
+    auto read = [&held] (float postF) { return SpectrumView::changePill (-120.0f, -90.0f + postF * 6.0f, held).text; };
+    CHECK (read (1.2f) == added);
+    // Noise in the band between, and a frame or two under it: held on.
+    for (float f : { 0.9f, 0.6f, 0.3f, 0.95f, 0.2f, 0.1f, 0.55f, 1.1f, 0.7f })
     {
         CAPTURE (f);
-        CHECK (read (floorDb + f * margin) == "added by your plugin");
+        CHECK (read (f) == added);
     }
-    // Down to within half the margin: off, and held off through the band.
-    CHECK (read (floorDb + 0.4f * margin).isEmpty());
-    for (float f : { 0.6f, 0.9f, 0.55f, 0.95f })
+    // Under it for kHoldFrames frames running: off.
+    for (int i = 1; i < hold; ++i) CHECK (read (0.3f) == added);
+    CHECK (read (0.3f).isEmpty());
+    // Held off through the band, and through a frame or two over it.
+    for (float f : { 0.6f, 0.9f, 1.3f, 0.55f, 1.5f, 0.95f })
     {
         CAPTURE (f);
-        CHECK (read (floorDb + f * margin).isEmpty());
+        CHECK (read (f).isEmpty());
     }
+    // Over it for kHoldFrames frames running: on again.
+    for (int i = 1; i < hold; ++i) CHECK (read (1.3f).isEmpty());
+    CHECK (read (1.3f) == added);
+    juce::ignoreUnused (floorDb, margin);
+}
+
+TEST_CASE ("Tone view: a level that isn't a number gives no figure")
+{
+    SpectrumView::Presence held;
+    CHECK (SpectrumView::changePill (-30.0f, -24.0f, held).text == "+6.0 dB");
+    CHECK (SpectrumView::changePill (-30.0f, std::numeric_limits<float>::quiet_NaN(), held).text.isEmpty());
 }
 
 namespace
@@ -218,11 +236,14 @@ struct ToneRig
         e->selectTabForTest (PostUi::TabSpectrum);
     }
     SpectrumView& view() { return e->content().spectrumView(); }
-    SpectrumView::Pill read (float preDb, float postDb)
+    // A new frame at these levels, read at the hairline: at `at` across the
+    // well (the same place frame after frame by default).
+    SpectrumView::Pill read (float preDb, float postDb, float at = 0.5f)
     {
         auto& v = view();
         v.fillLevelsForTest (magAt (preDb), magAt (postDb));
-        v.setCursorForTest (v.plotRectForTest().getCentreX());
+        const auto r = v.plotRectForTest();
+        v.setCursorForTest (r.getX() + at * r.getWidth());
         e->createComponentSnapshot (e->getLocalBounds());   // drawn as the window draws it
         return v.hoverPillForTest();
     }
@@ -231,29 +252,51 @@ struct ToneRig
 
 TEST_CASE ("Tone tab in Scope's window: the hairline's pill reads added, removed, a change, or nothing")
 {
+    // Each at its own place on the plot: a first reading there.
     ToneRig r;
-    CHECK (r.read (-120.0f, -20.0f).text == "added by your plugin");
-    CHECK (r.read (-20.0f, -120.0f).text == "removed by your plugin");
-    CHECK (r.read (-30.0f, -24.0f).text == "+6.0 dB");
-    CHECK (r.read (-120.0f, -88.0f).text.isEmpty());          // only just over the floor
-    CHECK (r.read (-88.0f, -30.0f).text == "added by your plugin");   // no "+58 dB" over a noise floor
+    CHECK (r.read (-120.0f, -20.0f, 0.2f).text == "added by your plugin");
+    CHECK (r.read (-20.0f, -120.0f, 0.3f).text == "removed by your plugin");
+    CHECK (r.read (-30.0f, -24.0f, 0.4f).text == "+6.0 dB");
+    CHECK (r.read (-120.0f, -88.0f, 0.5f).text.isEmpty());          // only just over the floor
+    CHECK (r.read (-88.0f, -30.0f, 0.6f).text == "added by your plugin");   // no "+58 dB" over a noise floor
+}
+
+TEST_CASE ("Tone tab in Scope's window: what one place read isn't carried to another, or to the other curves")
+{
+    ToneRig r;
+    // Both present where the hairline was; Pre in the band between where it goes.
+    CHECK (r.read (-30.0f, -24.0f, 0.3f).text == "+6.0 dB");
+    CHECK (r.read (-86.0f, -30.0f, 0.7f).text == "added by your plugin");   // not "+56.0 dB"
+    // Back, and the averages hidden: the live curves are another reading.
+    CHECK (r.read (-30.0f, -24.0f, 0.3f).text == "+6.0 dB");
+    r.view().showAverageForTest (false);
+    CHECK (r.read (-86.0f, -30.0f, 0.3f).text == "added by your plugin");
 }
 
 TEST_CASE ("Tone tab in Scope's window: a level wavering at the floor keeps the pill steady")
 {
+    // Frame after frame at one place.
     ToneRig r;
     CHECK (r.read (-120.0f, -80.0f).text == "added by your plugin");
-    for (float post : { -86.0f, -84.5f, -86.5f, -85.0f })
+    for (float post : { -86.0f, -84.5f, -88.0f, -86.5f, -89.0f, -85.0f })
     {
         CAPTURE (post);
         CHECK (r.read (-120.0f, post).text == "added by your plugin");
     }
+    for (int i = 1; i < SpectrumView::kHoldFrames; ++i) CHECK (r.read (-120.0f, -88.0f).text == "added by your plugin");
     CHECK (r.read (-120.0f, -88.0f).text.isEmpty());
-    for (float post : { -86.0f, -84.5f, -86.5f })
+    for (float post : { -86.0f, -84.5f, -80.0f, -86.5f, -82.0f })
     {
         CAPTURE (post);
         CHECK (r.read (-120.0f, post).text.isEmpty());
     }
+    // On again, then one frame under the floor: repaints with no new frame
+    // aren't readings, so they don't count it out.
+    for (int i = 0; i < SpectrumView::kHoldFrames; ++i) r.read (-120.0f, -80.0f);
+    CHECK (r.view().hoverPillForTest().text == "added by your plugin");
+    CHECK (r.read (-120.0f, -88.0f).text == "added by your plugin");
+    for (int i = 0; i < 3 * SpectrumView::kHoldFrames; ++i) r.e->createComponentSnapshot (r.e->getLocalBounds());
+    CHECK (r.view().hoverPillForTest().text == "added by your plugin");
 }
 
 TEST_CASE ("Tone tab in Scope's window: the hairline's pill carries no arrow beside a boost marker's")

@@ -34,6 +34,7 @@ void SpectrumView::reset()
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
     m_avgPreRef = m_rawPreRef;
     m_toneEdge = {};
+    ++m_resetGen;   // the change pill's held sides start over (#145)
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_warmupN  = 0;
@@ -152,6 +153,7 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 void SpectrumView::update()
 {
     const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
+    ++m_frameGen;
     m_hasPreRef = mode != PlugNspectrPostProcessor::ChanLR;
 
     // A different analysis channel is a different signal: start the averages
@@ -513,7 +515,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
     // ── Spectra ───────────────────────────────────────────────────────────
     const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) return;
+    if (sr <= 0.0) { m_hoverPill = {}; return; }
 
     const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
 
@@ -748,7 +750,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
-    if (! showHair) { m_hoverPill = {}; m_presence = {}; }   // the next hover starts afresh
+    if (! showHair) { m_hoverPill = {}; m_pillKey = {}; }   // the next hover starts afresh
     if (showHair)
     {
         const float hx = m_mouseX;
@@ -819,7 +821,17 @@ void SpectrumView::paint (juce::Graphics& g)
         };
 
         // The change pill: up (Post's colour) or down (the gain-change colour).
-        m_hoverPill = changePill (preDb, postDb, m_presence);
+        // Held for this place in this signal; read again on a new frame only,
+        // so repaints between frames don't count as readings.
+        if (const PillKey key { hBin, m_showAvg, m_lastChannelMode, m_resetGen }; ! (key == m_pillKey))
+        {
+            m_pillKey = key; m_presence = {}; m_pillFrame = -1;
+        }
+        if (m_pillFrame != m_frameGen)
+        {
+            m_hoverPill = changePill (preDb, postDb, m_presence);
+            m_pillFrame = m_frameGen;
+        }
         const auto         pill       = m_hoverPill;
         const juce::String deltaStr   = pill.text;
         const bool         showPill   = deltaStr.isNotEmpty();
@@ -1017,15 +1029,21 @@ SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
 
 SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence& held)
 {
-    auto hold = [] (bool& present, float db)
+    auto hold = [fresh = held.fresh] (bool& present, int& run, float db)
     {
-        if (db > kValidFloorDb + kPresentMarginDb)               present = true;
-        else if (db <= kValidFloorDb + 0.5f * kPresentMarginDb)  present = false;
+        if (! std::isfinite (db)) db = kValidFloorDb;   // nothing readable: silence
+        const bool want = db > kValidFloorDb + kPresentMarginDb         ? true
+                        : db <= kValidFloorDb + 0.5f * kPresentMarginDb ? false
+                                                                        : present;
+        if (fresh || want == present) { present = want; run = 0; }
+        else if (++run >= kHoldFrames) { present = want; run = 0; }
     };
-    hold (held.pre, preDb);
-    hold (held.post, postDb);
+    hold (held.pre, held.preRun, preDb);
+    hold (held.post, held.postRun, postDb);
+    held.fresh = false;
     if (held.pre && held.post)
     {
+        if (! std::isfinite (preDb) || ! std::isfinite (postDb)) return {};
         const float deltaDb = postDb - preDb;
         if (std::abs (deltaDb) <= 0.1f) return {};
         return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };

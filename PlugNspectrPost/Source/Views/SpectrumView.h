@@ -76,14 +76,17 @@ public:
     // A side's height over the floor isn't a change the plugin made, so a
     // side near the floor gives no figure. A side is present once
     // kPresentMarginDb over the floor, and stays so until within half that
-    // of it: `held` carries that between readings, so noise at the floor
-    // doesn't make the words come and go. No arrow in it: the boost
-    // markers' up arrow is the only one on the plot.
-    struct Presence { bool pre = false, post = false; };
+    // of it. `held` carries that between readings of one place in one
+    // signal, a fresh one read at once; once read, a side changes only when
+    // kHoldFrames readings running say so, so noise at the floor doesn't
+    // make the words come and go. No arrow in it: the boost markers' up
+    // arrow is the only one on the plot.
+    struct Presence { bool pre = false, post = false; int preRun = 0, postRun = 0; bool fresh = true; };
     struct Pill { juce::String text; bool up = false; };
     static Pill changePill (float preDb, float postDb, Presence& held);
     static constexpr float kValidFloorDb    = -90.0f;   // a level at or below this reads as silence
     static constexpr float kPresentMarginDb = 6.0f;     // how far over the floor a side must stand to count
+    static constexpr int   kHoldFrames      = 15;       // half a second of the editor's 30 Hz frames
     static constexpr const char* kAddedText   = "added by your plugin";
     static constexpr const char* kRemovedText = "removed by your plugin";
     // Test seams: the pill as the hairline last drew it (empty with no
@@ -92,6 +95,7 @@ public:
     void fillLevelsForTest (float preMag, float postMag)
     {
         m_pre.fill (preMag); m_avgPre.fill (preMag); m_post.fill (postMag); m_avgPost.fill (postMag);
+        ++m_frameGen;   // a new frame, as update() reads one
         repaint();
     }
     // Test seam: the long-term average lines shown or hidden.
@@ -226,8 +230,20 @@ private:
         bool  isBoost;     // true when Post has signal but Pre dropped out (plugin adding content)
     };
     std::vector<PeakMarkerState>       m_peakMarkers;
-    Presence m_presence;    // the change pill's sides, held between readings (#145)
-    Pill     m_hoverPill;   // the pill as last drawn
+    // The change pill (#145): its sides held between readings of one place
+    // in one signal (the bin, the curves read, the channel, since a reset),
+    // read again only on a new frame.
+    struct PillKey
+    {
+        int bin = -1; bool avg = false; int channel = -1, resetGen = -1;
+        bool operator== (const PillKey& o) const { return bin == o.bin && avg == o.avg && channel == o.channel && resetGen == o.resetGen; }
+    };
+    Presence m_presence;
+    PillKey  m_pillKey;
+    Pill     m_hoverPill;        // the pill as last drawn
+    int      m_frameGen = 0;     // frames read by update()
+    int      m_pillFrame = -1;   // the frame the pill was last read on
+    int      m_resetGen = 0;     // reset()s, Start over and channel changes among them
     std::array<int,   kNumPeakMarkers> m_topBins   { -1,-1,-1,-1,-1 };
     std::array<float, kNumPeakMarkers> m_topScores {  0.f, 0.f, 0.f, 0.f, 0.f };
 
