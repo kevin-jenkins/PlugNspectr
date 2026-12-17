@@ -353,7 +353,7 @@ TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot t
         });
     });
     const bool wrote = zombie.writeCommand (toneCommand());
-    third.join();
+    if (third.joinable()) third.join();    // a broken seam fails the CHECKs, not the run
     CHECK (wrote);
     CHECK (mem->cmdSeq.load() == 8u);              // written again at 7, closed at 8
     pns::PNS_CmdBlock out;
