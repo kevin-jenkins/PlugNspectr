@@ -6,6 +6,7 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsAliasScan.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "PlotZoom.h"
@@ -40,6 +41,33 @@ public:
     void setToneActive (bool active);
     // The tab's test signal (pure tone or an IMD twin tone, #65), left of the title.
     ToneShapeSegments& shapeSegments() noexcept { return m_shapeSeg; }
+
+    // Where aliasing starts (#63). With Scan on, Measure plays the tone in
+    // 1/3-octave steps, each read as the Alias column reads it, and the plot
+    // shows the aliasing at each; the panel says where it starts.
+    bool   scanMode() const noexcept { return m_scanMode; }
+    void   setScanMode (bool on);
+    bool   scanRunning() const { return m_scan.running(); }
+    double scanHz() const      { return m_scan.wantHz(); }   // the step's tone, while running
+    const std::vector<pns::aliasscan::Step>& scanSteps() const { return m_scan.steps(); }
+    juce::String scanVerdict() const;   // the panel's verdict: where it starts, or none found
+    juce::String scanStatus() const;    // and under it: the step being read, or how far it got
+    std::function<void()> onScanModeChanged;   // the user turned Scan on or off
+    std::function<void()> onScanStep;          // a step was read: play the next, or stop
+    void saveState (juce::ValueTree& v) const;
+    void loadState (const juce::ValueTree& v);
+    // The dock's LEVEL: the scan's steps are all played at one, so a new one
+    // starts a running scan over.
+    void setToneLevel (double db);
+    void setClockForTest (std::function<double()> c) { m_clock = std::move (c); }
+    int scanStepIndexForTest() const { return m_scan.stepIndex(); }
+    bool storableForTest() const { return storable(); }
+    juce::Button& scanButtonForTest() { return m_scanBtn; }
+    juce::Rectangle<float> scanPlotRectForTest() const { return scanPlot().rect(); }
+    static constexpr const char* kScanTitle = "Where aliasing starts";
+    static constexpr const char* kScanTech  = "aliasing, dB below the tone, by tone frequency";
+    static constexpr int   kScanBtnW = 38, kScanBtnH = 18, kScanPanelH = 112;
+    static constexpr double kScanFloorDb = -140.0;   // the scan plot's floor: none found sits here
 
     // Test seams.
     juce::TextButton& bandButtonForTest (int band) { return m_bandBtn[(size_t) band]; }
@@ -199,10 +227,32 @@ private:
     void drawReadoutRow   (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& value, juce::Colour, int valueX = kValueX) const;
 
+    // ── The aliasing scan (#63).
+    bool m_scanMode = false;
+    pns::aliasscan::Scan m_scan;
+    double m_toneLevelDb = -6.0;
+    std::function<double()> m_clock = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };   // seconds
+    pns::exporting::Table scanTable() const;
+    // A small toggle in the readout panel's own look: its font, its border,
+    // lit in Post's colour when on.
+    struct ScanToggle : juce::Button
+    {
+        explicit ScanToggle (const pns::plot::PlotStyle& s) : juce::Button ("Scan"), style (s) {}
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+        const pns::plot::PlotStyle& style;
+    };
+    bool showsScan() const { return m_scanMode && ! m_scan.steps().empty(); }
+    pns::plot::Plot scanPlot() const;
+    void paintScan (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawScanPanel (juce::Graphics&, const pns::plot::Plot&) const;
+    void layoutScanButton();
+    PnsTheme::Summary scanSummary() const;
+
     PlugNspectrPostProcessor& m_proc;
     pns::plot::PlotStyle   m_style = scope::theme::plotStyle();
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
+    ScanToggle m_scanBtn { m_style };   // after m_style: it draws in it
     ReferenceSlots m_slots;   // the stored curves (#55)
     ToneShapeSegments m_shapeSeg;   // the tab's signal; PostTabs acts on a click
 

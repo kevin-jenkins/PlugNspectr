@@ -22,6 +22,8 @@ const char* const kPostName = "Through your plugin";
 
 constexpr int kReadoutRowH = 14;
 constexpr float kToneClearDb = 20.0f;   // how far over its floor a tone must stand to be measured against
+// The scan's steps are read by the same rule (#63).
+static_assert (kToneClearDb == (float) pns::aliasscan::kToneClearDb, "the scan reads a tone as the bars do");
 
 // The segments' text, in kThdnBands' order. Not the band's key: that is what
 // a project saves, and must not move with a label.
@@ -99,6 +101,17 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
         addChildComponent (btn);
     }
     m_bandBtn[(size_t) m_proc.thdnBand()].setToggleState (true, juce::dontSendNotification);
+
+    m_scanBtn.setTooltip ("With this on, " + juce::String (PnsNames::kStartTone)
+                          + " plays the tone in 1/3-octave steps from 500 Hz up and finds where aliasing starts");
+    m_scanBtn.setClickingTogglesState (true);
+    m_scanBtn.onClick = [this]
+    {
+        if (m_scanBtn.getToggleState() == m_scanMode) return;
+        setScanMode (m_scanBtn.getToggleState());
+        if (onScanModeChanged) onScanModeChanged();
+    };
+    addAndMakeVisible (m_scanBtn);
     // THD+N's per-frame FFTs on a worker, not the host's message thread.
     m_proc.startHarmonicsBackground();
 }
@@ -152,6 +165,16 @@ void HarmonicsView::resized()
     row.removeFromRight (10);
     for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
         m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW).withSizeKeepingCentre (kBandW, kSegmentH));
+    layoutScanButton();
+}
+
+// In the readout panel's top row, at its right: beside the Alias column,
+// in no room the bars or the readouts need, at any window size.
+void HarmonicsView::layoutScanButton()
+{
+    // Right of the first section's title, above the first value row.
+    const auto panel = panelBounds();
+    m_scanBtn.setBounds (panel.getRight() - kPanelPad - kScanBtnW, panel.getY() + 2, kScanBtnW, kScanBtnH);
 }
 
 // Between the signal segments and the badge: at the smallest window the
@@ -233,14 +256,17 @@ void HarmonicsView::setToneActive (bool active)
         m_harmonicsPaused = false;
         m_res             = {};
         m_lastGen         = 0xffffffffu;
+        if (m_scanMode) m_scan.start (m_toneLevelDb, m_clock());   // a scan starts from its first step
     }
     else
     {
         // Deactivating — freeze the last measurement
         m_toneActive      = false;
         m_harmonicsPaused = true;
+        m_scan.stop();                     // the steps read are kept
     }
-    for (auto& b : m_bandBtn) b.setVisible (hasResult());
+    for (auto& b : m_bandBtn) b.setVisible (hasResult() && ! m_scanMode);
+    layoutScanButton();
     repaint();
 }
 
@@ -290,6 +316,20 @@ void HarmonicsView::update()
         m_lastGen = gen;
         m_lastThdnGen = tgen;
         m_proc.getHarmonics (m_res);
+        // A step is read from the average of its own tone only (Scan::offer).
+        if (m_scan.running() && m_scan.offer (m_res, m_clock()))
+        {
+            repaint();
+            if (onScanStep) onScanStep();
+            return;
+        }
+    }
+    // No reading of the step in time (every frame dropped): skipped, not read.
+    if (m_scan.running() && m_scan.expire (m_clock(), m_proc.getSampleRate()))
+    {
+        repaint();
+        if (onScanStep) onScanStep();
+        return;
     }
     else if (tgen != m_lastThdnGen)
     {
@@ -343,6 +383,7 @@ std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
 // Something to keep: the plugin's tone read, and a harmonic over its floor.
 bool HarmonicsView::storable() const
 {
+    if (m_scanMode) return false;   // the plot is the scan's, not these bars
     if (! hasResult() || ! postRead()) return false;
     for (int h = 1; h < kNumH; ++h)
         if (m_res.post.amp[h] > 0.0) return true;
@@ -644,6 +685,12 @@ void HarmonicsView::drawHover (juce::Graphics& g, const pns::plot::Plot& p) cons
 void HarmonicsView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
+    if (m_scanMode)
+    {
+        const auto sp = scanPlot();
+        if (sp.isValid()) paintScan (g, sp);
+        return;
+    }
     const auto p = plot();
     if (! p.isValid()) return;
     drawTitle (g, p);
@@ -687,6 +734,8 @@ juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.po
 
 juce::String HarmonicsView::wellMessage() const
 {
+    if (m_scanMode && m_scan.steps().empty())
+        return juce::String (PnsNames::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, and each is read for aliasing";
     if (! hasResult())
         return juce::String (PnsNames::kStartTone) + " - Pre plays a pure tone through your plugin";
     if (m_res.frames > 0 && ! postRead())
@@ -818,6 +867,7 @@ void HarmonicsView::drawFloorRow (juce::Graphics& g, Column col, int y) const
 
 PnsTheme::Summary HarmonicsView::summary() const
 {
+    if (m_scanMode) return scanSummary();
     if (! m_toneActive && ! m_harmonicsPaused)
         return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
     if (m_res.frames == 0)
@@ -849,6 +899,7 @@ PnsTheme::Summary HarmonicsView::summary() const
 //==============================================================================
 pns::exporting::Table HarmonicsView::exportTable() const
 {
+    if (m_scanMode) return scanTable();
     pns::exporting::Table t;
     t.settings = { { "Tone (Hz)", juce::String (m_res.toneHz, 2) },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
@@ -877,4 +928,249 @@ pns::exporting::Table HarmonicsView::exportTable() const
                 if (valid[(size_t) h] >= 0.5f && std::isfinite (db[(size_t) h])) col[(size_t) h] = db[(size_t) h];
         }
     return t;
+}
+
+//──────────────────────────────────────────────────────────────────────────────
+// Where aliasing starts (#63).
+void HarmonicsView::ScanToggle::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const bool on = getToggleState();
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (on ? style.post.withAlpha (down ? 0.35f : 0.22f) : style.panelBorder.withAlpha (down ? 0.6f : over ? 0.4f : 0.0f));
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (on ? style.post : style.panelBorder.brighter (over ? 0.6f : 0.3f));
+    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.setFont (style.legendFont);
+    g.setColour (on ? style.post : style.legendText);
+    g.drawText (getName(), getLocalBounds(), juce::Justification::centred, false);
+}
+
+void HarmonicsView::setScanMode (bool on)
+{
+    m_scanMode = on;
+    m_scanBtn.setToggleState (on, juce::dontSendNotification);
+    if (! on) m_scan.stop();
+    for (auto& b : m_bandBtn) b.setVisible (hasResult() && ! m_scanMode);
+    layoutScanButton();
+    repaint();
+}
+
+juce::String HarmonicsView::scanVerdict() const
+{
+    return pns::aliasscan::verdictOf (m_scan.steps()).text;
+}
+
+juce::String HarmonicsView::scanStatus() const
+{
+    const auto& steps = m_scan.steps();
+    const int total = (int) steps.size();
+    if (m_scan.running())
+        return "Step " + juce::String (m_scan.stepIndex() + 1) + " of " + juce::String (total) + ": "
+             + pns::aliasscan::hzText (m_scan.wantHz());
+    const int taken = (int) std::count_if (steps.begin(), steps.end(),
+                                           [] (const auto& s) { return s.state != pns::aliasscan::StepState::Pending; });
+    if (total == 0) return {};
+    if (taken < total) return "Stopped after " + juce::String (taken) + " of " + juce::String (total) + " steps";
+    return "Tone at " + juce::String (m_scan.levelDb(), 1) + " dBFS; counted from "
+         + juce::String (juce::roundToInt (pns::aliasscan::kOnsetDb)) + " dB below it";
+}
+
+void HarmonicsView::setToneLevel (double db)
+{
+    if (db == m_toneLevelDb) return;
+    m_toneLevelDb = db;
+    if (m_scan.running()) m_scan.start (db, m_clock());   // one level per scan: over from the first step
+}
+
+// The scan as the export has it: each step's tone, and its aliasing where read.
+pns::exporting::Table HarmonicsView::scanTable() const
+{
+    namespace as = pns::aliasscan;
+    pns::exporting::Table t;
+    const auto v = as::verdictOf (m_scan.steps());
+    t.settings = { { "Aliasing scan", v.text.isNotEmpty() ? v.text : scanStatus() },
+                   { "Tone level (dBFS)", juce::String (m_scan.steps().empty() ? m_toneLevelDb : m_scan.levelDb(), 1) },
+                   { "Counts from (dB re tone)", juce::String (juce::roundToInt (as::kOnsetDb)) } };
+    t.xName = "Tone (Hz)";
+    for (const auto& s : m_scan.steps()) t.x.push_back (s.hz);
+    // Enough to rebuild the verdict: a step counts where the plugin's
+    // aliasing reaches the line and is over what its input carried.
+    t.add ("Aliasing (dB re tone)");
+    t.add ("Input's own aliasing (dB re tone)");
+    t.add ("Counts (1) or not (0)");
+    t.add ("Read (1) / n/a (2) / tone not clear (3) / no reading (4)");   // all added first: a reference across an add would dangle
+    for (size_t i = 0; i < m_scan.steps().size(); ++i)
+    {
+        const auto& s = m_scan.steps()[i];
+        if (s.state == as::StepState::Read)
+        {
+            if (s.aliasDb > -300.0)    t.columns[0].values[i] = s.aliasDb;
+            if (s.preAliasDb > -300.0) t.columns[1].values[i] = s.preAliasDb;
+            t.columns[2].values[i] = s.aliases() ? 1.0 : 0.0;
+        }
+        if (s.state != as::StepState::Pending) t.columns[3].values[i] = (double) (int) s.state;
+    }
+    return t;
+}
+
+void HarmonicsView::saveState (juce::ValueTree& v) const
+{
+    v.setProperty ("aliasScan", m_scanMode, nullptr);
+    // The level the steps were played at; none without steps.
+    if (m_scan.steps().empty()) v.removeProperty ("aliasScanLevelDb", nullptr);
+    else                        v.setProperty ("aliasScanLevelDb", m_scan.levelDb(), nullptr);
+    if (! m_scan.steps().empty()) v.setProperty ("aliasScanSteps", pns::aliasscan::toString (m_scan.steps()), nullptr);
+    else                          v.removeProperty ("aliasScanSteps", nullptr);
+}
+
+// A scan that was running when saved comes back as far as it got.
+void HarmonicsView::loadState (const juce::ValueTree& v)
+{
+    const double level = v.getProperty ("aliasScanLevelDb", -6.0);
+    m_scan.setSteps (pns::aliasscan::fromString (v["aliasScanSteps"].toString()),
+                     std::isfinite (level) ? juce::jlimit (-48.0, 0.0, level) : -6.0);
+    setScanMode ((bool) v.getProperty ("aliasScan", false));
+}
+
+pns::plot::Plot HarmonicsView::scanPlot() const
+{
+    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
+    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    area.removeFromRight ((float) kReadoutW - 8.0f);
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
+    geo.zeroLabelBright = false;
+    return { m_style, geo, area, pns::plot::Axis::log (400.0, 25000.0), pns::plot::Axis::linear (kScanFloorDb, 0.0) };
+}
+
+void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    namespace as = pns::aliasscan;
+    {
+        const auto r = titleArea();
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (r.toNearestInt());
+        p.drawTitle (g, r, kScanTitle, kScanTech);
+    }
+    p.drawWell (g);
+    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
+    p.drawXGrid (g, pns::plot::fixedTicks ({ 500, 1000, 2000, 5000, 10000, 20000 }, true));
+
+    const auto& steps = m_scan.steps();
+    if (steps.empty())
+    {
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
+        g.drawFittedText (juce::String (PnsNames::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, "
+                          "and each is read for aliasing", p.rect().reduced (20.0f).toNearestInt(),
+                          juce::Justification::centred, 2);
+        drawScanPanel (g, p);
+        return;
+    }
+    const auto v = as::verdictOf (steps);
+    {
+        const pns::plot::Plot::WellClip clip (p, g);
+        // The threshold: aliasing this loud or louder counts.
+        const float ty = p.y (as::kOnsetDb);
+        g.setColour (m_style.warn.withAlpha (0.6f));
+        const float dash[] { 4.0f, 4.0f };
+        g.drawDashedLine ({ p.rect().getX(), ty, p.rect().getRight(), ty }, dash, 2, 1.0f);
+
+        // The steps read, joined; a step with none found sits on the floor.
+        juce::Path line;
+        bool started = false;
+        for (const auto& s : steps)
+        {
+            if (s.state != as::StepState::Read) { started = false; continue; }   // a gap: not joined over
+            const juce::Point<float> pt (p.x (s.hz), p.y (juce::jmax (kScanFloorDb, s.aliasDb)));
+            if (! started) line.startNewSubPath (pt); else line.lineTo (pt);
+            started = true;
+        }
+        p.strokePost (g, line);
+        for (const auto& s : steps)
+        {
+            const float x = p.x (s.hz);
+            if (s.state == as::StepState::Read)
+            {
+                g.setColour (s.aliases() ? m_style.warn : m_style.post);
+                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, p.y (juce::jmax (kScanFloorDb, s.aliasDb)) }));
+            }
+            else if (s.state != as::StepState::Pending)
+            {
+                // Can't be read: said on the floor, under where a reading would be.
+                g.setFont (m_style.legendFont);
+                g.setColour (m_style.legendText);
+                g.drawText (s.state == as::StepState::Blind ? "n/a" : "---",
+                            juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ x, p.rect().getBottom() - 10.0f }),
+                            juce::Justification::centred, false);
+            }
+        }
+    }
+    if (v.onset >= 0) p.drawMark (g, steps[(size_t) v.onset].hz, "starts");
+    if (m_scan.running()) p.drawMark (g, m_scan.wantHz(), as::hzText (m_scan.wantHz()));
+    p.drawLegend (g, { { kPostName, m_style.post } });
+    drawScanPanel (g, p);
+}
+
+void HarmonicsView::drawScanPanel (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    const auto panel = panelBounds().withHeight (juce::jmin (panelBounds().getHeight(), kScanPanelH));
+    p.drawFrostedPanel (g, panel.toFloat());
+    const Column col { panel.getX() + kPanelPad, panel.getRight() - kPanelPad };
+    int y = panel.getY() + 8;
+    drawSectionTitle (g, col, y, "ALIASING SCAN");
+    y += 18;
+    const auto v = pns::aliasscan::verdictOf (m_scan.steps());
+    g.setFont (readoutValueFont (m_style));
+    g.setColour (v.onset >= 0 ? m_style.warn : m_style.post);
+    const auto verdict = v.text.isNotEmpty() ? v.text : juce::String (m_scan.running() ? "Reading..." : "---");
+    g.drawFittedText (verdict, col.lx, y, col.rx - col.lx, 34, juce::Justification::topLeft, 2, 1.0f);
+    y += 40;
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
+    g.drawFittedText (scanStatus(), col.lx, y, col.rx - col.lx, 28, juce::Justification::topLeft, 2, 1.0f);
+}
+
+// The banner while Scan is on: the verdict, and where it starts as the hero.
+PnsTheme::Summary HarmonicsView::scanSummary() const
+{
+    namespace as = pns::aliasscan;
+    const auto& steps = m_scan.steps();
+    if (steps.empty())
+        return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays the tone in steps and finds where aliasing starts." };
+    const auto v = as::verdictOf (steps);
+    auto hero = [] (double hz) -> std::pair<juce::String, juce::String>
+    {
+        const auto t = as::hzText (hz);
+        return { t.upToFirstOccurrenceOf (" ", false, false), t.fromFirstOccurrenceOf (" ", false, false) };
+    };
+    const juce::String counted = "counted from " + juce::String (juce::roundToInt (as::kOnsetDb)) + " dB below a "
+                               + juce::String (m_scan.levelDb(), 1) + " dBFS tone";
+    if (v.onset >= 0)
+    {
+        const auto [value, unit] = hero (steps[(size_t) v.onset].hz);
+        // Nothing under it read clean (a step that couldn't be read, or none at
+        // all below the first): it may start lower. By, not from.
+        const bool from = ! v.gapBefore && v.lastClean >= 0;
+        return { v.text + "  -  " + counted, false, from ? "Aliasing from" : "Aliasing by", value, unit };
+    }
+    if (m_scan.running())
+        return { "Scanning for aliasing  -  " + scanStatus() };
+    if (! v.complete)
+        return { scanStatus() + "  -  " + juce::String (PnsNames::kStartTone) + " to scan again" };
+    if (v.numRead == 0)
+    {
+        // Say which: a tone that came in buried, steps whose folds all hid,
+        // or no clean reading in time (Pre not playing, or the plugin putting
+        // out NaN: either side, so it names both).
+        const auto any = [&steps] (as::StepState st)
+            { return std::any_of (steps.begin(), steps.end(), [st] (const as::Step& s) { return s.state == st; }); };
+        if (any (as::StepState::NoTone))
+            return { v.text + "  -  the tone isn't coming through your plugin clearly" };
+        if (any (as::StepState::Blind))
+            return { v.text + "  -  where the tone came through, its folds landed on harmonics (n/a)" };
+        return { v.text + "  -  no clean reading of the tone came in time; check that Pre is playing it and your plugin passes it" };
+    }
+    const auto [value, unit] = hero (steps[(size_t) v.lastClean].hz);
+    return { v.text + "  -  " + counted, false, "No aliasing up to", value, unit };
 }
