@@ -189,6 +189,7 @@ void BiltroyScopeProcessor::fadeOutPost (juce::AudioBuffer<float>& buffer)
 
 void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    m_bypassed.store (false, std::memory_order_relaxed);
     const auto role = onBlock();
     leaveRole (role, buffer);
     switch (role)
@@ -210,6 +211,7 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    m_bypassed.store (true, std::memory_order_relaxed);
     // Bypassed blocks still stamp: a bypassed upstream Scope keeps its place.
     const auto role = onBlock();
     leaveRole (role, buffer);

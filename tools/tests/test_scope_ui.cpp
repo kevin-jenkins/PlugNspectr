@@ -412,6 +412,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);   // a Pre is there to play it
     f.contentForTest().switchTab (PostTabIds::TabHarmonics);
 
     auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
@@ -424,7 +425,8 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK (edge() == tk::colour::accent::warning);
     CHECK (f.headlineText().warn);
-    CHECK (f.headlineText().question.contains ("TEST SIGNAL PLAYING"));
+    CHECK (f.headlineText().question.contains ("Test signal playing"));
+    CHECK (f.headlineText().question.contains ("your audio is replaced until you stop or leave this tab"));
 
     f.measureButtonForTest().triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
@@ -732,4 +734,235 @@ TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last
     }
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).signal.isEmpty());
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).knobs.empty());
+}
+
+namespace
+{
+juce::uint32 edgeOf (juce::Component& e)
+{
+    return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB();
+}
+} // namespace
+
+TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and only while it's heard (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& c = f.contentForTest();
+    auto& post = r.p.postProcessor();
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    c.setNullLagLockedForTest (true);
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+
+    c.nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (post.isNullListening());
+    REQUIRE (post.isNullActive());
+    CHECK (f.replacingAudio());
+    CHECK (f.headlineText().warn);
+    CHECK (f.headlineText().question.contains ("Listening to the difference"));
+    CHECK (edgeOf (e) == tk::colour::accent::warning);
+
+    // The host bypassing Scope: the difference isn't heard, so no warning.
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    b.clear();
+    r.p.processBlockBypassed (b, midi);
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+    r.p.processBlock (b, midi);
+    f.tickForTest();
+    CHECK (f.replacingAudio());
+
+    // An offline bounce plays the track, not the difference.
+    post.setNonRealtime (true);
+    CHECK_FALSE (f.replacingAudio());
+    post.setNonRealtime (false);
+
+    // Gone within one frame of stopping.
+    c.nullView().setListenForTest (false);
+    f.tickForTest();
+    CHECK_FALSE (post.isNullListening());
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever changed it (#95)")
+{
+    // A stop that goes round the views (the processor directly, Pre going
+    // away) is caught by the frame's own tick: nothing else would repaint.
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& post = r.p.postProcessor();
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    f.contentForTest().setNullLagLockedForTest (true);
+    f.contentForTest().nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (f.replacingAudio());
+    const int before = f.replacingChangesForTest();
+    f.contentForTest().setNullLagLockedForTest (false);   // the lag is lost: no view callback reaches the frame
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (f.replacingChangesForTest() == before + 1);
+    f.tickForTest();
+    CHECK (f.replacingChangesForTest() == before + 1);   // only on a change
+
+    // A test signal whose Pre goes away stops being heard: the tick sees it.
+    post.setTestPreActive (true);
+    f.tabForTest (PostTabIds::TabLinear).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    REQUIRE (f.replacingAudio());
+    CHECK (f.measureButtonForTest().isAmber());
+    const int mid = f.replacingChangesForTest();
+    post.setTestPreActive (false);
+    post.setTestPreAbsent (true);   // not the machine's: a real Pre may be running
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (f.replacingChangesForTest() == mid + 1);
+    // Measure still reads Measuring (it was asked for) but isn't amber.
+    CHECK (f.measureButtonForTest().getToggleState());
+    CHECK_FALSE (f.measureButtonForTest().isAmber());
+}
+
+TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);
+
+    for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        f.measureButtonForTest().onClick();
+        f.tickForTest();
+        CHECK (f.headlineText().warn);
+        CHECK (f.measureButtonForTest().isAmber());
+        CHECK (edgeOf (e) == tk::colour::accent::warning);
+        // Stopped from outside the dock (the transport, a project load).
+        f.contentForTest().disarmAllStimuli();
+        f.tickForTest();
+        CHECK_FALSE (f.headlineText().warn);
+        CHECK_FALSE (f.measureButtonForTest().getToggleState());
+        CHECK (edgeOf (e) != tk::colour::accent::warning);
+    }
+}
+
+TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreAbsent (true);   // no Pre, even if one runs on this machine
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    REQUIRE (f.contentForTest().isStimulusActive());   // asked for
+    CHECK_FALSE (f.replacingAudio());                  // not heard: no Pre
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK_FALSE (f.measureButtonForTest().isAmber());
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);
+    f.tabForTest (PostTabIds::TabLinear).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    f.showAboutForTest (true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (edgeOf (e) == tk::colour::accent::warning);
+    f.showAboutForTest (false);
+}
+
+TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    // Every tab, every pixel: nothing plays, so nothing Scope draws is amber.
+    for (int i = 0; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        f.tickForTest();
+        CHECK_FALSE (f.replacingAudio());
+        CHECK_FALSE (f.headlineText().warn);
+        const auto img = f.createComponentSnapshot (f.getLocalBounds());
+        int amber = 0;
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+                if (img.getPixelAt (x, y).getARGB() == tk::colour::accent::warning) ++amber;
+        CHECK (amber == 0);
+    }
+}
+
+TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is replaced (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& post = r.p.postProcessor();
+    post.setTestPreActive (true);
+    {
+        auto& e = r.open();
+        auto& f = *e.frameForTest();
+        f.tabForTest (PostTabIds::TabNull).onClick();
+        f.contentForTest().setNullLagLockedForTest (true);
+        f.contentForTest().nullView().setListenForTest (true);
+        REQUIRE (post.isNullListening());
+        f.tabForTest (PostTabIds::TabLinear).onClick();   // leaving Null stops listening, as the line says
+        CHECK_FALSE (post.isNullListening());
+        f.measureButtonForTest().onClick();
+        f.tickForTest();
+        REQUIRE (f.replacingAudio());
+
+        // A host that hides the window without closing it: still warning when shown again.
+        e.setVisible (false);
+        e.setVisible (true);
+        f.tickForTest();
+        CHECK (f.replacingAudio());
+        CHECK (edgeOf (e) == tk::colour::accent::warning);
+    }
+    // Closing the window stops every test signal and the difference, as 1.x
+    // does (nothing may play with no window to stop it), so a reopened
+    // window has nothing to warn about.
+    r.e.reset();
+    CHECK_FALSE (post.isNullListening());
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    f.tickForTest();
+    CHECK_FALSE (f.contentForTest().isStimulusActive());
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
 }

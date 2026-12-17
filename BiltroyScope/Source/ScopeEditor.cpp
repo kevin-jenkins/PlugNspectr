@@ -73,6 +73,7 @@ void BiltroyScopeEditor::show (Role role)
             m_frame = std::make_unique<scope::ScopeFrame> (m_proc.postProcessor());
             m_frame->onSavedSize  = [this] (int w, int h) { applySavedSize (w, h); };
             m_frame->onAboutShown = [this] (bool shown) { m_roleBox.setVisible (! shown); };
+            m_frame->hostBypassed = [this] { return m_proc.isHostBypassing(); };
             addAndMakeVisible (*m_frame);
         }
         setResizable (true, true);
