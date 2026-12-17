@@ -56,17 +56,6 @@ void fillUnderRuns (juce::Graphics& g, const pns::plot::Plot& p, const juce::Pat
 
 juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + " dB"; }
 
-// The banner's figure for a THD: in % while that reads, in dB below the tone
-// once it would round to 0.000 %, and no deeper than -180 dB (a bit-exact
-// path reads 0).
-struct HeroThd { juce::String value, unit; };
-HeroThd heroThd (float pct)
-{
-    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
-    const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
-    return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
-}
-
 // A level in % and dB below the tone; under 0.0005 % the percentage rounds
 // to nothing, so the dB alone.
 juce::String levelText (float pct)
@@ -136,15 +125,11 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p) : m_proc (p)
     syncButtons();
 }
 
-// The plots' look, and the toolbar's where the style has one: the sweep
-// lengths as one segmented group, Freeze as a plain button.
+// The plots' look. The sweep lengths (one segmented group) and Freeze (a
+// plain button) take the window's: in Scope the frame's controls look.
 void ThdSweepView::setPlotStyle (const pns::plot::PlotStyle& s)
 {
     m_style = s;
-    if (s.toolbar) m_toolbarLook.setStyle (*s.toolbar);
-    auto* look = s.toolbar ? &m_toolbarLook : nullptr;
-    m_freezeBtn.setLookAndFeel (look);
-    for (auto& b : m_lengthBtn) b.setLookAndFeel (look);
     repaint();
 }
 
@@ -228,7 +213,7 @@ void ThdSweepView::resized()
     m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
     row.removeFromRight (kGroupGap);
     for (int i = pns::sweep::kNumLengths - 1; i >= 0; --i)
-        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW));
+        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW).withSizeKeepingCentre (kSegW, kSegmentH));
 }
 
 //==============================================================================

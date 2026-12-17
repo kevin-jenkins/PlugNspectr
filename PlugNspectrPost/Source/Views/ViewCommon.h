@@ -3,6 +3,8 @@
 #include <JuceHeader.h>
 #include "../PlugNspectrTheme.h"
 
+#include <cmath>
+
 //==============================================================================
 // One drain of the processor's capture ring, taken by the editor once per UI
 // tick and handed to every reader of raw audio (LagTracker, Dynamics,
@@ -74,4 +76,16 @@ inline void drawCursorChip (juce::Graphics& g, juce::Rectangle<float> plot, floa
                     (int) boxW - 10, 12, juce::Justification::centredLeft);
     }
     if (locked) { g.setColour (PnsTheme::kAccentPrimary); g.fillEllipse (bx + boxW - 12.0f, by + 4.0f, 5.0f, 5.0f); }
+}
+
+//==============================================================================
+// The banner's figure for a THD (Distortion, Harmonics): in % while that
+// reads, in dB below the tone once it would round to 0.000 %, and no deeper
+// than -180 dB (a bit-exact path reads 0).
+struct HeroThd { juce::String value, unit; };
+inline HeroThd heroThd (float pct)
+{
+    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
+    const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
+    return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
 }
