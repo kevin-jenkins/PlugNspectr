@@ -475,7 +475,7 @@ TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen
     {
         CAPTURE (coh);
         EqRig back;
-        back.p->references().allowLegacy();   // as a version-1 state does
+        back.p->references().allowLegacy (back.p->stateGeneration());   // as a version-1 state does
         back.v->loadState (frozenTree (*c, coh));
         REQUIRE (back.v->hasFrozen());
         const auto got = back.p->references().slot (pns::refs::Tab::Eq, 0);

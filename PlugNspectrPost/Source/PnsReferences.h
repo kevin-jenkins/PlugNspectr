@@ -103,31 +103,51 @@ public:
             if (c.name.isEmpty()) c.name = freeName (v);
             v.push_back (std::move (c));
             m_enc[(size_t) t].push_back (std::move (enc));
+            ++m_rev;
         }
         changed();
         return true;
     }
-    bool remove (Tab t, int i)
+    // ifRev: act only on the slots as they were at that revision (what the
+    // user saw when choosing), checked under the lock, so a host load that
+    // has swapped them since can't have its slot i cleared or renamed.
+    bool remove (Tab t, int i, std::optional<uint32_t> ifRev = std::nullopt)
     {
         {
             const juce::ScopedLock sl (m_lock);
             auto& v = m_tabs[(size_t) t];
-            if (i < 0 || i >= (int) v.size()) return false;
+            if (i < 0 || i >= (int) v.size() || (ifRev && *ifRev != m_rev.load())) return false;
             v.erase (v.begin() + i);
             m_enc[(size_t) t].erase (m_enc[(size_t) t].begin() + i);
+            ++m_rev;
         }
         changed();
         return true;
     }
     // A blank name is refused: a slot always reads as something.
-    bool rename (Tab t, int i, const juce::String& name)
+    bool rename (Tab t, int i, const juce::String& name, std::optional<uint32_t> ifRev = std::nullopt)
     {
         const auto n = cleanName (name);
         {
             const juce::ScopedLock sl (m_lock);
             auto& v = m_tabs[(size_t) t];
-            if (i < 0 || i >= (int) v.size() || n.isEmpty() || v[(size_t) i].name == n) return false;
+            if (i < 0 || i >= (int) v.size() || n.isEmpty() || v[(size_t) i].name == n
+                || (ifRev && *ifRev != m_rev.load())) return false;
             v[(size_t) i].name = n;
+            ++m_rev;
+        }
+        changed();
+        return true;
+    }
+    // Every slot of one tab, if they're still as they were at ifRev.
+    bool removeAll (Tab t, std::optional<uint32_t> ifRev = std::nullopt)
+    {
+        {
+            const juce::ScopedLock sl (m_lock);
+            if (m_tabs[(size_t) t].empty() || (ifRev && *ifRev != m_rev.load())) return false;
+            m_tabs[(size_t) t].clear();
+            m_enc[(size_t) t].clear();
+            ++m_rev;
         }
         changed();
         return true;
@@ -138,6 +158,7 @@ public:
             const juce::ScopedLock sl (m_lock);
             for (auto& v : m_tabs) v.clear();
             for (auto& v : m_enc) v.clear();
+            ++m_rev;
         }
         changed();
     }
@@ -189,7 +210,9 @@ public:
         return root;
     }
 
-    void fromTree (const juce::ValueTree& root)
+    // gen: the processor's state generation this load becomes (see
+    // allowLegacy).
+    void fromTree (const juce::ValueTree& root, int gen = 0)
     {
         std::array<std::vector<Curve>, kNumTabs> tabs;
         std::array<std::vector<Encoded>, kNumTabs> encs;
@@ -235,8 +258,9 @@ public:
             m_tabs = std::move (tabs);
             m_enc  = std::move (encs);
             m_legacy = legacy;
+            m_legacyGen = gen;
+            ++m_rev;   // a load is not an edit (no onChanged): the host already has this state
         }
-        ++m_rev;   // a load is not an edit: the host already has this state
     }
 
     //==========================================================================
@@ -245,24 +269,36 @@ public:
     // that curve into its first slot, once, when the editor next loads it;
     // until then the permission is saved with the store (fromTree reads it
     // back), so a project saved without the editor opened keeps its curves.
-    void allowLegacy()
+    //
+    // The permission belongs to one load, its state generation `gen`: the
+    // editor says which load it is applying (beginApply), and only that one
+    // may take or close it. A load landing while the editor applies the one
+    // before keeps its permission, and never gets the earlier tree's curve.
+    void allowLegacy (int gen)
     {
         const juce::ScopedLock sl (m_lock);
         m_legacy.fill (true);
+        m_legacyGen = gen;
+    }
+    void beginApply (int gen)
+    {
+        const juce::ScopedLock sl (m_lock);
+        m_applyGen = gen;
     }
     bool takeLegacy (Tab t)
     {
         const juce::ScopedLock sl (m_lock);
+        if (m_applyGen != m_legacyGen) return false;
         const bool was = m_legacy[(size_t) t];
         m_legacy[(size_t) t] = false;
         return was;
     }
-    // The editor has loaded every tab: whatever wasn't taken had nothing to
-    // bring in, and the permission goes.
-    void closeLegacy()
+    // The editor has loaded every tab of load `gen`: whatever wasn't taken
+    // had nothing to bring in, and the permission goes.
+    void closeLegacy (int gen)
     {
         const juce::ScopedLock sl (m_lock);
-        m_legacy.fill (false);
+        if (gen == m_legacyGen) m_legacy.fill (false);
     }
 
     static juce::String cleanName (const juce::String& s)
@@ -281,9 +317,8 @@ private:
             if (! used) return name;
         }
     }
-    void changed()
+    void changed()   // after an edit, outside the lock (the revision moved under it)
     {
-        ++m_rev;
         if (onChanged) onChanged();
     }
 
@@ -293,6 +328,7 @@ private:
     std::array<std::vector<Curve>, kNumTabs> m_tabs;
     std::array<std::vector<Encoded>, kNumTabs> m_enc;   // m_tabs' series, encoded: slot for slot
     std::array<bool, kNumTabs> m_legacy {};
+    int m_legacyGen = -1, m_applyGen = 0;   // the load m_legacy belongs to; the load the editor applies
     std::atomic<uint32_t> m_rev { 0 };
 };
 } // namespace pns::refs

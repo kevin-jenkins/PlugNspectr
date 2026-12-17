@@ -222,6 +222,13 @@ TEST_CASE ("References (#55): storing, renaming and clearing a curve tell the ho
     CHECK (watch.changes == 2);
     s.choose (ReferenceSlots::kClear + 0);
     CHECK (watch.changes == 3);
+
+    // Looking around is not an edit: another tab, the editor's view state
+    // pushed (as it is every tick) leave the project as it was.
+    for (const auto& t : r.testTabs()) r.tabs().switchTab (t.id);
+    r.tabs().pushState (900, 600);
+    r.tabs().pushState (1000, 700);
+    CHECK (watch.changes == 3);
     r.p->removeListener (&watch);
 }
 

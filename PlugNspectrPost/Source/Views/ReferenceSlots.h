@@ -51,8 +51,9 @@ public:
     enum { kRename = 100, kClear = 200, kClearAll = 300 };
     juce::PopupMenu menu() const;
     void choose (int itemId);   // what a menu choice does
-    // A menu choice made on the slots as they were at revision `rev`: dropped
-    // if they have changed since (a host load while the menu was open).
+    // A menu choice made on the slots as they were at revision `rev`: a
+    // clear or rename is dropped if they have changed since (a host load
+    // while the menu was open).
     void chooseAt (int itemId, uint32_t rev);
     void beginRename (int slot);
 

@@ -254,7 +254,7 @@ TEST_CASE ("Compression (#108, #55): a frozen curve saved by 1.x (-60..0 dB) com
     auto pp = std::make_unique<P>();   // on the heap: two processors overflow the test thread's stack
     auto& p = *pp;
     p.prepareToPlay (48000.0, 512);
-    p.references().allowLegacy();   // as a version-1 state does
+    p.references().allowLegacy (p.stateGeneration());   // as a version-1 state does
     TransferView v (p);
     std::array<float, P::kDynBins> old {};
     std::array<bool,  P::kDynBins> valid {};
@@ -289,7 +289,7 @@ TEST_CASE ("Compression (#108, #55): a frozen curve saved by 1.x (-60..0 dB) com
 
     // Neither length: dropped.
     auto q = std::make_unique<P>();
-    q->references().allowLegacy();
+    q->references().allowLegacy (q->stateGeneration());
     TransferView w (*q);
     t.setProperty ("frozenCurve", pns::state::encodeFloats (old.data(), 50), nullptr);
     w.loadState (t);
@@ -443,7 +443,7 @@ TEST_CASE ("Compression review (#55): an older project's whole -100..0 dB curve 
         CAPTURE (full);
         if (! full) saved.setProperty ("frozenCurveFull", "not a curve", nullptr);   // unreadable: 1.x's slice still loads
         auto p = std::make_unique<P>();   // on the heap, beside ScopeView's
-        p->references().allowLegacy();
+        p->references().allowLegacy (p->stateGeneration());
         TransferView v (*p);
         v.loadState (saved);
         REQUIRE (v.hasFrozen());

@@ -537,7 +537,7 @@ std::vector<pns::plot::LegendItem> LinearView::legend() const
     for (const auto& ref : m_slots.slots())
     {
         const int dash = slot++;
-        if (shown (ref))
+        if (shown (ref) && ref.get ("mag0") != nullptr)   // a curve this tab can draw
             items.push_back ({ ref.name, m_curves == CurvesOne ? m_style.reference : m_style.legendText, true, dash });
     }
     return items;

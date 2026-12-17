@@ -14,8 +14,11 @@ ReferenceSlots::ReferenceSlots (pns::refs::Store& s, pns::refs::Tab t, int first
     {
         // The view can go while the menu is open, and a host load can swap
         // the slots under it: a choice then names a slot that isn't there.
+        // The menu is built from the cache, so it's the cache's revision the
+        // choice is checked against (in the store, under its lock).
         juce::Component::SafePointer<ReferenceSlots> safe (this);
-        const auto rev = m_store.revision();
+        refresh (m_storeBtn.isEnabled());
+        const auto rev = m_seenRev;
         menu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m_slotsBtn),
                               [safe, rev] (int id)
                               { if (safe != nullptr && id != 0) safe->chooseAt (id, rev); });
@@ -110,26 +113,29 @@ juce::PopupMenu ReferenceSlots::menu() const
     return m;
 }
 
-void ReferenceSlots::chooseAt (int id, uint32_t rev)
+void ReferenceSlots::choose (int id)
 {
-    if (m_store.revision() == rev) choose (id);
-    else refresh (m_storeBtn.isEnabled());
+    refresh (m_storeBtn.isEnabled());
+    chooseAt (id, m_seenRev);
 }
 
-void ReferenceSlots::choose (int id)
+void ReferenceSlots::chooseAt (int id, uint32_t rev)
 {
     if (id == kClearAll)
     {
         endRename (false);
-        while (m_store.count (m_tab) > 0) m_store.remove (m_tab, 0);
+        m_store.removeAll (m_tab, rev);
     }
     else if (id >= kClear && id < kClear + pns::refs::Store::kMaxSlots)
     {
         endRename (false);
-        m_store.remove (m_tab, id - kClear);
+        m_store.remove (m_tab, id - kClear, rev);
     }
     else if (id >= kRename && id < kRename + pns::refs::Store::kMaxSlots)
-        beginRename (id - kRename);
+    {
+        refresh (m_storeBtn.isEnabled());
+        if (m_seenRev == rev) beginRename (id - kRename);
+    }
     refresh (m_storeBtn.isEnabled());
 }
 
@@ -138,11 +144,11 @@ void ReferenceSlots::choose (int id)
 // doesn't.
 void ReferenceSlots::beginRename (int slot)
 {
-    const auto c = m_store.slot (m_tab, slot);
-    if (! c) return;
+    refresh (m_storeBtn.isEnabled());   // the name shown and the revision checked are the same slots
+    if (slot < 0 || slot >= (int) m_cache.size()) return;
     m_renaming = slot;
-    m_renameRev = m_store.revision();
-    m_editor.setText (c->name, false);
+    m_renameRev = m_seenRev;
+    m_editor.setText (m_cache[(size_t) slot].name, false);
     m_editor.selectAll();
     m_editor.setVisible (true);
     resized();
@@ -154,7 +160,7 @@ void ReferenceSlots::endRename (bool keep)
     if (m_renaming < 0) return;
     const int slot = std::exchange (m_renaming, -1);   // first: hiding it loses focus, which calls back here
     m_editor.setVisible (false);
-    if (keep && m_store.revision() == m_renameRev)   // the same slots it began on
-        m_store.rename (m_tab, slot, m_editor.getText());
+    if (keep)   // only on the slots it began on: checked in the store, under its lock
+        m_store.rename (m_tab, slot, m_editor.getText(), m_renameRev);
     refresh (m_storeBtn.isEnabled());
 }

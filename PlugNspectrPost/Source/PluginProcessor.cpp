@@ -1661,15 +1661,16 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
             if (root["sweepLength"].toString() == pns::sweep::kLengths[i].key) length = i;
         setSweepLength (length);
     }
-    // The reference curves: a state from before them has none, and each tab
-    // may bring its old frozen curve in once (Store::allowLegacy).
-    m_refs.fromTree (root.getChildWithName ("References"));
-    if ((int) root.getProperty ("version", 0) < 2) m_refs.allowLegacy();
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
-    juce::ScopedLock sl (m_stateLock);   // new tree and generation together:
-    m_uiState = std::move (copy);        // an editor push can't land between them
-    ++m_stateGen;
+    juce::ScopedLock sl (m_stateLock);   // new tree, curves and generation together:
+    const int gen = m_stateGen.load() + 1;   // an editor push can't land between them
+    // The reference curves: a state from before them has none, and each tab
+    // may bring its old frozen curve in once, for this load (Store::allowLegacy).
+    m_refs.fromTree (root.getChildWithName ("References"), gen);
+    if ((int) root.getProperty ("version", 0) < 2) m_refs.allowLegacy (gen);
+    m_uiState = std::move (copy);
+    m_stateGen = gen;
 }
 
 juce::ValueTree PlugNspectrPostProcessor::getUiState() const

@@ -188,16 +188,48 @@ TEST_CASE ("References (#55): an old project's frozen curves may come in once, a
     const auto again = stateOf (*p);
     auto q = std::make_unique<P>();
     load (*q, again);
+    q->references().beginApply (q->stateGeneration());   // as the editor does
     CHECK (q->references().takeLegacy (refs::Tab::Distortion));
     CHECK_FALSE (q->references().takeLegacy (refs::Tab::Distortion));   // once
     // Taken, it isn't saved as pending any more.
     auto r = std::make_unique<P>();
     load (*r, stateOf (*q));
+    r->references().beginApply (r->stateGeneration());
     CHECK_FALSE (r->references().takeLegacy (refs::Tab::Distortion));
     CHECK (r->references().takeLegacy (refs::Tab::Eq));   // the others still are
 
     // A current state allows none.
     auto s = std::make_unique<P>();
     load (*s, stateOf (*std::make_unique<P>()));
+    s->references().beginApply (s->stateGeneration());
     for (auto t : kTabs) CHECK_FALSE (s->references().takeLegacy (t));
+}
+
+TEST_CASE ("References (#55): an old project's permission belongs to its own load, not one the editor is still applying")
+{
+    refs::Store s;
+    s.beginApply (1);        // the editor is applying load 1...
+    s.allowLegacy (2);       // ...when load 2, a version-1 project, comes in
+    CHECK_FALSE (s.takeLegacy (refs::Tab::Eq));   // load 1's tree can't take load 2's permission
+    s.closeLegacy (1);       // load 1 done: load 2's permission stays
+    s.beginApply (2);
+    CHECK (s.takeLegacy (refs::Tab::Eq));
+    s.closeLegacy (2);
+    CHECK_FALSE (s.takeLegacy (refs::Tab::Compression));
+}
+
+TEST_CASE ("References (#55): a clear or rename checked against a revision acts only on the slots as they were then")
+{
+    refs::Store s;
+    refs::Curve c; c.series["a"] = { 1.0f };
+    REQUIRE (s.add (refs::Tab::Eq, c));
+    const auto seen = s.revision();
+    refs::Store other;
+    REQUIRE (other.add (refs::Tab::Eq, c));
+    s.fromTree (other.toTree());   // a load swaps the slots
+    CHECK_FALSE (s.remove (refs::Tab::Eq, 0, seen));
+    CHECK_FALSE (s.rename (refs::Tab::Eq, 0, "Mine", seen));
+    CHECK_FALSE (s.removeAll (refs::Tab::Eq, seen));
+    CHECK (s.count (refs::Tab::Eq) == 1);
+    CHECK (s.rename (refs::Tab::Eq, 0, "Mine", s.revision()));
 }
