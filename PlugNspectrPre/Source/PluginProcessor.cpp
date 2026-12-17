@@ -248,8 +248,9 @@ void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 {
-    // Not a wave now (the sine, a twin tone): the next wave starts afresh.
-    if (! pns::TestWaveGenerator::isWave (m_cmd.toneShape)) m_testWave.reset();
+    // Not a wave now (the sine, a twin tone): the next wave starts afresh,
+    // bridged from this tone, not silent.
+    if (! pns::TestWaveGenerator::isWave (m_cmd.toneShape)) m_testWave.standBy();
     if (const auto* imdStandard = pns::imd::standardFor (m_cmd.toneShape))
     {
         playTwinTone (buffer, *imdStandard);

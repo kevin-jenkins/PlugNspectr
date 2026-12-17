@@ -19,7 +19,7 @@
     steps, one step below the most that fit (so the top rung or so under
     Nyquist is left out), and a turn of TONE plays on with the same table.
     While TONE rises the table asked for is the one its next step will need,
-    taken to be like the last (at most an octave), so a quick turn upward
+    taken to be like the steepest of the last 50 ms (at most an octave), so a quick turn upward
     keeps playing the wave, with most of its harmonics. A new table takes up to about 2 ms (65536 points, a
     low tone at 96 kHz), too long for the audio thread, so it is made off it
     (build(), on Pre's worker) into the table not playing, and handed over
@@ -64,6 +64,10 @@ public:
         m_phase = 0.0; m_started = false; m_lastTop = 0; m_holdLeft = 0;
         m_want.store (0, std::memory_order_release);
     }
+    // Audio thread: another tone plays (the sine, a twin tone). As reset(),
+    // but a wave turned on next goes on from it: its fundamental bridges
+    // until its table is in, never a gap.
+    void standBy() { reset(); m_started = true; }
     // Worker: a wave is playing (or was asked for), so tables may be wanted soon.
     bool wanted() const { return m_want.load (std::memory_order_acquire) != 0; }
 
@@ -212,8 +216,9 @@ private:
     }
 
     // The harmonics to ask for: those that fit now, or while the tone rises,
-    // those that will fit after one more step like its last (a knob's turn
-    // comes in steps, one a UI frame), held for kHoldSeconds after the last.
+    // those that will fit after one more step like the steepest of the last
+    // kHoldSeconds (a knob's turn comes in steps, one a UI frame, not all
+    // alike), held for kHoldSeconds after the last.
     // A step is taken as an octave at most, so a leap asks for no fewer than
     // half the harmonics that fit.
     static constexpr double kHoldSeconds = 0.05, kMaxStep = 0.5;
@@ -224,7 +229,8 @@ private:
             if (m_lastTop > 0 && top < m_lastTop)
             {
                 const double ratio = std::max (kMaxStep, (double) top / m_lastTop);
-                m_lowTop   = std::max (1, (int) std::floor (top * ratio));
+                m_steepest = m_holdLeft > 0 ? std::min (m_steepest, ratio) : ratio;
+                m_lowTop   = std::max (1, (int) std::floor (top * m_steepest));
                 m_holdLeft = (int) (kHoldSeconds * sampleRate);
             }
             else if (m_holdLeft > 0)
@@ -333,6 +339,7 @@ private:
     int    m_made = 0;                      // build()'s
     bool   m_started = false;               // a sample played since the last reset
     int    m_lastTop = 0, m_lowTop = 0, m_holdLeft = 0;
+    double m_steepest = 1.0;
     int    m_playing = 0;
 };
 

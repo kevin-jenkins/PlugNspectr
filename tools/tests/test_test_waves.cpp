@@ -11,6 +11,7 @@
 #include <functional>
 #include <atomic>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -287,7 +288,7 @@ TEST_CASE ("Test waves (#67): while a new table is made, what plays is still ban
 // would fit: the share of harmonics, and any block of the fundamental alone.
 struct DragResult { int bridged = 0, over = 0; double meanShare = 0.0, minShare = 1.0; };
 
-DragResult drag (double sr, int n, double step, double from, double to, bool zeroBlocks)
+DragResult drag (double sr, int n, double step, double from, double to, bool zeroBlocks, double step2 = 0.0)
 {
     using G = pns::TestWaveGenerator;
     Wave w;
@@ -303,13 +304,13 @@ DragResult drag (double sr, int n, double step, double from, double to, bool zer
     {
         if (t >= nextStep)
         {
-            hz *= step; ++steps; nextStep += stepEvery;
+            hz *= (step2 > 0.0 && steps % 2 == 1) ? step2 : step; ++steps; nextStep += stepEvery;
             if (zeroBlocks) w.render (x.data(), 0, pns::ToneSaw, hz, sr, 0.5);   // a host's empty block brings it
         }
         w.render (x.data(), n, pns::ToneSaw, hz, sr, 0.5);
         if (t >= nextLook) { w.build(); nextLook += lookEvery; }
         r.over += peakOf (x) > 0.5f * 1.0001f;
-        if (steps < 2) continue;   // the first step can't be foreseen
+        if (steps < (step2 > 0.0 ? 3 : 2)) continue;   // the first step of each size can't be foreseen
         r.bridged += w.playingHarmonics() <= 0;
         const double share = (double) std::max (0, w.playingHarmonics()) / G::harmonicsBelowNyquist (hz, sr);
         r.meanShare += share; r.minShare = std::min (r.minShare, share); ++counted;
@@ -333,6 +334,19 @@ TEST_CASE ("Test waves (#67): a drag of TONE upward plays the wave with most of 
                     CHECK (r.meanShare >= 0.6);
                     CHECK (r.minShare >= 0.4);   // near 5 kHz a few harmonics: 3 of 7 at worst
                 }
+    // Steps not alike: a creep then a flick, as uneven mouse events give.
+    for (double sr : { 48000.0, 96000.0 })
+        for (int n : { 64, 512 })
+            for (auto [a, b] : { std::pair { 1.02, 1.25 }, std::pair { 1.01, 1.3 } })
+            {
+                CAPTURE (sr); CAPTURE (n); CAPTURE (a); CAPTURE (b);
+                const auto r = drag (sr, n, a, 100.0, 5000.0, false, b);
+                CAPTURE (r.meanShare); CAPTURE (r.minShare);
+                CHECK (r.bridged == 0);
+                CHECK (r.over == 0);
+                CHECK (r.meanShare >= 0.6);
+                CHECK (r.minShare >= 0.25);   // near 5 kHz: 1 of 4 at worst
+            }
 }
 
 TEST_CASE ("Test waves (#67): one leap of TONE keeps at least half what fits, never a sine for long")
@@ -415,7 +429,8 @@ TEST_CASE ("Test waves (#67): the worker never writes the table playing, and the
 TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for the next")
 {
     // A saw at 100 Hz, the sine at 1 kHz, then a square at 1 kHz: the square
-    // is the square at 1 kHz, not a step down from the saw's 100 Hz.
+    // is the square at 1 kHz, not a step down from the saw's 100 Hz, and it
+    // goes on from the sine without a gap.
     using G = pns::TestWaveGenerator;
     PlugNspectrPreProcessor pre;
     pre.setRateAndBufferSizeDetails (48000.0, 512);
@@ -433,7 +448,8 @@ TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for
     cmd.toneShape = pns::ToneSquare;
     pre.setTestCommand (cmd);
     pre.processBlock (buf, midi);
-    CHECK (pre.testWaveHarmonicsForTest() == -1);   // a fresh start: silent until its table
+    CHECK (pre.testWaveHarmonicsForTest() == 0);    // from the sine: its fundamental bridges, no gap
+    CHECK (std::abs (buf.getSample (0, 300)) > 0.0f);
     for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
     CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, 48000.0)));
     pre.releaseResources();
