@@ -128,15 +128,29 @@ int Plot::lineCol (float x) const
 
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
-    const float py = m_rect.getY(), bottom = m_rect.getBottom();
+    const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
+    {
+        // The lines stay inside a rounded well: clipped to it, and one on its
+        // right edge (exclusive) moved onto the last column (#133).
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        g.setColour (m_style.grid);
+        for (const auto& t : ticks)
+        {
+            const float gx = x (t.value);
+            if (m_geo.dottedGrid)
+            {
+                const float dx = m_style.squareEdge ? gx : juce::jlimit (px + 0.5f, right - 0.5f, gx);
+                dashedLine (g, { dx, py, dx, bottom }, kGridDash, 2);
+            }
+            else g.drawVerticalLine (lineCol (gx), py, bottom);
+        }
+    }
     g.setFont (m_style.tickFont);
+    g.setColour (m_style.tickLabel);
     for (const auto& t : ticks)
     {
         const float gx = x (t.value);
-        g.setColour (m_style.grid);
-        if (m_geo.dottedGrid) dashedLine (g, { gx, py, gx, bottom }, kGridDash, 2);
-        else                  g.drawVerticalLine (juce::roundToInt (gx), py, bottom);
-        g.setColour (m_style.tickLabel);
         g.drawText (t.label, juce::roundToInt (gx) - (int) (m_geo.xLabelW / 2.0f),
                     juce::roundToInt (bottom) + (int) m_geo.xLabelGap,
                     (int) m_geo.xLabelW, (int) m_geo.xLabelH, juce::Justification::centred);
@@ -145,23 +159,37 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 
 void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
-    const float px = m_rect.getX(), right = m_rect.getRight();
+    const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
+    auto isZero = [&] (const Tick& t) { return m_geo.zeroLine && std::abs (t.value) < 1.0e-3; };
+    {
+        // As drawXGrid: inside the well, a line on its bottom edge one row up.
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        for (const auto& t : ticks)
+        {
+            const float gy = y (t.value);
+            if (isZero (t))
+            {
+                g.setColour (m_style.zeroLine);
+                g.drawHorizontalLine (lineRow (gy), px, right);
+            }
+            else
+            {
+                g.setColour (m_style.grid);
+                if (m_geo.dottedGrid)
+                {
+                    const float dy = m_style.squareEdge ? gy : juce::jlimit (py + 0.5f, bottom - 0.5f, gy);
+                    dashedLine (g, { px, dy, right, dy }, kGridDash, 2);
+                }
+                else g.drawHorizontalLine (lineRow (gy), px, right);
+            }
+        }
+    }
     g.setFont (m_style.tickFont);
     for (const auto& t : ticks)
     {
-        const float gy   = y (t.value);
-        const bool  zero = m_geo.zeroLine && std::abs (t.value) < 1.0e-3;
-        if (zero)
-        {
-            g.setColour (m_style.zeroLine);
-            g.drawHorizontalLine (juce::roundToInt (gy), px, right);
-        }
-        else
-        {
-            g.setColour (m_style.grid);
-            if (m_geo.dottedGrid) dashedLine (g, { px, gy, right, gy }, kGridDash, 2);
-            else                  g.drawHorizontalLine (juce::roundToInt (gy), px, right);
-        }
+        const float gy  = y (t.value);
+        const bool zero = isZero (t);
         g.setColour (zero && m_geo.zeroLabelBright ? m_style.zeroLabel : m_style.tickLabel);
         const int half = (int) (m_geo.yLabelH / 2.0f);
         const int ly   = (m_geo.truncateLabelY ? (int) gy : juce::roundToInt (gy)) - half;
@@ -346,9 +374,14 @@ void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour
 //==============================================================================
 void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
 {
-    g.setColour (m_style.cursorLine);
-    g.drawVerticalLine (juce::roundToInt (cx), m_rect.getY(), m_rect.getBottom());
-    drawCursorDots (g, cx, dots);
+    {
+        // Inside a rounded well, on its last column at the right edge (#133).
+        juce::Graphics::ScopedSaveState inWell (g);
+        clipToWell (g);
+        g.setColour (m_style.cursorLine);
+        g.drawVerticalLine (lineCol (cx), m_rect.getY(), m_rect.getBottom());
+    }
+    drawCursorDots (g, m_style.squareEdge ? cx : juce::jmin (cx, (float) lineCol (cx)), dots);
 }
 
 void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const

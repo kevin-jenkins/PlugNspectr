@@ -8,6 +8,7 @@
 #include "Views/DynamicsView.h"
 #include "Views/StereoView.h"
 #include "Views/NullView.h"
+#include "well_edges.h"
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
@@ -592,4 +593,43 @@ TEST_CASE ("Null in PlugNspectr Post: 1.x's colours (#105)")
     r.fill();
     const auto img = r.snap();
     CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
+}
+
+TEST_CASE ("Tone in Scope: the 20 kHz gridline sits on the well's last column, nothing of the grid outside it (#133)")
+{
+    namespace we = welledge;
+    ToneRig r;
+    auto style = scope::theme::plotStyle();
+    // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
+    const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
+    style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    r.v->setPlotStyle (style);
+    const auto plain = r.snap();
+    const auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), plain.getBounds());
+    REQUIRE (b.valid());
+    const int rad = (int) std::ceil (style.wellRadius), h = b.y1 - b.y0 + 1 - 2 * rad;
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    CHECK (we::rowsIn (plain, b.x1, b, rad, we::hue (grid)) > h / 4);   // 20 kHz on the last column
+    CHECK (we::outside (plain, b, style.wellRadius, we::hue (grid)) == 0);
+}
+
+TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column (#133)")
+{
+    namespace we = welledge;
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
+    const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
+    style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    r.v->setPlotStyle (style);
+    const auto plain = r.snap();
+    auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), { 0, 0, 740, 300 });
+    b.y0 = 24;   // the lane's top (the caution tint hides the well colour there)
+    REQUIRE (b.valid());
+    const int rad = (int) std::ceil (style.wellRadius), h = b.y1 - b.y0 + 1 - 2 * rad;
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    r.v->setCursorForTest (5000);   // past the right edge: held on it
+    const auto img = r.snap();
+    CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
+    CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
 }
