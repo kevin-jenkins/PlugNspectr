@@ -444,7 +444,6 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
     auto& proc = *procPtr;
     const double sr = 48000.0;
     proc.prepareToPlay (sr, 4800);
-    proc.startHarmonicsBackground();
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);
     std::mt19937 rng (12);
@@ -464,9 +463,15 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
         }
         proc.injectHarmonicsBlock (pre.data(), post.data(), N);
     }
-    // Wait (up to 5 s) for the worker to publish both frames of each channel.
+    // The worker starts once the frames are in. A frame that arrives while
+    // the worker holds the frames' lock is lost (the audio thread never
+    // waits), so starting it first would make the count depend on the
+    // scheduler. Started now, its first pass analyses all four.
+    proc.startHarmonicsBackground();
+    // Wait (up to 60 s: a low-priority thread on a busy machine) for the
+    // worker to publish both frames of each channel.
     P::HarmResult r;
-    for (int t = 0; t < 500; ++t)
+    for (int t = 0; t < 6000; ++t)
     {
         proc.getHarmonicsThdn (r);
         if (proc.thdnAnalysedForTest() >= 4u && r.thdnPost().valid) break;

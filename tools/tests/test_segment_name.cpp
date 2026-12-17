@@ -49,7 +49,7 @@ void clearDeadLeftover (const juce::String& name)
     const uint32_t now = juce::Time::getMillisecondCounter();
     if (pns::SharedRegion::peek (name.toRawUTF8(), w, 3)
         && now - w[1] >= pns::kHeartbeatTimeoutMs && now - w[2] >= pns::kHeartbeatTimeoutMs)
-        ::shm_unlink (("/" + name).toRawUTF8());
+        ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());
    #else
     juce::ignoreUnused (name);   // a mapping dies with its last handle
    #endif
@@ -77,7 +77,7 @@ struct OtherVersionSegment
     {
         region.close();   // the creator unlinks the name...
        #if ! JUCE_WINDOWS && defined (PNS_SHM_KEEP_NAME)
-        if (planted) ::shm_unlink (("/" + name).toRawUTF8());   // ...except in builds that keep names
+        if (planted) ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());   // ...except in builds that keep names
        #endif
     }
 

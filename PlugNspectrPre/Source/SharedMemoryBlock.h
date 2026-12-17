@@ -232,6 +232,23 @@ public:
     SharedRegion (const SharedRegion&) = delete;
     SharedRegion& operator= (const SharedRegion&) = delete;
 
+    // The name a segment is opened under. Test builds (PNS_TEST_PRIVATE_SEGMENTS)
+    // add this process's id, so test runs in parallel (other worktrees'
+    // pre-push hooks) and a host running the plugins never share a segment.
+    static juce::String processName (const char* segmentName)
+    {
+       #ifdef PNS_TEST_PRIVATE_SEGMENTS
+        #if JUCE_WINDOWS
+        const auto pid = (juce::uint64) GetCurrentProcessId();
+        #else
+        const auto pid = (juce::uint64) ::getpid();
+        #endif
+        return juce::String (segmentName) + "-t" + juce::String (pid);
+       #else
+        return juce::String (segmentName);
+       #endif
+    }
+
     // Create the named segment, or open it if another process already did.
     bool open (size_t bytes, const char* segmentName = kSegmentName)
     {
@@ -239,7 +256,7 @@ public:
         m_bytes = bytes;
 
        #if JUCE_WINDOWS
-        const juce::String name = "Local\\" + juce::String (segmentName);
+        const juce::String name = "Local\\" + processName (segmentName);
         HANDLE h = CreateFileMappingA (INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
                                        0, (DWORD) bytes, name.toRawUTF8());
         if (h == nullptr) return false;
@@ -250,7 +267,7 @@ public:
         m_ptr = p;
         return true;
        #else
-        m_name = "/" + juce::String (segmentName);
+        m_name = "/" + processName (segmentName);
         const char* cname = m_name.toRawUTF8();
         int fd = ::shm_open (cname, O_CREAT | O_EXCL | O_RDWR, 0600);
         if (fd >= 0)
@@ -308,7 +325,7 @@ public:
     {
         const size_t bytes = (size_t) n * sizeof (uint32_t);
        #if JUCE_WINDOWS
-        const juce::String name = "Local\\" + juce::String (segmentName);
+        const juce::String name = "Local\\" + processName (segmentName);
         HANDLE h = OpenFileMappingA (FILE_MAP_READ, FALSE, name.toRawUTF8());
         if (h == nullptr) return false;
         void* p = MapViewOfFile (h, FILE_MAP_READ, 0, 0, bytes);
@@ -318,7 +335,7 @@ public:
         UnmapViewOfFile (p);
         return true;
        #else
-        const juce::String name = "/" + juce::String (segmentName);
+        const juce::String name = "/" + processName (segmentName);
         const int fd = ::shm_open (name.toRawUTF8(), O_RDONLY, 0);
         if (fd < 0) return false;
         struct stat st {};
