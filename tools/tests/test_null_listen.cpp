@@ -5,6 +5,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 #include "PnsNull.h"
+#include "Views/NullHeadline.h"
 
 #include <limits>
 #include <algorithm>

@@ -36,7 +36,12 @@ public:
         {
             auto* b = m_segs.add (new juce::TextButton (choices[i]));
             b->setClickingTogglesState (false);
-            b->onClick = [this, rowIdx, i] { pick (rowIdx, i); };
+            b->onClick = [this, rowIdx, i]
+            {
+                if (i == m_rows[(size_t) rowIdx].selected) return;
+                pick (rowIdx, i);
+                if (onEdited) onEdited();   // a click, not a load
+            };
             addChildComponent (b);
             row.buttons.push_back (b);
         }
@@ -61,6 +66,8 @@ public:
         }
     }
     int  selected (int row) const { return m_rows[(size_t) row].selected; }
+    std::function<void()> onEdited;   // you picked another choice in a row (#137)
+    void clickForTest (int row, int i) { m_rows[(size_t) row].buttons[(size_t) i]->onClick(); }
     const juce::TextButton& pillForTest() const { return m_pill; }
     void select (int row, int i)  { pick (row, i); }
 

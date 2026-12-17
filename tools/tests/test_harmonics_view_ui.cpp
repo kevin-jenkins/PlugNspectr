@@ -469,3 +469,165 @@ TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at,
     REQUIRE (c.has_value());
     CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
 }
+
+TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments, at 1000 px and at the smallest window (#65)")
+{
+    // In Scope: its title font, and its controls' font for the segments.
+    ScopeRig s;
+    auto& f = s.frame();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    auto& v = f.contentForTest().harmonicsView();
+    v.setToneActive (true);
+    v.setResultForTest (harmResult());
+    REQUIRE (v.bandButtonForTest (0).isVisible());
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (scope::theme::plotStyle().titleFont, juce::String (HarmonicsView::kPlotTitle).toUpperCase(), 0.0f, 0.0f);
+    const float titleW = ga.getBoundingBox (0, -1, true).getWidth();
+    // 1000 px, and the tab Scope's smallest window leaves (912 x 298).
+    for (auto [w, h] : { std::pair { 1000, 500 }, std::pair { 912, 298 } })
+    {
+        CAPTURE (w);
+        v.setSize (w, h);
+        const auto area = v.titleAreaForTest();
+        CHECK (area.getWidth() >= titleW + 4.0f);   // the plot draws it 2 px in
+        CHECK (area.getX() >= (float) v.shapeSegments().getRight());
+        CHECK (area.getRight() <= (float) v.bandButtonForTest (0).getX());
+        // Each signal segment still fits its label inside the look's inset.
+        for (int i = 0; i < ToneShapeSegments::kNumShapes; ++i)
+        {
+            auto& b = v.shapeSegments().buttonForTest (i);
+            CAPTURE (b.getButtonText());
+            juce::GlyphArrangement lg;
+            lg.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, b.getHeight()), b.getButtonText(), 0.0f, 0.0f);
+            CHECK (lg.getBoundingBox (0, -1, true).getWidth() <= (float) b.getWidth() - 16.0f);
+        }
+    }
+}
+
+namespace
+{
+// harmResult with the plugin folding two harmonics back: H7 to 13 kHz at
+// -70 dB and H5 to 23 kHz at -64 dB under the tone (a 5 kHz clip's).
+PlugNspectrPostProcessor::HarmResult aliasResult()
+{
+    auto r = harmResult();
+    r.pre.aliasRead = r.post.aliasRead = true;
+    r.post.alias[0] = { 23000.0, belowTone (0.5, -64.0), 5 };
+    r.post.alias[1] = { 13000.0, belowTone (0.5, -70.0), 7 };
+    r.post.numAlias = 2;
+    r.post.aliasAmp = std::hypot (r.post.alias[0].amp, r.post.alias[1].amp);
+    return r;
+}
+} // namespace
+
+TEST_CASE ("Harmonics (#66): the aliasing column, its label, its hover and the headline")
+{
+    HarmRig r;
+    // Read, and none over a quiet floor: "none" over the column, nothing in the headline.
+    auto none = harmResult (-150.0, -170.0);
+    none.pre.aliasRead = none.post.aliasRead = true;
+    r.v->setResultForTest (none);
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == "none");
+    CHECK_FALSE (r.v->summary().text.contains ("aliasing"));
+
+    r.v->setResultForTest (aliasResult());
+    const double total = 20.0 * std::log10 (aliasResult().post.aliasAmp / 0.5);
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == juce::String (juce::roundToInt (total)));
+    CHECK (r.v->summary().text.endsWith ("aliasing " + juce::String (juce::roundToInt (total)) + " dB"));
+    const auto rows = r.v->readoutForTest (HarmonicsView::kAliasCol);
+    REQUIRE (rows.size() == 5);
+    CHECK (rows[1].contains (juce::String (juce::roundToInt (total)) + " dB"));
+    CHECK (rows[3].contains ("from H5"));
+    CHECK (rows[3].endsWith ("-64 dB"));
+    CHECK (rows[4].contains ("from H7"));
+
+    // Drawn in its own colour: the column holds it, the harmonics' columns don't.
+    const auto img = r.snap();
+    const auto well = r.v->plotRectForTest();
+    const float colW = well.getWidth() / (float) HarmonicsView::kCols;
+    auto inCol = [&] (int col)
+    {
+        const auto c = juce::Rectangle<float> (well.getX() + col * colW, well.getY(), colW, well.getHeight()).toNearestInt();
+        int n = 0;
+        for (int y = c.getY(); y < c.getBottom(); ++y)
+            for (int x = c.getX(); x < c.getRight(); ++x)
+                n += img.getPixelAt (x, y) == scope::theme::plotStyle().warn ? 1 : 0;
+        return n;
+    };
+    CHECK (inCol (HarmonicsView::kAliasCol) > 100);
+    for (int h = 1; h < HarmonicsView::kNumH; ++h) CHECK (inCol (h) == 0);
+
+    // Nothing read: no label.
+    r.v->setResultForTest (harmResult());
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol).isEmpty());
+}
+
+TEST_CASE ("Harmonics (#66): aliasing when the tone's folds hide, when it's all there is, and when Pre has it too")
+{
+    HarmRig r;
+    // Blind: "n/a", and the hover says why and what to do.
+    auto blind = harmResult();
+    blind.pre.aliasRead = blind.post.aliasRead = true;
+    blind.post.aliasBlind = true;
+    r.v->setResultForTest (blind);
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == "n/a");
+    auto rows = r.v->readoutForTest (HarmonicsView::kAliasCol);
+    CHECK (rows.joinIntoString ("|").contains ("Through your plugin  n/a"));
+    CHECK (rows.joinIntoString ("|").contains ("move the tone a few percent"));
+    CHECK_FALSE (r.v->summary().text.contains ("alias"));
+
+    // Blind though some folds were read: still "n/a", no bar, no number in
+    // the headline, and never "Clean" when there are no harmonics in band.
+    auto partly = aliasResult();
+    partly.post.aliasBlind = true;
+    partly.post.amp[1] = partly.post.amp[2] = 0.0;
+    partly.post.thdPct = 0.0;
+    r.v->setResultForTest (partly);
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == "n/a");
+    CHECK_FALSE (r.v->readoutForTest (HarmonicsView::kAliasCol).joinIntoString ("|").contains ("from H"));
+    CHECK_FALSE (r.v->summary().text.contains ("Clean"));
+    CHECK (r.v->summary().text.contains ("move the tone a few percent"));
+    // A bass tone stays blind for tens of Hz: sent up instead.
+    auto bass = partly;
+    bass.toneHz = 50.0;
+    r.v->setResultForTest (bass);
+    CHECK (r.v->summary().text.contains ("1 kHz or more"));
+    CHECK (r.v->exportTable().settings.back().second.endsWith ("n/a"));
+
+    // No harmonics in band (a symmetric clip at 10 kHz makes none under
+    // 24 kHz), all of it folded: the headline isn't "Clean".
+    auto only = aliasResult();
+    only.post.amp[1] = only.post.amp[2] = 0.0;
+    only.post.thdPct = 0.0;
+    r.v->setResultForTest (only);
+    const auto head = r.v->summary().text;
+    CHECK (head.startsWith ("No harmonics added in band, but it aliases"));
+    CHECK_FALSE (head.contains ("Clean"));
+
+    // The tone alone folds about as much (the host's own path): not the plugin's.
+    auto both = aliasResult();
+    both.pre.alias[0] = both.post.alias[0];
+    both.pre.numAlias = 1;
+    both.pre.aliasAmp = both.post.aliasAmp * 0.9;
+    r.v->setResultForTest (both);
+    CHECK_FALSE (r.v->summary().text.contains ("alias"));
+
+    // Nothing stood out, over a floor high enough to hide faint folds: "<fl", not "none".
+    auto noisy = harmResult (-150.0, -90.0);
+    noisy.pre.aliasRead = noisy.post.aliasRead = true;
+    r.v->setResultForTest (noisy);
+    CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == "<fl");
+    CHECK (r.v->readoutForTest (HarmonicsView::kAliasCol).joinIntoString ("|").contains ("Test tone alone  none"));
+
+    // The export carries both sides' totals.
+    r.v->setResultForTest (aliasResult());
+    const auto t = r.v->exportTable();
+    bool found = false;
+    for (const auto& kv : t.settings)
+        if (kv.first.startsWith ("Aliasing"))
+        {
+            found = true;
+            CHECK (kv.second == "none / " + juce::String (juce::roundToInt (aliasResult().post.aliasDb())) + " dB");
+        }
+    CHECK (found);
+}

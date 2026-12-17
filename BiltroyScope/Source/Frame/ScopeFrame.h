@@ -163,6 +163,8 @@ private:
     void moveTabFocus (int from, int step);
     const PostTabs::TestKnob* knobSpec (int slot) const;   // the knob in this slot, or none
     void syncKnobs();
+    void rebuildTestPanel();   // the dock's knobs and signal, from the active tab's testPanel()
+    void refreshTestPanel();   // the same tab's panel changed: rebuilt if its knobs did, else their values
     void syncChannelButtons();
     void updateChannelEnable();
     void updateSetupWarning();
@@ -190,6 +192,8 @@ private:
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
     int          m_tick = 0;
+    bool         m_knobDragging = false, m_editPending = false;   // #137: one note per drag
+    void         projectEdited();
     int          m_shownTab = -1;
     bool         m_wasReplacing = false;   // replacingAudio() at the last tick
     int          m_replacingChanges = 0;

@@ -1,4 +1,5 @@
 #include "NullView.h"
+#include "NullHeadline.h"
 
 #include <climits>
 #include <cmath>

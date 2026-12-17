@@ -37,7 +37,9 @@ public:
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s);
 
-    bool isMeasureActive() const { return m_proc.isSweepMeasuring(); }
+    // Its own sweep: while the EQ curve's family by level has the sweep
+    // (#62), this tab's Measure is off, and turning it on takes the sweep back.
+    bool isMeasureActive() const { return m_proc.isSweepMeasuring() && ! m_proc.isDriveFamilyOn(); }
     std::function<void()> onMeasureChanged;
     // Scope's dock Measure drives this in place of the view's own button:
     // the same path as a click on it, and the view's button hidden.

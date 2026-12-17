@@ -9,6 +9,7 @@
 #include "PlotZoom.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ToneShapeSegments.h"
+#include "AveragingBadge.h"
 
 //==============================================================================
 // IMD view (backlog #65): the Harmonics tab's intermodulation modes. The twin

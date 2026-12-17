@@ -9,6 +9,7 @@
 //==============================================================================
 SpectrumView::SpectrumView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    m_options.onEdited = [this] { if (onEdited) onEdited(); };
     m_options.addRow ("Smoothing", "How quickly the curves follow the music.",
                       { "Fast", "Medium", "Slow" }, 1,
                       [this] (int i) { setSmoothPreset (i == 0 ? SmoothPreset::Fast
@@ -483,8 +484,13 @@ void SpectrumView::paint (juce::Graphics& g)
     auto freqToX = [&] (float f) -> float  { return plot.x (f); };
     auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
     auto dbToY   = [&] (float db) -> float { return plot.y (db); };
-    auto magToDb = [] (float mag) -> float {
-        return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f));
+    // A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
+    // its width inside the well (#153); past a zoomed edge the well clips it.
+    auto keepIn  = [&] (float db, float width) -> float
+    {
+        const auto& ya = plot.yAxis();
+        const float y = dbToY (db);
+        return db >= juce::jmin (ya.lo, ya.hi) && db <= juce::jmax (ya.lo, ya.hi) ? plot.yInWell (y, width) : y;
     };
 
     // ── Background, well and dotted grid (the shared plot component) ─────
@@ -525,13 +531,13 @@ void SpectrumView::paint (juce::Graphics& g)
 
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_post[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (db, m_style.postStroke);
             if (!postStarted) { postPath.startNewSubPath (x, y); postStarted = true; }
             else               postPath.lineTo (x, y);
         }
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_pre[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (db, m_style.preStroke);
             if (!preStarted) { prePath.startNewSubPath (x, y); preStarted = true; }
             else              prePath.lineTo (x, y);
         }
@@ -541,7 +547,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // into the frequency-label strip below or the margins around the plot.
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-    if (plot.zoomed()) plot.clipToWell (g);   // zoomed (#57), the averages run past the ends too
+    plot.clipToWell (g);   // the rounded well's corners (#153); zoomed (#57), past the ends too
 
     // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
@@ -558,7 +564,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Average EQ curves (5-bin smoothed rolling average) ────────────────
     if (m_showAvg)
     {
-        constexpr int kSmoothHalf = 2;
+        constexpr float kAvgStroke = 1.5f;
 
         std::vector<juce::Point<float>> postPts, prePts;
         postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
@@ -573,15 +579,9 @@ void SpectrumView::paint (juce::Graphics& g)
                 const float freq = (float) k * binW;
                 if (freq < kMinFreq) continue;
                 if (freq > kMaxFreq) break;
-                float sum = 0.0f;
-                int   cnt = 0;
-                for (int j = k - kSmoothHalf; j <= k + kSmoothHalf; ++j)
-                    if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins)
-                        { sum += avgBuf[j]; ++cnt; }
-                const float smoothed = (cnt > 0) ? sum / (float) cnt : avgBuf[k];
-                const float db = magToDb (smoothed);
+                const float db = magToDb (smoothedAvg (avgBuf, k));
                 pts.push_back ({ freqToX (freq),
-                                 dbToY (juce::jlimit (kMinDb, kMaxDb, db)) });
+                                 keepIn (juce::jlimit (kMinDb, kMaxDb, db), kAvgStroke) });
             }
         };
 
@@ -612,7 +612,7 @@ void SpectrumView::paint (juce::Graphics& g)
             for (size_t i = 1; i < pts.size(); ++i)
                 avgPath.lineTo (pts[i]);
             g.setColour (colour.withAlpha (m_style.averageAlpha));
-            g.strokePath (avgPath, juce::PathStrokeType (1.5f));
+            g.strokePath (avgPath, juce::PathStrokeType (kAvgStroke));
         };
 
         drawAvgLine (prePts,  m_style.preAverage);
@@ -628,7 +628,6 @@ void SpectrumView::paint (juce::Graphics& g)
         constexpr float labelH    = 16.0f;
         constexpr float stemLen   = 28.0f;
         constexpr float dotR      = 3.0f;
-        constexpr int   kSmH      = 2;   // must match kSmoothHalf in collectAvg above
         const juce::Colour kPillBg   = m_style.postAverage;
         const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
         const juce::Font   pillFont  = m_style.legendFont;
@@ -647,14 +646,9 @@ void SpectrumView::paint (juce::Graphics& g)
 
             const float x = freqToX (displayFreq);
 
-            // Dot Y: identical 5-bin smoothing as the Post avg line (collectAvg above)
+            // Dot Y: on the Post average line, smoothed as it is drawn
             const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
-            float sum = 0.0f;  int cnt = 0;
-            for (int j = cBin - kSmH; j <= cBin + kSmH; ++j)
-                if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins)
-                    { sum += m_avgPost[j]; ++cnt; }
-            const float smoothed = (cnt > 0) ? sum / (float) cnt : m_avgPost[cBin];
-            const float dotY = dbToY (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothed)));
+            const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_avgPost, cBin))), 6.0f);   // whole, on the floor too
             if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
 
             juce::String lbl = (displayFreq >= 1000.0f)
@@ -779,13 +773,13 @@ void SpectrumView::paint (juce::Graphics& g)
                                 PlugNspectrPostProcessor::kNumSpecBins - 1,
                                 juce::roundToInt (hFreq / binW));
 
-        const float preDb  = magToDb (m_avgPre [hBin]);
-        const float postDb = magToDb (m_avgPost[hBin]);
+        const auto  levels = hoverLevels (hBin);
+        const float preDb  = levels.preDb, postDb = levels.postDb;
 
         // Intersection dots on each curve
         auto drawDot = [&] (float dotDb, juce::Colour colour)
         {
-            const float cy = juce::jlimit (py, py + ph, dbToY (juce::jlimit (kMinDb, kMaxDb, dotDb)));
+            const float cy = juce::jlimit (py, py + ph, keepIn (juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
             g.setColour (colour.withAlpha (0.30f));
             g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
             g.setColour (colour);
@@ -801,9 +795,8 @@ void SpectrumView::paint (juce::Graphics& g)
         else
             freqStr = juce::String (juce::roundToInt (hFreq)) + " Hz";
 
-        constexpr float kValidFloor = -90.0f;
-        const bool postValid = (postDb > kValidFloor);
-        const bool preValid  = (preDb  > kValidFloor);
+        const bool postValid = (postDb > kValidFloorDb);
+        const bool preValid  = (preDb  > kValidFloorDb);
 
         auto fmtDb = [] (float db, bool valid) -> juce::String {
             if (!valid) return "---";
@@ -824,48 +817,12 @@ void SpectrumView::paint (juce::Graphics& g)
             return ga.getBoundingBox (0, -1, true).getWidth();
         };
 
-        // Determine pill case:
-        //   Case 1 — both valid: show delta
-        //   Case 2 — post valid, pre "---": plugin adding content (↑)
-        //   Case 3 — pre valid, post "---": plugin removing content (↓)
-        //   Case 4 — both "---": no pill
-        juce::String deltaStr;
-        juce::Colour pillColour;
-        float pillW = 0.0f;
-        bool  showPill = false;
-
-        if (postValid && preValid)
-        {
-            // Case 1 — normal delta
-            const float deltaDb = postDb - preDb;
-            if (std::abs (deltaDb) > 0.1f)
-            {
-                showPill   = true;
-                pillColour = (deltaDb > 0.0f) ? m_style.post
-                                               : m_style.gainChange;
-                deltaStr   = (deltaDb > 0.0f ? "+" : "")
-                             + juce::String (deltaDb, 1) + " dB";
-                pillW      = strW (deltaStr) + pillPadX * 2.0f;
-            }
-        }
-        else if (postValid && !preValid)
-        {
-            // Case 2 — post valid, pre silent: plugin adding content
-            showPill   = true;
-            pillColour = m_style.post;
-            deltaStr   = juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91"))
-                         + " +" + juce::String (std::abs (postDb - kValidFloor), 1) + " dB";
-            pillW      = strW (deltaStr) + pillPadX * 2.0f;
-        }
-        else if (!postValid && preValid)
-        {
-            // Case 3 — pre valid, post silent: plugin removing content
-            showPill   = true;
-            pillColour = m_style.gainChange;
-            deltaStr   = juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93"))
-                         + " -" + juce::String (std::abs (preDb - kValidFloor), 1) + " dB";
-            pillW      = strW (deltaStr) + pillPadX * 2.0f;
-        }
+        // The change pill: up (Post's colour) or down (the gain-change colour).
+        const auto         pill       = changePill (preDb, postDb);
+        const juce::String deltaStr   = pill.text;
+        const bool         showPill   = deltaStr.isNotEmpty();
+        const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
+        const float        pillW      = showPill ? strW (deltaStr) + pillPadX * 2.0f : 0.0f;
 
         const juce::String postLine = "Post: " + fmtDb (postDb, postValid);
         const juce::String preLine  = "Pre:  " + fmtDb (preDb,  preValid);
@@ -1030,15 +987,42 @@ pns::exporting::Table SpectrumView::exportTable() const
     column ("Post (dB)", [&] (int k) { return db (m_post[(size_t) k]); });
     if (m_showAvg)
     {
-        auto avg = [&] (const auto& buf, int k)   // as drawn: a 5-bin mean
-        {
-            float sum = 0.0f; int n = 0;
-            for (int j = k - 2; j <= k + 2; ++j)
-                if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins) { sum += buf[(size_t) j]; ++n; }
-            return db (sum / (float) n);
-        };
+        auto avg = [&] (const auto& buf, int k) { return db (smoothedAvg (buf, k)); };   // as drawn
         column ("Pre average (dB)",  [&] (int k) { return avg (m_avgPre,  k); });
         column ("Post average (dB)", [&] (int k) { return avg (m_avgPost, k); });
     }
     return t;
+}
+
+//==============================================================================
+float SpectrumView::smoothedAvg (const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avg, int bin)
+{
+    float sum = 0.0f;
+    int   cnt = 0;
+    for (int j = bin - kAvgSmoothHalf; j <= bin + kAvgSmoothHalf; ++j)
+        if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins)
+            { sum += avg[(size_t) j]; ++cnt; }
+    return cnt > 0 ? sum / (float) cnt : avg[(size_t) bin];
+}
+
+SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
+{
+    bin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, bin);
+    if (m_showAvg)   // the dots sit on the average lines, as drawn
+        return { magToDb (smoothedAvg (m_avgPre, bin)), magToDb (smoothedAvg (m_avgPost, bin)) };
+    return { magToDb (m_pre[(size_t) bin]), magToDb (m_post[(size_t) bin]) };
+}
+
+SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb)
+{
+    const bool preValid = preDb > kValidFloorDb, postValid = postDb > kValidFloorDb;
+    if (preValid && postValid)
+    {
+        const float deltaDb = postDb - preDb;
+        if (std::abs (deltaDb) <= 0.1f) return {};
+        return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };
+    }
+    if (postValid) return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91")), true };    // content Pre didn't have
+    if (preValid)  return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93")), false };   // content Post lost
+    return {};
 }

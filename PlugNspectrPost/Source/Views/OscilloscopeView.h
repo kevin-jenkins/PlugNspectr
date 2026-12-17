@@ -39,7 +39,13 @@ public:
     // earlier so both traces show the same moment. Until the lag is known
     // (`aligned`), no new picture is taken: an unaligned Pre reads as a
     // change of shape.
-    void setLagSamples (int lag, bool aligned) { m_lag = juce::jmax (0, lag); m_aligned = aligned; }
+    // The delay found, look again at the next tick rather than wait a refresh.
+    void setLagSamples (int lag, bool aligned)
+    {
+        if (aligned && ! m_aligned) m_lastScanMs = 0.0;
+        m_lag = juce::jmax (0, lag);
+        m_aligned = aligned;
+    }
     void consumeCapture (const CaptureChunk& cap);   // every tick, whichever tab shows
     void setToneActive (bool on) { m_toneOn = on; }   // steers the headline's advice
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
@@ -51,6 +57,8 @@ public:
     static constexpr double kLookBackSeconds = 2.0;   // the loudest moment is looked for this far back
     static constexpr double kMaxLagSeconds = 0.25;    // the LagTracker's longest delay
     static constexpr double kRefreshMs = 250.0;       // how often the look-back is scanned
+    static constexpr float  kSilentPeak = 0.002f;     // a peak at or under this (about -54 dBFS) is silence
+    static constexpr float  kLoudInputPeak = 0.02f;   // an input this loud (-34 dBFS) silenced is worth showing
 
     // The toolbar, as the TEST tabs' row (TransferView's sizes).
     static constexpr int   kControlH = 32, kSegmentH = 28;
@@ -69,6 +77,7 @@ public:
     juce::TextButton& levelButtonForTest (int i)  { return m_levelBtn[(size_t) i]; }
     juce::TextButton& freezeButtonForTest()       { return m_freezeBtn; }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    juce::String titleTechForTest() const { return titleTech(); }
     juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
     pns::plot::Axis timeAxisForTest() const { return plot().xAxis(); }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
@@ -91,6 +100,8 @@ public:
     // The window on show: Pre's or Post's samples.
     std::vector<float> shownForTest (bool post) const;
 
+public:
+    std::function<void()> onEdited;   // the window or levels changed by a click (#137)
 private:
     pns::plot::Zoom m_zoom;
     // The ring: the look-back, plus the longest window, plus the longest lag,
@@ -138,6 +149,30 @@ private:
     void setFrozen (bool on);
     void syncButtons();
     void hold (uint64_t peakAt, int count);
+    struct Peak { uint64_t at = 0; float level = -1.0f; };
+    // The loudest sample of a ring over Post's indices lo..hi, read `offset`
+    // earlier (Pre: the plugin's delay).
+    Peak loudest (const std::vector<float>& ring, uint64_t lo, uint64_t hi, int offset) const;
+    bool outputSilent() const;   // the moment on show: a loud Pre, Post under the silence level
+    // The plugin's output on every channel, not just the one analysed, has
+    // been silent for the look-back: the processor's last-block level, held
+    // at each tick it was loud.
+    bool rawOutputSilent (double nowMs) const { return nowMs - m_rawLoudMs > kLookBackSeconds * 1000.0; }
+    void noteRawOutput (double nowMs);
+    double m_rawLoudMs = -1.0e9;   // when the raw output was last heard
+    juce::String titleTech() const;
+
+    // paint()'s stages.
+    struct Ticks { std::vector<pns::plot::Tick> lines, edges; };   // edges: labelled, no line
+    static Ticks amplitudeTicks (const pns::plot::Plot& p, float range);
+    Ticks timeTicks (const pns::plot::Plot& p) const;
+    void drawGrid (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
+    void drawTraces (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
+    void drawCeiling (juce::Graphics& g, const pns::plot::Plot& p, float ceilY) const;
+    juce::Path tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const;
+    std::vector<pns::plot::LegendItem> legendItems() const;
+    void drawHeaderLegend (juce::Graphics& g, const pns::plot::Plot& p, const std::vector<pns::plot::LegendItem>& legend,
+                           const juce::String& title, const juce::String& tech) const;
 
     float postGain() const;      // Post's display gain: matched to Pre's RMS, or 1
     float shownRange() const;    // the vertical range: 1, 0.5, 0.25 or 0.125

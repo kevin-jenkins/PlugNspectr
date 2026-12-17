@@ -40,6 +40,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_tone_bands.cpp"
     "${TESTS_DIR}/test_null_listen.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
+    "${TESTS_DIR}/test_aliasing.cpp"
     "${TESTS_DIR}/test_thdn.cpp"
     "${TESTS_DIR}/test_imd.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
@@ -67,6 +68,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_null_lag_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
     "${TESTS_DIR}/test_sweep_ui.cpp"
+    "${TESTS_DIR}/test_drive_family_ui.cpp"
 )
 
 # ---------------------------------------------------------------------------
@@ -130,6 +132,8 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_reference_slots_ui.cpp"
     "${TESTS_DIR}/test_snapshot_ui.cpp"
     "${TESTS_DIR}/test_plot_zoom_ui.cpp"
+    "${TESTS_DIR}/test_project_changed_ui.cpp"
+    "${TESTS_DIR}/test_plot_edges_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"

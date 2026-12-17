@@ -170,9 +170,11 @@ TEST_CASE ("Defaults (#59): Save as default waits for a project the host just lo
     Window w;
     juce::MemoryBlock project;
     w.p->getStateInformation (project);
-    w.p->setStateInformation (project.getData(), (int) project.getSize());   // the host loads; no tick yet
-    w.about().saveDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    // The host loads, and Save is clicked before the window's next tick. The
+    // click is made at once (onClick), not posted: a posted click can come
+    // after the frame's timer, which shows the load first.
+    w.p->setStateInformation (project.getData(), (int) project.getSize());
+    w.about().saveDefaultsButton().onClick();
     CHECK_FALSE (UserSettings::hasDefaults());
     CHECK (w.about().noteForTest() == "Couldn't save the default settings");
     w.ui->tickForTest();   // shown

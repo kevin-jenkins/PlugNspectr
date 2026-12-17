@@ -66,6 +66,9 @@ public:
         m_lagSettled = settled;
     }
 
+public:
+    std::function<void()> onEdited;   // an option saved with the project changed (#137)
+    ViewOptions& optionsForTest() { return m_options; }
 private:
     //──────────────────────────────────────────────────────────────────────────
     // Waveform sample ring buffer — raw audio from each captured block.

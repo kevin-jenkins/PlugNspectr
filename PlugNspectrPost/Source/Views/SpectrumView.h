@@ -50,12 +50,33 @@ public:
         }
         repaint();
     }
+    // Test seam: every curve flat at one magnitude (one past the axis's end
+    // clamps to it).
+    void fillFlatForTest (float mag)
+    {
+        m_pre.fill (mag); m_post.fill (mag); m_avgPre.fill (mag); m_avgPost.fill (mag);
+        repaint();
+    }
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
     bool lockedForTest() const noexcept { return m_mouseLocked; }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    // What the hairline reads at a bin: the Pre and Post curves drawn there
+    // (#145), in dB.
+    struct HoverLevels { float preDb, postDb; };
+    HoverLevels hoverLevels (int bin) const;
+    // The change pill for a Pre and Post level: its text, empty for no pill,
+    // and whether it points up (Post's colour) or down. A side under the
+    // floor shows only an arrow: its distance above the floor isn't a change
+    // the plugin made (#145).
+    struct Pill { juce::String text; bool up = false; };
+    static Pill changePill (float preDb, float postDb);
+    static constexpr float kValidFloorDb = -90.0f;   // a level at or below this reads as silence
+    // Test seam: the long-term average lines shown or hidden.
+    void showAverageForTest (bool b) { m_showAvg = b; repaint(); }
+
     // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
@@ -70,6 +91,9 @@ public:
         repaint();
     }
 
+public:
+    std::function<void()> onEdited;   // an option saved with the project changed (#137)
+    ViewOptions& optionsForTest() { return m_options; }
 private:
     PlugNspectrPostProcessor& m_proc;
 
@@ -117,6 +141,11 @@ private:
     static constexpr float kLevelSmoothing     = 0.9f;    // per update: about 0.3 s
 
     bool m_showAvg = true;
+    // The long-term average lines are smoothed over this many bins each side.
+    static constexpr int kAvgSmoothHalf = 2;
+    // One bin of an average line, smoothed as it is drawn.
+    static float smoothedAvg (const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avg, int bin);
+    static float magToDb (float mag) { return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f)); }
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     // The one place Tone's margins and axes live: drawing, clipping,

@@ -118,7 +118,8 @@ public:
     void   stopNullListening() { m_nullView.stopListening(); }
 
     // ── Saved state (the processor keeps it with the project)
-    void pushState (int windowW, int windowH);
+    // False if refused: the host loaded a state this window hasn't taken yet.
+    bool pushState (int windowW, int windowH);
     bool hostStateChanged() const;
     juce::ValueTree applyHostState();   // returns what was applied, for the window's own settings
 
@@ -126,6 +127,11 @@ public:
     std::function<void()> onTabChanged;        // after switchTab
     std::function<void()> onStimulusChanged;   // a test signal started or stopped
     std::function<void()> onHeadlineChanged;   // summary or delay note changed
+    std::function<void()> onTestPanelChanged;  // the active tab's testPanel() changed (EQ curve by level)
+    // You changed a setting saved with the project that no host parameter
+    // carries (the tone, its level, the ramp, Linear's curves, #137): the
+    // host should mark the project changed. Not for a load or a tab switch.
+    std::function<void()> onEdited;
 
     // ── The views, for the chrome's test seams
     SpectrumView&     spectrumView()     noexcept { return m_specView; }
@@ -174,12 +180,16 @@ private:
     PlugNspectrPostProcessor& m_proc;
 
     int  m_activeTab = 0;
+    bool m_applying = false;   // applyHostState is setting things: no onEdited
+    void edited() { if (! m_applying && onEdited) onEdited(); }
     int  m_tickCounter = 0;
     int  m_stateGen = -1;           // processor stateGeneration() last applied
     int  m_nullLockedForTest = -1;  // -1: follow the LagTracker
 
     bool     m_toneActive = false;
     uint32_t m_harmToneRev = 0;     // processor harmonicsToneRevision() last sent
+    float    m_sentDriveDb = 0.0f;  // the drive level last sent with the sweep (EQ curve by level, #62)
+    int      m_familyChannel = 0;   // the analysis channel the family's curves are on
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)

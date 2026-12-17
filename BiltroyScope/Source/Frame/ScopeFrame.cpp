@@ -227,6 +227,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
     m_content.onHeadlineChanged = [this] { repaint (0, 0, getWidth(), tk::size::plotTop); };
+    m_content.onTestPanelChanged = [this] { refreshTestPanel(); };
 
     for (int i = 0; i < TabCount; ++i)
     {
@@ -242,6 +243,12 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         auto& k = m_knobs[(size_t) j];
         styleKnob (k);
         addChildComponent (k);
+        k.onDragStart = [this] { m_knobDragging = true; };
+        k.onDragEnd   = [this]
+        {
+            m_knobDragging = false;
+            if (std::exchange (m_editPending, false)) projectEdited();
+        };
         k.onValueChange = [this, j]
         {
             if (auto* spec = knobSpec (j))
@@ -270,6 +277,14 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         if (onProjectChanged) onProjectChanged();   // saved with the project: the host should know
     };
     addAndMakeVisible (m_channel);
+
+    // A setting only the tabs keep (#137): saved now, and the host told.
+    // A knob tells once, as its drag ends, not on every step of it.
+    m_content.onEdited = [this]
+    {
+        if (m_knobDragging) { m_editPending = true; return; }
+        projectEdited();
+    };
 
     m_infoBtn->onClick = [this]
     {
@@ -343,6 +358,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 ScopeFrame::~ScopeFrame()
 {
     m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
+    m_content.onEdited = nullptr;
     stopTimer();
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
@@ -352,6 +368,7 @@ ScopeFrame::~ScopeFrame()
     m_content.setLookAndFeel (nullptr);
     // No callback may reach the controls once they start going away.
     m_content.onTabChanged = m_content.onStimulusChanged = m_content.onHeadlineChanged = nullptr;
+    m_content.onTestPanelChanged = nullptr;
 }
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
@@ -452,8 +469,9 @@ void ScopeFrame::chooseSnapshot (int itemId)
 void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
+    m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
-    syncKnobs();
+    rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
     // The window size only when the window opens: a preset load must not
     // resize an open window.
     if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
@@ -535,9 +553,19 @@ void ScopeFrame::onTabChanged()
     if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
         m_content.stopMeasure (m_shownTab);
     m_shownTab = index;
-    // The test-signal panel belongs to the TEST tabs alone, the same on each:
-    // the tab's own knobs, then Measure at the far right. Hidden rather than
-    // greyed: a dimmed control still asks to be touched.
+    rebuildTestPanel();
+    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
+    if (index < kFirstMeasTab && m_content.toneActive())
+        m_content.setToneActive (false);
+    onStimulusChanged();
+}
+
+// The test-signal panel belongs to the TEST tabs alone, the same on each:
+// the tab's own knobs, then Measure at the far right. Hidden rather than
+// greyed: a dimmed control still asks to be touched.
+void ScopeFrame::rebuildTestPanel()
+{
+    const int index = m_content.activeTab();
     const bool isTest = index >= kFirstMeasTab;
     m_panel = m_content.testPanel (index);
     jassert ((int) m_panel.knobs.size() <= kKnobSlots);
@@ -556,10 +584,18 @@ void ScopeFrame::onTabChanged()
     syncKnobs();
     m_measureBtn.setVisible (isTest);
     m_measureBtn.setSignal (m_panel.signal);
-    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
-    if (! isTest && m_content.toneActive())
-        m_content.setToneActive (false);
-    onStimulusChanged();
+}
+
+// A knob being turned keeps its range: only another set of knobs (or signal)
+// rebuilds the dock.
+void ScopeFrame::refreshTestPanel()
+{
+    const auto now = m_content.testPanel (m_content.activeTab());
+    bool same = now.signal == m_panel.signal && now.knobs.size() == m_panel.knobs.size();
+    for (size_t i = 0; same && i < now.knobs.size(); ++i)
+        same = now.knobs[i].label == m_panel.knobs[i].label;
+    if (same) { m_panel = now; syncKnobs(); }
+    else      { rebuildTestPanel(); repaint(); }
 }
 
 // What is heard, not only what was asked for: a test signal plays only while
@@ -791,3 +827,14 @@ void ScopeFrame::resized()
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope
+
+// A setting only the tabs keep changed (#137): saved now and the host told,
+// unless the host has just loaded a state this window hasn't taken yet (the
+// next tick shows that state, and your change with it is gone). A push that
+// finds nothing new still tells: a tick's own push may have saved the change
+// during a drag.
+void scope::ScopeFrame::projectEdited()
+{
+    m_content.pushState (getWidth(), getHeight());
+    if (! m_content.hostStateChanged() && onProjectChanged) onProjectChanged();
+}
