@@ -256,6 +256,7 @@ void LinearView::saveState (juce::ValueTree& v) const
 void LinearView::loadState (const juce::ValueTree& v)
 {
     const auto c = v["curves"].toString();
+    m_stepWant = 0.0f;   // the project's levels are its own: no step asked for before it
     selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : c == "Levels" ? CurvesLevels : CurvesOne);
 
     // A project from before the store kept one frozen curve here: it becomes
@@ -820,7 +821,10 @@ void LinearView::paint (juce::Graphics& g)
         {
             juce::Graphics::ScopedSaveState clip (g);
             magP.clipToWell (g);
-            g.setColour (levelColour (juce::jmax (0, (int) m_family.curves.size() - 1)));
+            int playing = 0;   // the bar in the colour of the level being played
+            for (int i = 0; i < (int) m_family.curves.size(); ++i)
+                if (std::abs (m_family.curves[(size_t) i].levelDb - m_proc.getDriveNextLevelDb()) < 0.01f) playing = i;
+            g.setColour (levelColour (playing));
             g.fillRect (magP.rect().getX(), magP.rect().getBottom() - 2.0f, magP.rect().getWidth() * m_progress, 2.0f);
         }
         if (m_cursor.x >= 0.0f && wellMessage().isEmpty()) drawLevelCursor (g, magP);
@@ -1035,10 +1039,11 @@ std::vector<float> LinearView::spreadLevels (int count, float topDb, float stepD
 {
     count  = juce::jlimit (pns::drive::kMinLevels, pns::drive::kMaxLevels, count);
     topDb  = juce::jlimit (kTopMinDb, kTopMaxDb, topDb);
-    // Closed up to fit above the lowest; never under kStepMinDb, since the
-    // loudest is kTopMinDb at least.
+    // Closed up to fit above the lowest, onto the knob's half-dB grid (so the
+    // knob shows what is used); never under kStepMinDb, since the loudest is
+    // kTopMinDb at least.
     stepDb = juce::jmin (juce::jlimit (kStepMinDb, kStepMaxDb, stepDb),
-                         (topDb - pns::drive::kLowestDb) / (float) (count - 1));
+                         std::floor ((topDb - pns::drive::kLowestDb) / (float) (count - 1) / kStepGridDb) * kStepGridDb);
     std::vector<float> v;
     for (int i = count - 1; i >= 0; --i)
         v.push_back (juce::jmax (pns::drive::kLowestDb, topDb - (float) i * stepDb));
@@ -1203,28 +1208,50 @@ PnsTheme::Summary LinearView::levelSummary() const
     if (heard.size() == 1)
         return { "Read at " + levelName (m_family.curves[(size_t) heard[0]].levelDb) + left };
 
-    // The widest spread between the read curves at any point all of two or
-    // more read, 30 Hz to the top.
-    double spread = 0.0, at = 0.0;
+    // A level-only change (a compressor's gain) is not a change of tone: each
+    // curve is lined up on the quietest read by the median of their
+    // difference, 30 Hz to the top. The tone's spread is what is left apart
+    // at any point two or more read; the level's, how far the line-ups differ.
     const double top = levelTopHz();
+    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= 30.0 && f <= top; };
+    const int ref = heard.front();
+    std::vector<float> offset (heard.size(), 0.0f);
+    for (size_t h = 1; h < heard.size(); ++h)
+    {
+        std::vector<float> d;
+        for (size_t k = 0; k < m_family.freqHz.size(); ++k)
+            if (inBand (k) && levelRead (ref, k) && levelRead (heard[h], k))
+                d.push_back (m_family.curves[(size_t) heard[h]].gainDb[k] - m_family.curves[(size_t) ref].gainDb[k]);
+        if (d.empty()) continue;   // no point in common: nothing to line up by
+        std::nth_element (d.begin(), d.begin() + (std::ptrdiff_t) (d.size() / 2), d.end());
+        offset[h] = d[d.size() / 2];
+    }
+    double tone = 0.0, at = 0.0;
     for (size_t k = 0; k < m_family.freqHz.size(); ++k)
     {
-        const double f = m_family.freqHz[k];
-        if (f < 30.0 || f > top) continue;
+        if (! inBand (k)) continue;
         float lo = 1.0e9f, hi = -1.0e9f;
         int read = 0;
-        for (int i : heard)
-            if (levelRead (i, k))
+        for (size_t h = 0; h < heard.size(); ++h)
+            if (levelRead (heard[h], k))
             {
-                const float v = m_family.curves[(size_t) i].gainDb[k];
+                const float v = m_family.curves[(size_t) heard[h]].gainDb[k] - offset[h];
                 lo = juce::jmin (lo, v); hi = juce::jmax (hi, v); ++read;
             }
-        if (read >= 2 && hi - lo > spread) { spread = hi - lo; at = f; }
+        if (read >= 2 && hi - lo > tone) { tone = hi - lo; at = m_family.freqHz[k]; }
     }
-    const juce::String s = spread < 0.5
-        ? "The same curve at every level read, within 0.5 dB: the tone doesn't change with level"
-        : "The tone changes with level: the curves differ by up to " + juce::String (spread, 1) + " dB near " + PnsTheme::fmtHz (at);
-    return { s + left, false, "Biggest spread", juce::String (spread, 1), "dB" };
+    const auto [oLo, oHi] = std::minmax_element (offset.begin(), offset.end());
+    const double level = (double) (*oHi - *oLo);
+    const auto db = [] (double v) { return juce::String (v, 1) + " dB"; };
+    if (tone < 0.5 && level < 0.5)
+        return { "The same curve at every level read, within 0.5 dB: the tone doesn't change with level" + left,
+                 false, "Tone spread", juce::String (tone, 1), "dB" };
+    if (tone < 0.5)
+        return { "The same tone at every level read: only the overall level changes, by up to " + db (level)
+                 + ", as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
+    return { "The tone changes with level: the curves' shapes differ by up to " + db (tone) + " near " + PnsTheme::fmtHz (at)
+             + (level >= 0.5 ? ", and the overall level by " + db (level) : juce::String()) + left,
+             false, "Tone spread", juce::String (tone, 1), "dB" };
 }
 
 // #58: Frequency, then each read level's level change (blank where unread).

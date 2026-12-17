@@ -63,7 +63,7 @@ public:
     void  setLevels (int count, float topDb, float stepDb);
     float wantedStepDb() const { return m_stepWant > 0.0f ? m_stepWant : levelStepDb(); }   // the step asked for, before closing up
     static std::vector<float> spreadLevels (int count, float topDb, float stepDb);
-    static constexpr float kTopMinDb = -40.0f, kTopMaxDb = 0.0f, kStepMinDb = 2.0f, kStepMaxDb = 20.0f;
+    static constexpr float kTopMinDb = -40.0f, kTopMaxDb = 0.0f, kStepMinDb = 2.0f, kStepMaxDb = 20.0f, kStepGridDb = 0.5f;
     std::function<void()> onLevelsChanged;   // the levels changed (Pre's next level with them)
     void setCurvesForTest (int c) { selectCurves (c); }
 
@@ -95,8 +95,6 @@ public:
     juce::TextButton& countButtonForTest (int i) { return m_countBtn[i]; }
     juce::Colour levelColourForTest (int i) const { return levelColour (i); }
     juce::String statusForTest() const           { return levelStatus(); }
-    // Test seam: a drive-family result as if measured.
-    void fillLevelsForTest (const pns::DriveFamilyResult& r) { m_family = r; m_familyGen = 0xfffffffeu; repaint(); }
     juce::TextButton& storeButtonForTest()       { return m_slots.storeButtonForTest(); }
     void clickStoreForTest()                     { m_slots.storeForTest(); }
     ReferenceSlots& slotsForTest()               { return m_slots; }

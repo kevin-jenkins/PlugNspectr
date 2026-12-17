@@ -50,6 +50,7 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
     m_toneFreq = pns::analysis::kDefaultToneHz;
+    m_familyChannel = m_proc.getChannelMode();   // the family's curves are on it (#62)
     // The signal the processor's averages hold: a window reopened on a twin
     // tone's reading keeps it rather than restarting it as a new signal.
     m_harmShape = m_proc.harmonicsShape();
@@ -338,7 +339,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             // By level (#62): the loudest level and the step down to the next.
             auto& lv = m_linearView;
             juce::NormalisableRange<double> top (LinearView::kTopMinDb, LinearView::kTopMaxDb, 1.0);
-            juce::NormalisableRange<double> step (LinearView::kStepMinDb, LinearView::kStepMaxDb, 1.0);
+            juce::NormalisableRange<double> step (LinearView::kStepMinDb, LinearView::kStepMaxDb, LinearView::kStepGridDb);
             return { "Sine sweeps",
                      { TestKnob { "TOP", top, [&lv] { return (double) lv.loudestDb(); },
                                   [&lv] (double v) { lv.setLevels (lv.levelCount(), (float) v, lv.wantedStepDb()); },
@@ -431,6 +432,15 @@ bool PostTabs::disarmAllStimuli()
     changed |= m_transferView.disarm();
     changed |= m_envelopeView.disarm();
     changed |= m_thdView     .disarm();
+    // A sweep, or the EQ curve's family by level (#62), that no view owns:
+    // a project saved while measuring by level brings the family back on.
+    // It stops here with the rest, or Pre would sweep with no Measure on.
+    if (m_proc.isSweepMeasuring() || m_proc.isDriveFamilyOn())
+    {
+        m_proc.setSweepMeasuring (false);
+        m_proc.setDriveFamilyOn (false);
+        changed = true;
+    }
     if (changed) { writeCmdBlock(); stimulusChanged(); }
     return changed;
 }
@@ -445,8 +455,15 @@ void PostTabs::tick()
         m_harmToneRev = m_proc.harmonicsToneRevision();
         writeCmdBlock();
     }
-    // By level (#62): a capture filed moves the family on to its next level,
-    // which Pre must be told to play.
+    // By level (#62): another analysis channel starts the curves over, as it
+    // restarts every average: one family never mixes two channels' readings.
+    if (const int ch = m_proc.getChannelMode(); ch != m_familyChannel)
+    {
+        m_familyChannel = ch;
+        m_proc.clearDriveFamily();
+    }
+    // A capture filed moves the family on to its next level, which Pre must
+    // be told to play.
     if (m_activeTab == TabLinear && m_linearView.byLevel() && m_linearView.isMeasureActive()
         && m_proc.getDriveNextLevelDb() != m_sentDriveDb)
         writeCmdBlock();

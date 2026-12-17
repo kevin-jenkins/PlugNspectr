@@ -189,6 +189,7 @@ private:
     bool     m_toneActive = false;
     uint32_t m_harmToneRev = 0;     // processor harmonicsToneRevision() last sent
     float    m_sentDriveDb = 0.0f;  // the drive level last sent with the sweep (EQ curve by level, #62)
+    int      m_familyChannel = 0;   // the analysis channel the family's curves are on
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)

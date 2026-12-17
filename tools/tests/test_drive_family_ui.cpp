@@ -210,7 +210,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
 
     const auto summary = e->summaryForTest();
     CHECK (summary.text.startsWith ("The same curve at every level read"));
-    CHECK (summary.heroLabel == "Biggest spread");
+    CHECK (summary.heroLabel == "Tone spread");
     CHECK (std::abs (summary.heroValue.getDoubleValue()) < 0.15);   // the engine reads it within 0.1 dB
     const auto readout = eq (*e).readoutForTest (1000.0);
     REQUIRE (readout.size() == 4);                    // the frequency, then each level, loudest first
@@ -253,6 +253,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
     for (int k = 0; k < 3; ++k) playNext (*p, dynamicLows());
     const auto dyn = e->summaryForTest();
     CHECK (dyn.text.startsWith ("The tone changes with level"));
+    CHECK (dyn.heroLabel == "Tone spread");
     CHECK (dyn.heroValue.getDoubleValue() > 3.0);
     for (auto c : { std5.level1, std5.level3, std5.level5 }) CHECK (pixelsOf (*e, juce::Colour (c)) > 100);
     const auto lows = eq (*e).readoutForTest (30.0);
@@ -293,6 +294,18 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         // engine takes, and shown as it is; TOP back up gives the step asked for.
         e->knobForTest (1).setValue (20.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -47.5f, -35.0f, -22.5f, -10.0f });
+        CHECK (e->knobForTest (1).getValue() == doctest::Approx (12.5));   // the knob shows the step used
+        // Four levels, closed up onto the knob's half-dB grid: 50 / 3 is 16.5.
+        click (eq (*e).countButtonForTest (1));
+        CHECK (p->getDriveLevels() == std::vector<float> { -59.5f, -43.0f, -26.5f, -10.0f });
+        // Four colours: the ramp's ends, and the steps nearest a third and two thirds along.
+        runTimer (150);
+        const auto& d = tk::palette::standard;
+        CHECK (eq (*e).levelColourForTest (0) == juce::Colour (d.level1));
+        CHECK (eq (*e).levelColourForTest (1) == juce::Colour (d.level2));
+        CHECK (eq (*e).levelColourForTest (2) == juce::Colour (d.level4));
+        CHECK (eq (*e).levelColourForTest (3) == juce::Colour (d.level5));
+        click (eq (*e).countButtonForTest (2));
         e->knobForTest (0).setValue (0.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -45.0f, -30.0f, -15.0f, 0.0f });
         e->knobForTest (0).setValue (-40.0, juce::sendNotificationSync);
@@ -386,4 +399,115 @@ TEST_CASE ("EQ curve by level (#62): nothing heard at a level says so, and the l
     CHECK (eq (*e).statusForTest().contains ("Nothing heard at -30 dBFS"));
     CHECK (e->summaryForTest().text.startsWith ("The same curve at every level read"));
     CHECK (eq (*e).readoutForTest (1000.0)[3].endsWith ("---"));   // -30 dBFS: no point
+}
+
+TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is the overall level changing, not the tone")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    byLevel (*e);
+    pressMeasure (*e);
+    // 6 dB down above -24 dBFS, flat: the gain moves with level, the shape doesn't.
+    const Device squash = [] (int, double x, double amp) { return amp > 0.063 ? 0.5 * x : x; };
+    for (int k = 0; k < 3; ++k) playNext (*p, squash);
+    const auto s = e->summaryForTest();
+    CHECK (s.text.startsWith ("The same tone at every level read: only the overall level changes, by up to 6.0 dB"));
+    CHECK (s.heroLabel == "Level change");
+    CHECK (s.heroValue.getDoubleValue() == doctest::Approx (6.0).epsilon (0.03));
+    // A bell, squashed the same way: the bell is there at every level, so still the same tone.
+    pressMeasure (*e); pressMeasure (*e);
+    const auto bellSquash = bell();
+    const Device both = [bellSquash] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * bellSquash (at, x, amp); };
+    for (int k = 0; k < 3; ++k) playNext (*p, both);
+    CHECK (e->summaryForTest().text.startsWith ("The same tone at every level read"));
+    // A level-dependent tone with a level change too: both named.
+    pressMeasure (*e); pressMeasure (*e);
+    const auto lows = dynamicLows();
+    const Device dynSquash = [lows] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * lows (at, x, amp); };
+    for (int k = 0; k < 3; ++k) playNext (*p, dynSquash);
+    const auto t = e->summaryForTest().text;
+    CHECK (t.startsWith ("The tone changes with level"));
+    CHECK (t.contains ("and the overall level by 6."));
+}
+
+TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded while the Distortion tab measures, leaves nothing playing")
+{
+    auto p = prepared();
+    // A project saved with the family on.
+    p->setDriveFamilyOn (true);
+    const auto saved = stateOf (*p);
+    p->setDriveFamilyOn (false);
+    auto e = openPostUi (*p);
+    e->selectTabForTest (E::TabThd);
+    e->thdViewForTest().clickMeasureForTest();
+    REQUIRE (p->isSweepMeasuring());
+    // The host loads it (an undo, a preset): the family comes back on with
+    // the sweep running, and no view owns them.
+    p->setStateInformation (saved.getData(), (int) saved.getSize());
+    for (int i = 0; i < 40 && (p->isSweepMeasuring() || p->isDriveFamilyOn()); ++i) runTimer (50);
+    CHECK_FALSE (p->isSweepMeasuring());
+    CHECK_FALSE (p->isDriveFamilyOn());
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK_FALSE (e->isStimulusActiveForTest());
+    byLevel (*e);
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    // Nor does an editor opened on such a project start the sweep.
+    e.reset();
+    p->setStateInformation (saved.getData(), (int) saved.getSize());
+    auto reopened = openPostUi (*p);
+    CHECK_FALSE (p->isDriveFamilyOn());
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+}
+
+TEST_CASE ("EQ curve by level (#62): another analysis channel starts the curves over")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    byLevel (*e);
+    pressMeasure (*e);
+    playNext (*p, bell());
+    playNext (*p, bell());
+    REQUIRE (eq (*e).statusForTest().contains ("2 of 3"));
+    p->setChannelMode (P::ChanL);
+    runTimer (150);
+    pns::DriveFamilyResult r;
+    p->getDriveFamily (r);
+    CHECK (r.validCount() == 0);
+    CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-30.0));   // from the quietest again
+    CHECK (eq (*e).statusForTest().contains ("0 of 3"));
+}
+
+TEST_CASE ("EQ curve by level (#62): a project's levels are its own: the step asked for before it is forgotten")
+{
+    auto p = prepared();
+    p->setDriveLevels ({ -24.0f, -18.0f, -12.0f });
+    const auto project = stateOf (*p);
+    p->setDriveLevels ({ -30.0f, -18.0f, -6.0f });
+    auto e = openPostUi (*p);
+    byLevel (*e);
+    e->knobForTest (1).setValue (20.0, juce::sendNotificationSync);   // closes up to 20 at -6: {-46, -26, -6}
+    p->setStateInformation (project.getData(), (int) project.getSize());
+    for (int i = 0; i < 20 && p->getDriveLevels().front() != -24.0f; ++i) runTimer (50);
+    runTimer (150);
+    REQUIRE (p->getDriveLevels() == std::vector<float> { -24.0f, -18.0f, -12.0f });
+    byLevel (*e);   // the project was saved showing one curve
+    e->knobForTest (0).setValue (-10.0, juce::sendNotificationSync);
+    CHECK (p->getDriveLevels() == std::vector<float> { -22.0f, -16.0f, -10.0f });
+}
+
+TEST_CASE ("EQ curve by level (#62): picking By level while the noise measures hands Measure to the sweep")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    e->selectTabForTest (E::TabLinear);
+    pressMeasure (*e);
+    REQUIRE (p->lastCommandForTest().measureActive == 1u);
+    click (eq (*e).curveButtonForTest (LinearView::CurvesLevels));
+    CHECK (p->isDriveFamilyOn());
+    CHECK (p->isSweepMeasuring());
+    CHECK (p->lastCommandForTest().measureActive == 0u);
+    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    runTimer (200);   // the view's tick doesn't take it for a sweep stopped elsewhere
+    CHECK (eq (*e).isMeasureActive());
+    CHECK (p->isSweepMeasuring());
 }
