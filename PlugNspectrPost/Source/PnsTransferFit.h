@@ -315,8 +315,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     // plugin's noise, or over the engine's -140 dB clamp) is four pieces,
     // one more than a fit has. So fit again above each floor found, up to
     // kMaxRefits times, and read the gate or expander that turns up there.
-    // A raised floor found that way is only the noise's tail: go on past it,
-    // and stop at a fit with no floor.
+    // A raised floor, or one named nothing, found that way is only the
+    // noise's tail: go on past it, and stop at a fit with no floor.
     Segments s = segments (0, true);
     if (s.floorEnd > 0 && s.g.floor == TransferFit::Floor::None)
         s = segments (0, false);   // a floor that departs from nothing is more of the curve: it mustn't move the line
@@ -326,7 +326,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
         if (s.floorEnd <= 0 || n - s.floorEnd < kMinSegBins) break;
         const int from = s.floorEnd;
         s = segments (from, true);
-        if (s.g.floor == TransferFit::Floor::None) break;
+        // A floor named nothing (the tail of the noise's skirt) is passed
+        // over like a raised one: the gate can still be above it.
         // A gate or expander under a stretch that tracks, or with a gate's
         // edge (a step up of kRangeStepDb) into a compressor already acting:
         // measured against a compression line carried down, a plain tracking

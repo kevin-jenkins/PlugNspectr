@@ -676,3 +676,30 @@ TEST_CASE ("Transfer fit (#121): a gate opening into a compressor already acting
                     CHECK (std::abs (f.kneeDb - gT) <= 2.5);
                 }
 }
+
+TEST_CASE ("Transfer fit (#121): a range gate over noise into a compressor reads past the noise's skirt")
+{
+    auto overNoise = [] (double y, double nf) { return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); };
+    for (const bool series : { false, true })
+        for (const double gT : { -50.0, -40.0, -30.0 })
+            for (const double cT : { gT - 3.0, gT + 2.0, -20.0 })
+                for (const double range : { 10.0, 15.0, 20.0, 30.0 })
+                    for (const double nf : { -110.0, -100.0, -95.0, -90.0 })
+                    {
+                        CAPTURE (series);
+                        CAPTURE (gT);
+                        CAPTURE (cT);
+                        CAPTURE (range);
+                        CAPTURE (nf);
+                        E::Curves c {};
+                        fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                              { return series ? overNoise (comp (cT, 4.0) (x < gT ? x - range : x), nf)
+                                              : overNoise (x < gT ? x - range : comp (cT, 4.0) (x), nf); });
+                        const auto f = pns::fitTransfer (c, -100.0, -3.0);
+                        const double knee = cT < gT ? gT : cT + 1.0;
+                        CHECK (f.floor == pns::TransferFit::Floor::Gate);
+                        CHECK (std::abs (f.floorToDb - gT) <= 2.0);
+                        CHECK (f.compresses);
+                        CHECK (std::abs (f.kneeDb - knee) <= 2.5);
+                    }
+}
