@@ -200,7 +200,35 @@ int countExact (const juce::Image& img, juce::Colour want)
             n += img.getPixelAt (x, y) == want ? 1 : 0;
     return n;
 }
+
+bool samePixels (const juce::Image& a, const juce::Image& b)
+{
+    if (a.getBounds() != b.getBounds()) return false;
+    for (int y = 0; y < a.getHeight(); ++y)
+        for (int x = 0; x < a.getWidth(); ++x)
+            if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) return false;
+    return true;
+}
 } // namespace
+
+TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's clock (#144)")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    double nowMs = 1.0e6;
+    auto v = std::make_unique<DynamicsView> (p, [&nowMs] { return nowMs; });
+    v->setSize (1000, 600);
+    v->fillForTest();
+    auto snap = [&] { return v->createComponentSnapshot (v->getLocalBounds()); };
+    const auto steady = snap();
+    v->reset();
+    v->fillForTest();
+    CHECK_FALSE (samePixels (snap(), steady));   // flashing
+    nowMs += 199.0;
+    CHECK_FALSE (samePixels (snap(), steady));
+    nowMs += 2.0;
+    CHECK (samePixels (snap(), steady));         // over, on the clock alone
+}
 
 TEST_CASE ("Dynamics: the window, chips, ceiling, cut trace and empty-plot cover come from the plot style (#102)")
 {

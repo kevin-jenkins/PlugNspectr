@@ -50,29 +50,23 @@ void DynamicsView::scanWaveform (int samples)
     m_scale.follow (peak, samples, sr);
 }
 
-// Gain reduction over everything drained this tick (at least one ~30 ms
-// window), Pre read back by the measured lag so both hold the same audio.
-// The mean feeds the averages; the deepest window feeds "cut now", the lane
-// and the peak hold, so a brief grab isn't missed.
+// Gain reduction over this tick's stretch (PnsCutWindow.h), Pre read back
+// by the measured lag so both hold the same audio. The mean feeds the
+// averages; the deepest window feeds "cut now", the lane and the peak hold,
+// so a brief grab isn't missed. A stretch that reaches invalid output holds
+// every reading where it was, the lane and its clock included (#138).
 void DynamicsView::measureCut (const CaptureChunk& cap)
 {
     const double sr = m_proc.getSampleRate();
-    const int W   = juce::jmax (64, juce::roundToInt (juce::jmax (1.0, sr) * 0.03));
-    const int len = juce::jmin (juce::jmax (cap.n, W), pns::WaveHistory::kLen - m_lagSamples - 1);
+    const int W   = pns::cut::windowSamples (sr);
+    const int len = pns::cut::measureLength (cap.n, W, m_lagSamples, pns::WaveHistory::kLen);
     pns::analysis::GainReduction measured;
     if (m_history.alignedCopy (len, m_lagSamples, m_alignPre, m_alignPost))
         measured = pns::analysis::gainReduction (m_alignPre.data(), m_alignPost.data(), len, W);
 
     const auto rms = m_proc.getRms();
     m_preConnected = rms.preValid;
-
-    // Samples the plugin put out as NaN, Inf or a runaway level are held
-    // as silence, which would read as a full cut: while the window
-    // reaches any (Pre read back by the lag too), every reading holds
-    // where it was, the lane and its clock included (#138). By position
-    // in the ring, not by the warning, so a late drain is caught too.
-    const uint64_t reach = (uint64_t) len + (uint64_t) m_lagSamples;
-    if (m_proc.captureInvalidEnd() > (cap.endPos > reach ? cap.endPos - reach : 0))
+    if (pns::cut::reachesInvalid (m_proc.captureInvalidEnd(), cap.endPos, len, m_lagSamples))
         return;
 
     pns::GrStats::Tick t;
@@ -299,11 +293,11 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     {
         auto dbStr = [] (float v) -> juce::String
         {
-            return v <= -89.0f ? juce::String ("---") : juce::String (v, 1) + " dB";
+            return pns::GrStats::noLevel (v) ? juce::String ("---") : juce::String (v, 1) + " dB";
         };
         const bool  flashing = (m_clock() < m_grFlashEnd);
         const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
-        juce::String deltaStr = m_grStats.readings().preDb <= -89.0f ? juce::String ("---")
+        juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
                               : (delta >= 0.0f ? "+" : "") + juce::String (delta, 1) + " dB";
 
         struct Chip { const char* label; juce::String value; juce::Colour col; };
@@ -476,7 +470,7 @@ PnsTheme::Summary DynamicsView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
         return { pns::channelSilentText (m_proc.getChannelMode()) };
-    if (m_grStats.readings().preDb <= -89.0f)
+    if (pns::GrStats::noLevel (m_grStats.readings().preDb))
         return { "Play some audio  -  this shows how much the plugin turns the level down." };
 
     juce::String s;

@@ -134,13 +134,15 @@ TEST_CASE ("gr stats: a lasting change of cut restarts the readings after kShift
 TEST_CASE ("gr stats: a swing within the bar, or a pause, is not a change")
 {
     G g;
-    for (int i = 0; i < 3 * G::kLaneRateHz; ++i) g.add (tick (-6.0f), 0.0);
-    // 6 dB average: the bar is 2.4 dB. Swinging 2 dB for 10 s doesn't restart.
+    for (int i = 0; i < 25 * G::kLaneRateHz; ++i) g.add (tick (-6.0f), 0.0);
+    // A 6 dB average: the bar is kShiftShare of it, about 2.4 dB. Swinging
+    // 2.2 dB either way, 4.5 s each way, stays past kMinShiftDb for longer
+    // than kShiftHoldMs but inside the bar: no restart.
     double now = 0.0;
-    for (int i = 0; i < 10 * G::kLaneRateHz; ++i)
+    for (int i = 0; i < 18 * G::kLaneRateHz; ++i)
     {
         now += 1000.0 / G::kLaneRateHz;
-        g.add (tick (i % 60 < 30 ? -8.0f : -4.0f), now);
+        g.add (tick (i % 270 < 135 ? -8.2f : -3.8f), now);
     }
     CHECK (g.restartNoteEnd() == 0.0);
     // Away for 2.9 s, a pause, away for 2.9 s: never kShiftHoldMs in a row.
@@ -155,16 +157,29 @@ TEST_CASE ("gr stats: a swing within the bar, or a pause, is not a change")
 
 TEST_CASE ("gr stats: no restart before 2 s of audio in the average")
 {
+    // 1 s with no cut, then 5 s of ticks at -20 dB carrying 0.9 s of audio
+    // between them. The fast average is soon far past the bar and stays
+    // there for over kShiftHoldMs, but the average has heard only 1.9 s.
     G g;
     double now = 0.0;
-    g.add (tick (-1.0f, (int) (1.5 * kSr)), now);
-    for (int i = 0; i < 5 * G::kLaneRateHz; ++i)
+    g.add (tick (0.0f, (int) kSr), now);
+    constexpr int kTicks = 5 * G::kLaneRateHz;
+    for (int i = 0; i < kTicks; ++i)
     {
         now += 1000.0 / G::kLaneRateHz;
-        auto t = tick (-12.0f, 1);   // a sliver of audio a tick: the average stays under 2 s
-        g.add (t, now);
+        g.add (tick (-20.0f, (int) (0.9 * kSr) / kTicks), now);
     }
     CHECK (g.restartNoteEnd() == 0.0);
+    // The same after 3 s with no cut, past the 2 s from the start: it restarts.
+    G heard;
+    now = 0.0;
+    heard.add (tick (0.0f, (int) (3.0 * kSr)), now);
+    for (int i = 0; i < kTicks; ++i)
+    {
+        now += 1000.0 / G::kLaneRateHz;
+        heard.add (tick (-20.0f, (int) (0.9 * kSr) / kTicks), now);
+    }
+    CHECK (heard.restartNoteEnd() > 0.0);
 }
 
 TEST_CASE ("gr stats: resetReadings keeps the levels; reset forgets them too")

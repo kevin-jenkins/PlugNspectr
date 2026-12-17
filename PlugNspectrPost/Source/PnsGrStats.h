@@ -52,6 +52,9 @@ public:
     static constexpr float  kLevelSmooth = 0.9f;    // per tick
     static constexpr float  kLaneFloorDb = -24.0f;
     static constexpr float  kSilentLevelDb = -90.0f;
+    // The smoothed levels start at kSilentLevelDb: within a dB of it is no level yet.
+    static constexpr float  kNoLevelDb = kSilentLevelDb + 1.0f;
+    static bool noLevel (float db) noexcept { return db <= kNoLevelDb; }
 
     struct Tick
     {

@@ -5,6 +5,7 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsCutWindow.h"
 #include "../PnsGrStats.h"
 #include "../PnsWaveHistory.h"
 #include "../PnsWaveScale.h"
