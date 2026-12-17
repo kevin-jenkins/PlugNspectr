@@ -76,7 +76,7 @@ Two complementary kinds of analysis:
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
 
-> **macOS:** the build is universal (Apple Silicon and Intel), passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized.
+> **macOS:** the build is universal (Apple Silicon and Intel), passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized. It's tested with Apple's validation tools, but not yet checked in every Mac DAW.
 
 ---
 
