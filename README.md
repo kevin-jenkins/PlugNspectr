@@ -24,6 +24,7 @@
 - [Setting Up the Signal Chain](#setting-up-the-signal-chain)
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
+  - [Before / After](#before--after)
   - [Measurement Safety](#measurement-safety)
   - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
   - [Plugin CPU](#plugin-cpu)
@@ -75,7 +76,7 @@ Two complementary kinds of analysis:
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
 
-> **macOS status:** the build is universal and passes [pluginval](https://github.com/Tracktion/pluginval) in CI, but the Mac binaries are **not yet code-signed/notarized** and haven't been confirmed in a Mac DAW end-to-end. Treat macOS as beta for now.
+> **macOS status:** the build is universal, passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized. It hasn't yet been confirmed end to end in a Mac DAW.
 
 ---
 
@@ -180,7 +181,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means a test signal is replacing your audio.
+**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
@@ -201,11 +202,19 @@ The top-right **`L+R · L · R · Side`** selector that picks which signal *all*
 
 Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is greyed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
 
+### Before / After
+
+**Before | After** in the title bar, beside the analysis channel, lets you hear your plugin bypassed and engaged, from any tab. **Before** plays what goes into your plugin, lined up for its delay. **After** plays your plugin. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+
+Louder usually sounds better, so **Match** (on by default, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
+
+The comparison never plays in an offline render, and the Null tab's **Listen to difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
+
 ### Measurement Safety
 
 The measurement tabs replace your audio with a test signal — dangerous on a master bus. PlugNspectr makes this impossible to miss:
 
-- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active.
+- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference and for [Before / After](#before--after) whenever it changes what you hear: Before playing, or After turned down to match.
 - The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
@@ -551,7 +560,7 @@ Windows releases build with the same CMake project, so every source file CI comp
 
 ```powershell
 powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
-powershell -File packaging/make-release.ps1 -Version 1.3.0
+powershell -File packaging/make-release.ps1 -Version 2.0.0
 ```
 
 `build-release.ps1` builds Biltroy Scope (VST3, x64, Release) into `build-release/`, and with `-Aax` the AAX too. `make-release.ps1` checks the bundle's version and VST3 class ID and makes `BiltroyScope-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin target misses fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on the VST3, and its artifact is the zip.
@@ -649,17 +658,16 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - About box (info icon → version / format / OS / manual)
 - Resizable window
 - Headless render harness + standalone build + unit-test suites
-- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI (beta; see macOS status above)
+- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI, signed and notarized (see macOS status above)
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-
-- Since 1.3.0, in Biltroy Scope: one plugin for both roles; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; zoom on every graph; PNG, clipboard and CSV snapshots; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; your own defaults and colour-blind-safe colours
 
 ### Planned
 - Linear-vs-minimum-phase readout
 - Performance tab — CPU and latency overview
-- macOS: code-signing / notarization + real-DAW (Logic/Cubase) confirmation
+- macOS: confirmation in a Mac DAW (Logic, Cubase)
 
 ---
 
