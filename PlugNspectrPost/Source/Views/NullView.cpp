@@ -1,6 +1,7 @@
 #include "NullView.h"
 #include "ChannelSilentText.h"
 #include "NullHeadline.h"
+#include "../PnsPowerColumns.h"
 
 #include <climits>
 #include <cmath>
@@ -173,32 +174,17 @@ void NullView::paint (juce::Graphics& g)
         return;
     }
 
-    // Thousands of bins onto a few hundred pixels: average the power of the
-    // bins in each pixel column.
+    // Thousands of bins onto a few hundred pixels, a point per pixel column.
     const auto& v = m_res.relativeDb;
     const double binHz = m_res.sampleRate / pns::NullEngine::kFftSize;
     juce::Path path;
     bool started = false;
-    int col = INT_MIN, cnt = 0;
-    double sp = 0.0;
-    auto emit = [&]
+    for (const auto& c : pns::powerColumns (v, binHz, kLoHz, juce::jmin (kHiHz, 0.5 * m_res.sampleRate),
+                                            [&] (double f) { return (int) std::floor (X (f) - px); }))
     {
-        if (cnt == 0) return;
-        const float db = (float) (10.0 * std::log10 (juce::jmax (sp / cnt, 1.0e-30)));
-        const float x = px + (float) col + 0.5f, y = traceY (db);
+        const float x = px + (float) c.column + 0.5f, y = traceY (c.db);
         if (! started) { path.startNewSubPath (x, y); started = true; } else path.lineTo (x, y);
-    };
-    for (size_t k = 1; k < v.size(); ++k)
-    {
-        const double f = (double) k * binHz;
-        if (f < kLoHz) continue;
-        if (f > juce::jmin (kHiHz, 0.5 * m_res.sampleRate)) break;
-        const int c = (int) std::floor (X (f) - px);
-        if (c != col) { emit(); col = c; cnt = 0; sp = 0.0; }
-        sp += std::pow (10.0, v[k] / 10.0);
-        ++cnt;
     }
-    emit();
     {
         juce::Graphics::ScopedSaveState inWell (g);
         well.clipToWell (g);
