@@ -11,7 +11,8 @@
       "hairline":  "#38424B",
       "zeroLine":  "#4A555E",
       "tooltip":   "#14191D",
-      "markLabel": "#171C21E6"
+      "markLabel": "#171C21E6",
+      "scrim":     "#0B0E11C7"
     },
     "text": {
       "primary":   "#F5F1E9",
@@ -53,6 +54,7 @@
     },
     "styles": {
       "productName":   { "family": "display", "size": 24, "weight": 400 },
+      "aboutTitle":    { "family": "display", "size": 44, "weight": 400 },
       "hero":          { "family": "display", "size": 64, "weight": 400 },
       "headline":      { "family": "ui", "size": 30, "weight": 700 },
       "question":      { "family": "ui", "size": 13, "weight": 600 },
@@ -103,6 +105,7 @@
     "measureW": 112, "measureH": 48,
     "logoMark": 20,
     "logoGap": 6,
+    "aboutMark": 56,
     "warningFrame": 3,
     "tabBar": 2,
     "hairline": 1

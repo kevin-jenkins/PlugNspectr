@@ -7,8 +7,9 @@
 #include "ScopeFrame.h"
 #include "../Theme/ScopeTheme.h"
 #include "../Theme/ScopePlotStyle.h"
-#include "../../../PlugNspectrPost/Source/PluginEditor.h"   // InfoButton, AboutOverlay (restyled by #98)
-#include "../../../PlugNspectrPost/Source/PnsLogoData.h"
+#include "ScopeAbout.h"
+#include "ScopeBrand.h"
+#include "../../../PlugNspectrPost/Source/PnsNames.h"
 
 namespace scope
 {
@@ -224,8 +225,8 @@ void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
 //==============================================================================
 ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     : m_proc (p), m_content (p),
-      m_infoBtn (std::make_unique<InfoButton>()),
-      m_about (std::make_unique<AboutOverlay>())
+      m_infoBtn (std::make_unique<AboutButton>()),
+      m_about (std::make_unique<ScopeAbout>())
 {
     m_content.setLookAndFeel (&m_postLaf);
     m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
@@ -287,16 +288,27 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         m_chSide.setTooltip ("Analyse what differs between left and right (L - R)");
     }
 
-    m_infoBtn->onClick = [this] { m_about->setVisible (true); m_about->toFront (true); };
+    m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
+    m_about->onClosed = [this] (bool byKeyboard)
+    {
+        // Back where it came from: the About button for a keyboard user, else
+        // nowhere in Scope, so the host keeps its keys and no ring shows.
+        if (byKeyboard && m_infoBtn->isShowing())
+            m_infoBtn->grabKeyboardFocus();
+        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && (fc == this || isParentOf (fc)))
+            fc->giveAwayKeyboardFocus();
+    };
     addAndMakeVisible (*m_infoBtn);
-    m_about->setLogo (juce::ImageCache::getFromMemory (kPnsLogoPng, kPnsLogoPngSize));
+    // The version is the build's, from the CMake project version: the one
+    // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
-    m_about->setSystemInfo (JucePlugin_VersionString,
+    const juce::String version (JucePlugin_VersionString);
 #else
-    m_about->setSystemInfo ("dev",
+    const juce::String version ("dev");
 #endif
-                            juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
-                            juce::SystemStats::getOperatingSystemName());
+    m_about->setInfo ({ version,
+                        juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
+                        juce::SystemStats::getOperatingSystemName() });
     addChildComponent (*m_about);
     m_about->addComponentListener (this);
 
@@ -320,14 +332,19 @@ ScopeFrame::~ScopeFrame()
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
 {
-    if (&c == m_about.get() && onAboutShown)
-        onAboutShown (m_about->isVisible());
+    if (&c != m_about.get()) return;
+    // Under the scrim, the rest of Scope is out of the screen reader's way too.
+    const bool shown = m_about->isVisible();
+    for (auto* child : getChildren())
+        if (child != m_about.get())
+            child->setAccessible (! shown);
+    if (onAboutShown) onAboutShown (shown);
 }
 
 void ScopeFrame::showAboutForTest (bool on)
 {
-    if (on) m_infoBtn->triggerClick();
-    else    m_about->setVisible (false);
+    if (on) m_infoBtn->onClick();
+    else    m_about->close();
 }
 
 juce::Button& ScopeFrame::channelButtonForTest (int i)
@@ -336,7 +353,6 @@ juce::Button& ScopeFrame::channelButtonForTest (int i)
     return *segs[juce::jlimit (0, 3, i)];
 }
 
-juce::Component& ScopeFrame::aboutButtonForTest() { return *m_infoBtn; }
 
 //==============================================================================
 void ScopeFrame::applyHostState()
@@ -531,14 +547,23 @@ void ScopeFrame::paint (juce::Graphics& g)
 {
     g.fillAll (colour (tk::colour::surface::window));
 
-    // Title bar: the product name until the logo lands (its own issue).
+    // Title bar: the monogram, then "Scope".
     g.setColour (colour (tk::colour::surface::bar));
     g.fillRect (m_layout.titleBar);
     g.setColour (colour (tk::colour::surface::hairline));
     g.fillRect (m_layout.titleBar.removeFromBottom (tk::size::hairline));
-    g.setColour (colour (tk::colour::text::primary));
-    g.setFont (font (tk::font::productName));
-    g.drawText ("Scope", m_layout.logo, juce::Justification::centredLeft, true);
+    {
+        const auto& L = m_layout;
+        const float markH = (float) tk::size::logoMark;
+        const float markW = brand::mark().widthFor (markH);
+        const auto  area  = L.logo.toFloat();
+        brand::drawMark (g, { area.getX(), area.getCentreY() - markH * 0.5f, markW, markH },
+                         juce::RectanglePlacement::centred);
+        g.setColour (colour (tk::colour::text::primary));
+        g.setFont (font (tk::font::productName));
+        g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap),
+                    juce::Justification::centredLeft, false);
+    }
 
     paintHeadline (g);
     paintToolbar (g);
