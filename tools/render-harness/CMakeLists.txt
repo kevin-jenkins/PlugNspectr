@@ -40,6 +40,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_tone_bands.cpp"
     "${TESTS_DIR}/test_null_listen.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
+    "${TESTS_DIR}/test_aliasing.cpp"
     "${TESTS_DIR}/test_thdn.cpp"
     "${TESTS_DIR}/test_imd.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"

@@ -239,7 +239,7 @@ void HarmonicsView::mouseMove (const juce::MouseEvent& e)
 {
     const auto p = plot();
     const int h = p.contains (e.position) ? juce::roundToInt (p.xValueAt (e.position.x)) - 1 : -1;
-    const int now = h >= 0 && h < kNumH ? h : -1;
+    const int now = h >= 0 && h < kCols ? h : -1;
     if (now != m_hovered) { m_hovered = now; repaint(); }
 }
 
@@ -319,7 +319,7 @@ pns::plot::Plot HarmonicsView::plot() const
         if (postRead()) lowest = juce::jmin (lowest, floorRelDb (m_res.post));
         lo = juce::jlimit (kAxisFloorDb, kAxisTopFloorDb, std::floor ((lowest - 10.0f) / 20.0f) * 20.0f);
     }
-    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.5, kNumH + 0.5)), m_zoom.y (pns::plot::Axis::linear (lo, 0.0)) };
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.5, kCols + 0.5)), m_zoom.y (pns::plot::Axis::linear (lo, 0.0)) };
 }
 
 std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
@@ -389,7 +389,7 @@ void HarmonicsView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) con
 // A column per harmonic: the tone alone narrow at left, the plugin's wide beside it.
 juce::Rectangle<float> HarmonicsView::barRect (const pns::plot::Plot& p, int h, bool post, float db) const
 {
-    const float colW  = p.rect().getWidth() / (float) kNumH;
+    const float colW  = p.rect().getWidth() / (float) kCols;
     const float postW = juce::jlimit (8.0f, 40.0f, colW * 0.36f), preW = postW * 0.45f, gap = 3.0f;
     const float left  = p.x (h + 1) - (preW + gap + postW) / 2.0f;
     const float x = post ? left + preW + gap : left, w = post ? postW : preW;
@@ -414,11 +414,60 @@ void HarmonicsView::drawBars (juce::Graphics& g, const pns::plot::Plot& p) const
             g.fillRect (barRect (p, h, true, relDb (m_res.post, h)));
         }
     }
+    // Aliasing: the tone alone dim, the plugin's bright, both in its colour;
+    // none where the reading is blind.
+    if (preRead() && m_res.pre.numAlias > 0 && ! m_res.pre.aliasBlind)
+    {
+        g.setColour (m_style.warn.withMultipliedAlpha (0.45f));
+        g.fillRect (barRect (p, kAliasCol, false, (float) m_res.pre.aliasDb()));
+    }
+    if (postRead() && m_res.post.numAlias > 0 && ! m_res.post.aliasBlind)
+    {
+        g.setColour (m_style.warn);
+        g.fillRect (barRect (p, kAliasCol, true, (float) m_res.post.aliasDb()));
+    }
+}
+
+// The aliasing over its column: in dB below the tone, "none", "<fl" when
+// none stood over a floor high enough to hide some, "n/a" at a tone whose
+// folds land on its harmonics, or nothing until it is read.
+juce::String HarmonicsView::aliasLabel() const
+{
+    if (! postRead() || ! m_res.post.aliasRead) return {};
+    return aliasText (m_res.post, true).upToFirstOccurrenceOf (" dB", false, false);
+}
+
+// One side's aliasing for the hover and the export: "-63 dB", "none",
+// "<fl", "n/a" or "---".
+juce::String HarmonicsView::aliasText (const pns::analysis::Harmonics& s, bool read)
+{
+    if (! read || ! s.aliasRead) return "---";
+    if (s.aliasBlind) return "n/a";   // partly hidden: no number is right
+    if (s.numAlias == 0)
+        return (float) s.floorDb - ampToDb (s.amp[0]) > kAliasFloorRelDb ? "<fl" : "none";
+    return juce::String (juce::roundToInt (s.aliasDb())) + " dB";
+}
+
+// What a blind reading tells the user to do: a bass tone stays blind for
+// tens of Hz either way, so it is sent up; any other moves a little.
+juce::String HarmonicsView::blindAdvice() const
+{
+    return m_res.toneHz < kBlindBassHz ? juce::String ("try a tone of 1 kHz or more to read aliasing")
+                                       : juce::String ("move the tone a few percent to read aliasing");
+}
+
+// The plugin aliases: its folds are read, and stand 3 dB over the test
+// tone's own (the tone alone has none, unless the host's path folds).
+bool HarmonicsView::aliases() const
+{
+    return postRead() && m_res.post.numAlias > 0 && ! m_res.post.aliasBlind
+        && m_res.post.aliasDb() > (preRead() ? m_res.pre.aliasDb() : -300.0) + 3.0;
 }
 
 // Over the plugin's bar: its level below the tone, "<fl" or "n/a".
 juce::String HarmonicsView::barLabel (int h) const
 {
+    if (h == kAliasCol) return aliasLabel();
     if (! postRead() || h == 0) return {};
     const auto s = harmDbStr (m_res.post, h, m_res.frames);
     if (m_res.post.amp[h] <= 0.0) return s;
@@ -431,11 +480,14 @@ void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) 
     g.setFont (m_style.tickFont);
     g.setColour (m_style.legendText);
     const float floorDb = postRead() ? floorRelDb (m_res.post) : (float) p.yAxis().lo;
-    for (int h = 1; h < kNumH; ++h)
+    for (int h = 1; h < kCols; ++h)
     {
         const auto text = barLabel (h);
         if (text.isEmpty()) continue;
-        const float db  = m_res.post.amp[h] > 0.0 ? relDb (m_res.post, h) : floorDb;
+        const bool alias = h == kAliasCol;
+        g.setColour (alias ? m_style.warn : m_style.legendText);
+        const float db  = alias ? (m_res.post.numAlias > 0 && ! m_res.post.aliasBlind ? (float) m_res.post.aliasDb() : floorDb)
+                                : m_res.post.amp[h] > 0.0 ? relDb (m_res.post, h) : floorDb;
         const auto bar  = barRect (p, h, true, db);
         const auto r = juce::Rectangle<float> (bar.getCentreX() - 24.0f, bar.getY() - 16.0f, 48.0f, 14.0f)
                            .constrainedWithin (p.rect());
@@ -487,6 +539,22 @@ void HarmonicsView::drawBadge (juce::Graphics& g, const pns::plot::Plot&) const
 juce::StringArray HarmonicsView::readoutRows (int h) const
 {
     juce::StringArray rows;
+    if (h == kAliasCol)   // the aliasing: each side's total, then the plugin's loudest peaks
+    {
+        rows.add ("Aliasing  (harmonics past Nyquist, folded back)");
+        rows.add (juce::String (kPostName) + "  " + aliasText (m_res.post, postRead()));
+        rows.add (juce::String (kPreName) + "  " + aliasText (m_res.pre, preRead()));
+        if (postRead() && m_res.post.aliasBlind)
+            rows.add ("At this tone they land on its harmonics: " + blindAdvice());
+        else if (postRead())
+            for (int i = 0; i < juce::jmin (m_res.post.numAlias, kAliasRows); ++i)
+            {
+                const auto& a = m_res.post.alias[i];
+                rows.add (hzText (a.hz) + (a.from > 0 ? "  from H" + juce::String (a.from) : juce::String())
+                          + "  " + juce::String (juce::roundToInt (ampToDb (a.amp) - ampToDb (m_res.post.amp[0]))) + " dB");
+            }
+        return rows;
+    }
     const double f = (m_res.toneHz > 0.0 ? m_res.toneHz : m_toneFreq) * (h + 1);
     rows.add (harmonicName (h) + (h == 0 ? juce::String() : juce::String (" harmonic")) + "  " + hzText (f));
     auto side = [h] (const char* name, const pns::analysis::Harmonics& s, int frames, bool read)
@@ -518,7 +586,7 @@ void HarmonicsView::drawHover (juce::Graphics& g, const pns::plot::Plot& p) cons
         ga.addLineOfText (m_style.cursorFont, row, 0.0f, 0.0f);
         w = juce::jmax (w, std::ceil (ga.getBoundingBox (0, -1, true).getWidth()));
     }
-    p.drawCursorBox (g, cx + p.rect().getWidth() / (float) kNumH * 0.25f, p.rect().getY() + 28.0f,
+    p.drawCursorBox (g, cx + p.rect().getWidth() / (float) kCols * 0.25f, p.rect().getY() + 28.0f,
                      w + 18.0f, rows, false, p.rect().getRight());
 }
 
@@ -534,6 +602,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
     std::vector<pns::plot::Tick> ticks;
     for (int h = 0; h < kNumH; ++h) ticks.push_back ({ (double) (h + 1), harmonicName (h) });
+    ticks.push_back ({ (double) kCols, "Alias" });
     p.drawXGrid (g, ticks);
 
     // Nothing run yet, or no tone to measure against: say so, in the well,
@@ -708,8 +777,14 @@ PnsTheme::Summary HarmonicsView::summary() const
 
     const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const auto hero = heroThd (thdPost());
+    // Aliasing the plugin made (#66), after the verdict on its harmonics.
+    const juce::String aliasDb = juce::String (juce::roundToInt (m_res.post.aliasDb())) + " dB";
+    const juce::String aliasing = aliases() ? "  -  aliasing " + aliasDb : juce::String();
     if (thdPost() < 0.01f || added < 0.005f)
-        return { "Clean  -  no measurable harmonics added", false, "Distortion", hero.value, hero.unit };
+        return { aliases()                ? "No harmonics added in band, but it aliases  -  " + aliasDb
+               : m_res.post.aliasBlind    ? "No harmonics added in band  -  " + blindAdvice()
+                                          : juce::String ("Clean  -  no measurable harmonics added"),
+                 false, "Distortion", hero.value, hero.unit };
 
     int dom = 1;                                 // loudest of H2..H8 at the output
     for (int h = 2; h < kNumH; ++h)
@@ -718,7 +793,7 @@ PnsTheme::Summary HarmonicsView::summary() const
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
     const juce::String flavour = (n % 2 == 0) ? "even - smooth, warm" : "odd - edgier, brighter";
-    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour, false, "Distortion", hero.value, hero.unit };
+    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour + aliasing, false, "Distortion", hero.value, hero.unit };
 }
 
 //==============================================================================
@@ -727,7 +802,8 @@ pns::exporting::Table HarmonicsView::exportTable() const
     pns::exporting::Table t;
     t.settings = { { "Tone (Hz)", juce::String (m_res.toneHz, 2) },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
-                   { "THD Pre / Post (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) } };
+                   { "THD Pre / Post (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) },
+                   { "Aliasing Pre / Post (re tone)", aliasText (m_res.pre, preRead()) + " / " + aliasText (m_res.post, postRead()) } };
     t.xName = "Harmonic";
     if (! hasResult()) return t;
     for (int h = 0; h < kNumH; ++h) t.x.push_back (h + 1);

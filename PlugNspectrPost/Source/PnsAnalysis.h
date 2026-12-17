@@ -278,7 +278,159 @@ namespace pns::analysis
         bool   inBand[kNum] {};                   // below Nyquist
         double thdPct  = 0.0;                     // sqrt(H2²+..+H8²)/H1, %
         double floorDb = -300.0;                  // median per-bin level around the harmonics, dBFS
+
+        // Aliasing (kevin-jenkins/biltroy-bench-backlog#66): harmonics past
+        // Nyquist, read where they fold back into the band, loudest first.
+        static constexpr int kMaxAlias = 16;
+        struct Alias
+        {
+            double hz  = 0.0;    // where it lands
+            double amp = 0.0;    // linear peak amplitude, as a harmonic's
+            int    from = 0;     // the harmonic it is
+        };
+        Alias  alias[kMaxAlias] {};
+        int    numAlias = 0;                      // in alias[], loudest first
+        int    numAliasAll = 0;                   // every fold kept (alias[] holds the loudest kMaxAlias)
+        double aliasAmp = 0.0;                    // root-sum-square of every fold kept
+        bool   aliasRead = false;                 // read (there was a fundamental)
+        bool   aliasBlind = false;                // most of the strongest folds land on harmonics: can't be told
+        // The alias peaks' total relative to the fundamental, in dB; -inf-like
+        // (-300) when none was found.
+        double aliasDb() const
+        {
+            return (amp[0] > 0.0 && aliasAmp > 0.0) ? 20.0 * std::log10 (aliasAmp / amp[0]) : -300.0;
+        }
     };
+
+    // Where harmonic k of f0 lands at `sampleRate`: above Nyquist it folds
+    // back about it (and about 0), as a sampled signal makes it.
+    inline double foldedHz (double f, double sampleRate)
+    {
+        const double m = std::fmod (f, sampleRate);
+        return m <= 0.5 * sampleRate ? m : sampleRate - m;
+    }
+
+    // Aliasing (backlog #66). The tone sits on a bin, k0 = f0 / binW, so
+    // harmonic h, past Nyquist, folds onto one exact bin: h * k0 reflected
+    // about 0 and n/2. Aliasing is read there and nowhere else, for every h
+    // over Nyquist, the first 500 of them, so content
+    // that isn't a fold (modulation, hum) is never counted or named. A fold
+    // counts when:
+    //  - its peak bin stands 15 dB over the median of the bins around it, so
+    //    a floor that rises with frequency (shaped dither, hiss) isn't taken
+    //    for aliasing (noise clears 15 dB about once in 10^9, and there are a
+    //    few hundred folds to try);
+    //  - it is centred on its bin, as a fold of the coherent tone is;
+    //  - it is within 150 dB of the tone: float samples' own rounding stays
+    //    further under it.
+    // Its level is read as a harmonic's: its lobe's power, less the noise
+    // expected there.
+    //
+    // A fold within two lobes of a harmonic below Nyquist, or of DC, can't
+    // be told from it and is left out. Folds that land within two lobes of
+    // each other are read once, by the louder. When most of the first folds
+    // land so (4 kHz at 48 kHz, for one), or any fold of H2..H7 does (near a
+    // quarter or a third of the rate, where H3 and H5 carry the aliasing),
+    // the reading is marked blind, and shown as such, not as a number.
+    inline void measureAliasing (Harmonics& r, const std::vector<double>& ampSpec, int n,
+                                 double sampleRate, double f0)
+    {
+        constexpr int    kLobe      = kBh7Lobe;
+        constexpr int    kClear     = 2 * kLobe; // a fold's lobe sum and a neighbour's main lobe don't meet past this
+        constexpr int    kFloorSpan = 48;        // bins either side the local floor is taken over
+        constexpr double kOverFloor = 5.6234;    // 15 dB: its peak bin over the median around it
+        constexpr double kUnderTone = 3.1623e-8; // 150 dB
+        constexpr int    kMaxFolds  = 500;       // folds read, from the first past Nyquist
+        constexpr int    kFirstFolds = 8;        // the first folds: blind when most are hidden
+        constexpr int    kStrongOrders = 7;      // or when any of H2..H7's is
+        const int bins = (int) ampSpec.size();
+        if (r.amp[0] <= 0.0 || n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || bins < n / 2 + 1) return;
+        const double binW = sampleRate / n, nyq = 0.5 * sampleRate;
+        const long k0 = std::lround (f0 / binW);
+        if (k0 <= 0) return;
+        r.aliasRead = true;
+
+        // Within kClear of a harmonic below Nyquist (the tone's included) or
+        // of DC: that lobe would be read as the fold.
+        auto nearHarmonic = [&] (long k)
+        {
+            if (k <= kClear) return true;
+            const long h = (k + k0 / 2) / k0;   // nearest multiple
+            for (long m : { h - 1, h, h + 1 })
+                if (m >= 1 && (double) m * f0 < nyq && std::abs (k - m * k0) <= kClear) return true;
+            return false;
+        };
+        std::vector<double> local;
+        auto localFloor = [&] (long c)
+        {
+            local.clear();
+            for (long j = std::max (1L, c - kFloorSpan); j <= std::min ((long) bins - 2, c + kFloorSpan); ++j)
+                if (std::abs (j - c) > kClear && ! nearHarmonic (j))
+                    local.push_back (ampSpec[(size_t) j]);
+            if (local.empty()) return 0.0;
+            auto mid = local.begin() + (long) (local.size() / 2);
+            std::nth_element (local.begin(), mid, local.end());
+            return *mid;
+        };
+
+        // Each fold read on its own first; then kept loudest first, so a
+        // fold beside a louder one (or beside an empty slot) is never what
+        // decides it.
+        std::vector<std::pair<long, Harmonics::Alias>> heard;
+        int visited = 0, firstHidden = 0;
+        bool lowHidden = false;   // a fold of H2..H7 hidden: those carry most of any plugin's aliasing
+        const long half = n / 2;
+        const int hFirst = (int) std::floor (nyq / f0) + 1;
+        for (int h = std::max (2, hFirst); visited < kMaxFolds; ++h, ++visited)
+        {
+            if (h * f0 < nyq) continue;
+            long k = (long) (((long long) h * k0) % (long long) n);
+            if (k > half) k = n - k;       // reflected about Nyquist
+            if (k >= bins - 1 - kLobe || nearHarmonic (k))
+            {
+                if (visited < kFirstFolds) ++firstHidden;
+                if (h <= kStrongOrders) lowHidden = true;
+                continue;
+            }
+            // Centred on its bin, as a fold of the coherent tone is: the peak
+            // there, its two sides alike (within 3 dB). Something else that
+            // happens to sit in the lobe (a modulation sideband) is off it.
+            const double ak = ampSpec[(size_t) k], aLeft = ampSpec[(size_t) (k - 1)], aRight = ampSpec[(size_t) (k + 1)];
+            bool centred = aLeft > 0.0 && aRight > 0.0 && std::abs (std::log10 (aLeft / aRight)) < 0.15;
+            for (long j = k - 2; j <= k + 2 && centred; ++j) centred = ampSpec[(size_t) j] <= ak;
+            if (! centred) continue;
+            const double fl = localFloor (k);
+            if (ak <= fl * kOverFloor) continue;
+            const double a = lobePeakAmp (ampSpec, (int) k, fl);   // as a harmonic is read
+            if (a <= r.amp[0] * kUnderTone) continue;
+            Harmonics::Alias al;
+            al.hz = k * binW;
+            al.amp = a;
+            al.from = h;
+            heard.push_back ({ k, al });
+        }
+        std::sort (heard.begin(), heard.end(), [] (const auto& x, const auto& y) { return x.second.amp > y.second.amp; });
+        std::vector<Harmonics::Alias> found;
+        std::vector<long> kept;
+        double sumSq = 0.0;
+        for (const auto& [k, al] : heard)
+        {
+            bool beside = false;
+            // Within two lobes of a louder fold, its lobe sum holds that
+            // fold's main lobe: read, it would be a copy of it. Dropped,
+            // a separate fold there costs at most 3 dB of the total.
+            for (long t : kept) beside = beside || std::abs (k - t) <= kClear;
+            if (beside) continue;
+            kept.push_back (k);
+            sumSq += al.amp * al.amp;
+            found.push_back (al);
+        }
+        r.aliasBlind = visited == 0 || lowHidden || 2 * firstHidden > std::min (visited, kFirstFolds);
+        r.aliasAmp = std::sqrt (sumSq);
+        r.numAliasAll = (int) found.size();
+        r.numAlias = (int) std::min<size_t> (found.size(), Harmonics::kMaxAlias);
+        for (int i = 0; i < r.numAlias; ++i) r.alias[i] = found[(size_t) i];
+    }
 
     // The median bin level from half the fundamental to past H8, clear of
     // every harmonic's lobe: the noise floor the harmonics are read against.
@@ -332,6 +484,7 @@ namespace pns::analysis
             r.amp[h] = (h == 0 || a > floorAmp * kClearOfFloor) ? a : 0.0;
         }
         r.thdPct = thdPctOf (r);
+        measureAliasing (r, ampSpec, n, sampleRate, f0);
         return r;
     }
 
