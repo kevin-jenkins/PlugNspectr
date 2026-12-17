@@ -9,6 +9,7 @@
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
 
 //==============================================================================
 // Stereo view — what the plugin does to the stereo image. Two stacked lanes
@@ -68,6 +69,12 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    juce::Rectangle<float> laneAreaForTest (int i) const { return m_laneArea[(size_t) i]; }
 
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
@@ -92,6 +99,12 @@ private:
     float    m_gonioPeak  = 0.0f;   // decaying peak envelope the gain tracks
 
     HoverCursor m_cursor;
+    // #57: the lanes zoom in frequency, together; their value scales are
+    // fixed (each end means something). The lanes' areas as last drawn.
+    pns::plot::Zoom m_zoom;
+    mutable std::array<juce::Rectangle<float>, 2> m_laneArea;
+    pns::plot::Plot lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const;
+    int laneAt (juce::Point<float>) const;
 
     // Display copies, smoothed over a fractional-octave window. The raw per-bin
     // estimates are far too jagged to compare by eye: the FFT is linearly spaced,

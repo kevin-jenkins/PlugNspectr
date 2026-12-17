@@ -8,6 +8,10 @@
 #include "Views/LinearView.h"
 #include "Views/EnvelopeView.h"
 #include "Views/HarmonicsView.h"
+#include "Views/SpectrumView.h"
+#include "Views/OscilloscopeView.h"
+#include "Views/NullView.h"
+#include "Views/StereoView.h"
 #include "Theme/ScopePlotStyle.h"
 
 #include <cmath>
@@ -310,5 +314,78 @@ TEST_CASE ("Zoom (#57): Attack/Rel zooms time and gain, and double-click restore
     CHECK (v->zoomForTest().xZoomed());
     CHECK_FALSE (v->gainAxisForTest().clamp);
     v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
+    CHECK_FALSE (v->zoomForTest().zoomed());
+}
+
+TEST_CASE ("Zoom (#57): Spectrum, Waveform and Null zoom with the wheel and go back on a double-click; a drag leaves the cursor as it was")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto check = [] (juce::Component& v, juce::Rectangle<float> well, std::function<bool()> zoomed)
+    {
+        CHECK_FALSE (zoomed());
+        v.mouseWheelMove (mouseAt (v, well.getCentreX(), well.getCentreY()), notches (3.0f));
+        CHECK (zoomed());
+        (void) v.createComponentSnapshot (v.getLocalBounds());   // draws zoomed
+        v.mouseDoubleClick (mouseAt (v, well.getCentreX(), well.getCentreY(), 2));
+        CHECK_FALSE (zoomed());
+    };
+    {
+        auto v = std::make_unique<SpectrumView> (p);
+        v->setPlotStyle (scope::theme::plotStyle());
+        v->setSize (1000, 500);
+        v->fillForTest();
+        check (*v, v->plotRectForTest(), [&] { return v->zoomForTest().zoomed(); });
+        const auto well = v->plotRectForTest();
+        juce::Component& c = *v;   // its handlers are private: through the component
+        c.mouseDown (mouseAt (c, well.getX() + 100.0f, well.getY() + 50.0f));
+        c.mouseDrag (mouseAt (c, well.getX() + 300.0f, well.getY() + 200.0f));
+        c.mouseUp   (mouseAt (c, well.getX() + 300.0f, well.getY() + 200.0f));
+        CHECK_FALSE (v->freqAxisForTest().clamp);
+        (void) v->createComponentSnapshot (v->getLocalBounds());
+    }
+    {
+        auto v = std::make_unique<OscilloscopeView> (p);
+        v->setPlotStyle (scope::theme::plotStyle());
+        v->setSize (1000, 500);
+        check (*v, v->plotRectForTest(), [&] { return v->zoomForTest().zoomed(); });
+    }
+    {
+        auto v = std::make_unique<NullView> (p);
+        v->setPlotStyle (scope::theme::plotStyle());
+        v->setSize (1000, 500);
+        pns::NullEngine::Result res {};
+        res.sampleRate = 48000.0;
+        res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
+        v->setResultForTest (res);
+        check (*v, v->plotRectForTest(), [&] { return v->zoomForTest().zoomed(); });
+        // A locked cursor, zoomed: it reads the zoomed axis's frequency.
+        const auto well = v->plotRectForTest();
+        v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
+        const auto fx = v->freqAxisForTest();
+        CHECK_FALSE (fx.clamp);
+        CHECK (fx.hi / fx.lo < 1000.0);
+        v->setCursorForTest ((int) well.getCentreX());
+        (void) v->createComponentSnapshot (v->getLocalBounds());
+    }
+}
+
+TEST_CASE ("Zoom (#57): Stereo's lanes zoom in frequency together, their value scales fixed")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<StereoView> (p);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1100, 600);
+    (void) v->createComponentSnapshot (v->getLocalBounds());   // places the lanes
+    const auto lane = v->laneAreaForTest (0);
+    REQUIRE_FALSE (lane.isEmpty());
+    v->mouseDown (mouseAt (*v, lane.getX() + 100.0f, lane.getY() + 30.0f));
+    v->mouseDrag (mouseAt (*v, lane.getX() + 300.0f, lane.getY() + 80.0f));
+    v->mouseUp   (mouseAt (*v, lane.getX() + 300.0f, lane.getY() + 80.0f));
+    CHECK (v->zoomForTest().xZoomed());
+    CHECK (v->zoomForTest().xZoomed() == v->zoomForTest().zoomed());   // the value scale stays
+    (void) v->createComponentSnapshot (v->getLocalBounds());
+    v->mouseDoubleClick (mouseAt (*v, v->laneAreaForTest (1).getCentreX(), v->laneAreaForTest (1).getCentreY(), 2));
     CHECK_FALSE (v->zoomForTest().zoomed());
 }

@@ -11,6 +11,7 @@
 //==============================================================================
 StereoView::StereoView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    m_zoom.fixY();
     m_options.setResetAction ("Clears the averages and the stereo-field trail.", [this] { reset(); });
     addAndMakeVisible (m_options);
     setInterceptsMouseClicks (true, false);
@@ -164,16 +165,16 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     const int  steps     = spec.steps;
     const bool fillDelta = spec.fillDelta;
 
-    constexpr float kML = 42.0f, kMR = 10.0f, kMT = 16.0f, kMB = 16.0f;
-    pns::plot::PlotGeometry geo;
-    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-
-    // The lane maps its own x (freqToX) and y (valToY, with an inset): the
-    // plot draws the well, title, traces and cursor.
-    const pns::plot::Plot lane (m_style, geo, area, pns::plot::Axis::frequency(),
-                                pns::plot::Axis::linear (vMin, vMax));
+    constexpr float kML = 42.0f;
+    // The lane maps its own y (valToY, with an inset), and its x through the
+    // zoom (freqToX, #57): the plot draws the well, title, traces and
+    // cursor.
+    const auto lane = lanePlot (area, vMin, vMax);
     const juce::Rectangle<float> plot = lane.rect();
+    m_laneArea[spec.legend ? 0 : 1] = area;   // the upper lane carries the key
     if (! lane.isValid()) return;
+    const bool zoomed = lane.zoomed();
+    auto X = [&] (double hz) { return zoomed ? lane.x (hz) : freqToX (hz, plot); };
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
         const juce::String t (spec.title);
@@ -271,10 +272,16 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
                     kTagW, 12, juce::Justification::centredRight);
     }
 
-    // Frequency gridlines.
-    for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
+    // Frequency gridlines; zoomed, round ones for the range shown.
+    std::vector<double> gridHz { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 };
+    if (zoomed)
     {
-        const float gx = freqToX (f, plot);
+        gridHz.clear();
+        for (const auto& t : pns::plot::logTicks (lane.xAxis(), plot.getWidth(), 36.0f)) gridHz.push_back (t.value);
+    }
+    for (double f : gridHz)
+    {
+        const float gx = X (f);
         g.setColour (m_style.grid);
         g.drawVerticalLine (juce::roundToInt (gx), plot.getY(), plot.getBottom());
         g.setColour (m_style.tickLabel);
@@ -296,7 +303,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         if (! m_st.valid[(size_t) k]) continue;
         const double f = k * binW;
         if (f < kLoHz || f > kHiHz) continue;
-        const float x = freqToX (f, plot);
+        const float x = X (f);
         ptsPre .push_back ({ x, valToY (pre [(size_t) k]) });
         ptsPost.push_back ({ x, valToY (post[(size_t) k]) });
     }
@@ -339,6 +346,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
     if (haveBoth)
         lane.strokePost (g, pPost);
+    m_zoom.drawBand (g, lane);
     g.restoreState();
 
     // Cursor readout: the line keeps to the well itself (drawCursorLine), and
@@ -347,7 +355,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     {
         const float cx = juce::jlimit (plot.getX(), plot.getRight(), m_cursor.x);
         const double t = (double) (cx - plot.getX()) / plot.getWidth();
-        const double f = (double) kLoHz * std::pow ((double) kHiHz / kLoHz, t);
+        const double f = zoomed ? lane.xValueAt (cx) : (double) kLoHz * std::pow ((double) kHiHz / kLoHz, t);
         const int k = juce::jlimit (1, kBins - 1, (int) std::lround (f / binW));
         if (m_st.valid[(size_t) k])
         {
@@ -568,7 +576,49 @@ void StereoView::mouseExit (const juce::MouseEvent&)
 
 void StereoView::mouseDown (const juce::MouseEvent& e)
 {
+    if (const int i = laneAt (e.position); i >= 0)
+        m_zoom.down (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f));
     if (m_cursor.down (e.position, true)) repaint();
+}
+
+void StereoView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void StereoView::mouseUp (const juce::MouseEvent& e)
+{
+    const int i = juce::jmax (0, laneAt (e.position));   // the band is clipped to the lane it started in
+    if (m_zoom.up (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) repaint();
+}
+
+void StereoView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (const int i = laneAt (e.position); i >= 0 && m_zoom.wheel (e.position, w, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f)))
+        repaint();
+}
+
+void StereoView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (const int i = laneAt (e.position); i >= 0 && m_zoom.doubleClick (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f)))
+        repaint();
+}
+
+// A lane's plot; the value range only matters to drawing (the zoom leaves it).
+pns::plot::Plot StereoView::lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const
+{
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 42.0f; geo.marginR = 10.0f; geo.marginT = 16.0f; geo.marginB = 16.0f;
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::frequency()), pns::plot::Axis::linear (vMin, vMax) };
+}
+
+int StereoView::laneAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < 2; ++i)
+        if (! m_laneArea[(size_t) i].isEmpty() && m_laneArea[(size_t) i].contains (p)) return i;
+    return -1;
 }
 
 PnsTheme::Summary StereoView::summary() const

@@ -8,6 +8,7 @@
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
 
 //==============================================================================
 // Null view (kevin-jenkins/biltroy-bench-backlog#53): what the plugin changed,
@@ -50,6 +51,13 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    pns::plot::Axis freqAxisForTest() const { return nullPlot().xAxis(); }
+    juce::Rectangle<float> plotRectForTest() const { return plotArea(); }
 
     void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
     void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; }
@@ -66,6 +74,8 @@ private:
     pns::NullEngine::Result   m_res;
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
+    pns::plot::Zoom           m_zoom;   // #57
+    pns::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
     pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
     juce::TextButton m_listenBtn { "Listen to difference" };

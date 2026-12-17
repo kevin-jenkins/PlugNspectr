@@ -51,6 +51,9 @@ public:
     }
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
@@ -140,8 +143,6 @@ private:
     void mouseUp    (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
-    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
 
     // ── Fluctuation markers ────────────────────────────────────────────────
     static constexpr int   kMarkerUpdateFrames = 150;           // 5 s update cadence at 30 fps

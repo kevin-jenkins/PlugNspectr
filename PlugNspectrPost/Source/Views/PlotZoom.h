@@ -34,6 +34,8 @@ public:
     bool xZoomed() const noexcept { return m_x.has_value(); }
     // An x axis of categories (Harmonics' H2..H8) isn't zoomed: the level is.
     void fixX() { m_fixX = true; m_x.reset(); }
+    // A value scale whose ends mean something (Stereo's correlation, -1..1) isn't either.
+    void fixY() { m_fixY = true; m_y.reset(); }
 
     // Back to the automatic range; true if that changed anything.
     bool reset()
@@ -81,7 +83,7 @@ public:
         const auto r = juce::Rectangle<float> (m_from, m_to).getIntersection (plot.rect());
         if (r.getWidth() >= kDragPx && ! m_fixX)
             m_x = within (m_autoX, sorted (plot.xValueAt (r.getX()), plot.xValueAt (r.getRight())), m_x);
-        if (r.getHeight() >= kDragPx)
+        if (r.getHeight() >= kDragPx && ! m_fixY)
             m_y = within (m_autoY, sorted (plot.yValueAt (r.getBottom()), plot.yValueAt (r.getY())), m_y);
         return true;
     }
@@ -108,7 +110,7 @@ public:
         const auto before = std::make_pair (m_x, m_y);
         if ((well || xBand) && ! m_fixX)
             m_x = scaled (plot.xAxis(), m_autoX, plot.xAxis().toUnit (plot.xValueAt (p.x)), f, m_x);
-        if (well || yBand)
+        if ((well || yBand) && ! m_fixY)
             m_y = scaled (plot.yAxis(), m_autoY, plot.yAxis().toUnit (plot.yValueAt (p.y)), f, m_y);
         return before != std::make_pair (m_x, m_y);
     }
@@ -168,7 +170,7 @@ private:
 
     std::optional<Range> m_x, m_y;
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
-    bool m_pressed = false, m_band = false, m_started = false, m_fixX = false;
+    bool m_pressed = false, m_band = false, m_started = false, m_fixX = false, m_fixY = false;
     juce::Point<float> m_from, m_to;
 };
 
