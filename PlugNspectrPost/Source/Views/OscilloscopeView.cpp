@@ -282,18 +282,24 @@ void OscilloscopeView::paint (juce::Graphics& g)
     p.drawTitle (g, title, tech);
     p.drawWell (g);
 
-    std::vector<pns::plot::Tick> yTicks;
+    // Ticks at the well's edges get their labels but no line: a line there
+    // would square off the rounded corners, or fall just outside the well.
+    std::vector<pns::plot::Tick> yLines, yEdges, xLines, xEdges;
     for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
-        yTicks.push_back ({ (double) v, amplitudeText (v) });
-    p.drawYGrid (g, yTicks);
-    std::vector<pns::plot::Tick> xTicks;
+        (std::abs (v) == range ? yEdges : yLines).push_back ({ (double) v, amplitudeText (v) });
     const int ms = windowMs();
     for (int i = 0; i <= 5; ++i)
     {
         const double t = ms * i / 5.0;
-        xTicks.push_back ({ t, juce::String (t, t == std::floor (t) ? 0 : 1) + " ms" });
+        (i == 0 || i == 5 ? xEdges : xLines).push_back ({ t, juce::String (t, t == std::floor (t) ? 0 : 1) + " ms" });
     }
-    p.drawXGrid (g, xTicks);
+    p.drawYGrid (g, yLines);
+    p.drawXGrid (g, xLines);
+    auto labelsOnly = m_style;
+    labelsOnly.grid = juce::Colours::transparentBlack;
+    const pns::plot::Plot edges (labelsOnly, geometry(), p.area(), p.xAxis(), p.yAxis());
+    edges.drawYGrid (g, yEdges);
+    edges.drawXGrid (g, xEdges);
 
     std::vector<pns::plot::LegendItem> legend;
     if (m_hasDisplay && m_displayCount > 1)

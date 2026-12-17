@@ -267,6 +267,35 @@ TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the outp
     }
 }
 
+TEST_CASE ("Waveform (#103): no grid line at the well's edges: its rounded corners stay round, nothing outside it")
+{
+    ViewRig r;
+    const auto st = scope::theme::plotStyle();
+    clippedSnapshot (*r.v, 0.5f);
+    const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
+    const auto pr = r.v->plotRectForTest().toNearestInt();
+    // Just outside the right and bottom edges: the window's background, all along.
+    int off = 0;
+    for (int y = pr.getY() + 12; y < pr.getBottom() - 12; ++y)
+        off += img.getPixelAt (pr.getRight(), y) != st.background ? 1 : 0;
+    for (int x = pr.getX() + 12; x < pr.getRight() - 12; ++x)
+        off += img.getPixelAt (x, pr.getBottom()) != st.background ? 1 : 0;
+    CHECK (off == 0);
+    // The four corner pixels are cut by the rounding.
+    for (auto c : { pr.getTopLeft(), pr.getTopRight() - juce::Point<int> (1, 0),
+                    pr.getBottomLeft() - juce::Point<int> (0, 1), pr.getBottomRight() - juce::Point<int> (1, 1) })
+    {
+        CAPTURE (c.toString());
+        CHECK (img.getPixelAt (c.x, c.y) == st.background);
+    }
+    // The edge ticks keep their labels: something is drawn left of the top edge.
+    int label = 0;
+    for (int y = pr.getY() - 7; y <= pr.getY() + 7; ++y)
+        for (int x = pr.getX() - 30; x < pr.getX() - 4; ++x)
+            label += img.getPixelAt (x, y) != st.background ? 1 : 0;
+    CHECK (label > 0);
+}
+
 TEST_CASE ("Waveform (#103): level-matched, Post is drawn at Pre's loudness and so is its peak line")
 {
     ViewRig r;
