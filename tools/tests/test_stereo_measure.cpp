@@ -4,6 +4,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <limits>
 #include <complex>
 #include <functional>
 #include <memory>
@@ -243,4 +244,27 @@ TEST_CASE ("Channel selector: a change restarts the averages that read it")
     proc->setChannelMode (P::ChanSide);                // change: restarted
     proc->getMeasurement (m);
     CHECK (m.frames == 0);
+}
+
+// A NaN or Inf from the plugin (#138): the two-curve average leaves its frame
+// out instead of staying NaN for good.
+TEST_CASE ("Stereo EQ: a non-finite Post sample doesn't poison the average")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 4800);
+    long n = 0;
+    run (proc, 40, [&n] (float l, float r, float& ol, float& orr)
+    {
+        ol  = 0.7f  * l;
+        orr = 1.25f * r;
+        ++n;
+        if (n == 100000) ol  = std::numeric_limits<float>::quiet_NaN();
+        if (n == 300000) orr = std::numeric_limits<float>::infinity();
+    });
+    P::StereoMeasResult lr;
+    proc.getStereoMeasurement (lr, false);
+    const auto k = (size_t) binOf (1000.0);
+    INFO ("L " << lr.magDb[0][k] << "  R " << lr.magDb[1][k]);
+    CHECK (std::abs (lr.magDb[0][k] - 20.0 * std::log10 (0.7))  < 0.01);
+    CHECK (std::abs (lr.magDb[1][k] - 20.0 * std::log10 (1.25)) < 0.01);
 }
