@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
 
 //==============================================================================
 // SpectrumView
@@ -30,18 +29,13 @@ SpectrumView::SpectrumView (PlugNspectrPostProcessor& p) : m_proc (p)
 // rather than climbing from silence.
 void SpectrumView::reset()
 {
-    m_pre      = m_rawPre;   m_post      = m_rawPost;
-    m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
-    m_avgPreRef = m_rawPreRef;
+    m_curves.seed (m_rawPre, m_rawPost, m_rawPreRef);
     m_toneEdge = {};
     ++m_resetGen;   // the change pill's held sides start over (#145)
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
-    m_warmupN  = 0;
-    m_markerN  = 0;
-    m_silenceN = 0;
-    m_peakMarkers.clear();
-    m_topBins.fill (-1);
+    m_activity.reset();
+    m_markers.clear();
     repaint();
 }
 
@@ -142,9 +136,9 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
 {
     switch (p)
     {
-        case SmoothPreset::Fast:   m_decay = 0.60f; break;
-        case SmoothPreset::Medium: m_decay = 0.85f; break;
-        case SmoothPreset::Slow:   m_decay = 0.95f; break;
+        case SmoothPreset::Fast:   m_curves.decay = Curves::kFastDecay;   break;
+        case SmoothPreset::Medium: m_curves.decay = Curves::kMediumDecay; break;
+        case SmoothPreset::Slow:   m_curves.decay = Curves::kSlowDecay;   break;
     }
 }
 
@@ -165,283 +159,29 @@ void SpectrumView::update()
         if (m_lastChannelMode >= 0)
         {
             reset();
-            m_avgPre.fill (0.0f);
-            m_avgPost.fill (0.0f);
-            m_avgPreRef.fill (0.0f);
+            m_curves.clearAverages();
             m_toneEdge = {};
         }
         m_lastChannelMode = mode;
     }
 
-    const float attack = 1.0f - m_decay;
-    const float avgAtt = 1.0f - kAvgDecay;
+    m_curves.add (m_rawPre, m_rawPost, m_rawPreRef, m_hasPreRef);
 
-    for (int k = 0; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-    {
-        m_pre [k] = m_pre [k] * m_decay + m_rawPre [k] * attack;
-        m_post[k] = m_post[k] * m_decay + m_rawPost[k] * attack;
+    const auto step = m_activity.step (pns::ToneActivity::loudest (m_rawPost.data(), PlugNspectrPostProcessor::kNumSpecBins));
+    if (step.silenceReset) m_markers.clear();
+    if (step.markersDue)   pickMarkers();
+    if (m_activity.warmedUp()) m_markers.glide();
+    m_markers.fade();
+}
 
-        m_avgPre [k] = m_avgPre [k] * kAvgDecay + m_rawPre [k] * avgAtt;
-        m_avgPost[k] = m_avgPost[k] * kAvgDecay + m_rawPost[k] * avgAtt;
-        if (m_hasPreRef)
-            m_avgPreRef[k] = m_avgPreRef[k] * kAvgDecay + m_rawPreRef[k] * avgAtt;
-    }
-
-    // ── Silence detection and warmup gating ──────────────────────────────
-    {
-        float maxMag = 0.0f;
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-            maxMag = juce::jmax (maxMag, m_rawPost[k]);
-        const bool isSilent = (maxMag < 1.0e-5f);   // below ~-100 dB
-
-        if (isSilent)
-        {
-            ++m_silenceN;
-            if (m_silenceN >= kSilenceFrames)
-            {
-                // 3 s of continuous silence — full reset
-                m_warmupN  = 0;
-                m_markerN  = 0;
-                m_silenceN = 0;
-                m_peakMarkers.clear();
-                m_topBins.fill (-1);
-            }
-        }
-        else
-        {
-            m_silenceN = 0;
-            if (m_warmupN < kWarmupFrames)
-            {
-                ++m_warmupN;
-                if (m_warmupN == kWarmupFrames)
-                    m_markerN = kMarkerUpdateFrames;  // trigger first calc immediately after warmup
-            }
-        }
-    }
-
-    // ── Variance markers: score = abs(postAvg_dB − preAvg_dB) per bin ──────
-    // Measures the plugin's actual EQ/compression effect at each frequency.
-    // Gated behind 3 s warmup; recalculates every 5 seconds.
-    if (m_warmupN >= kWarmupFrames)
-    {
-        ++m_markerN;
-        if (m_markerN >= kMarkerUpdateFrames)
-        {
-            m_markerN = 0;
-
-            auto magToDbF = [] (float mag) -> float {
-                return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f));
-            };
-
-            const double sr   = m_proc.getSampleRate();
-            const float  binW = (sr > 0.0) ? (float)(sr / PlugNspectrPostProcessor::kFftSize) : 1.0f;
-
-            constexpr float kDispMinFreq = kMinFreq, kDispMaxFreq = kMaxFreq;
-            const auto dispPlot = plot();
-            auto binToX = [&] (int k2) -> float {
-                return dispPlot.x ((float) k2 * binW);
-            };
-
-            // Build ranked list: score = |postAvg_dB − preAvg_dB|, both clamped to
-            // kNoiseFloorDb so a noise-floor value never inflates the difference
-            // unrealistically. Bins where BOTH signals are below floor are skipped
-            // outright (true silence). A bin where only one is below floor is still
-            // valid — it means the plugin is adding or removing content there.
-            constexpr float kNoiseFloorDb = -85.0f;
-            using VB = std::pair<float, int>;
-            std::vector<VB> ranked;
-            ranked.reserve (PlugNspectrPostProcessor::kNumSpecBins);
-            for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-            {
-                const float freq = (float) k * binW;
-                if (freq < kDispMinFreq || freq > kDispMaxFreq) continue;
-                const float rawPostDb = magToDbF (m_avgPost[k]);
-                const float rawPreDb  = magToDbF (m_avgPre [k]);
-                if (rawPostDb < kNoiseFloorDb && rawPreDb < kNoiseFloorDb) continue;
-                // Clamp each to floor so a -110 dB value doesn't create a huge gap
-                const float postDb = juce::jmax (rawPostDb, kNoiseFloorDb);
-                const float preDb  = juce::jmax (rawPreDb,  kNoiseFloorDb);
-                ranked.push_back ({ std::abs (postDb - preDb), k });
-            }
-            std::sort (ranked.begin(), ranked.end(),
-                       [] (const VB& a, const VB& b) { return a.first > b.first; });
-
-            // ── Slot 0: reserved low-frequency marker (20 – 200 Hz) ────────
-            // Independently selected; not subject to cross-region spacing. Min 2 dB.
-            constexpr float kLowFreqCeil  = 200.0f;
-            constexpr float kLowFreqMinDb = 2.0f;
-
-            int   lowFreqBin   = -1;
-            float lowFreqScore = 0.0f;
-            for (auto& [sc, k] : ranked)
-            {
-                if (sc < kLowFreqMinDb) break;
-                if ((float) k * binW <= kLowFreqCeil)
-                {
-                    lowFreqBin   = k;
-                    lowFreqScore = sc;
-                    break;
-                }
-            }
-
-            // ── Slot 1: reserved Pre-dropout marker ─────────────────────────
-            // Fires when the plugin is boosting/adding content at a frequency:
-            // Post has meaningful signal but Pre has dropped below noise floor.
-            // Pre < -80 dB AND Post > -75 dB AND variance >= 8 dB.
-            constexpr float kBoostPreMax  = -80.0f;   // Pre must be below this
-            constexpr float kBoostPostMin = -75.0f;   // Post must be above this
-            constexpr float kBoostMinDb   =  8.0f;
-
-            int   boostBin   = -1;
-            float boostScore = 0.0f;
-            for (auto& [sc, k] : ranked)
-            {
-                if (sc < kBoostMinDb) break;
-                const float rawPostDb = magToDbF (m_avgPost[k]);
-                const float rawPreDb  = magToDbF (m_avgPre [k]);
-                if (rawPreDb < kBoostPreMax && rawPostDb > kBoostPostMin)
-                {
-                    boostBin   = k;
-                    boostScore = sc;
-                    break;
-                }
-            }
-            const float boostX = (boostBin >= 0) ? binToX (boostBin) : -1.0e9f;
-
-            // ── Slots 2–4: greedy high-frequency selection (200 Hz – 20 kHz) ──
-            // Spacing checked against each other and against slot 1 (Pre-dropout).
-            constexpr int kHighFreqSlots = kNumPeakMarkers - 2;   // 3
-
-            std::array<int,   kHighFreqSlots> hfTop    { -1,-1,-1 };
-            std::array<float, kHighFreqSlots> hfScores {  0, 0, 0 };
-            std::array<float, kHighFreqSlots> hfX      {  0, 0, 0 };
-            int hfPicked = 0;
-
-            for (auto& [sc, k] : ranked)
-            {
-                if (hfPicked >= kHighFreqSlots) break;
-                const float freq = (float) k * binW;
-                if (freq < kLowFreqCeil || freq > kDispMaxFreq) continue;
-                const float x = binToX (k);
-                bool tooClose = (std::abs (x - boostX) < kMinPixelSpacing);
-                if (!tooClose)
-                    for (int i = 0; i < hfPicked; ++i)
-                        if (std::abs (x - hfX[i]) < kMinPixelSpacing) { tooClose = true; break; }
-                if (!tooClose)
-                {
-                    hfTop[hfPicked]    = k;
-                    hfScores[hfPicked] = sc;
-                    hfX[hfPicked]      = x;
-                    ++hfPicked;
-                }
-            }
-
-            // ── Assemble final 5-slot array ─────────────────────────────────
-            // Slot 0 = low-freq reserved; Slot 1 = Pre-dropout; Slots 2-4 = greedy
-            std::array<int,   kNumPeakMarkers> newTop    { -1,-1,-1,-1,-1 };
-            std::array<float, kNumPeakMarkers> newScores {  0, 0, 0, 0, 0 };
-            std::array<float, kNumPeakMarkers> newX      {  0, 0, 0, 0, 0 };
-
-            newTop[0]    = lowFreqBin;
-            newScores[0] = lowFreqScore;
-            newX[0]      = (lowFreqBin >= 0) ? binToX (lowFreqBin) : 0.0f;
-
-            newTop[1]    = boostBin;
-            newScores[1] = boostScore;
-            newX[1]      = (boostBin >= 0) ? binToX (boostBin) : 0.0f;
-
-            for (int i = 0; i < kHighFreqSlots; ++i)
-            {
-                newTop   [2 + i] = hfTop[i];
-                newScores[2 + i] = hfScores[i];
-                newX     [2 + i] = hfX[i];
-            }
-
-            // ── Per-slot 20% score hysteresis ─────────────────────────────
-            // Each slot competes against its own previously confirmed bin only.
-            for (int i = 0; i < kNumPeakMarkers; ++i)
-            {
-                if (newTop[i] < 0 || m_topBins[i] < 0) continue;
-                if (newTop[i] == m_topBins[i]) continue;
-                const float opDb  = juce::jmax (magToDbF (m_avgPost[m_topBins[i]]), kNoiseFloorDb);
-                const float orDb  = juce::jmax (magToDbF (m_avgPre  [m_topBins[i]]), kNoiseFloorDb);
-                const float oldSc = std::abs (opDb - orDb);
-                if (newScores[i] < oldSc * kScoreHysteresis)
-                {
-                    newTop   [i] = m_topBins[i];
-                    newScores[i] = oldSc;
-                    newX     [i] = binToX (m_topBins[i]);
-                }
-            }
-
-            // ── Post-hysteresis deduplication ─────────────────────────────
-            // After all slots (including hysteresis) are finalised, discard the
-            // lower-scoring slot in any pair that land within 80 px of each other.
-            // This handles the case where a reserved slot and a greedy slot (or two
-            // greedy slots after hysteresis) independently settle on the same region.
-            for (int i = 0; i < kNumPeakMarkers; ++i)
-            {
-                if (newTop[i] < 0) continue;
-                for (int j = i + 1; j < kNumPeakMarkers; ++j)
-                {
-                    if (newTop[j] < 0) continue;
-                    if (std::abs (newX[i] - newX[j]) < kMinPixelSpacing)
-                    {
-                        if (newScores[i] >= newScores[j])
-                            newTop[j] = -1;
-                        else
-                        {
-                            newTop[i] = -1;
-                            break;   // slot i gone — stop checking it
-                        }
-                    }
-                }
-            }
-
-            // Apply update: fade out removed markers, fade in new ones
-            std::set<int> newSet (newTop.begin(), newTop.end());
-            for (auto& mk : m_peakMarkers)
-                if (mk.fadingIn && newSet.find (mk.bin) == newSet.end())
-                    mk.fadingIn = false;
-
-            std::set<int> alreadyShown;
-            for (auto& mk : m_peakMarkers)
-                alreadyShown.insert (mk.bin);
-
-            for (int i = 0; i < kNumPeakMarkers; ++i)
-            {
-                const int  b       = newTop[i];
-                const bool isBoost = (i == 1 && b >= 0);
-                if (b < 0) continue;
-                if (alreadyShown.find (b) == alreadyShown.end())
-                    m_peakMarkers.push_back ({ b, (float) b, 0.0f, true, newScores[i], isBoost });
-                else
-                    for (auto& mk : m_peakMarkers)
-                        if (mk.bin == b)
-                        {
-                            // Back in the top set: stop any fade-out under way,
-                            // or a still-current marker vanishes for 5 s.
-                            mk.score = newScores[i]; mk.isBoost = isBoost; mk.fadingIn = true;
-                            break;
-                        }
-            }
-
-            m_topBins   = newTop;
-        }
-
-        // Lerp displayBin toward target bin each frame (~2 s exponential approach)
-        for (auto& mk : m_peakMarkers)
-            mk.displayBin += ((float) mk.bin - mk.displayBin) * kLerpRate;
-    }
-
-    // Animate alphas — fast fade-in (0.5 s), slower fade-out (1 s)
-    for (auto& mk : m_peakMarkers)
-        mk.alpha = juce::jlimit (0.0f, 1.0f,
-                                 mk.alpha + (mk.fadingIn ? kMarkerFadeInRate : -kMarkerFadeOutRate));
-    m_peakMarkers.erase (
-        std::remove_if (m_peakMarkers.begin(), m_peakMarkers.end(),
-                        [] (const PeakMarkerState& mk) { return !mk.fadingIn && mk.alpha <= 0.0f; }),
-        m_peakMarkers.end());
+// Spaced on screen, as the plot places the bins now.
+void SpectrumView::pickMarkers()
+{
+    const double sr   = m_proc.getSampleRate();
+    const float  binW = (sr > 0.0) ? (float) (sr / PlugNspectrPostProcessor::kFftSize) : 1.0f;
+    const auto   p    = plot();
+    m_markers.pick (m_curves.avgPre, m_curves.avgPost, binW, kMinFreq, kMaxFreq,
+                    [&] (int k) -> float { return p.x ((float) k * binW); });
 }
 
 void SpectrumView::paint (juce::Graphics& g)
@@ -499,13 +239,13 @@ void SpectrumView::paint (juce::Graphics& g)
         const float x = freqToX (freq);
 
         {
-            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_post[k]));
+            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_curves.post[k]));
             const float y  = keepIn (db, m_style.postStroke);
             if (!postStarted) { postPath.startNewSubPath (x, y); postStarted = true; }
             else               postPath.lineTo (x, y);
         }
         {
-            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_pre[k]));
+            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_curves.pre[k]));
             const float y  = keepIn (db, m_style.preStroke);
             if (!preStarted) { prePath.startNewSubPath (x, y); preStarted = true; }
             else              prePath.lineTo (x, y);
@@ -554,8 +294,8 @@ void SpectrumView::paint (juce::Graphics& g)
             }
         };
 
-        collectAvg (m_avgPost, postPts);
-        collectAvg (m_avgPre,  prePts);
+        collectAvg (m_curves.avgPost, postPts);
+        collectAvg (m_curves.avgPre,  prePts);
 
         // Fill region between post and pre averages (amber 15% opacity)
         if (!postPts.empty() && !prePts.empty())
@@ -592,7 +332,7 @@ void SpectrumView::paint (juce::Graphics& g)
     g.restoreState();   // end plot-area clip
 
     // ── Fluctuation peak markers — only after warmup ─────────────────────
-    if (m_warmupN >= kWarmupFrames && !m_peakMarkers.empty())
+    if (m_activity.warmedUp() && !m_markers.markers().empty())
     {
         constexpr float labelH    = 16.0f;
         constexpr float stemLen   = 28.0f;
@@ -603,9 +343,9 @@ void SpectrumView::paint (juce::Graphics& g)
 
         struct LayoutMk { float x, dotY, alpha, pillW; juce::String label; };
         std::vector<LayoutMk> layout;
-        layout.reserve (m_peakMarkers.size());
+        layout.reserve (m_markers.markers().size());
 
-        for (auto& mk : m_peakMarkers)
+        for (auto& mk : m_markers.markers())
         {
             if (mk.displayBin < 1.0f) continue;
             const int dispBin = juce::roundToInt (mk.displayBin);
@@ -617,7 +357,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
             // Dot Y: on the Post average line, smoothed as it is drawn
             const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
-            const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_avgPost, cBin))), 6.0f);   // whole, on the floor too
+            const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
             if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
 
             juce::String lbl = (displayFreq >= 1000.0f)
@@ -877,15 +617,15 @@ PnsTheme::Summary SpectrumView::summary() const
     if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
         return { pns::channelSilentText (m_proc.getChannelMode()) };
 
-    if (m_warmupN < kWarmupFrames)
+    if (! m_activity.warmedUp())
         return { "Play some audio  -  this compares the tone going in with the tone coming out." };
 
     const double sr = m_proc.getSampleRate();
     if (sr <= 0.0) return {};
     const double binW = sr / PlugNspectrPostProcessor::kFftSize;
 
-    const auto bands = pns::analysis::toneBands (m_avgPre.data(), m_avgPost.data(),
-                                                 m_hasPreRef ? m_avgPreRef.data() : nullptr,
+    const auto bands = pns::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
+                                                 m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
                                                  PlugNspectrPostProcessor::kNumSpecBins, binW, &m_toneEdge);
     juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
@@ -943,7 +683,7 @@ pns::exporting::Table SpectrumView::exportTable() const
     const double binW = sr / PlugNspectrPostProcessor::kFftSize;
     t.settings = { { "FFT size", juce::String (PlugNspectrPostProcessor::kFftSize) },
                    { "Sample rate (Hz)", juce::String (sr, 0) },
-                   { "Smoothing", m_decay <= 0.7f ? "Fast" : m_decay <= 0.9f ? "Medium" : "Slow" } };
+                   { "Smoothing", m_curves.decay <= 0.7f ? "Fast" : m_curves.decay <= 0.9f ? "Medium" : "Slow" } };
     t.xName = "Frequency (Hz)";
     std::vector<int> bins;
     for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
@@ -960,13 +700,13 @@ pns::exporting::Table SpectrumView::exportTable() const
         auto& c = t.add (name).values;
         for (size_t i = 0; i < bins.size(); ++i) c[i] = value (bins[i]);
     };
-    column ("Pre (dB)",  [&] (int k) { return db (m_pre [(size_t) k]); });
-    column ("Post (dB)", [&] (int k) { return db (m_post[(size_t) k]); });
+    column ("Pre (dB)",  [&] (int k) { return db (m_curves.pre [(size_t) k]); });
+    column ("Post (dB)", [&] (int k) { return db (m_curves.post[(size_t) k]); });
     if (m_showAvg)
     {
         auto avg = [&] (const auto& buf, int k) { return db (smoothedAvg (buf, k)); };   // as drawn
-        column ("Pre average (dB)",  [&] (int k) { return avg (m_avgPre,  k); });
-        column ("Post average (dB)", [&] (int k) { return avg (m_avgPost, k); });
+        column ("Pre average (dB)",  [&] (int k) { return avg (m_curves.avgPre,  k); });
+        column ("Post average (dB)", [&] (int k) { return avg (m_curves.avgPost, k); });
     }
     return t;
 }
@@ -986,8 +726,8 @@ SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
 {
     bin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, bin);
     if (m_showAvg)   // the dots sit on the average lines, as drawn
-        return { magToDb (smoothedAvg (m_avgPre, bin)), magToDb (smoothedAvg (m_avgPost, bin)) };
-    return { magToDb (m_pre[(size_t) bin]), magToDb (m_post[(size_t) bin]) };
+        return { magToDb (smoothedAvg (m_curves.avgPre, bin)), magToDb (smoothedAvg (m_curves.avgPost, bin)) };
+    return { magToDb (m_curves.pre[(size_t) bin]), magToDb (m_curves.post[(size_t) bin]) };
 }
 
 SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence& held)
