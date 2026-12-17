@@ -97,9 +97,9 @@ public:
     void clipToWell  (juce::Graphics&) const;
     int  lineRow     (float y) const;
     int  lineCol     (float x) const;
-    // A curve's y kept half its stroke (`width`) inside a rounded well, so one
-    // clamped to the floor or the top is drawn whole (#134); y as it is in the
-    // square-edged style, or in a well too short for the stroke.
+    // A curve's y kept half its stroke (`width`) inside the well, so one
+    // clamped to the floor or the top is drawn whole (#134); y as it is in a
+    // well too short for the stroke.
     float yInWell    (float y, float width) const;
     // The grids' lines stay inside the well (lineCol / lineRow on its edges).
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
