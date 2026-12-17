@@ -1792,6 +1792,10 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         // asking for it.
         setDriveFamilyOn (false);
         setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", true));
+        // A comparison is never carried into a loaded project, which may have
+        // the match off: Before would play unmatched at once. Back to After.
+        setBeforeAfterOn (false);
+        setHearBefore (false);
     }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
