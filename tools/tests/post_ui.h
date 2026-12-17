@@ -31,6 +31,7 @@ public:
     void   setToneFreqForTest (double hz)  { content().setToneFreq (hz); }
     void   setToneLevelForTest (double db) { content().setToneLevel (db); }
     double toneFreqForTest() const         { return content().toneFreq(); }
+    void   setToneActiveForTest (bool on)  { content().setToneActive (on); }
 
     void   updateLinearForTest()           { content().linearView().update(); }
     void   freezeLinearForTest()           { content().linearView().freezeForTest(); }
