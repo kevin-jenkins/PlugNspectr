@@ -347,7 +347,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
     if (! p.yAxis().clamp)   // zoomed (#57): round steps for the range shown, none on an edge
     {
         yLines.clear(); yEdges.clear();
-        for (const auto& t : pns::plot::linearTicks (p.yAxis(), 6)) yLines.push_back ({ t.value, amplitudeText ((float) t.value) });
+        for (const auto& t : pns::plot::linearTicks (p.yAxis(), 6)) yLines.push_back (t);   // labelled to the step: 3 decimals would repeat
     }
     if (! p.xAxis().clamp)
     {

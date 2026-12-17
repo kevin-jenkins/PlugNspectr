@@ -52,6 +52,7 @@ public:
     }
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
+    bool lockedForTest() const noexcept { return m_mouseLocked; }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
@@ -128,6 +129,7 @@ private:
                  m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
     pns::plot::Zoom m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     // The lock before the last press that took: a drag, or a double-click,
     // puts it back (#57).
     std::optional<std::pair<bool, float>> m_lockBefore;

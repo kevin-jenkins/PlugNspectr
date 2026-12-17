@@ -92,7 +92,7 @@ inline juce::String frequencyLabel (double hz)
 inline juce::String valueLabel (double v, double step, bool signedPlus = false)
 {
     int dec = 0;
-    for (double s = std::abs (step); dec < 3 && std::abs (s - std::round (s)) > 1.0e-6; s *= 10.0) ++dec;
+    for (double s = std::abs (step); dec < 6 && std::abs (s - std::round (s)) > 1.0e-6; s *= 10.0) ++dec;
     if (std::abs (v) < 0.5 * std::pow (10.0, -dec)) v = 0.0;   // never "-0"
     auto s = dec == 0 ? juce::String (juce::roundToInt (v)) : juce::String (v, dec);
     return (signedPlus && v > 0.0) ? "+" + s : s;

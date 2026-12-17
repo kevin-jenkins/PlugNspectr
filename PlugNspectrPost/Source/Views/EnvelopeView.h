@@ -91,6 +91,7 @@ private:
     static constexpr int   kRowH = 32, kButtonW = 78;
     HoverCursor m_cursor;
     pns::plot::Zoom m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     // What the summary reads: the most gain reduction while the level is up,
     // the bin it first reached 90 % of that, and the bin (after the step

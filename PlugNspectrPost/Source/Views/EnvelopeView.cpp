@@ -149,7 +149,7 @@ void EnvelopeView::mouseUp (const juce::MouseEvent& e)
 {
     const auto before = plot();
     if (! m_zoom.up (e.position, before)) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
     repaint();
 }
 
@@ -157,7 +157,7 @@ void EnvelopeView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 {
     const auto before = plot();
     if (! m_zoom.wheel (e.position, w, before)) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
     repaint();
 }
 
@@ -166,7 +166,7 @@ void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
     m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
     const auto before = plot();
     if (m_zoom.doubleClick (e.position, before))
-        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, plot());
     repaint();
 }
 

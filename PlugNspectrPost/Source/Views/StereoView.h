@@ -102,6 +102,7 @@ private:
     // #57: the lanes zoom in frequency, together; their value scales are
     // fixed (each end means something). The lanes' areas as last drawn.
     pns::plot::Zoom m_zoom;
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     mutable std::array<juce::Rectangle<float>, 2> m_laneArea;
     pns::plot::Plot lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const;
     int laneAt (juce::Point<float>) const;

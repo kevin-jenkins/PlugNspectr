@@ -152,6 +152,7 @@ private:
     HoverCursor m_cursor;
     // #57: a zoom per panel, the frequency range shared.
     pns::plot::ZoomGroup<2> m_zoom;
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     pns::plot::Plot panelPlotOf (int panel) const;   // 0 level, 1 phase
 
     // One measured curve with what the panels draw from it. Bins are those of

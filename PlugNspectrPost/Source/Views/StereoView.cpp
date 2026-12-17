@@ -596,7 +596,7 @@ void StereoView::mouseUp (const juce::MouseEvent& e)
     if (i < 0) return;
     const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);   // the lanes share x: the cursor's
     if (! m_zoom.up (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
     repaint();
 }
 
@@ -606,7 +606,7 @@ void StereoView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
     if (i < 0) return;
     const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);
     if (! m_zoom.wheel (e.position, w, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
     repaint();
 }
 
@@ -615,7 +615,7 @@ void StereoView::mouseDoubleClick (const juce::MouseEvent& e)
     m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
     const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);
     if (const int i = laneAt (e.position); i >= 0 && m_zoom.doubleClick (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f)))
-        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
     repaint();
 }
 

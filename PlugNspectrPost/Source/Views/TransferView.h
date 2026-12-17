@@ -165,6 +165,7 @@ private:
     // #57, Scope's look only: level in vs out and the gain change, the input
     // level shared.
     pns::plot::ZoomGroup<2> m_zoom;
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     pns::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
     void keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore);
 

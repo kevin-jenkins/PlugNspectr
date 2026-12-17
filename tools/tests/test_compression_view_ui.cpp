@@ -767,4 +767,26 @@ TEST_CASE ("Compression (#57): the two plots zoom on one input range; each its o
     v.mouseDoubleClick (mouse (level.getCentreX(), level.getCentreY(), 2));
     CHECK (v.inAxisForTest().clamp);
     CHECK (v.inAxisForTest().lo == full.lo);
+
+    // A cursor locked on the gain plot, at a level the next zoom leaves out:
+    // it waits at the gain plot's edge, still on that plot, and the reset
+    // brings it back to the level it was locked at.
+    const float lx = gain.getX() + 0.1f * gain.getWidth();
+    // The cursor above is locked: one click unlocks it, the next locks it here.
+    v.mouseDown (mouse (lx, gain.getCentreY()));
+    v.mouseUp   (mouse (lx, gain.getCentreY()));
+    v.mouseDown (mouse (lx, gain.getCentreY()));
+    v.mouseUp   (mouse (lx, gain.getCentreY()));
+    const float locked = v.cursorInputDbForTest();
+    v.mouseDown (mouse (gain.getX() + 0.6f * gain.getWidth(), gain.getY() + 10.0f));
+    v.mouseDrag (mouse (gain.getRight() - 5.0f, gain.getY() + 10.0f));
+    v.mouseUp   (mouse (gain.getRight() - 5.0f, gain.getY() + 10.0f));
+    REQUIRE (v.zoomForTest (1).xZoomed());
+    CHECK (v.inAxisForTest().lo > locked);
+    CHECK (v.cursorInputDbForTest() == doctest::Approx (v.inAxisForTest().lo).epsilon (1.0e-3));   // its edge, on the gain plot
+    v.mouseDown (mouse (level.getCentreX(), level.getCentreY(), 1));
+    v.mouseDown (mouse (level.getCentreX(), level.getCentreY(), 2));
+    v.mouseDoubleClick (mouse (level.getCentreX(), level.getCentreY(), 2));
+    CHECK (v.inAxisForTest().clamp);
+    CHECK (v.cursorInputDbForTest() == doctest::Approx (locked).epsilon (1.0e-3));
 }

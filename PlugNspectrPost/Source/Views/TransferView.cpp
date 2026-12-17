@@ -250,8 +250,8 @@ void TransferView::keepCursor (const pns::plot::Plot& lpBefore, const pns::plot:
     const float x = m_cursor.x;
     auto dist = [x] (juce::Rectangle<float> r) { return x < r.getX() ? r.getX() - x : x > r.getRight() ? x - r.getRight() : 0.0f; };
     const bool onGain = dist (gpBefore.rect()) < dist (lpBefore.rect());
-    if (onGain) pns::plot::keepLockedX (m_cursor.x, true, gpBefore, gainPlot());
-    else        pns::plot::keepLockedX (m_cursor.x, true, lpBefore, levelPlot());
+    if (onGain) m_lockedX.keep (m_cursor.x, true, gpBefore, gainPlot());
+    else        m_lockedX.keep (m_cursor.x, true, lpBefore, levelPlot());
 }
 
 void TransferView::resized()

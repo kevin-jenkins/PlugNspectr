@@ -160,6 +160,7 @@ private:
     bool     m_running = false;
     HoverCursor m_cursor;
     pns::plot::Zoom m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves (#55)

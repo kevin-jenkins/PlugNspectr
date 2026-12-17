@@ -490,3 +490,56 @@ TEST_CASE ("Zoom (#57): a Stereo drag that starts in the lower lane zooms wherev
     v->mouseUp   (mouseAt (*v, lane.getX() + 300.0f, lane.getBottom() + 40.0f));   // below the lanes
     CHECK (v->zoomForTest().xZoomed());
 }
+
+TEST_CASE ("Zoom (#57): a lock zoomed out of view waits at the edge and comes back to its value")
+{
+    DistRig r;
+    const auto well = r.v->plotRectForTest();
+    const float lx = well.getX() + 0.8f * well.getWidth();
+    r.v->mouseDown (mouseAt (*r.v, lx, well.getCentreY()));
+    r.v->mouseUp   (mouseAt (*r.v, lx, well.getCentreY()));
+    REQUIRE (r.v->cursorForTest().locked);
+    const auto full = r.v->freqAxisForTest();
+    const double hz = full.fromPixel (lx, well.getX(), well.getRight());
+    // Zoom to the left part, without the locked frequency, then the right edge of it.
+    r.dragOver ({ well.getX() + 50.0f, well.getY() + 10.0f, 0.3f * well.getWidth(), 0.0f });
+    REQUIRE (r.v->zoomForTest().xZoomed());
+    CHECK (r.v->cursorForTest().x == doctest::Approx (well.getRight()));
+    CHECK (r.v->cursorForTest().locked);
+    // Back to the full range: the lock is where it was.
+    r.v->mouseDown (mouseAt (*r.v, well.getCentreX(), well.getCentreY(), 1));
+    r.v->mouseDown (mouseAt (*r.v, well.getCentreX(), well.getCentreY(), 2));
+    r.v->mouseDoubleClick (mouseAt (*r.v, well.getCentreX(), well.getCentreY(), 2));
+    REQUIRE_FALSE (r.v->zoomForTest().zoomed());
+    CHECK (r.v->cursorForTest().locked);
+    CHECK (r.v->freqAxisForTest().fromPixel (r.v->cursorForTest().x, well.getX(), well.getRight()) == doctest::Approx (hz).epsilon (1.0e-3));
+}
+
+TEST_CASE ("Zoom (#57): Spectrum's double-click resets the zoom and leaves the lock as it was")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<SpectrumView> (p);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 500);
+    v->fillForTest();
+    juce::Component& c = *v;
+    const auto well = v->plotRectForTest();
+    const float cx = well.getCentreX(), cy = well.getCentreY();
+    c.mouseWheelMove (mouseAt (c, cx, cy), notches (2.0f));
+    REQUIRE (v->zoomForTest().zoomed());
+    for (bool lockedBefore : { false, true })
+    {
+        CAPTURE (lockedBefore);
+        if (v->lockedForTest() != lockedBefore) { c.mouseDown (mouseAt (c, cx, cy)); c.mouseUp (mouseAt (c, cx, cy)); }
+        REQUIRE (v->lockedForTest() == lockedBefore);
+        c.mouseWheelMove (mouseAt (c, cx, cy), notches (1.0f));
+        c.mouseDown (mouseAt (c, cx + 40.0f, cy, 1));
+        c.mouseUp   (mouseAt (c, cx + 40.0f, cy, 1));
+        c.mouseDown (mouseAt (c, cx + 40.0f, cy, 2));
+        c.mouseUp   (mouseAt (c, cx + 40.0f, cy, 2));
+        c.mouseDoubleClick (mouseAt (c, cx + 40.0f, cy, 2));
+        CHECK_FALSE (v->zoomForTest().zoomed());
+        CHECK (v->lockedForTest() == lockedBefore);
+    }
+}

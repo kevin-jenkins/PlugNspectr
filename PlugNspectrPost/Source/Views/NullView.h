@@ -75,6 +75,7 @@ private:
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
     pns::plot::Zoom           m_zoom;   // #57
+    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     pns::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
     pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
 

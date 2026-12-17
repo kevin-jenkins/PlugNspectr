@@ -179,14 +179,28 @@ private:
 };
 
 //==============================================================================
-// A locked cursor is kept as a pixel: across a zoom change it moves to where
-// its value now is, so its readout stays on what the user locked (#57).
-// before and after are the plot as drawn either side of the change.
-inline void keepLockedX (float& x, bool locked, const Plot& before, const Plot& after)
+// A locked cursor is kept as a pixel; this keeps its value across zoom
+// changes (#57), so its readout stays on what the user locked. While the
+// value is out of view the cursor waits at the well's nearer edge, and
+// comes back to it when the zoom does. A lock the user moves, or a new
+// one, is read afresh. before and after are the plot as drawn either side
+// of the change; the cursor stays in that plot's well.
+class LockedX
 {
-    if (locked && x >= 0.0f && before.isValid() && after.isValid())
-        x = after.x (before.xValueAt (x));
-}
+public:
+    void keep (float& x, bool locked, const Plot& before, const Plot& after)
+    {
+        if (! locked || x < 0.0f || ! before.isValid() || ! after.isValid()) { m_valid = false; return; }
+        if (! m_valid || x != m_px) { m_value = before.xValueAt (x); m_valid = true; }
+        const auto r = after.rect();
+        x = m_px = juce::jlimit (r.getX(), r.getRight(), after.x (m_value));
+    }
+
+private:
+    double m_value = 0.0;
+    float  m_px = -1.0f;      // where it last put the cursor
+    bool   m_valid = false;
+};
 
 //==============================================================================
 // Plots on one x quantity (EQ's two panels, Compression's two plots): a

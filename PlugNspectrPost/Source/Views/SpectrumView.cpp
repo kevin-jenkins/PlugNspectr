@@ -81,9 +81,11 @@ void SpectrumView::mouseDown (const juce::MouseEvent& e)
     const float my = (float) e.y;
 
     m_zoom.down (e.position, plot());
+    // The second press of a double-click is mouseDoubleClick's: it keeps
+    // the first press's record, for that to undo.
+    if (e.getNumberOfClicks() >= 2) return;
     m_lockBefore.reset();
-    // The second press of a double-click is mouseDoubleClick's.
-    if (e.getNumberOfClicks() < 2 && mx >= px && mx <= px + pw && my >= py && my <= py + ph)
+    if (mx >= px && mx <= px + pw && my >= py && my <= py + ph)
     {
         m_lockBefore = std::make_pair (m_mouseLocked, m_mouseX);
         m_mouseLocked = !m_mouseLocked;
@@ -110,7 +112,7 @@ void SpectrumView::mouseUp (const juce::MouseEvent& e)
 {
     const auto before = plot();
     if (! m_zoom.up (e.position, before)) return;
-    pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+    m_lockedX.keep (m_mouseX, m_mouseLocked, before, plot());
     repaint();
 }
 
@@ -118,7 +120,7 @@ void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseW
 {
     const auto before = plot();
     if (! m_zoom.wheel (e.position, w, before)) return;
-    pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+    m_lockedX.keep (m_mouseX, m_mouseLocked, before, plot());
     repaint();
 }
 
@@ -127,7 +129,7 @@ void SpectrumView::mouseDoubleClick (const juce::MouseEvent& e)
     undoPress();   // its first press was no click: the lock stays as it was
     const auto before = plot();
     if (m_zoom.doubleClick (e.position, before))
-        pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+        m_lockedX.keep (m_mouseX, m_mouseLocked, before, plot());
     repaint();
 }
 

@@ -71,7 +71,7 @@ void NullView::mouseUp (const juce::MouseEvent& e)
 {
     const auto before = nullPlot();
     if (! m_zoom.up (e.position, before)) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
     repaint();
 }
 void NullView::mouseDoubleClick (const juce::MouseEvent& e)
@@ -79,14 +79,14 @@ void NullView::mouseDoubleClick (const juce::MouseEvent& e)
     m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
     const auto before = nullPlot();
     if (m_zoom.doubleClick (e.position, before))
-        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
     repaint();
 }
 void NullView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     const auto before = nullPlot();
     if (! m_zoom.wheel (e.position, w, before)) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, nullPlot());
     repaint();
 }
 

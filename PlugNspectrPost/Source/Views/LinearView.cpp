@@ -435,7 +435,7 @@ void LinearView::mouseUp (const juce::MouseEvent& e)
 {
     const auto before = panelPlotOf (0);   // the cursor's x is the panels' shared frequency
     if (! m_zoom.up (e.position, [this] (int i) { return panelPlotOf (i); })) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
     repaint();
 }
 
@@ -443,7 +443,7 @@ void LinearView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
 {
     const auto before = panelPlotOf (0);
     if (! m_zoom.wheel (e.position, w, [this] (int i) { return panelPlotOf (i); })) return;
-    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
     repaint();
 }
 
@@ -453,7 +453,7 @@ void LinearView::mouseDoubleClick (const juce::MouseEvent& e)
     m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
     const auto before = panelPlotOf (0);
     if (m_zoom.doubleClick (e.position, [this] (int i) { return panelPlotOf (i); }))
-        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+        m_lockedX.keep (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
     repaint();
 }
 
