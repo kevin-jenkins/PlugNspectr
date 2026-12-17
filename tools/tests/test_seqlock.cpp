@@ -93,6 +93,11 @@ TEST_CASE ("Seqlock: two command writers never share a write")
     pns::Transport a, b;
     a.openForTest (mem.get());
     b.openForTest (mem.get());
+    // On a frozen clock no write is ever old enough to take over as stuck
+    // (#140), however long a loaded machine stalls a writer mid-write.
+    const uint32_t frozen = 100000;
+    a.setClockForTest (&frozen);
+    b.setClockForTest (&frozen);
 
     constexpr int kWrites = 200000;
     std::atomic<long> written { 0 };
@@ -124,6 +129,9 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
     pns::Transport a, b;
     a.openForTest (mem.get());
     b.openForTest (mem.get());
+    const uint32_t frozen = 100000;         // never a takeover (#140)
+    a.setClockForTest (&frozen);
+    b.setClockForTest (&frozen);
 
     // Each block carries one value, in every sample and in dynEnvPos, unique
     // to its writer and its index. A reader running alongside checks that a
@@ -176,8 +184,8 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
 // A write in progress (the sequence odd) is left alone: a second writer
 // neither publishes over it nor moves the sequence. The audio writer gives
 // up at once, so the audio thread never waits; the command writer gives up
-// after its short wait. A sequence left odd by a writer that died mid-write
-// isn't recovered here; that is pre-existing and tracked in #140.
+// after its wait. On a frozen clock the write is never old enough to take
+// over as stuck; the (#140) cases below take one over.
 TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
 {
     auto mem = std::make_unique<pns::SharedHeader>();
@@ -278,6 +286,41 @@ TEST_CASE ("Seqlock: a write whose sequence moves is never taken over (#140)")
     now += pns::Transport::kStuckWriteMs;   // 11 now stuck as long
     CHECK (tx.writeCommand (pns::PNS_CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 14u);
+}
+
+// A writer stalled mid-write, whose write another took over as stuck, finds
+// on resuming that it no longer holds the write. Its copy may have landed in
+// the taker's: it writes its command again, whole, so the slot ends holding
+// one command, and never closes the taker's write (#140).
+TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole (#140)")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport zombie, taker;
+    zombie.openForTest (mem.get());
+    taker.openForTest (mem.get());
+    uint32_t now = 100000;
+    zombie.setClockForTest (&now);
+    taker.setClockForTest (&now);
+
+    pns::PNS_CmdBlock mine = toneCommand(), theirs;
+    theirs.testToneActive    = 0u;
+    theirs.testToneFrequency = 55.0;
+    uint32_t seqWhenTaken = 0;
+    zombie.setCommandWritePauseForTest ([&]
+    {
+        CHECK (mem->cmdSeq.load() == 1u);          // the zombie's write, open
+        CHECK_FALSE (taker.writeCommand (theirs)); // first seen open
+        now += pns::Transport::kStuckWriteMs;
+        CHECK (taker.writeCommand (theirs));       // taken over at 3, closed at 4
+        seqWhenTaken = mem->cmdSeq.load();
+    });
+    CHECK (zombie.writeCommand (mine));
+    CHECK (seqWhenTaken == 4u);
+    CHECK (mem->cmdSeq.load() == 6u);   // not closed back to 2: written again at 5, closed at 6
+    pns::PNS_CmdBlock out;
+    REQUIRE (taker.readCommand (out));
+    CHECK (out.testToneActive == 1u);
+    CHECK (out.testToneFrequency == doctest::Approx (997.0));
 }
 
 // One writer alone never drops a write: every block and command lands.

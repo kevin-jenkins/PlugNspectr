@@ -26,8 +26,10 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <JuceHeader.h>
 
 #if JUCE_WINDOWS
@@ -536,22 +538,27 @@ public:
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
-        auto& a = h->audio;
-        a.numChannels   = juce::jmin (numCh, kMaxChannels);
-        a.numSamples    = juce::jmin (numSmp, kMaxSamples);
-        a.sampleRate    = sr;
-        a.dynEnvPos     = envPos;
-        a.dynModeActive = mode;
-        a.sweepLength   = sweepLength;
-        a.noiseLevelDb  = noiseLevelDb;
-        a.stimulusId    = stimulusId;
-        a.cycleLength   = cycleLength;
-        a.riseLength    = riseLength;
-        for (int ch = 0; ch < a.numChannels; ++ch)
-            std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
-        endWrite (h->audioSeq, s);
-        return true;
+        // A write taken over while this writer stalled may have mixed with
+        // the new one: write it again, whole, once (#140).
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
+            auto& a = h->audio;
+            a.numChannels   = juce::jmin (numCh, kMaxChannels);
+            a.numSamples    = juce::jmin (numSmp, kMaxSamples);
+            a.sampleRate    = sr;
+            a.dynEnvPos     = envPos;
+            a.dynModeActive = mode;
+            a.sweepLength   = sweepLength;
+            a.noiseLevelDb  = noiseLevelDb;
+            a.stimulusId    = stimulusId;
+            a.cycleLength   = cycleLength;
+            a.riseLength    = riseLength;
+            for (int ch = 0; ch < a.numChannels; ++ch)
+                std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
+            if (endWrite (h->audioSeq, s)) return true;
+        }
+        return false;
     }
 
     // Copies the newest block. Only the samples in use are copied, not the
@@ -601,17 +608,27 @@ public:
         auto* h = hdr();
         uint32_t s = 0;
         const double start = juce::Time::getMillisecondCounterHiRes();
-        while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
+        for (;;)
         {
-            const double waited = juce::Time::getMillisecondCounterHiRes() - start;
-            if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
-            if (waited < kCmdWriteWaitMs) std::this_thread::yield();
-            else                          juce::Thread::sleep (1);
+            while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
+            {
+                const double waited = juce::Time::getMillisecondCounterHiRes() - start;
+                if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
+                if (waited < kCmdWriteWaitMs) std::this_thread::yield();
+                else                          juce::Thread::sleep (1);
+            }
+            h->cmd = c;
+            if (m_cmdWritePauseForTest) std::exchange (m_cmdWritePauseForTest, nullptr)();
+            if (endWrite (h->cmdSeq, s)) return true;
+            // Taken over as stuck while this writer stalled mid-write: its
+            // copy may have landed in the new write. Write it again, whole,
+            // so the slot ends holding one command (#140).
         }
-        h->cmd = c;
-        endWrite (h->cmdSeq, s);
-        return true;
     }
+
+    // Test seam: runs once, inside the next command write, between the
+    // payload and the close, as a writer stalled there would (#140).
+    void setCommandWritePauseForTest (std::function<void()> f) { m_cmdWritePauseForTest = std::move (f); }
 
     bool readCommand (PNS_CmdBlock& out)
     {
@@ -702,13 +719,14 @@ private:
     }
     // Closes the write opened at `s`: the payload, then `seq` even. Only if
     // the write is still this writer's: one another writer took over as
-    // stuck (beginOrRecover) is not this writer's to close (#140).
-    static void endWrite (std::atomic<uint32_t>& seq, uint32_t s)
+    // stuck (beginOrRecover) is not this writer's to close, and false says
+    // this writer's payload may have mixed with the new write's (#140).
+    static bool endWrite (std::atomic<uint32_t>& seq, uint32_t s)
     {
         std::atomic_thread_fence (std::memory_order_release);
         uint32_t open = s + 1;
-        seq.compare_exchange_strong (open, s + 2, std::memory_order_relaxed,
-                                                  std::memory_order_relaxed);
+        return seq.compare_exchange_strong (open, s + 2, std::memory_order_relaxed,
+                                                         std::memory_order_relaxed);
     }
 
     // What one writer saw of a write it found open: the odd sequence value,
@@ -747,6 +765,7 @@ private:
     const uint32_t* m_testNow = nullptr;   // setClockForTest
     OpenWrite m_audioOpen;                 // writeBlock's watch: Pre's audio thread
     OpenWrite m_cmdOpen;                   // writeCommand's watch: message thread
+    std::function<void()> m_cmdWritePauseForTest;
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees
