@@ -207,18 +207,18 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
 
 // The readout at the cursor's time: the time, then the gain reduction in
 // its bin.
-// The gain reduction the curve shows at a time: its bin's, where that was
-// read; inside a stretch of bins never read (some rates leave bins empty
-// every cycle) the line the curve joins over them, between the read bins
-// either side; outside the bins read, nothing.
+// The gain reduction the curve shows at a time: on the line it draws
+// between the read bins either side (joined over bins never read; some
+// rates leave bins empty every cycle). Within the last bin read, that bin's;
+// before the first read or past the last, nothing.
 std::optional<float> EnvelopeView::grAt (float ms) const
 {
     const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
-    if (readable (b)) return m_env.grDb[(size_t) b];
-    int lo = b - 1, hi = b + 1;
+    int lo = b, hi = b + 1;
     while (lo >= 0 && ! readable (lo)) --lo;
     while (hi < kBins && ! readable (hi)) ++hi;
-    if (lo < 0 || hi >= kBins) return std::nullopt;
+    if (lo < 0) return std::nullopt;
+    if (hi >= kBins) return lo == b ? std::optional<float> (m_env.grDb[(size_t) lo]) : std::nullopt;
     const float t = juce::jlimit (0.0f, 1.0f, (ms - binMs (lo)) / (binMs (hi) - binMs (lo)));
     return m_env.grDb[(size_t) lo] + t * (m_env.grDb[(size_t) hi] - m_env.grDb[(size_t) lo]);
 }

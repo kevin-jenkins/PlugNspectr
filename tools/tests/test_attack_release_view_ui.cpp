@@ -284,10 +284,15 @@ TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109
 TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box (#109)")
 {
     EnvRig r;
-    const auto rows = r.v->readoutForTest (303.0f);   // in the bin from 300 ms
+    const auto rows = r.v->readoutForTest (303.0f);   // on the line from 300 ms to 304
     REQUIRE (rows.size() == 2);
     CHECK (rows[0] == "303 ms");
-    CHECK (rows[1] == "GR " + juce::String (envResult().grDb[75], 2) + " dB");
+    const auto e = envResult();
+    CHECK (rows[1] == "GR " + juce::String (e.grDb[75] + 0.75f * (e.grDb[76] - e.grDb[75]), 2) + " dB");
+    // On a steep attack the dot is on the drawn line, not a bin's step.
+    const auto steep = r.v->readoutForTest (6.0f);
+    REQUIRE (steep.size() == 2);
+    CHECK (steep[1] == "GR " + juce::String (e.grDb[1] + 0.5f * (e.grDb[2] - e.grDb[1]), 2) + " dB");
 
     auto style = scope::theme::plotStyle();
     const juce::Colour box (0xFF0000FFu);
