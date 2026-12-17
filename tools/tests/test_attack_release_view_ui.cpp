@@ -437,3 +437,29 @@ TEST_CASE ("Attack/Rel (#55): a stored gain curve is drawn dashed under the live
         CHECK_FALSE (none.v->hasStored());
     }
 }
+
+TEST_CASE ("Attack/Rel: zoomed (#57), the step's name keeps clear of the legend, and an attack out of view isn't named")
+{
+    EnvRig r;
+    r.v->storeForTest();                       // "Your plugin" and "Curve 1": the legend at its widest
+    r.v->setResultForTest (envResult (12.0f));
+    // Unzoomed: the attack named beside its dot.
+    CHECK_FALSE (r.v->attackLabelBoxForTest().isEmpty());
+
+    // The step back down near the legend's left edge, the attack (8 ms) out of view.
+    for (double hi = 520.0; hi <= 1000.0; hi += 5.0)
+    {
+        CAPTURE (hi);
+        r.v->zoomForTest().setX (std::make_pair (330.0, hi));
+        const auto legend = r.v->legendBoxForTest();
+        const auto name   = r.v->stepDownNameBoxForTest();
+        REQUIRE_FALSE (legend.isEmpty());
+        CHECK_FALSE (name.isEmpty());
+        CHECK_FALSE (name.intersects (legend));
+        CHECK (r.v->plotRectForTest().contains (name));   // whole, not clipped at the well's edge
+        const auto well = r.v->plotRectForTest();
+        const float gx = well.getX() + (float) ((500.0 - 330.0) / (hi - 330.0)) * well.getWidth();
+        CHECK_FALSE ((name.getX() < gx - 1.0f && name.getRight() > gx + 1.0f));   // the mark never runs through it
+        CHECK (r.v->attackLabelBoxForTest().isEmpty());
+    }
+}

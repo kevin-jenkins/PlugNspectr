@@ -220,14 +220,31 @@ EnvelopeView::Times EnvelopeView::times() const
 void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float ms, const char* name) const
 {
     p.drawMark (g, ms, {});
-    const auto r = p.rect();
-    const float gx = p.x (ms);
-    if (gx < r.getX() || gx > r.getRight()) return;   // zoomed out of view (#57): no mark, no name
+    const auto box = stepNameBox (p, ms, name);
+    if (box.isEmpty()) return;
     g.setFont (m_style.legendFont);
     g.setColour (m_style.markText);
-    g.drawText (name, juce::Rectangle<float> (gx + 4.0f, r.getY() + 4.0f, textWidth (m_style.legendFont, name) + 2.0f, 14.0f),
-                juce::Justification::centredLeft, false);
+    g.drawText (name, box, juce::Justification::centredLeft, false);
 }
+
+juce::Rectangle<float> EnvelopeView::stepNameBox (const pns::plot::Plot& p, float ms, const char* name) const
+{
+    const auto r = p.rect();
+    const float gx = p.x (ms);
+    if (gx < r.getX() || gx > r.getRight()) return {};   // zoomed out of view (#57): no mark, no name
+    const auto legendBox = p.legendBounds (legend());
+    const float w = textWidth (m_style.legendFont, name) + 2.0f;
+    const juce::Rectangle<float> right (gx + 4.0f, r.getY() + 4.0f, w, 14.0f);
+    if (right.getRight() <= r.getRight() && ! right.intersects (legendBox)) return right;
+    const auto left = right.withX (gx - 4.0f - w);
+    if (left.getX() >= r.getX() && ! left.intersects (legendBox)) return left;
+    // Under the legend, on whichever side of the mark has room, so it is
+    // whole and the mark never runs through it.
+    const auto side = right.getRight() <= r.getRight() ? right : left;
+    return side.withY (legendBox.getBottom() + 4.0f).constrainedWithin (r);
+}
+
+juce::Rectangle<float> EnvelopeView::stepDownNameBoxForTest() const { return stepNameBox (plot(), kStepDownMs, kStepDown); }
 
 // The gain through the cycle, joined across bins not read: at some rates
 // the window never ends in some bins, so they stay empty every cycle.
@@ -288,8 +305,8 @@ juce::String EnvelopeView::attackLabel() const
 // Where it reached 90 % of the cut: a dot on the curve, named beside it.
 void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) const
 {
-    const auto label = attackLabel();
-    if (label.isEmpty()) return;
+    const auto box = attackLabelBox (p);
+    if (box.isEmpty()) return;
     const auto t = times();
     const auto r = p.rect();
     const float ax = p.x (binMs (t.att));
@@ -298,9 +315,23 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
     g.fillEllipse (ax - 3.5f, ay - 3.5f, 7.0f, 7.0f);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
-    const auto box = juce::Rectangle<float> (ax + 8.0f, ay - 7.0f, textWidth (m_style.legendFont, label) + 4.0f, 14.0f)
-                         .constrainedWithin (r);
-    g.drawText (label, box, juce::Justification::centredLeft, false);
+    g.drawText (attackLabel(), box, juce::Justification::centredLeft, false);
+}
+
+juce::Rectangle<float> EnvelopeView::attackLabelBox (const pns::plot::Plot& p) const
+{
+    const auto label = attackLabel();
+    if (label.isEmpty()) return {};
+    const auto t = times();
+    const auto r = p.rect();
+    const float ax = p.x (binMs (t.att));
+    const float rawY = p.y (-m_env.grDb[(size_t) t.att]);
+    // Zoomed (#57) away from the dot: no dot, and no name pinned to the
+    // well's edge for a point that isn't there.
+    if (p.zoomed() && ! p.contains ({ ax, rawY })) return {};
+    const float ay = juce::jlimit (r.getY(), r.getBottom(), rawY);
+    return juce::Rectangle<float> (ax + 8.0f, ay - 7.0f, textWidth (m_style.legendFont, label) + 4.0f, 14.0f)
+               .constrainedWithin (r);
 }
 
 // The readout at the cursor's time: the time, then the gain reduction in

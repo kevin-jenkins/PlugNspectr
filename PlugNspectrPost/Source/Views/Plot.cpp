@@ -215,6 +215,13 @@ float Plot::legendWidth (const std::vector<LegendItem>& items) const
     return items.empty() ? 0.0f : w - kLegItemGap;
 }
 
+juce::Rectangle<float> Plot::legendBounds (const std::vector<LegendItem>& items) const
+{
+    if (items.empty()) return {};
+    const float w = legendWidth (items);
+    return { m_rect.getRight() - kLegPad - w, m_rect.getY() + kLegPad, w, kLegRowH };
+}
+
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items, juce::Rectangle<float> row) const
 {
     if (items.empty()) return;
