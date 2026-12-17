@@ -1888,6 +1888,34 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     pre.setTestCommand (c);
     pre.processBlock (b, midi);
     CHECK_FALSE (pre.isSendingTestSignal());
+
+    // The sweep, ramp and step play with measureActive at 0: each counts, and
+    // each replaces the audio (the output is no longer the input).
+    for (uint32_t mode : { (uint32_t) pns::StimSweep, (uint32_t) pns::StimLevelRamp, (uint32_t) pns::StimLevelStep })
+    {
+        CAPTURE (mode);
+        pns::PNS_CmdBlock d {};
+        d.dynMeasureMode = mode;
+        pre.setTestCommand (d);
+        fill (0.5f);
+        juce::AudioBuffer<float> in (b);
+        pre.processBlock (b, midi);
+        CHECK (pre.isSendingTestSignal());
+        bool changed = false;
+        for (int i = 0; i < b.getNumSamples() && ! changed; ++i)
+            changed = b.getSample (0, i) != in.getSample (0, i);
+        CHECK (changed);
+    }
+
+    // The reserved stepped sweep plays nothing: not sending.
+    pns::PNS_CmdBlock d {};
+    d.dynMeasureMode = pns::StimThdSweep;
+    pre.setTestCommand (d);
+    fill (0.5f);
+    juce::AudioBuffer<float> in (b);
+    pre.processBlock (b, midi);
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (b.getSample (0, 100) == in.getSample (0, 100));
 }
 
 TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forward, or says how (#99)")

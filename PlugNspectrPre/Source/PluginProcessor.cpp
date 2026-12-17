@@ -90,7 +90,12 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.readCommand (m_cmd);
 
     generateStimulus (buffer);
-    m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0);
+    // Whatever generateStimulus played in place of the audio: the tone, the
+    // noise, the sweep, the ramp or the step. StimThdSweep plays nothing.
+    m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0
+                     || m_cmd.dynMeasureMode == pns::StimSweep
+                     || m_cmd.dynMeasureMode == pns::StimLevelRamp
+                     || m_cmd.dynMeasureMode == pns::StimLevelStep);
 
     // ── Publish the captured block + heartbeat to the IPC segment ─────────────
     // (skipped under test injection so the unit tests never touch the real segment)
