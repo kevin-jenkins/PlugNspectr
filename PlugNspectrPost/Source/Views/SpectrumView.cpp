@@ -30,7 +30,6 @@ SpectrumView::SpectrumView (PlugNspectrPostProcessor& p) : m_proc (p)
 void SpectrumView::reset()
 {
     m_pre      = m_rawPre;   m_post      = m_rawPost;
-    m_peakPre  = m_rawPre;   m_peakPost  = m_rawPost;
     m_avgPre   = m_rawPre;   m_avgPost   = m_rawPost;
     m_avgPreRef = m_rawPreRef;
     m_toneEdge = {};
@@ -43,7 +42,6 @@ void SpectrumView::reset()
     m_emptyChannelN = 0;
     m_peakMarkers.clear();
     m_topBins.fill (-1);
-    m_topScores.fill (0.0f);
     repaint();
 }
 
@@ -183,9 +181,6 @@ void SpectrumView::update()
         m_pre [k] = m_pre [k] * m_decay + m_rawPre [k] * attack;
         m_post[k] = m_post[k] * m_decay + m_rawPost[k] * attack;
 
-        m_peakPre [k] = juce::jmax (m_pre [k], m_peakPre [k] * kPeakDecay);
-        m_peakPost[k] = juce::jmax (m_post[k], m_peakPost[k] * kPeakDecay);
-
         m_avgPre [k] = m_avgPre [k] * kAvgDecay + m_rawPre [k] * avgAtt;
         m_avgPost[k] = m_avgPost[k] * kAvgDecay + m_rawPost[k] * avgAtt;
         if (m_hasPreRef)
@@ -222,7 +217,6 @@ void SpectrumView::update()
                 m_silenceN = 0;
                 m_peakMarkers.clear();
                 m_topBins.fill (-1);
-                m_topScores.fill (0.0f);
             }
         }
         else
@@ -283,20 +277,6 @@ void SpectrumView::update()
             }
             std::sort (ranked.begin(), ranked.end(),
                        [] (const VB& a, const VB& b) { return a.first > b.first; });
-
-            // Debug: log top 10 candidates before spacing enforcement
-            {
-                int logged = 0;
-                for (auto& [sc, k] : ranked)
-                {
-                    if (logged >= 10) break;
-                    DBG ("Candidate bin=" + juce::String (k)
-                         + " freq=" + juce::String ((float) k * binW, 1)
-                         + " variance=" + juce::String (sc, 2)
-                         + " screenX=" + juce::String (binToX (k), 1));
-                    ++logged;
-                }
-            }
 
             // ── Slot 0: reserved low-frequency marker (20 – 200 Hz) ────────
             // Independently selected; not subject to cross-region spacing. Min 2 dB.
@@ -459,7 +439,6 @@ void SpectrumView::update()
             }
 
             m_topBins   = newTop;
-            m_topScores = newScores;
         }
 
         // Lerp displayBin toward target bin each frame (~2 s exponential approach)

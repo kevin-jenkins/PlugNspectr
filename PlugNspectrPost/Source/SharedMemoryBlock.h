@@ -66,15 +66,17 @@ inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
 // digit, which nothing relies on; it only has to differ per version.
 static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
 inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
-// Bare; the wrapper adds the platform prefix. Scope's own name, so a Scope
-// pair never shares a segment with a PlugNspectr 1.x pair ("PlugNspectrIPC").
+// Bare; the wrapper adds the platform prefix. The retired PlugNspectr 1.x
+// plugins, which may still be installed, used "PlugNspectrIPC", so Scope never
+// shares their segment.
 #define PNS_STRINGIFY_(x) #x
 #define PNS_STRINGIFY(x) PNS_STRINGIFY_(x)
 #define PNS_SEGMENT_BASE "BiltroyScopeIPC"
 inline constexpr char     kSegmentBase[] = PNS_SEGMENT_BASE;
 inline constexpr char     kSegmentName[] = PNS_SEGMENT_BASE PNS_STRINGIFY (PNS_LAYOUT_VERSION);
 
-// Another version's segment name; version 0 gives the unversioned 1.x name.
+// Another version's segment name; version 0 gives the bare base, with no
+// version.
 inline juce::String segmentNameFor (uint32_t layoutVersion)
 {
     return layoutVersion == 0 ? juce::String (kSegmentBase)
@@ -201,7 +203,7 @@ struct AudioPayload
 };
 
 // MSVC warns (C4324) that alignas pads the struct's tail; that padding is
-// intended and identical in both plugins.
+// intended and identical in both roles.
 #if defined (_MSC_VER)
  #pragma warning (push)
  #pragma warning (disable: 4324)
@@ -493,7 +495,7 @@ Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t mag
 class Transport
 {
 public:
-    // Call once off the audio thread (prepareToPlay). Safe in either plugin, any
+    // Call once off the audio thread (prepareToPlay). Safe in either role, any
     // load order: first caller creates + stamps magic last; the other spins on it.
     bool open()
     {

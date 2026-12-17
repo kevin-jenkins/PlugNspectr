@@ -67,7 +67,6 @@ void DynamicsView::update (const CaptureChunk& cap)
                 m_preSamples [idx] = preData  ? keep (preData[i])  : 0.0f;
             }
             m_totalSamplesWritten += capN;
-            m_sampleWritePos = (int) (m_totalSamplesWritten % kSampleBufLen);
             m_samplesStored  = (int) juce::jmin ((juce::int64) kSampleBufLen,
                                                  (juce::int64) m_samplesStored + lost + capN);
         }
@@ -352,7 +351,6 @@ void DynamicsView::reset()
     // Waveform history (ring buffer + absolute anchor + derived columns).
     m_preSamples.fill (0.0f);
     m_postSamples.fill (0.0f);
-    m_sampleWritePos      = 0;
     m_samplesStored       = 0;
     m_totalSamplesWritten = 0;
     m_wavePreTop.fill (0.0f);  m_wavePreBot.fill (0.0f);

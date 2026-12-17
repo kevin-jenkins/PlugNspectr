@@ -1,6 +1,10 @@
 /*
   ==============================================================================
     PlugNspectrPost  –  PluginProcessor.h
+
+    Biltroy Scope's Post role: runs after the plugin under analysis, reads
+    the Pre role's audio from the shared segment (SharedMemoryBlock.h),
+    compares the two, and sends Pre its test-signal commands.
   ==============================================================================
 */
 
@@ -86,9 +90,7 @@ public:
     void prepareToPlay   (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
-   #ifndef JucePlugin_PreferredChannelConfigurations
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
-   #endif
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -165,9 +167,6 @@ public:
     // Test seam: run between a read's copy and its check for being overtaken.
     void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
 
-    // Fills outPre / outPost with the latest FFT magnitude spectra (linear scale).
-    void getSpectra (std::array<float, kNumSpecBins>& outPre,
-                     std::array<float, kNumSpecBins>& outPost) const;
     // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
     // L+R spectrum, the reference that tells "Pre had nothing in this channel"
     // from a real change (#29). All from one moment; returns the channel they
@@ -232,14 +231,11 @@ public:
     // Post minus Pre, with Pre delayed by the alignment lag (setAlignLag) and
     // scaled by a fitted gain. Averages while active; the S2 null view gates
     // it on tab visibility, like setStereoActive; turning it on restarts the
-    // average. nullDifference() holds the difference for the last analysed
-    // block (up to kAnaBlock samples; post - g * pre as it stands, even where
-    // Pre wasn't valid; silence while the null is off). Audio thread only.
+    // average. Audio thread only.
     void setNullActive (bool b) { m_nullActive.store (b); }
     bool isNullActive () const  { return m_nullActive.load(); }
     void resetNull ()           { m_null.reset(); }
     void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
-    const float* nullDifference () const { return m_anaNull.data(); }
 
     //==========================================================================
     // Exponential sine sweep (backlog #60). While measuring, Pre plays the

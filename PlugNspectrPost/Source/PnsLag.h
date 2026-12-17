@@ -19,8 +19,8 @@
 namespace pns::analysis
 {
     //==========================================================================
-    // Latency of Post behind Pre — everything between the two plugins, which a
-    // host keeps even when those plugins are bypassed.
+    // Latency of Post behind Pre — everything between the Pre and Post
+    // instances, which a host keeps even when they are bypassed.
     //
     // pre and post hold the same stretch of time (n samples each, newest last).
     // Coarse pass: envelopes in 1 ms bins, Post's last 1.5 s slid against Pre

@@ -130,11 +130,6 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_pre  {};
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_post {};
 
-    // Peak-hold buffers
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_peakPre  {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_peakPost {};
-
-    static constexpr float kPeakDecay = 0.995f;
 
     float m_decay = 0.85f;
 
@@ -246,7 +241,6 @@ private:
     int      m_pillFrame = -1;   // the frame the pill was last read on
     int      m_resetGen = 0;     // reset()s, Start over and channel changes among them
     std::array<int,   kNumPeakMarkers> m_topBins   { -1,-1,-1,-1,-1 };
-    std::array<float, kNumPeakMarkers> m_topScores {  0.f, 0.f, 0.f, 0.f, 0.f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)
 };
