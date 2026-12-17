@@ -79,6 +79,18 @@ inline pns::plot::PlotStyle plotStyle()
     s.threshold     = colour (tk::colour::surface::zeroLine);
     s.valueFont   = font (tk::font::measure);
     s.messageFont = font (tk::font::body);
+
+    // The tabs' own controls: the mockups' segmented groups and plain buttons.
+    pns::plot::ToolbarStyle bar;
+    bar.fill          = colour (tk::colour::surface::control);
+    bar.border        = colour (tk::colour::surface::hairline);
+    bar.selected      = colour (tk::colour::selection::segment);
+    bar.text          = colour (tk::colour::text::secondary);
+    bar.textSelected  = colour (tk::colour::text::primary);
+    bar.font          = font (tk::font::control);
+    bar.radius        = (float) tk::size::radiusControl;
+    bar.segmentRadius = (float) tk::size::radiusSegment;
+    s.toolbar = bar;
     return s;
 }
 } // namespace scope::theme

@@ -15,6 +15,8 @@
 
 #include <JuceHeader.h>
 #include "PlotAxis.h"
+#include "ToolbarLook.h"
+#include <optional>
 
 namespace pns::plot
 {
@@ -55,6 +57,10 @@ struct PlotStyle
     juce::Colour readout, readoutBorder, threshold;
     float        chipRadius = 8.0f;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
+
+    // A tab's own controls above its plot (segments, buttons). None: they
+    // keep the window's look (1.x's).
+    std::optional<ToolbarStyle> toolbar;
 
     static PlotStyle classic();
 };
