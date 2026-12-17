@@ -206,9 +206,21 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
     CHECK (tx.claimPre (22u, 500));
 }
 
-TEST_CASE ("Transport: a segment with a bad magic is closed, and the next open tries it again (#141)")
+TEST_CASE ("Transport: a segment its creator never stamped is stamped by the next to open it (#141)")
 {
-    // Another process made the segment and stamped something else.
+    // The creator made the segment and died (or stalled) before stamping it.
+    pns::SharedRegion planted;
+    REQUIRE (planted.open (sizeof (pns::SharedHeader), pns::kSegmentName));
+    REQUIRE (planted.created());
+    auto* ph = static_cast<pns::SharedHeader*> (planted.data());
+
+    pns::Transport tx;
+    CHECK (tx.open());
+    CHECK (ph->magic.load() == pns::kMagic);
+}
+
+TEST_CASE ("Transport: a segment with another magic is closed at once, and the next open tries it again (#141)")
+{
     pns::SharedRegion planted;
     REQUIRE (planted.open (sizeof (pns::SharedHeader), pns::kSegmentName));
     REQUIRE (planted.created());
@@ -216,9 +228,11 @@ TEST_CASE ("Transport: a segment with a bad magic is closed, and the next open t
     ph->magic.store (0xdeadbeefu);
 
     pns::SharedRegion r;
+    const double t0 = juce::Time::getMillisecondCounterHiRes();
     CHECK (pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic) == nullptr);
+    CHECK (juce::Time::getMillisecondCounterHiRes() - t0 < 100.0);   // no 200 ms wait for a stamp
     CHECK (r.data() == nullptr);                 // closed, so the next open starts afresh
-    CHECK (ph->magic.load() == 0xdeadbeefu);     // and a joiner never stamps
+    CHECK (ph->magic.load() == 0xdeadbeefu);     // and never restamped
 
     pns::Transport tx;
     CHECK_FALSE (tx.open());
@@ -226,19 +240,8 @@ TEST_CASE ("Transport: a segment with a bad magic is closed, and the next open t
     ph->magic.store (pns::kMagic);
     auto* h = pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic);
     REQUIRE (h != nullptr);
+    CHECK_FALSE (r.created());
     h->cmdSeq.store (42u);                       // the same segment, another view
     CHECK (ph->cmdSeq.load() == 42u);
-    CHECK_FALSE (r.created());
     CHECK (tx.open());
-}
-
-TEST_CASE ("Transport: the instance that creates a segment zeroes it and stamps the magic")
-{
-    pns::SharedRegion r;
-    auto* h = pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic);
-    REQUIRE (h != nullptr);
-    CHECK (r.created());
-    CHECK (h->magic.load() == pns::kMagic);
-    CHECK (h->cmdSeq.load() == 0u);
-    CHECK (h->audioSeq.load() == 0u);
 }

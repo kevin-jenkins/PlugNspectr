@@ -441,9 +441,23 @@ TEST_CASE ("Test isolation: the Pre link lives on the test's block clock, not th
     CHECK (b->postProcessor().isPreActive());
 }
 
-TEST_CASE ("Scope: a role segment whose magic never came is closed and tried again on the next prepareToPlay (#141)")
+namespace
 {
-    // Another instance made the role segment and never stamped it.
+// One block through `p` on the shared role segment; true if it took a slot.
+bool holdsSlot (BiltroyScopeProcessor& p, const scope::RoleShared& shared)
+{
+    p.setBlockClockForTest (100000, 1);
+    juce::AudioBuffer<float> b (2, kBlk);
+    b.clear();
+    juce::MidiBuffer m;
+    p.processBlock (b, m);
+    return shared.slots[0].id.load() != 0u || shared.slots[1].id.load() != 0u;
+}
+}
+
+TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the next instance (#141)")
+{
+    // Another instance made the role segment and died before stamping it.
     pns::SharedRegion planted;
     REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
     REQUIRE (planted.created());
@@ -451,16 +465,26 @@ TEST_CASE ("Scope: a role segment whose magic never came is closed and tried aga
 
     BiltroyScopeProcessor p;
     p.prepareToPlay (kSr, kBlk);
+    CHECK (p.roleSegmentOpenForTest());
+    CHECK (shared->magic.load() == scope::kRoleMagic);
+    CHECK (holdsSlot (p, *shared));
+}
+
+TEST_CASE ("Scope: a role segment with another magic is closed and tried again on the next prepareToPlay (#141)")
+{
+    pns::SharedRegion planted;
+    REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
+    REQUIRE (planted.created());
+    auto* shared = static_cast<scope::RoleShared*> (planted.data());
+    shared->magic.store (0xdeadbeefu);
+
+    BiltroyScopeProcessor p;
+    p.prepareToPlay (kSr, kBlk);
     CHECK_FALSE (p.roleSegmentOpenForTest());
+    CHECK (shared->magic.load() == 0xdeadbeefu);
 
     shared->magic.store (scope::kRoleMagic);
     p.prepareToPlay (kSr, kBlk);
     CHECK (p.roleSegmentOpenForTest());
-
-    // Detection now runs on the shared segment: the instance holds a slot.
-    p.setBlockClockForTest (100000, 1);
-    juce::AudioBuffer<float> b (2, kBlk);
-    juce::MidiBuffer m;
-    p.processBlock (b, m);
-    CHECK ((shared->slots[0].id.load() != 0u || shared->slots[1].id.load() != 0u));
+    CHECK (holdsSlot (p, *shared));
 }

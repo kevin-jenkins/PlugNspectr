@@ -437,10 +437,17 @@ private:
 
 //==============================================================================
 // Opens a segment whose header starts with a magic (`Header::magic`), off the
-// audio thread. The instance that creates it zeroes it and stamps the magic
-// last; any other waits up to 200 ms for that stamp. A missing or wrong magic
-// closes the region and returns null, so the next call opens it afresh (#141).
-// Transport and Scope's role segment both open this way. `region` is closed.
+// audio thread. `region` is closed. Transport and Scope's role segment both
+// open this way (#141).
+//  - The instance that creates it zeroes it and stamps the magic last.
+//  - Any other waits up to 200 ms for that stamp. If none comes, the creator
+//    died or stalled before stamping. Nobody can have used an unstamped
+//    segment, and it is zero-filled, so this instance stamps it. Otherwise
+//    a kept segment (macOS) would stay unstamped until a reboot.
+//  - A segment with another magic is closed at once, without the wait, and
+//    null returned, so the next call opens it afresh.
+// Residue: a creator stalled for 200 ms before its memset zeroes the segment
+// after a joiner stamped it, wiping what instances wrote meanwhile, once.
 template <typename Header>
 Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t magic)
 {
@@ -454,8 +461,11 @@ Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t mag
     }
     else
     {
-        for (int i = 0; i < 200 && h->magic.load (std::memory_order_acquire) != magic; ++i)
+        for (int i = 0; i < 200 && h->magic.load (std::memory_order_acquire) == 0u; ++i)
             juce::Thread::sleep (1);                                  // bounded, off audio thread
+        uint32_t none = 0u;                                           // still unstamped: stamp it
+        h->magic.compare_exchange_strong (none, magic, std::memory_order_acq_rel,
+                                                       std::memory_order_acquire);
     }
     if (h->magic.load (std::memory_order_acquire) == magic) return h;
     region.close();

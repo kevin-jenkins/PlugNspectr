@@ -117,7 +117,9 @@ public:
 
     explicit RoleDetector (uint32_t instanceId) : m_id (instanceId == 0 ? 1u : instanceId) {}
 
-    // Before the first block (and only then). Null: detection off.
+    // Off the audio thread while no block runs (prepareToPlay), before the
+    // first block or on a later prepare once the segment opens. Null:
+    // detection off.
     void attach (RoleShared* shared) { m_shared = shared; }
     bool attached() const noexcept   { return m_shared != nullptr; }
 

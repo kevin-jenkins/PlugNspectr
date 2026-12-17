@@ -108,7 +108,7 @@ bool BiltroyScopeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     // The role segment, off the audio thread. The first instance creates it.
-    // One with a bad magic is closed, and the next prepareToPlay tries again.
+    // One with another magic is closed, and the next prepareToPlay tries again.
     if (! m_roleAttachedForTest && m_roleRegion.data() == nullptr)
         if (auto* shared = pns::openStamped<scope::RoleShared> (m_roleRegion, scope::kRoleSegmentName, scope::kRoleMagic))
             m_detect.attach (shared);
