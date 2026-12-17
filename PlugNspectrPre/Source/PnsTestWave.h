@@ -18,9 +18,9 @@
     tone itself. The harmonics asked for are on a ladder of eighth-octave
     steps, one step below the most that fit (so the top rung or so under
     Nyquist is left out), and a turn of TONE plays on with the same table.
-    While TONE rises the table asked for is the one the tone will need by the
-    time it is made, from how fast it rises, so a quick turn upward keeps
-    playing the wave. A new table takes up to about 2 ms (65536 points, a
+    While TONE rises the table asked for is the one its next step will need,
+    taken to be like the last (at most an octave), so a quick turn upward
+    keeps playing the wave, with most of its harmonics. A new table takes up to about 2 ms (65536 points, a
     low tone at 96 kHz), too long for the audio thread, so it is made off it
     (build(), on Pre's worker) into the table not playing, and handed over
     with an atomic. Until it is ready the audio thread plays the last table,
@@ -212,22 +212,25 @@ private:
     }
 
     // The harmonics to ask for: those that fit now, or while the tone rises,
-    // those that will fit when the table is made (up to kAheadSeconds on at
-    // its rate a block), held for kHoldSeconds after it last rose.
-    static constexpr double kAheadSeconds = 0.012, kHoldSeconds = 0.05;
+    // those that will fit after one more step like its last (a knob's turn
+    // comes in steps, one a UI frame), held for kHoldSeconds after the last.
+    // A step is taken as an octave at most, so a leap asks for no fewer than
+    // half the harmonics that fit.
+    static constexpr double kHoldSeconds = 0.05, kMaxStep = 0.5;
     int aheadOf (int top, int n, double sampleRate)
     {
-        if (m_lastTop > 0 && top < m_lastTop && n > 0)
+        if (n > 0)   // a block of no samples: no time passes, and its step is the next block's
         {
-            const double blocks = juce::jlimit (1.0, 16.0, std::ceil (kAheadSeconds * sampleRate / n));
-            const double ratio  = (double) top / m_lastTop;
-            const int predicted = std::max (1, (int) std::floor (top * std::pow (ratio, blocks)));
-            m_lowTop   = m_holdLeft > 0 ? std::min (m_lowTop, predicted) : predicted;
-            m_holdLeft = (int) (kHoldSeconds * sampleRate);
+            if (m_lastTop > 0 && top < m_lastTop)
+            {
+                const double ratio = std::max (kMaxStep, (double) top / m_lastTop);
+                m_lowTop   = std::max (1, (int) std::floor (top * ratio));
+                m_holdLeft = (int) (kHoldSeconds * sampleRate);
+            }
+            else if (m_holdLeft > 0)
+                m_holdLeft -= n;
+            m_lastTop = top;
         }
-        else if (m_holdLeft > 0)
-            m_holdLeft -= n;
-        m_lastTop = top;
         return m_holdLeft > 0 ? std::min (m_lowTop, top) : top;
     }
 

@@ -282,34 +282,83 @@ TEST_CASE ("Test waves (#67): while a new table is made, what plays is still ban
     CHECK_FALSE (w.build());
 }
 
-TEST_CASE ("Test waves (#67): a quick turn of TONE upward plays the wave, not a sine")
+// A drag of TONE as a host's UI sends it: a step every 16 ms, whatever the
+// buffer, with Pre's worker looking every 5 ms. What plays, against what
+// would fit: the share of harmonics, and any block of the fundamental alone.
+struct DragResult { int bridged = 0, over = 0; double meanShare = 0.0, minShare = 1.0; };
+
+DragResult drag (double sr, int n, double step, double from, double to, bool zeroBlocks)
 {
-    // From 50 Hz to 15 kHz at a steady rate a block, as a drag moves the
-    // knob, with a table made after each block (or every other, a slow
-    // worker): the table asked for is the one the tone will need. The first
-    // block of a turn can't be foreseen: at most that one bridges.
-    for (double rate : { 1.05, 1.1, 1.2, 1.5 })
-        for (int every : { 1, 2 })
-            for (double sr : { 48000.0, 96000.0 })
-            {
-                CAPTURE (rate); CAPTURE (every); CAPTURE (sr);
-                Wave w;
-                std::vector<float> x (512);
-                w.render (x.data(), 512, pns::ToneSaw, 50.0, sr, 0.5);
-                w.build();
-                w.render (x.data(), 512, pns::ToneSaw, 50.0, sr, 0.5);
-                int sine = 0, over = 0, blocks = 0;
-                for (double hz = 50.0 * rate; hz <= 15000.0; hz *= rate, ++blocks)
+    using G = pns::TestWaveGenerator;
+    Wave w;
+    std::vector<float> x ((size_t) n);
+    w.render (x.data(), n, pns::ToneSaw, from, sr, 0.5);
+    w.build();
+    const long stepEvery = (long) (0.016 * sr), lookEvery = (long) (0.005 * sr);
+    DragResult r;
+    int counted = 0, steps = 0;
+    double hz = from;
+    long nextStep = stepEvery, nextLook = lookEvery;
+    for (long t = 0; hz < to; t += n)
+    {
+        if (t >= nextStep)
+        {
+            hz *= step; ++steps; nextStep += stepEvery;
+            if (zeroBlocks) w.render (x.data(), 0, pns::ToneSaw, hz, sr, 0.5);   // a host's empty block brings it
+        }
+        w.render (x.data(), n, pns::ToneSaw, hz, sr, 0.5);
+        if (t >= nextLook) { w.build(); nextLook += lookEvery; }
+        r.over += peakOf (x) > 0.5f * 1.0001f;
+        if (steps < 2) continue;   // the first step can't be foreseen
+        r.bridged += w.playingHarmonics() <= 0;
+        const double share = (double) std::max (0, w.playingHarmonics()) / G::harmonicsBelowNyquist (hz, sr);
+        r.meanShare += share; r.minShare = std::min (r.minShare, share); ++counted;
+    }
+    r.meanShare /= std::max (1, counted);
+    return r;
+}
+
+TEST_CASE ("Test waves (#67): a drag of TONE upward plays the wave with most of its harmonics, at any buffer")
+{
+    for (double sr : { 48000.0, 96000.0 })
+        for (int n : { 32, 64, 512 })
+            for (double step : { 1.03, 1.1, 1.3 })
+                for (bool zero : { false, true })
                 {
-                    w.render (x.data(), 512, pns::ToneSaw, hz, sr, 0.5);
-                    sine += w.playingHarmonics() <= 0;
-                    over += peakOf (x) > 0.5f * 1.0001f;
-                    if (blocks % every == 0) w.build();
+                    CAPTURE (sr); CAPTURE (n); CAPTURE (step); CAPTURE (zero);
+                    const auto r = drag (sr, n, step, 100.0, 5000.0, zero);
+                    CAPTURE (r.meanShare); CAPTURE (r.minShare);
+                    CHECK (r.bridged == 0);
+                    CHECK (r.over == 0);
+                    CHECK (r.meanShare >= 0.6);
+                    CHECK (r.minShare >= 0.4);   // near 5 kHz a few harmonics: 3 of 7 at worst
                 }
-                CAPTURE (blocks);
-                CHECK (sine <= every);
-                CHECK (over == 0);
-            }
+}
+
+TEST_CASE ("Test waves (#67): one leap of TONE keeps at least half what fits, never a sine for long")
+{
+    // 100 to 200 Hz at once: the leap itself bridges until its table is in,
+    // then the wave, holding at least half the harmonics while the hold lasts.
+    using G = pns::TestWaveGenerator;
+    for (int n : { 32, 512 })
+    {
+        CAPTURE (n);
+        Wave w;
+        std::vector<float> x ((size_t) n);
+        w.render (x.data(), n, pns::ToneSquare, 100.0, 48000.0, 0.5);
+        w.build();
+        w.render (x.data(), n, pns::ToneSquare, 100.0, 48000.0, 0.5);
+        w.render (x.data(), n, pns::ToneSquare, 200.0, 48000.0, 0.5);
+        w.build();
+        const int fit = G::harmonicsBelowNyquist (200.0, 48000.0);
+        for (int i = 0; i < (int) (0.08 * 48000.0) / n; ++i)
+        {
+            w.render (x.data(), n, pns::ToneSquare, 200.0, 48000.0, 0.5);
+            w.build();
+            CHECK (w.playingHarmonics() >= 0.4 * fit);
+        }
+        CHECK (w.playingHarmonics() == G::tableHarmonics (fit));   // the hold over: the full table
+    }
 }
 
 TEST_CASE ("Test waves (#67): a turn of TONE plays the wave all the way, never a sine")
@@ -361,6 +410,33 @@ TEST_CASE ("Test waves (#67): the worker never writes the table playing, and the
     worker.join();
     CAPTURE (blocks);
     CHECK (worst <= 0.5f * 1.0001f);
+}
+
+TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for the next")
+{
+    // A saw at 100 Hz, the sine at 1 kHz, then a square at 1 kHz: the square
+    // is the square at 1 kHz, not a step down from the saw's 100 Hz.
+    using G = pns::TestWaveGenerator;
+    PlugNspectrPreProcessor pre;
+    pre.setRateAndBufferSizeDetails (48000.0, 512);
+    pre.prepareToPlay (48000.0, 512);
+    pns::PNS_CmdBlock cmd {};
+    cmd.testToneActive = 1; cmd.toneShape = pns::ToneSaw; cmd.testToneFrequency = 100.0; cmd.testToneLevelDb = -6.0;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, 512);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    REQUIRE (pre.testWaveHarmonicsForTest() > 0);
+    cmd.toneShape = pns::ToneSine; cmd.testToneFrequency = 1000.0;
+    pre.setTestCommand (cmd);
+    for (int i = 0; i < 5; ++i) pre.processBlock (buf, midi);
+    cmd.toneShape = pns::ToneSquare;
+    pre.setTestCommand (cmd);
+    pre.processBlock (buf, midi);
+    CHECK (pre.testWaveHarmonicsForTest() == -1);   // a fresh start: silent until its table
+    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, 48000.0)));
+    pre.releaseResources();
 }
 
 // The Waveform tab's verdict reads Pre's shape against Post's. On a wave it
