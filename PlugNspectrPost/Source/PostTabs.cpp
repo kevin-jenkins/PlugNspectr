@@ -244,12 +244,14 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             // The ramp's start level and tone (#69); the way back and speed are in the tab's toolbar.
             auto& tv = m_transferView;
             auto withRamp = [&tv] (auto change) { auto r = tv.ramp(); change (r); tv.setRamp (r); };
-            juce::NormalisableRange<double> from (TransferView::kRampMinDb, -10.0, 1.0);
+            // FROM stops 1 dB under the ramp's end: past it, sanitize would reset the range.
+            juce::NormalisableRange<double> from (TransferView::kRampMinDb, TransferView::kRampMaxDb - TransferView::kRampMinSpanDb, 1.0);
             juce::NormalisableRange<double> tone (TransferView::kRampMinHz, TransferView::kRampMaxHz, 1.0);
             tone.setSkewForCentre (1000.0);
             return { "Level ramp",
                      { TestKnob { "FROM", from, [&tv] { return tv.ramp().startDb; },
-                                  [withRamp] (double v) { withRamp ([v] (TransferView::Ramp& r) { r.startDb = v; }); },
+                                  [withRamp] (double v) { withRamp ([v] (TransferView::Ramp& r)
+                                      { r.startDb = juce::jmin (v, r.endDb - TransferView::kRampMinSpanDb); }); },
                                   [] (double db) { return juce::String (juce::roundToInt (db)) + " dB"; } },
                        TestKnob { "TONE", tone, [&tv] { return tv.ramp().toneHz; },
                                   [withRamp] (double v) { withRamp ([v] (TransferView::Ramp& r) { r.toneHz = v; }); },

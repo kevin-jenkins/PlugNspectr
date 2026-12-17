@@ -52,7 +52,7 @@ TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
         auto setup = [this, i] (juce::TextButton& b, const char* text, int group)
         {
             b.setButtonText (text);
-            b.setClickingTogglesState (false);
+            b.setClickingTogglesState (true);
             b.setRadioGroupId (group, juce::dontSendNotification);
             b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
             addChildComponent (b);
@@ -339,8 +339,12 @@ std::pair<double, double> TransferView::shownRampDb() const
 TransferView::Range TransferView::inRange() const
 {
     const auto r = shownRampDb();
-    float lo = (float) std::floor ((r.first  - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
-    float hi = (float) std::ceil  ((r.second - pns::kSineRmsUnderPeakDb) / 5.0) * 5.0f;
+    double from = r.first - pns::kSineRmsUnderPeakDb, to = r.second - pns::kSineRmsUnderPeakDb;
+    if (m_hasFrozen)   // a stored curve keeps its whole range beside a narrower ramp
+        for (int b = 0; b < kBins; ++b)
+            if (m_frozenValid[(size_t) b]) { from = juce::jmin (from, (double) binDb (b)); to = juce::jmax (to, (double) binDb (b)); }
+    float lo = (float) std::floor (from / 5.0) * 5.0f;
+    float hi = (float) std::ceil  (to   / 5.0) * 5.0f;
     hi = juce::jlimit ((float) kRampMinDb + 10.0f, (float) kRampMaxDb, hi);
     lo = juce::jlimit ((float) kRampMinDb, hi - 10.0f, lo);
     return { lo, hi, gridStep (hi - lo, { 10.0f, 20.0f }, 7.0f) };

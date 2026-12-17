@@ -482,7 +482,7 @@ TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the 
     CHECK (panel.knobs[0].get() == -60.0);
     CHECK (panel.knobs[1].get() == 1000.0);
     CHECK (panel.knobs[0].range.start == -100.0);
-    CHECK (panel.knobs[0].range.end == -10.0);
+    CHECK (panel.knobs[0].range.end == -1.0);   // every start sanitize allows below a 0 dBFS end
     CHECK (panel.knobs[1].range.convertFrom0to1 (0.5) == doctest::Approx (1000.0));
     CHECK (panel.knobs[0].text (-80.0) == "-80 dB");
     CHECK (panel.knobs[1].text (2000.0) == "2.0 kHz");
@@ -537,9 +537,10 @@ TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
     for (const auto& b : tv.rampButtonsForTest())
     {
         CAPTURE (b->getButtonText());
+        // What PnsLookAndFeel::drawButtonText draws: fontLabel(), 6 px in each side.
         juce::GlyphArrangement ga;
-        ga.addLineOfText (b->getLookAndFeel().getTextButtonFont (*b, b->getHeight()), b->getButtonText(), 0.0f, 0.0f);
-        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 8.0f <= (float) b->getWidth());
+        ga.addLineOfText (PnsTheme::fontLabel(), b->getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 12.0f <= (float) b->getWidth());
     }
 }
 
@@ -560,4 +561,45 @@ TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over 
             ga.addLineOfText (f, text, 0.0f, 0.0f);
             CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= room);
         }
+}
+
+TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, never resetting it")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    tv.setRamp ({ -80.0, -50.0, 1000.0, 6.0, false });   // a saved end below FROM's top
+    auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
+    for (const double v : { -49.0, -47.0, -30.0, -1.0 })   // a fast drag past the end
+    {
+        CAPTURE (v);
+        panel.knobs[0].set (v);
+        CHECK (tv.ramp().endDb == -50.0);
+        CHECK (tv.ramp().startDb == -51.0);
+    }
+    panel.knobs[0].set (-70.0);
+    CHECK (tv.ramp() == TransferView::Ramp { -70.0, -50.0, 1000.0, 6.0, false });
+}
+
+TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when the ramp narrows")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
+    tv.setTransferForTest (t);
+    tv.freezeForTest();
+    tv.setTransferForTest ({});
+    tv.setRamp ({ -30.0, 0.0, 1000.0, 6.0, false });
+    CHECK (tv.inputRangeForTest().getStart() <= -63.0f);
+}
+
+TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group that toggles on click")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    for (auto* b : tv.rampButtonsForTest())
+    {
+        CHECK (b->getClickingTogglesState());
+        CHECK (b->getRadioGroupId() != 0);
+    }
 }
