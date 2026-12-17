@@ -45,7 +45,9 @@ class WaveLag
 public:
     static constexpr double kLookSeconds = 0.25, kSlowLookSeconds = 1.0, kRecheckSeconds = 2.0;
     static constexpr int    kQuickLooks = 4;
-    static constexpr double kMinMatch = 0.3;   // Post's shape against Pre's at the delay, 1 = the same
+    static constexpr double kMinMatch = 0.3;     // Post's shape against Pre's at the delay, 1 = the same
+    static constexpr double kFlipBetter = 1.01;  // how much better flipped over must match to be drawn so
+    static constexpr double kTie = 1.0e-4;       // matches this close to the best are as good
 
     // The wave stopped: start over, sized afresh for the next.
     void reset() { retune(); m_lag = -1; m_misses = 0; }
@@ -114,8 +116,17 @@ private:
             ar[(size_t) i] = v;
             ePost += v * v;
         }
+        // Pre's energy under each delay's window, to weigh each match by its
+        // own: a window that isn't a whole number of cycles holds more or
+        // less of the wave from one delay to the next.
+        auto& ePre = m_ePre;
+        ePre.assign ((size_t) (W + D + 1), 0.0);   // running sums
         for (int j = 0; j < W + D; ++j)
-            br[(size_t) j] = m_pre[(size_t) ((newest - (W + D - 1) + j) & mask)];
+        {
+            const double v = m_pre[(size_t) ((newest - (W + D - 1) + j) & mask)];
+            br[(size_t) j] = v;
+            ePre[(size_t) j + 1] = ePre[(size_t) j] + v * v;
+        }
         if (! (ePost > 0.0)) return -1;
         fftInPlace (ar, ai);
         fftInPlace (br, bi);
@@ -127,36 +138,33 @@ private:
             ar[k] = re; ai[k] = -im;
         }
         fftInPlace (ar, ai);
+        // Each delay's match, 1 = Post is Pre's shape, -1 = flipped over.
+        const auto match = [&] (int e)
+        {
+            const double eP = ePre[(size_t) (e + W)] - ePre[(size_t) e];
+            return ar[(size_t) e] / (double) N / std::sqrt (ePost * std::max (eP, 0.0) + 1e-30);
+        };
         // The best match, the same way up where one is as good as any:
         // a square, a triangle or a sine flipped over is the same wave half
         // a cycle on, and a plugin that changes nothing must not be drawn
         // flipped. Flipped over only when that matches clearly better (a
-        // plugin that flips a saw). Among delays that match it (a wave
-        // repeating in a whole number of samples matches equally a repeat
-        // apart) the smallest, so Post is paired only with Pre that is the
-        // wave too, even just after it began.
-        constexpr double kTie = 1.0 - 1.0e-7;
-        double up = 0.0, down = 0.0;   // the real part, times N
-        for (int e = 0; e <= D; ++e) { up = std::max (up, ar[(size_t) e]); down = std::max (down, -ar[(size_t) e]); }
-        const double sign = down * kTie > up ? -1.0 : 1.0;
+        // plugin that flips a saw). Among delays that match it as well (a
+        // wave repeating in a whole number of samples matches equally a
+        // repeat apart, and one that doesn't all but equally) the smallest,
+        // so Post is paired only with Pre that is the wave too, even just
+        // after it began.
+        double up = 0.0, down = 0.0;
+        for (int e = 0; e <= D; ++e) { const double m = match (e); up = std::max (up, m); down = std::max (down, -m); }
+        const double sign = down > up * kFlipBetter ? -1.0 : 1.0;
         const double bestV = sign > 0.0 ? up : down;
-        int best = -1;
-        for (int e = D; e >= 0 && best < 0; --e)
-            if (bestV > 0.0 && sign * ar[(size_t) e] >= bestV * kTie) best = e;
-        if (best < 0) return -1;
-        // The match must be a real one: Post's energy against Pre's at that delay.
-        double ePre = 0.0;
-        for (int i = 0; i < W; ++i)
-        {
-            const double v = m_pre[(size_t) ((newest - (W + D - 1) + i + best) & mask)];
-            ePre += v * v;
-        }
-        const double match = bestV / (double) N / std::sqrt (ePost * ePre + 1e-30);
-        return match > kMinMatch ? D - best : -1;
+        if (! (bestV > kMinMatch)) return -1;
+        for (int e = D; e >= 0; --e)
+            if (sign * match (e) >= bestV - kTie) return D - e;
+        return -1;
     }
 
     std::vector<float> m_pre, m_post;
-    std::vector<double> m_ar, m_ai, m_br, m_bi;   // find()'s
+    std::vector<double> m_ar, m_ai, m_br, m_bi, m_ePre;   // find()'s
     int      m_ring = 0, m_write = 0, m_window = 0, m_maxLag = 0, m_sinceLook = 0, m_misses = 0;
     int      m_lag = -1;
     uint64_t m_have = 0;

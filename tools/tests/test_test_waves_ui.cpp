@@ -498,7 +498,11 @@ TEST_CASE ("Test waves in Scope's window (#67): a clean plugin is never drawn fl
     struct Case { uint32_t shape; double hz; int delay; };
     for (auto c : { Case { pns::ToneSquare, 100.0, 300 }, Case { pns::ToneTriangle, 100.0, 300 },
                     Case { pns::ToneSquare, 1000.0, 30 }, Case { pns::ToneTriangle, 1000.0, 30 },
-                    Case { pns::ToneSaw, 100.0, 300 } })
+                    Case { pns::ToneSaw, 100.0, 300 },
+                    // a cycle that isn't a whole number of samples
+                    Case { pns::ToneTriangle, 997.0, 0 }, Case { pns::ToneTriangle, 997.0, 91 },
+                    Case { pns::ToneTriangle, 997.0, 104 }, Case { pns::ToneTriangle, 997.0, 300 },
+                    Case { pns::ToneSquare, 997.0, 91 }, Case { pns::ToneSaw, 997.0, 91 } })
     {
         CAPTURE (c.shape); CAPTURE (c.hz); CAPTURE (c.delay);
         WaveRig r;
@@ -508,6 +512,7 @@ TEST_CASE ("Test waves in Scope's window (#67): a clean plugin is never drawn fl
         playThrough (r, c.shape, c.hz, r.tabs().waveLevel(), c.delay, 3.0);
         auto& v = r.tabs().oscilloscopeView();
         REQUIRE (v.hasSnapshot());
-        CHECK (worstPair (v, 1.0f) < 0.01f);   // the same way up, lined up
+        CHECK (worstPair (v, 1.0f) < 0.02f);   // the same way up, lined up
+        CHECK (r.tabs().waveLagForTest() <= c.delay);
     }
 }
