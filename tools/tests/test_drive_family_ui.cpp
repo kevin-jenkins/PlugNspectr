@@ -89,8 +89,10 @@ Device dynamicLows()
 
 // Pre plays one whole cycle at the level Post's last command asked for,
 // through `device`; then the editor's timer runs until the family has filed
-// it. Returns the level played.
-float playNext (P& p, const Device& device)
+// it, and the editor ticks twice more, so its view has read it and sent Pre
+// the next level however late the timer runs on a busy machine
+// (kevin-jenkins/biltroy-bench-backlog#150). Returns the level played.
+float playNext (P& p, E& e, const Device& device)
 {
     const auto c = p.lastCommandForTest();
     REQUIRE (c.dynMeasureMode == pns::StimSweep);
@@ -100,7 +102,11 @@ float playNext (P& p, const Device& device)
     const auto before = p.driveFamilyGeneration();
     feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
     for (int i = 0; i < 100 && p.driveFamilyGeneration() == before; ++i) runTimer (50);
-    runTimer (150);   // the view's tick reads it, and sends Pre the next level
+    REQUIRE (p.driveFamilyGeneration() != before);
+    // Two ticks: the first sends Pre the next level, and the views update on
+    // every other tick (PostTabs::tick), so one of the two reads the family.
+    e.tickForTest();
+    e.tickForTest();
     return c.testToneLevelDb;
 }
 
@@ -157,11 +163,11 @@ TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in tu
     CHECK (c.testToneLevelDb == doctest::Approx (-30.0));   // the quietest first
 
     // Each capture filed, Pre is sent the next level, and round again.
-    CHECK (playNext (*p, bell()) == doctest::Approx (-30.0f));
+    CHECK (playNext (*p, *e, bell()) == doctest::Approx (-30.0f));
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
-    CHECK (playNext (*p, bell()) == doctest::Approx (-18.0f));
+    CHECK (playNext (*p, *e, bell()) == doctest::Approx (-18.0f));
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-6.0));
-    CHECK (playNext (*p, bell()) == doctest::Approx (-6.0f));
+    CHECK (playNext (*p, *e, bell()) == doctest::Approx (-6.0f));
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-30.0));
 
     // Off: Pre goes quiet, the family off and its curves kept.
@@ -207,7 +213,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
     byLevel (*e);
     eq (*e).setCursorForTest (600);
     pressMeasure (*e);
-    for (int k = 0; k < 3; ++k) playNext (*p, bell());
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, bell());
     REQUIRE (eq (*e).legendForTest().size() == 3);
 
     const auto summary = e->summaryForTest();
@@ -252,7 +258,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
     pressMeasure (*e);   // off
     pressMeasure (*e);   // on again: the curves start over
     CHECK (eq (*e).legendForTest().size() == 3);
-    for (int k = 0; k < 3; ++k) playNext (*p, dynamicLows());
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, dynamicLows());
     const auto dyn = e->summaryForTest();
     CHECK (dyn.text.startsWith ("The tone changes with level"));
     CHECK (dyn.heroLabel == "Tone spread");
@@ -276,7 +282,7 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         auto e = openPostUi (*p);
         byLevel (*e);
         pressMeasure (*e);
-        playNext (*p, bell());
+        playNext (*p, *e, bell());
         REQUIRE (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
 
         // TOP: the loudest, the step kept. A new set starts over, at its quietest.
@@ -397,7 +403,7 @@ TEST_CASE ("EQ curve by level (#62): nothing heard at a level says so, and the l
     pressMeasure (*e);
     // A gate shut at the quietest level: Post silent there.
     const Device gate = [] (int, double x, double amp) { return amp < 0.1 ? 0.0 : x; };
-    for (int k = 0; k < 3; ++k) playNext (*p, gate);
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, gate);
     CHECK (eq (*e).statusForTest().contains ("Nothing heard at -30 dBFS"));
     CHECK (e->summaryForTest().text.startsWith ("The same curve at every level read"));
     CHECK (eq (*e).readoutForTest (1000.0)[3].endsWith ("---"));   // -30 dBFS: no point
@@ -411,7 +417,7 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     pressMeasure (*e);
     // 6 dB down above -24 dBFS, flat: the gain moves with level, the shape doesn't.
     const Device squash = [] (int, double x, double amp) { return amp > 0.063 ? 0.5 * x : x; };
-    for (int k = 0; k < 3; ++k) playNext (*p, squash);
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, squash);
     const auto s = e->summaryForTest();
     CHECK (s.text.startsWith ("The same tone at every level read: only the overall level changes, by up to 6.0 dB"));
     CHECK (s.heroLabel == "Level change");
@@ -420,13 +426,13 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     pressMeasure (*e); pressMeasure (*e);
     const auto bellSquash = bell();
     const Device both = [bellSquash] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * bellSquash (at, x, amp); };
-    for (int k = 0; k < 3; ++k) playNext (*p, both);
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, both);
     CHECK (e->summaryForTest().text.startsWith ("The same tone at every level read"));
     // A level-dependent tone with a level change too: both named.
     pressMeasure (*e); pressMeasure (*e);
     const auto lows = dynamicLows();
     const Device dynSquash = [lows] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * lows (at, x, amp); };
-    for (int k = 0; k < 3; ++k) playNext (*p, dynSquash);
+    for (int k = 0; k < 3; ++k) playNext (*p, *e, dynSquash);
     const auto t = e->summaryForTest().text;
     CHECK (t.startsWith ("The tone changes with level"));
     CHECK (t.contains ("and the overall level by 6."));
@@ -467,8 +473,8 @@ TEST_CASE ("EQ curve by level (#62): another analysis channel starts the curves 
     auto e = openPostUi (*p);
     byLevel (*e);
     pressMeasure (*e);
-    playNext (*p, bell());
-    playNext (*p, bell());
+    playNext (*p, *e, bell());
+    playNext (*p, *e, bell());
     REQUIRE (eq (*e).statusForTest().contains ("2 of 3"));
     p->setChannelMode (P::ChanL);
     runTimer (150);
