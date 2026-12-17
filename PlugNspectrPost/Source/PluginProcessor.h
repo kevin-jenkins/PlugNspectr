@@ -683,6 +683,8 @@ private:
     juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
     std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
     std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
+    std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
+    static constexpr int          kCaptureReadTries = 4; // a read overtaken whole tries again this often
     std::function<void()>         m_capReadPauseForTest;
 
     // Append one block to the ring (wraps internally). Pre is zero-filled beyond
@@ -692,6 +694,10 @@ private:
                            int n, int preN);
     void copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
                       juce::AudioBuffer<float>& outPost) const;
+    // One attempt at a read: -1 if the writer overtook all of it (readPos
+    // untouched), else what readCaptureSince returns.
+    int tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
+                        juce::AudioBuffer<float>& outPost) const;
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };

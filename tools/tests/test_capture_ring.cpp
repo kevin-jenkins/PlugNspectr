@@ -302,8 +302,8 @@ TEST_CASE ("Capture ring: a host block larger than the analysis piece arrives wh
 
 // The audio side never waits for a reader (#139): a reader stopped half way
 // through a read, holding whatever it holds, while the writer laps the ring.
-// The read then returns nothing it copied (every sample of it was
-// overwritten), and the cursor still lands where the write stood.
+// Everything it copied was overwritten, so it reads again: the newest ring,
+// with the cursor on the write position and the loss showing in it.
 TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without waiting for it")
 {
     P proc;
@@ -339,12 +339,11 @@ TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without wait
     reader.join();
     proc.setCaptureReadPauseForTest ({});
 
-    CHECK (got == 0);                         // all it copied was overwritten
-    CHECK (pos == (uint64_t) before);         // and the loss shows in the cursor
     wrote = before + kRing + 2 * kStep;
-    const int n = proc.readCaptureSince (pos, outPre, outPost);
-    CHECK (n == kRing);
-    CHECK (outPost.getSample (0, n - 1) == expected (0, wrote - 1));
+    CHECK (got == kRing);                     // the second try: the newest ring
+    CHECK (pos == (uint64_t) wrote);          // the loss shows as (pos - 0) - got
+    CHECK (outPost.getSample (0, 0)       == expected (0, wrote - kRing));
+    CHECK (outPost.getSample (0, got - 1) == expected (0, wrote - 1));
 }
 
 // An audio-thread writer and a UI reader hammering the ring for seconds
@@ -410,4 +409,49 @@ TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or ove
     CHECK (reads > 20);
     CHECK (samples > 0);
     CHECK (lostReads > 0);   // the writer did overtake the reader
+}
+
+// A read overtaken on every try (#139) returns nothing and leaves the cursor
+// where it was, so a caller that skips an empty read still gets the time it
+// spans from the next one.
+TEST_CASE ("Capture ring: a read overtaken on every try keeps its cursor")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    constexpr int kStep = 4096;
+    int64_t wrote = 0;
+    for (; wrote < 2 * kStep; wrote += kStep) writeChunk (proc, wrote, kStep, kStep);
+    // Each try, while it is stopped, the writer laps the ring again.
+    proc.setCaptureReadPauseForTest ([&]
+    {
+        for (int64_t end = wrote + kRing + kStep; wrote < end; wrote += kStep) writeChunk (proc, wrote, kStep, kStep);
+    });
+    uint64_t pos = 0;
+    juce::AudioBuffer<float> outPre, outPost;
+    CHECK (proc.readCaptureSince (pos, outPre, outPost) == 0);
+    CHECK (pos == 0);
+    proc.setCaptureReadPauseForTest ({});
+    const int n = proc.readCaptureSince (pos, outPre, outPost);
+    CHECK (n == kRing);
+    CHECK (pos == (uint64_t) wrote);
+}
+
+// A reset while a read is copying (#139): the read sees the epoch move and
+// returns nothing from before it, its cursor on the new write position.
+TEST_CASE ("Capture ring: a reset during a read returns nothing from before it")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    writeChunk (proc, 0, 4096, 4096);
+    proc.setCaptureReadPauseForTest ([&]
+    {
+        proc.prepareToPlay (pnst::kSR, 512);
+        writeChunk (proc, 100000, 8192, 8192);   // the new period writes past where the old one stood
+    });
+    uint64_t pos = 0;
+    juce::AudioBuffer<float> outPre, outPost;
+    CHECK (proc.readCaptureSince (pos, outPre, outPost) == 0);
+    CHECK (pos == 8192);
+    proc.setCaptureReadPauseForTest ({});
+    CHECK (proc.readCaptureSince (pos, outPre, outPost) == 0);   // nothing new since
 }

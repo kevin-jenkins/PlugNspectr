@@ -72,10 +72,10 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     // independence is the point, so there is no samplesPerBlock-derived
     // allocation here any more.
     juce::ignoreUnused (samplesPerBlock);
-    // The audio thread isn't running here; a reader copying now sees the
-    // positions go back and starts over (readCaptureSince).
-    m_capRingPre .clear();
-    m_capRingPost.clear();
+    // The audio thread isn't running here. The ring keeps its old samples (a
+    // reader's cursor is clamped to the new positions, so none is read again);
+    // a reader copying now sees the epoch move and starts over.
+    m_capEpoch.fetch_add (1);
     m_capReserve .store (0);
     m_capWritePos.store (0);
 
@@ -1445,7 +1445,18 @@ int PlugNspectrPostProcessor::readCaptureSince (uint64_t& readPos,
     for (auto* out : { &outPre, &outPost })
         if (out->getNumChannels() != kCaptureChannels || out->getNumSamples() < kCaptureRingLen)
             out->setSize (kCaptureChannels, kCaptureRingLen, false, true, false);
+    // A read the writer overtook whole tries again; if every try is overtaken,
+    // the cursor stays put, so the time it spans isn't lost to a caller that
+    // ignores an empty read: the next read reports it.
+    for (int t = 0; t < kCaptureReadTries; ++t)
+        if (const int n = tryReadCapture (readPos, outPre, outPost); n >= 0) return n;
+    return 0;
+}
 
+int PlugNspectrPostProcessor::tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
+                                              juce::AudioBuffer<float>& outPost) const
+{
+    const uint32_t epoch = m_capEpoch.load (std::memory_order_acquire);
     const uint64_t w = m_capWritePos.load (std::memory_order_acquire);
     if (readPos > w) readPos = w;             // ring was reset under us
     // A caller that fell behind gets the newest ring's worth; readPos still
@@ -1460,10 +1471,15 @@ int PlugNspectrPostProcessor::readCaptureSince (uint64_t& readPos,
     // behind where it has reserved up to.
     std::atomic_thread_fence (std::memory_order_acquire);
     const uint64_t reserve = m_capReserve.load (std::memory_order_relaxed);
-    if (reserve < w) { readPos = m_capWritePos.load (std::memory_order_acquire); return 0; }   // reset under us
+    if (m_capEpoch.load (std::memory_order_relaxed) != epoch)   // reset under us: start over from it
+    {
+        readPos = m_capWritePos.load (std::memory_order_acquire);
+        return 0;
+    }
     const uint64_t safe = reserve > (uint64_t) kCaptureRingLen ? reserve - (uint64_t) kCaptureRingLen : 0;
-    const int dropped = (int) std::min (w - from, safe > from ? safe - from : 0);
-    const int n = (int) (w - from) - dropped;
+    const uint64_t dropped = safe > from ? safe - from : 0;
+    if (dropped >= w - from) return -1;      // all of it overwritten
+    const int n = (int) (w - from - dropped);
     if (dropped > 0)
         for (auto* out : { &outPre, &outPost })
             for (int ch = 0; ch < kCaptureChannels; ++ch)
