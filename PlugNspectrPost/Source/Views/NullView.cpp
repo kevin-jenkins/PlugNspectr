@@ -142,7 +142,7 @@ void NullView::paint (juce::Graphics& g)
     emit();
     juce::Graphics::ScopedSaveState inWell (g);
     well.clipToWell (g);
-    well.strokeLine (g, path, m_style.post, 1.5f, m_style.glow);
+    well.strokePost (g, path);   // the style's Post width and glow
 
     if (m_cursor.x >= 0.0f)
     {
