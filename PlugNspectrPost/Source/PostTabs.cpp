@@ -48,6 +48,15 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     m_linearView.onLevelsChanged    = [this] { writeCmdBlock(); edited(); if (onTestPanelChanged) onTestPanelChanged(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
+    // Where aliasing starts (#63): Scan changes what Measure plays, so a tone
+    // already playing stops; each step read plays the next, the last stops it.
+    m_harmView.onScanModeChanged = [this] { if (m_toneActive) setToneActive (false); edited(); };
+    m_harmView.onScanStep = [this]
+    {
+        if (m_harmView.scanRunning()) { writeCmdBlock(); return; }
+        setToneActive (false);
+        edited();
+    };
 
     m_toneFreq = pns::analysis::kDefaultToneHz;
     m_familyChannel = m_proc.getChannelMode();   // the family's curves are on it (#62)
@@ -135,6 +144,7 @@ bool PostTabs::pushState (int windowW, int windowH)
     { auto t = child ("EqCurve");     m_linearView  .saveState (t); }
     { auto t = child ("Compression"); m_transferView.saveState (t); }
     { auto t = child ("Distortion");  m_thdView     .saveState (t); }
+    { auto t = child ("Harmonics");   m_harmView    .saveState (t); }
     // Refused if a host load arrived since we last applied one (this editor's
     // tree is then stale); the timer applies the load first.
     return m_proc.setUiStateFromEditor (ui, m_stateGen);
@@ -172,6 +182,7 @@ juce::ValueTree PostTabs::applyHostState()
     m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
     m_transferView.loadState (ui.getChildWithName ("Compression"));
     m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+    m_harmView    .loadState (ui.getChildWithName ("Harmonics"));
     // Every tab that had an old frozen curve has brought it in (#55): the
     // rest had none, so this load's permission goes. A load that came in
     // since has its own, which this doesn't touch.
@@ -200,8 +211,9 @@ void PostTabs::setToneLevel (double db)
 void PostTabs::setToneActive (bool on)
 {
     m_toneActive = on;
+    m_harmView.setToneLevel (m_toneLevel);
+    setToneViewActive (m_toneActive);   // first: a scan starting picks the tone Pre plays
     writeCmdBlock();
-    setToneViewActive (m_toneActive);
     stimulusChanged();
 }
 
@@ -239,8 +251,11 @@ void PostTabs::writeCmdBlock()
     // for nothing (#127). The next tick disarms what is armed.
     const bool live = ! m_proc.isReleased();
     const bool toneOn = m_toneActive && live;
+    m_harmView.setToneLevel (m_toneLevel);   // a scan's steps are all at one level (#63)
     const uint32_t shape = m_harmShape;
-    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, toneOn, shape);
+    // A scan plays its step's tone (#63), not the TONE knob's.
+    const double wantHz = shape == pns::ToneSine && m_harmView.scanRunning() ? m_harmView.scanHz() : m_toneFreq;
+    const double toneHz = m_proc.setHarmonicsTone (wantHz, m_toneLevel, toneOn, shape);
     if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
 
     pns::PNS_CmdBlock c;
