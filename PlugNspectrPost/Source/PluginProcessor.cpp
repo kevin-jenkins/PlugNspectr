@@ -967,10 +967,10 @@ void PlugNspectrPostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<fl
     {
         if (post0 != nullptr)
             pushStereoSamples (post0, post1, in.numSmp, m_stPostL, m_stPostR,
-                               m_stPostPos, m_stPostAcc, m_stBbPostLive, m_stBbPost);
+                               m_stPostPos, m_stPostAcc, m_stPostAccPub, m_stBbPostLive, m_stBbPost);
         if (pre0 != nullptr)
             pushStereoSamples (pre0, pre1, in.preSmp, m_stPreL, m_stPreR,
-                               m_stPrePos, m_stPreAcc, m_stBbPreLive, m_stBbPre);
+                               m_stPrePos, m_stPreAcc, m_stPreAccPub, m_stBbPreLive, m_stBbPre);
     }
 }
 
@@ -1581,7 +1581,7 @@ PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t 
 void PlugNspectrPostProcessor::accumulateStereoFrame (
     const std::array<float, kFftSize>& l,
     const std::array<float, kFftSize>& r,
-    StereoAccum& acc,
+    StereoAccum& acc, StereoAccum& accPub,
     const StereoBroadband& bbLive, StereoBroadband& bbPub)
 {
     auto forward = [this] (const std::array<float, kFftSize>& src,
@@ -1602,7 +1602,6 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
     // averaging the whole session. ~2 s at 2048-sample frames.
     constexpr double kDecay = 0.90;
 
-    juce::ScopedLock sl (m_stereoLock);
     for (int k = 0; k < kNumSpecBins; ++k)
     {
         const double lr_ = m_stWorkA[k * 2], li = m_stWorkA[k * 2 + 1];
@@ -1617,20 +1616,33 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
         acc.slrRe[k] = acc.slrRe[k] * kDecay + slrRe * (1.0 - kDecay);
     }
     ++acc.frames;
-    // Publish the broadband triple here so the reader always sees ll/rr/lr from
-    // the same moment — correlation is meaningless if they are mixed.
+    // Publish, if no reader holds the lock (the next frame does otherwise),
+    // with the broadband triple from the same moment: correlation is
+    // meaningless if ll/rr/lr are mixed. Sums begun before a reset aren't.
+    const juce::ScopedTryLock sl (m_stereoLock);
+    if (! sl.isLocked() || m_stereoBusyForTest || m_stGen.load (std::memory_order_relaxed) != m_stGenSeen) return;
+    accPub = acc;
     bbPub = bbLive;
+}
+
+void PlugNspectrPostProcessor::restartStereoIfReset()
+{
+    const uint32_t gen = m_stGen.load (std::memory_order_acquire);
+    if (gen == m_stGenSeen) return;
+    m_stGenSeen = gen;
+    m_stPreAcc = m_stPostAcc = StereoAccum {};
+    m_stBbPreLive = m_stBbPostLive = StereoBroadband {};
 }
 
 void PlugNspectrPostProcessor::pushStereoSamples (
     const float* l, const float* r, int n,
     std::array<float, kFftSize>& accumL,
     std::array<float, kFftSize>& accumR,
-    int& pos, StereoAccum& acc,
+    int& pos, StereoAccum& acc, StereoAccum& accPub,
     StereoBroadband& bbLive, StereoBroadband& bbPub)
 {
     if (l == nullptr || r == nullptr) return;
-    if (m_stResetLive.exchange (false)) { m_stBbPreLive = {}; m_stBbPostLive = {}; }
+    restartStereoIfReset();
 
     // Broadband sums, decayed per block, for the correlation / mono-loss readouts.
     // Accumulated privately here; published under the lock on frame completion.
@@ -1658,7 +1670,7 @@ void PlugNspectrPostProcessor::pushStereoSamples (
         if (++pos >= kFftSize)
         {
             pos = 0;
-            accumulateStereoFrame (accumL, accumR, acc, bbLive, bbPub);
+            accumulateStereoFrame (accumL, accumR, acc, accPub, bbLive, bbPub);
         }
     }
 }
@@ -1671,9 +1683,9 @@ void PlugNspectrPostProcessor::injectStereoBlock (const float* preL, const float
     // source — real mono detection stays in processBlock (numCh/preCh).
     m_stereoSource.store (true);
     pushStereoSamples (preL,  preR,  n, m_stPreL,  m_stPreR,  m_stPrePos,
-                       m_stPreAcc,  m_stBbPreLive,  m_stBbPre);
+                       m_stPreAcc,  m_stPreAccPub,  m_stBbPreLive,  m_stBbPre);
     pushStereoSamples (postL, postR, n, m_stPostL, m_stPostR, m_stPostPos,
-                       m_stPostAcc, m_stBbPostLive, m_stBbPost);
+                       m_stPostAcc, m_stPostAccPub, m_stBbPostLive, m_stBbPost);
 }
 
 void PlugNspectrPostProcessor::getStereo (StereoResult& out) const
@@ -1685,8 +1697,8 @@ void PlugNspectrPostProcessor::getStereo (StereoResult& out) const
     StereoBroadband bbPre, bbPost;
     {
         juce::ScopedLock sl (m_stereoLock);
-        preAcc  = m_stPreAcc;
-        postAcc = m_stPostAcc;
+        preAcc  = m_stPreAccPub;
+        postAcc = m_stPostAccPub;
         bbPre   = m_stBbPre;
         bbPost  = m_stBbPost;
     }
@@ -1757,13 +1769,14 @@ void PlugNspectrPostProcessor::getStereo (StereoResult& out) const
 void PlugNspectrPostProcessor::resetStereo()
 {
     juce::ScopedLock sl (m_stereoLock);
-    m_stPreAcc  = StereoAccum {};
-    m_stPostAcc = StereoAccum {};
+    m_stPreAccPub = StereoAccum {};
+    m_stPostAccPub = StereoAccum {};
     m_stBbPre   = StereoBroadband {};
     m_stBbPost  = StereoBroadband {};
     // The live sums belong to the audio thread (updated without the lock), so
-    // ask it to clear them rather than racing its read-modify-write.
-    m_stResetLive.store (true);
+    // ask it to clear them rather than racing its read-modify-write; until it
+    // does, nothing it publishes is kept.
+    m_stGen.fetch_add (1, std::memory_order_release);
 }
 
 //==============================================================================
