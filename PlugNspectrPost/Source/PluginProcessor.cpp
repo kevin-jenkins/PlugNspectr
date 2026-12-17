@@ -93,6 +93,9 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_listenMix = m_listenGate = 0.0f;
     m_listenCap = 1.0f;
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_ba.prepare (sampleRate);   // and the match is measured afresh
+    m_ba.forgetMatch();
+    m_baMatchDb.store (std::numeric_limits<float>::quiet_NaN());
     m_appliedMode = -1;
     m_appliedLag  = 0;
     m_listenHold  = false;
@@ -136,6 +139,25 @@ bool PlugNspectrPostProcessor::staleWithin (int64_t from, int64_t until) const n
 }
 
 bool PlugNspectrPostProcessor::isStale (int64_t pos) const noexcept { return staleWithin (pos, pos); }
+
+// Per sample of this block's aligned Pre: is it real, and is there stale Pre
+// within one fade ahead (as far as the ring has been written: `alignLag`
+// samples past the read position)? True if every sample is real.
+bool PlugNspectrPostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
+{
+    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
+    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
+    bool allReal = true;
+    for (int i = 0; i < numSmp; ++i)
+    {
+        const int64_t p = firstAligned + i;
+        real[i]   = isStale (p) ? 0 : 1;
+        gateOk[i] = staleWithin (p, p + fade) ? 0 : 1;
+        allReal &= real[i] != 0;
+    }
+    return allReal;
+}
 
 void PlugNspectrPostProcessor::releaseResources()
 {
@@ -843,7 +865,9 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         pushPreMeasurements (buffer, in);
     updateBlockRms (in);
     updatePostInputLevel (buffer, in);
-    playDifference (buffer, in);   // last: everything above has read Post's own audio
+    measureBeforeAfter (buffer, in);
+    playDifference (buffer, in);   // after everything above has read Post's own audio
+    playBeforeAfter (buffer, in);
 }
 
 PlugNspectrPostProcessor::AnaBlock PlugNspectrPostProcessor::anaBlockInputs (const juce::AudioBuffer<float>& buffer,
@@ -870,7 +894,9 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
-    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag) && m_listenMix > 0.0f && m_listenGate > 0.0f;
+    // Before/after's Pre too (#54): it plays the whole programme, not a residual.
+    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag)
+                && ((m_listenMix > 0.0f && m_listenGate > 0.0f) || m_ba.preAudible());
     if (m_listenHold) { mode = m_appliedMode; alignLag = m_appliedLag; }
     else              { m_appliedMode = mode; m_appliedLag = alignLag; }
     in.mode = mode;
@@ -1039,20 +1065,7 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
         m_nullLive = false;
         return;
     }
-    // Per sample: is the aligned Pre real, and is there stale Pre within one
-    // fade ahead (as far as the ring has been written: `alignLag` samples
-    // past the read position)?
-    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
-    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
-    bool allReal = true;
-    for (int i = 0; i < numSmp; ++i)
-    {
-        const int64_t p = firstAligned + i;
-        m_anaReal[(size_t) i]   = isStale (p) ? 0 : 1;
-        m_anaGateOk[(size_t) i] = staleWithin (p, p + fade) ? 0 : 1;
-        allReal &= m_anaReal[(size_t) i] != 0;
-    }
+    const bool allReal = alignedRealFlags (numSmp, alignLag, m_anaReal.data(), m_anaGateOk.data());
     m_nullLive = m_null.push (m_anaPreAligned.data(), m_anaPost.data(), numSmp, alignLag,
                               allReal, m_anaNull.data(), m_anaReal.data());
 }
@@ -1300,6 +1313,30 @@ float PlugNspectrPostProcessor::listenSample (const juce::AudioBuffer<float>& bu
     return juce::jlimit (-1.0f, 1.0f, d * m_listenCap);
 }
 
+// The loudness of Post's own output (before any listening) and of the
+// aligned Pre, on real Pre only.
+void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const int n = in.numSmp, outCh = buffer.getNumChannels();
+    if (n <= 0 || outCh <= 0) return;
+    const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
+    const float* postL = buffer.getReadPointer (0);
+    const float* postR = outCh > 1 ? buffer.getReadPointer (1) : postL;
+    m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
+    m_baMatchDb.store (m_ba.matchValid() ? m_ba.matchDb() : std::numeric_limits<float>::quiet_NaN());
+}
+
+void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    // An offline render is the track from its first sample: no fade out of
+    // the monitor into it.
+    if (isNonRealtime()) { m_ba.reset(); return; }
+    const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
+    m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), pns::kMaxChannels),
+                  m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
+                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listenHold);
+}
+
 void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     // Host bypass passes Post's input through. Listening starts over from
@@ -1307,6 +1344,7 @@ void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& b
     m_listenMix = m_listenGate = 0.0f;
     m_listenCap = 1.0f;
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_ba.reset();
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
 }
 
@@ -1708,6 +1746,7 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
     root.setProperty ("driveLevels", pns::state::encodeFloats (getDriveLevels()), nullptr);
     root.setProperty ("driveFamily", isDriveFamilyOn(), nullptr);
+    root.setProperty ("loudnessMatch", isLoudnessMatchOn(), nullptr);
     root.appendChild (getUiState(), nullptr);
     root.appendChild (m_refs.toTree(), nullptr);
     if (auto xml = root.createXml())
@@ -1747,6 +1786,7 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         if (! (pns::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))
             setDriveLevels (pns::drive::defaultLevels());
         setDriveFamilyOn ((bool) root.getProperty ("driveFamily", false));
+        setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", true));
     }
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();

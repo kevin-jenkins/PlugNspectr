@@ -52,6 +52,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_sweep.cpp"
     "${TESTS_DIR}/test_sweep_distortion.cpp"
     "${TESTS_DIR}/test_drive_family.cpp"
+    "${TESTS_DIR}/test_before_after.cpp"
 )
 
 # Pre's stimulus generators and state.

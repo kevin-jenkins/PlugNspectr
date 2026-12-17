@@ -17,6 +17,10 @@
 #include "PnsEnvelope.h"
 #include "PnsEnvelopeFit.h"
 #include "PnsNull.h"
+#include "PnsBeforeAfter.h"
+
+#include <cmath>
+#include <limits>
 #include "PnsHarmonics.h"
 #include "PnsImd.h"
 #include "PnsSweep.h"
@@ -283,6 +287,28 @@ public:
     bool isNullListening () const { return m_nullListen.load(); }
     static constexpr double kListenFadeMs = 10.0;
     static constexpr double kListenCapReleaseMs = 50.0;   // the "never louder than Post" cap
+
+    // Before/after (backlog #54): while on, Post's output is the aligned Pre
+    // ("before": the plugin bypassed) or Post ("after"), switched click-free.
+    // With the loudness match on, the louder of the two is turned down by the
+    // difference in short-term loudness (3 s, K-weighted), so the comparison
+    // is of the sound, not the level. The match is measured all the time on
+    // real Pre and held through silence and tails; matched, Before stays
+    // silent until there is a match. A lag or channel change waits for Pre to
+    // fade out, as it does for the difference. Listening to the difference
+    // wins over this, and an offline render never plays it. The match on/off
+    // is saved with the project; on/off and the side are not.
+    void  setBeforeAfterOn (bool b)    { m_baOn.store (b); }
+    bool  isBeforeAfterOn () const     { return m_baOn.load(); }
+    void  setHearBefore (bool b)       { m_baBefore.store (b); }
+    bool  isHearingBefore () const     { return m_baBefore.load(); }
+    void  setLoudnessMatchOn (bool b)  { m_baMatch.store (b); }
+    bool  isLoudnessMatchOn () const   { return m_baMatch.load(); }
+    // How much louder Post is than Pre, dB; false until both have been heard
+    // for 3 s above BS.1770's absolute gate.
+    bool  getLoudnessMatchDb (float& db) const { db = m_baMatchDb.load(); return ! std::isnan (db); }
+    // The engine, for tests (audio thread's).
+    const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -606,6 +632,8 @@ private:
     void pushHarmonicsBlock (const AnaBlock&);
     void alignPreBlock (const AnaBlock&);
     void runNullBlock (const AnaBlock&);
+    void measureBeforeAfter (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void playBeforeAfter (juce::AudioBuffer<float>&, const AnaBlock&);
     void pushPreMeasurements (const juce::AudioBuffer<float>&, const AnaBlock&);
     void pushDynamicsBlock (const AnaBlock&, int measN);
     void pushSweepBlock (const AnaBlock&);
@@ -679,6 +707,10 @@ private:
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
+    pns::BeforeAfter                       m_ba;             // audio thread
+    std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
+    std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { true };
+    std::atomic<float>                     m_baMatchDb { std::numeric_limits<float>::quiet_NaN() };   // NaN: no match yet
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
     float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
     float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
@@ -705,6 +737,7 @@ private:
     void dropStaleBefore (int64_t pos) noexcept;
     bool isStale (int64_t pos) const noexcept;
     bool staleWithin (int64_t from, int64_t until) const noexcept;
+    bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
     std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
