@@ -49,6 +49,7 @@ public:
     ThdnLabel       thdnLabel() const;
     void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    juce::Rectangle<float> titleAreaForTest() const { return titleArea(); }
     juce::Rectangle<int>   panelForTest() const { return panelBounds(); }
     pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
@@ -105,8 +106,11 @@ private:
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     // The title row is the controls' height on every tab, so the title and
     // the plot stay put from tab to tab; the segments sit centred in it.
-    static constexpr int   kRowH = 32, kSegmentH = 28, kBandW = 64, kBandCaptionW = 84;
+    static constexpr int   kRowH = 32, kSegmentH = 28, kBandW = 64;
+    static constexpr const char* kBandCaption = "THD+N band";
+    float bandCaptionWidth() const;
     juce::Rectangle<float> titleRow() const;
+    juce::Rectangle<float> titleArea() const;   // the title's room: the signal segments to the badge
     juce::Rectangle<int>   panelBounds() const;
     // The bars: one column per harmonic, the tone first; the level in dB below
     // the tone, down past the lower of the two floors.
@@ -150,7 +154,8 @@ private:
     void drawBandCaption (juce::Graphics&) const;
     void drawTitle       (juce::Graphics&, const pns::plot::Plot&) const;   // right of the signal segments
     float badgeLeft() const;
-    static constexpr float kBadgeW = 140.0f;
+    float badgeWidth() const;
+    static constexpr float kCaptionGap = 6.0f, kBadgeGap = 8.0f;   // caption to band, badge to caption
     juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
     juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout

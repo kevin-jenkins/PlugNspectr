@@ -1,5 +1,6 @@
 #include "../PnsNames.h"
 #include "HarmonicsView.h"
+#include "AveragingBadge.h"
 #include "ViewCommon.h"
 
 #include <algorithm>
@@ -136,7 +137,7 @@ juce::Rectangle<int> HarmonicsView::panelBounds() const
 void HarmonicsView::resized()
 {
     auto row = titleRow().toNearestInt();
-    m_shapeSeg.setBounds (row.withWidth (ToneShapeSegments::preferredWidth()));
+    m_shapeSeg.setBounds (row.withWidth (m_shapeSeg.preferredWidth()));
     m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (10);
     for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
@@ -145,10 +146,16 @@ void HarmonicsView::resized()
 
 // Between the signal segments and the badge: at the smallest window the
 // engineering term gives way rather than run under the badge.
+juce::Rectangle<float> HarmonicsView::titleArea() const
+{
+    auto r = titleRow().withTrimmedLeft ((float) (m_shapeSeg.preferredWidth() + ToneShapeSegments::kGapAfter));
+    r.setRight (juce::jmax (r.getX(), badgeLeft() - 8.0f));
+    return r;
+}
+
 void HarmonicsView::drawTitle (juce::Graphics& g, const pns::plot::Plot& p) const
 {
-    auto r = titleRow().withTrimmedLeft ((float) (ToneShapeSegments::preferredWidth() + ToneShapeSegments::kGapAfter));
-    r.setRight (juce::jmax (r.getX(), badgeLeft() - 8.0f));
+    const auto r = titleArea();
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (r.toNearestInt());
     p.drawTitle (g, r, kPlotTitle, kPlotTech);
@@ -158,19 +165,44 @@ void HarmonicsView::drawTitle (juce::Graphics& g, const pns::plot::Plot& p) cons
 float HarmonicsView::badgeLeft() const
 {
     const auto row = titleRow();
-    const float right = m_bandBtn[0].isVisible() ? (float) m_bandBtn[0].getX() - (float) kBandCaptionW - 22.0f
+    const float right = m_bandBtn[0].isVisible() ? (float) m_bandBtn[0].getX() - bandCaptionWidth() - kCaptionGap - kBadgeGap
                                                  : row.getRight();
-    return right - kBadgeW;
+    return right - badgeWidth();
+}
+
+// As wide as the badge's longest text in the legend font, so the title
+// keeps whatever the badge doesn't need.
+float HarmonicsView::badgeWidth() const
+{
+    float w = 0.0f;
+    using pns::view::averagingBadge;
+    for (const auto& t : { averagingBadge (true, 0), averagingBadge (false, 0),
+                           averagingBadge (false, PlugNspectrPostProcessor::kHarmAvg) })
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (m_style.legendFont, t, 0.0f, 0.0f);
+        w = juce::jmax (w, ga.getBoundingBox (0, -1, true).getWidth());
+    }
+    return std::ceil (w) + 4.0f;
+}
+
+// The caption's text width in the legend font.
+float HarmonicsView::bandCaptionWidth() const
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (m_style.legendFont, kBandCaption, 0.0f, 0.0f);
+    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2.0f;
 }
 
 void HarmonicsView::drawBandCaption (juce::Graphics& g) const
 {
     if (! m_bandBtn[0].isVisible()) return;
     const auto r = titleRow();
-    const float left = (float) m_bandBtn[0].getX() - (float) kBandCaptionW - 6.0f;
+    const float w = bandCaptionWidth();
+    const float left = (float) m_bandBtn[0].getX() - w - kCaptionGap;
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
-    g.drawText ("THD+N band", juce::Rectangle<float> (left, r.getY(), (float) kBandCaptionW, r.getHeight()),
+    g.drawText (kBandCaption, juce::Rectangle<float> (left, r.getY(), w, r.getHeight()),
                 juce::Justification::centredRight, false);
 }
 
@@ -442,14 +474,11 @@ juce::String HarmonicsView::floorLabel() const
 
 void HarmonicsView::drawBadge (juce::Graphics& g, const pns::plot::Plot&) const
 {
-    const juce::String badge = m_harmonicsPaused ? juce::String ("PAUSED")
-                             : m_res.frames == 0 ? juce::String ("MEASURING...")
-                             : "AVERAGING " + juce::String (juce::jmin (m_res.frames, PlugNspectrPostProcessor::kHarmAvg))
-                               + "/" + juce::String (PlugNspectrPostProcessor::kHarmAvg);
+    const juce::String badge = pns::view::averagingBadge (m_harmonicsPaused, m_res.frames);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
     const auto row = titleRow();
-    g.drawText (badge, juce::Rectangle<float> (badgeLeft(), row.getY(), kBadgeW, row.getHeight()),
+    g.drawText (badge, juce::Rectangle<float> (badgeLeft(), row.getY(), badgeWidth(), row.getHeight()),
                 juce::Justification::centredRight, false);
 }
 

@@ -84,7 +84,7 @@ juce::Rectangle<int> ImdView::panelBounds() const
 
 void ImdView::resized()
 {
-    m_shapeSeg.setBounds (titleRow().toNearestInt().withWidth (ToneShapeSegments::preferredWidth()));
+    m_shapeSeg.setBounds (titleRow().toNearestInt().withWidth (m_shapeSeg.preferredWidth()));
 }
 
 pns::plot::Axis ImdView::freqAxis() const
@@ -196,10 +196,7 @@ void ImdView::drawProducts (juce::Graphics& g, const pns::plot::Plot& p) const
 void ImdView::drawBadge (juce::Graphics& g) const
 {
     if (! hasResult()) return;
-    const juce::String badge = m_paused ? juce::String ("PAUSED")
-                             : m_res.frames == 0 ? juce::String ("MEASURING...")
-                             : "AVERAGING " + juce::String (juce::jmin (m_res.frames, PlugNspectrPostProcessor::kHarmAvg))
-                               + "/" + juce::String (PlugNspectrPostProcessor::kHarmAvg);
+    const juce::String badge = pns::view::averagingBadge (m_paused, m_res.frames);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
     const auto row = titleRow();
@@ -331,7 +328,7 @@ void ImdView::paint (juce::Graphics& g)
     const auto p = plot();
     if (! p.isValid()) return;
     auto title = titleRow();
-    title.removeFromLeft ((float) (ToneShapeSegments::preferredWidth() + ToneShapeSegments::kGapAfter));
+    title.removeFromLeft ((float) (m_shapeSeg.preferredWidth() + ToneShapeSegments::kGapAfter));
     p.drawTitle (g, title, kPlotTitle, juce::String (standard().name) + "  " + standard().signal + ", dBFS");
     p.drawWell (g);
     p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
