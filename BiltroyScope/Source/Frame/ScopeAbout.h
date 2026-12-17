@@ -66,7 +66,7 @@ public:
     static constexpr const char* kSupportAddress = "support@biltroyaudio.com";
     static constexpr const char* kSupportUrl     = "mailto:support@biltroyaudio.com";
 
-    static constexpr int kCardW = 400, kCardH = 400;
+    static constexpr int kCardW = 400, kCardH = 448;
     static constexpr int kLinkMargin = 32, kLinkGap = 12, kLinkPad = 16;   // link text keeps kLinkPad each side
 
     ScopeAbout()
@@ -95,7 +95,72 @@ public:
             };
             addAndMakeVisible (b);
         }
+
+        // The data palette, a user default (#73): segments, as the tabs' own.
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& b = m_paletteBtn[(size_t) i];
+            b.setButtonText (paletteChoices()[(size_t) i].label);
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (0x7330, juce::dontSendNotification);
+            b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            b.setDescription ("Curve colours");   // what a screen reader hears it choose
+            b.onClick = [this, i]
+            {
+                // The one turned on, even if it already was: what the window
+                // shows is what gets saved.
+                if (! m_paletteBtn[(size_t) i].getToggleState()) return;
+                if (onPaletteChosen && ! onPaletteChosen (paletteChoices()[(size_t) i].name))
+                {
+                    say ("Couldn't save the colours: this window only");
+                }
+            };
+            addAndMakeVisible (b);
+        }
+        setPaletteName ("standard");
+
+        // The user's defaults (#59): what a new Scope opens with.
+        m_saveDefaults.setButtonText ("Save as default");
+        m_saveDefaults.onClick = [this]
+        {
+            const bool ok = onSaveDefaults && onSaveDefaults();
+            say (ok ? "Saved: a new Scope opens like this one" : "Couldn't save the default settings");
+        };
+        m_resetDefaults.setButtonText ("Reset to factory");
+        m_resetDefaults.onClick = [this]
+        {
+            const bool ok = onResetDefaults && onResetDefaults();
+            say (ok ? "A new Scope opens with the factory settings" : "Couldn't reset the default settings");
+        };
+        for (auto* b : { &m_saveDefaults, &m_resetDefaults })
+            addAndMakeVisible (b);
     }
+
+    // The palettes About offers: the theme's name and the button's label.
+    struct PaletteChoice { const char* name; const char* label; };
+    static std::array<PaletteChoice, 2> paletteChoices()
+    {
+        return { { { "standard", "Standard colours" }, { "colourBlindSafe", "Colour-blind safe" } } };
+    }
+    // Shows the palette in use, without telling anyone.
+    void setPaletteName (const juce::String& name)
+    {
+        for (size_t i = 0; i < m_paletteBtn.size(); ++i)
+            m_paletteBtn[i].setToggleState (name == paletteChoices()[i].name, juce::dontSendNotification);
+    }
+    // A palette picked; says whether it was saved.
+    std::function<bool (const juce::String& name)> onPaletteChosen;
+    juce::TextButton& paletteButton (int i) { return m_paletteBtn[(size_t) i]; }
+
+    // Keeps this window's settings as the user's defaults, or forgets them;
+    // each says whether it worked.
+    std::function<bool()> onSaveDefaults, onResetDefaults;
+    juce::TextButton& saveDefaultsButton()  { return m_saveDefaults; }
+    juce::TextButton& resetDefaultsButton() { return m_resetDefaults; }
+    const juce::String& noteForTest() const { return m_note; }
+
+    // The settings rows: under the version rows, over the links.
+    static constexpr int kPaletteRowTop = 260, kDefaultsRowTop = 300, kSegmentPad = 14;
 
     // The links About offers, in order.
     static std::vector<Link> links()
@@ -136,13 +201,13 @@ public:
     std::function<void (bool byKeyboard)> onClosed;
     // How a link opens (a seam: tests stand in for the browser).
     std::function<bool (const juce::URL&)> launch = [] (const juce::URL& u) { return u.launchInDefaultBrowser(); };
-    const juce::String& noteForTest() const { return m_note; }
 
     // What a screen reader hears after the title.
     juce::String accessibleDescription() const
     {
         return "Scope by Biltroy Audio. Version " + m_info.version + ". Format " + m_info.format
-             + ". " + m_info.os + ". " + copyrightLine() + ". Support: " + kSupportAddress + ".";
+             + ". " + m_info.os + ". " + copyrightLine() + ". Support: " + kSupportAddress + "."
+             + " Settings: curve colours, and the defaults a new Scope opens with.";
     }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
@@ -242,6 +307,45 @@ public:
             m_linkBtns[i]->setBounds (x, card.getBottom() - 92, widths[i], bh);
             x += widths[i] + kLinkGap;
         }
+
+        // The palette's segments, each as wide as its label, centred together.
+        std::array<int, 2> pw {};
+        for (size_t i = 0; i < pw.size(); ++i)
+        {
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (theme::font (::biltroy::theme::font::control), m_paletteBtn[i].getButtonText(), 0.0f, 0.0f);
+            pw[i] = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kSegmentPad;
+        }
+        x = card.getCentreX() - (pw[0] + pw[1]) / 2;
+        for (size_t i = 0; i < pw.size(); ++i)
+        {
+            m_paletteBtn[i].setBounds (x, card.getY() + kPaletteRowTop, pw[i], ::biltroy::theme::size::segmentHeight);
+            x += pw[i];
+        }
+
+        // The defaults' two buttons, apart, centred together.
+        std::array<juce::TextButton*, 2> db { &m_saveDefaults, &m_resetDefaults };
+        std::array<int, 2> dw {};
+        for (size_t i = 0; i < db.size(); ++i)
+        {
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (theme::font (::biltroy::theme::font::control), db[i]->getButtonText(), 0.0f, 0.0f);
+            dw[i] = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kSegmentPad;
+        }
+        x = card.getCentreX() - (dw[0] + kLinkGap + dw[1]) / 2;
+        for (size_t i = 0; i < db.size(); ++i)
+        {
+            db[i]->setBounds (x, card.getY() + kDefaultsRowTop, dw[i], ::biltroy::theme::size::segmentHeight);
+            x += dw[i] + kLinkGap;
+        }
+    }
+
+    // A note in the footer, read out to a screen reader too.
+    void say (const juce::String& note)
+    {
+        m_note = note;
+        repaint();
+        juce::AccessibilityHandler::postAnnouncement (note, juce::AccessibilityHandler::AnnouncementPriority::medium);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -297,6 +401,8 @@ private:
     Info m_info;
     bool m_byKeyboard = false;
     juce::String m_note;   // replaces the footer after a fallback
+    std::array<juce::TextButton, 2> m_paletteBtn;
+    juce::TextButton m_saveDefaults, m_resetDefaults;
     CloseButton m_close;
     juce::OwnedArray<LinkButton> m_linkBtns;
 };

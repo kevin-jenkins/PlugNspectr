@@ -219,6 +219,22 @@ Throughout, the colour language is consistent: **grey = into your plugin**, **cy
 
 PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
 
+### Your Own Defaults and Colours
+
+Set Scope up the way you like it (tab, analysis channel, test-tone frequency and level, view options, window size), then open **About and settings** (the info button, top right) and press **Save as default**. Every new Scope opens that way; a project you reopen still comes back as you saved it, and stored curves stay with their project. **Reset to factory** forgets your defaults.
+
+The same window offers **Colour-blind safe** curve colours, chosen so Pre, Post and their averages stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window (in a host that runs each plugin in a process of its own, the others take it up when you open their About), and is kept for every project after.
+
+Both are kept in one small file of your own:
+
+| System  | File |
+|---------|------|
+| Windows | `%APPDATA%\Biltroy Audio\Biltroy Scope.settings` |
+| macOS   | `~/Library/Application Support/Biltroy Audio/Biltroy Scope.settings` |
+| Linux   | `~/.config/Biltroy Audio/Biltroy Scope.settings` |
+
+Deleting it is the same as Reset to factory plus the standard colours. A damaged file is ignored.
+
 ---
 
 ## Live Analysis Tabs
