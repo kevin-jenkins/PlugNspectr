@@ -1,4 +1,5 @@
 #include "../PnsNames.h"
+#include "../PnsPhaseDelay.h"
 #include "LinearView.h"
 #include "ViewCommon.h"
 
@@ -6,11 +7,6 @@
 #include <climits>
 #include <cmath>
 #include <set>
-
-// Coherence a bin needs before the verdict or the group-delay scale may use it.
-// Stricter than the 0.5 that draws a stretch bright: a single noisy bin at 0.6
-// can still read 10 dB off, and one is enough to hijack a "biggest boost".
-static constexpr float kJudgeCoh = 0.9f;
 
 //==============================================================================
 // LinearView — magnitude / phase / group-delay of the measured transfer function,
@@ -104,38 +100,25 @@ void LinearView::syncStoreEnabled()
 bool LinearView::storable() const
 {
     if (m_byLevel) return false;   // a slot keeps one or two curves, not a family
-    if (m_frames < kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
+    if (m_frames < pns::coherence::kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
     for (int c = 0; c < (m_curves == CurvesOne ? 1 : 2); ++c)
         if (! judged (m_curve[c])) return false;
     return true;
 }
 
-// A curve the headline can judge: a bin from 30 Hz to the top it is judged
-// to with coherence of kJudgeCoh or more.
 bool LinearView::judged (const Curve& c) const
 {
-    if (m_sampleRate <= 0.0 || m_n <= 0) return false;
-    const double top = topHz();
-    for (size_t k = 1; k < c.magDb.size() && k < c.coh.size(); ++k)
-    {
-        const double f = (double) k * m_sampleRate / m_n;
-        if (f >= 30.0 && f <= top && c.coh[k] >= kJudgeCoh) return true;
-    }
-    return false;
+    return pns::coherence::judged (c.magDb, c.coh, judgeBand());
 }
 
-// Trusted as the bright line is: the mean coherence over the bins the
-// cursor's pixel column covers (with the bin either side of k, which the
-// delay's slope reads), at least kTrustCoh.
 bool LinearView::trusted (int c, size_t k, size_t kLo, size_t kHi) const
 {
-    const auto& coh = m_curve[c].coh;
-    if (m_frames < kMinTrustFrames || k >= coh.size()) return false;
-    kLo = std::min ({ kLo, k, k > 0 ? k - 1 : k });
-    kHi = std::min (coh.size() - 1, std::max ({ kHi, k, k + 1 }));
-    double sum = 0.0;
-    for (size_t b = kLo; b <= kHi; ++b) sum += coh[b];
-    return sum / (double) (kHi - kLo + 1) >= kTrustCoh;
+    return pns::coherence::trusted (m_curve[c].coh, m_frames, k, kLo, kHi);
+}
+
+pns::coherence::JudgeBand LinearView::judgeBand() const
+{
+    return { m_sampleRate, m_n, topHz() };
 }
 
 void LinearView::syncFromProcessor()
@@ -364,47 +347,13 @@ pns::plot::Plot LinearView::panelPlotOf (int panel) const
 pns::plot::Axis LinearView::freqAxisForTest() const { return panelPlotOf (0).xAxis(); }
 pns::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAxis(); }
 
-void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int L) const
+// Fewer than 3 bins leaves the curve's last phase as it was.
+void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const
 {
-    const int    N  = m_n;
-    const int    kBins = (int) phaseRad.size();
-    if (kBins < 3) return;
-    const double pi = juce::MathConstants<double>::pi;
-    auto wrap = [&] (double a) { while (a >  pi) a -= 2.0 * pi;
-                                 while (a < -pi) a += 2.0 * pi; return a; };
-
-    // Latency compensation: a pure Pre→Post delay of L samples is a linear phase
-    // ramp (−2π·k·L/N). De-rotate it so the graphs show the plugin's *intrinsic*
-    // phase / group delay, with the bulk delay reported separately.
-    std::vector<double> cph ((size_t) kBins);   // intrinsic phase, wrapped
-    for (size_t k = 0; k < (size_t) kBins; ++k)
-        cph[k] = wrap (phaseRad[k] + 2.0 * pi * (double) k * L / N);
-
-    c.phaseDeg.resize ((size_t) kBins);
-    c.groupMs .resize ((size_t) kBins);
-    for (size_t k = 0; k < (size_t) kBins; ++k)
-        c.phaseDeg[k] = (float) (cph[k] * 180.0 / pi);
-
-    // Unwrap the compensated phase, then central-difference → group delay (ms).
-    std::vector<double> uw ((size_t) kBins);
-    double off = 0.0, prev = cph[0];
-    uw[0] = cph[0];
-    for (size_t k = 1; k < (size_t) kBins; ++k)
+    if (auto pd = pns::phase::phaseAndGroupDelay (phaseRad, latency, m_n, m_sampleRate))
     {
-        const double d = cph[k] - prev;
-        if      (d >  pi) off -= 2.0 * pi;
-        else if (d < -pi) off += 2.0 * pi;
-        prev  = cph[k];
-        uw[k] = cph[k] + off;
-    }
-
-    const double df = m_sampleRate / N;
-    for (int k = 0; k < kBins; ++k)
-    {
-        const int k0 = juce::jmax (k - 1, 0), k1 = juce::jmin (k + 1, kBins - 1);
-        const double slope = (uw[(size_t) k1] - uw[(size_t) k0]) / (2.0 * pi * df * (k1 - k0));
-        const auto K = (size_t) k;
-        c.groupMs[K] = (float) (-slope * 1000.0);
+        c.phaseDeg = std::move (pd->phaseDeg);
+        c.groupMs  = std::move (pd->groupMs);
     }
 }
 
@@ -464,7 +413,7 @@ void LinearView::update()
 
     // Coherence from fewer than a few frames means nothing (one frame reads
     // exactly 1 in every bin): trust no bin until there are enough.
-    if (m_frames < kMinTrustFrames)
+    if (m_frames < pns::coherence::kMinTrustFrames)
         for (auto& c : m_curve) std::fill (c.coh.begin(), c.coh.end(), 0.0f);
 
     // The processor already removed alignSamples by delaying Pre, so `latency`
@@ -571,7 +520,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // Level and group delay average the bins in the column (a light smoothing
     // where bins crowd, at the top); phase takes the column's first bin, since
     // an average across the ±180° wrap would draw a false midpoint. With `coh`,
-    // columns whose mean coherence is under 0.5 (noise, not the plugin) break
+    // columns whose mean coherence is under kTrustCoh (noise, not the plugin) break
     // the path, so only the trustworthy part is drawn bright.
     const double top = topHz();
     auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh,
@@ -586,7 +535,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             [&] (int k) { return (double) v[(size_t) k]; },
             [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
             q == QPhase ? pns::plot::Reduce::First : pns::plot::Reduce::Mean,
-            coh != nullptr ? 0.5 : -1.0, width);
+            coh != nullptr ? (double) pns::coherence::kTrustCoh : -1.0, width);
     };
     auto pick = [q] (const Curve& c) -> const std::vector<float>&
     {
@@ -632,7 +581,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         for (const auto& e : cache.paths)
             p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
 
-        // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
+        // Live curves: all of it faint, then the coherent part (coherence >= kTrustCoh)
         // bright over it, so a stretch the noise drowns is visibly untrustworthy.
         if (m_frames > 0)
             for (int i = nCurves - 1; i >= 0; --i)
@@ -885,24 +834,7 @@ PnsTheme::Summary LinearView::summary() const
     if (m_frames == 0)
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
 
-    const double sr = m_sampleRate, top = topHz();
-    const int    N  = m_n;
-
-    // Biggest boost and cut of one curve over the band it can be trusted in.
-    struct Ext { float hiV = -1.0e9f, loV = 1.0e9f; double hiF = 0.0, loF = 0.0; };
-    auto extremes = [&] (const Curve& c)
-    {
-        Ext e;
-        for (size_t k = 1; k < c.magDb.size() && k < c.coh.size(); ++k)
-        {
-            const double f = (double) k * sr / N;
-            if (f < 30.0 || f > top || c.coh[k] < kJudgeCoh) continue;
-            const float v = c.magDb[(size_t) k];
-            if (v > e.hiV) { e.hiV = v; e.hiF = f; }
-            if (v < e.loV) { e.loV = v; e.loF = f; }
-        }
-        return e;
-    };
+    using Ext = pns::coherence::Extremes;   // biggest boost and cut over the band judged
     auto describe = [] (const Ext& e)
     {
         juce::StringArray parts;
@@ -918,7 +850,7 @@ PnsTheme::Summary LinearView::summary() const
     int nTrusted = 0;
     for (int i = 0; i < nCurves; ++i)
     {
-        ext[i] = extremes (m_curve[i]);
+        ext[i] = pns::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
         if (judged (m_curve[i])) ++nTrusted;   // as Store's gate: extremes found a bin
     }
     // Nothing trusted yet: still settling. One curve trusted and the other
@@ -958,7 +890,7 @@ pns::exporting::Table LinearView::exportTable() const
                    { "Sample rate (Hz)", juce::String (m_sampleRate, 0) },
                    { "Frames", juce::String (m_frames) },
                    { "Curves", m_curves == CurvesOne ? "One" : m_curves == CurvesLR ? "L / R" : "Mid / Side" },
-                   { "Coherence trusted from", juce::String (kTrustCoh, 2) } };
+                   { "Coherence trusted from", juce::String (pns::coherence::kTrustCoh, 2) } };
     t.xName = "Frequency (Hz)";
     auto add = [&] (const juce::String& name, double sr, int n,
                     const std::vector<float>* mag, const std::vector<float>* ph, const std::vector<float>* coh)
