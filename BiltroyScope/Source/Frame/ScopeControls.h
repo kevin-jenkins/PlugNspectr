@@ -24,7 +24,8 @@
     you hear, and the frame says that (#95).
 
     Hover and keyboard focus brighten the outline (text.secondary, then
-    text.cursor). The focus outline shows only while the keyboard is in use
+    text.cursor). Joined segments share one hairline at each seam, which
+    takes the brighter of its two segments' edges. The focus outline shows only while the keyboard is in use
     (FocusVisibility below): a click doesn't leave a ring behind. A disabled
     control is drawn at kDisabledAlpha.
 
@@ -100,9 +101,14 @@ public:
     static juce::Path shapeOf (const juce::Button& b, Kind kind)
     {
         namespace tk = ::biltroy::theme;
-        const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-        const float rad = (float) (kind == Kind::Segment ? tk::size::radiusSegment : tk::size::radiusControl);
         const bool joinL = b.isConnectedOnLeft(), joinR = b.isConnectedOnRight();
+        // A joined side has square corners. A side with its own hairline sits
+        // half a pixel in, so the line is one whole pixel; a side that touches
+        // its neighbour runs to the edge, so the fill meets the shared seam.
+        auto r = b.getLocalBounds().toFloat().reduced (0.0f, 0.5f);
+        if (joinedLeft (b)  == nullptr) r.removeFromLeft (0.5f);
+        if (joinedRight (b) == nullptr) r.removeFromRight (0.5f);
+        const float rad = (float) (kind == Kind::Segment ? tk::size::radiusSegment : tk::size::radiusControl);
         juce::Path p;
         p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), rad, rad,
                                ! joinL, ! joinR, ! joinL, ! joinR);
@@ -148,17 +154,73 @@ public:
             g.setColour (c.fill);
             g.fillPath (shape);
         }
-        g.setColour (c.edge);
         const juce::PathStrokeType stroke ((float) tk::size::hairline);
         if (kind == Kind::Dashed)
         {
+            g.setColour (c.edge);
             const float dash[] = { 4.0f, 3.0f };
             juce::Path dashed;
             stroke.createDashedStroke (dashed, shape, dash, 2);
             g.fillPath (dashed);
+            return;
         }
-        else
+        // Joined buttons share one hairline at the seam, drawn by the button
+        // on the right as its left side: the one on the left leaves out its
+        // right side. Only where they touch: a button flagged as joined but
+        // laid out apart keeps all four sides. The seam takes the brighter of the two buttons' edges,
+        // so hover or focus on either lights the whole of its outline.
+        const float hl = (float) tk::size::hairline;
+        {
+            juce::Graphics::ScopedSaveState keep (g);
+            if (joinedRight (b) != nullptr)   // its top and bottom edges still run to the end
+                g.excludeClipRegion ({ b.getWidth() - (int) hl, (int) hl, (int) hl, b.getHeight() - 2 * (int) hl });
+            g.setColour (c.edge);
             g.strokePath (shape, stroke);
+        }
+        if (auto* n = joinedLeft (b))
+        {
+            auto seam = c.edge;
+            if (edgeRank (*n) > edgeRank (b))
+                seam = coloursFor (kindOf (*n), n->getToggleState(), n->isOver(), n->isDown(),
+                                   showsFocus (*n, false), n->isEnabled()).edge;
+            g.setColour (seam);
+            g.fillRect (0.0f, 0.0f, hl, (float) b.getHeight());
+        }
+    }
+
+    // The button joined to b's left (its right edge on b's left edge, the two
+    // overlapping vertically), or null.
+    static juce::Button* joinedLeft (const juce::Button& b)
+    {
+        auto* parent = b.getParentComponent();
+        if (parent == nullptr || ! b.isConnectedOnLeft()) return nullptr;
+        for (auto* c : parent->getChildren())
+            if (auto* n = dynamic_cast<juce::Button*> (c))
+                if (n != &b && n->isVisible() && n->isConnectedOnRight()
+                    && std::abs (n->getRight() - b.getX()) <= 1
+                    && n->getY() < b.getBottom() && b.getY() < n->getBottom())
+                    return n;
+        return nullptr;
+    }
+    static juce::Button* joinedRight (const juce::Button& b)
+    {
+        auto* parent = b.getParentComponent();
+        if (parent == nullptr || ! b.isConnectedOnRight()) return nullptr;
+        for (auto* c : parent->getChildren())
+            if (auto* n = dynamic_cast<juce::Button*> (c))
+                if (n != &b && joinedLeft (*n) == &b)
+                    return n;
+        return nullptr;
+    }
+    // A button whose state changed repaints its joined neighbours too: they
+    // draw the seams it shares.
+    static void repaintJoined (juce::Component& c)
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (&c))
+        {
+            if (auto* n = joinedLeft (*b))  n->repaint();
+            if (auto* n = joinedRight (*b)) n->repaint();
+        }
     }
 
     juce::Font getTextButtonFont (juce::TextButton&, int) override
@@ -224,6 +286,15 @@ public:
 
 private:
     bool m_focusVisible = true;
+    // How bright a button's edge is: focus, then hover or press, then an on
+    // Plain button, then the plain hairline.
+    int edgeRank (const juce::Button& b) const
+    {
+        if (showsFocus (b, false))      return 3;
+        if (b.isOver() || b.isDown())   return 2;
+        if (kindOf (b) == Kind::Plain && b.getToggleState()) return 1;
+        return 0;
+    }
     bool showsFocus (const juce::Component& c, bool trueIfChildIsFocused) const
     {
         return m_focusVisible && c.hasKeyboardFocus (trueIfChildIsFocused);
@@ -235,16 +306,19 @@ private:
 // everything under `root` (the frame). Keys reach it on their way up from
 // whatever has focus; clicks from any child.
 class FocusVisibility : private juce::MouseListener,
-                        private juce::KeyListener
+                        private juce::KeyListener,
+                        private juce::FocusChangeListener
 {
 public:
     FocusVisibility (juce::Component& root, ControlsLookAndFeel& laf) : m_root (root), m_laf (laf)
     {
         m_root.addMouseListener (this, true);
         m_root.addKeyListener (this);
+        juce::Desktop::getInstance().addFocusChangeListener (this);
     }
     ~FocusVisibility() override
     {
+        juce::Desktop::getInstance().removeFocusChangeListener (this);
         m_root.removeMouseListener (this);
         m_root.removeKeyListener (this);
     }
@@ -257,10 +331,27 @@ private:
         if (auto* f = juce::Component::getCurrentlyFocusedComponent())
             f->repaint();
     }
-    void mouseDown (const juce::MouseEvent&) override { set (false); }
+    void mouseDown (const juce::MouseEvent& e) override { set (false); joined (e); }
     bool keyPressed (const juce::KeyPress&, juce::Component*) override { set (true); return false; }
+
+    // A joined button's hover, press or focus also changes the seam its
+    // neighbour draws (ControlsLookAndFeel::drawButtonBackground).
+    void mouseEnter (const juce::MouseEvent& e) override { joined (e); }
+    void mouseExit  (const juce::MouseEvent& e) override { joined (e); }
+    void mouseUp    (const juce::MouseEvent& e) override { joined (e); }
+    static void joined (const juce::MouseEvent& e)
+    {
+        if (e.eventComponent != nullptr) ControlsLookAndFeel::repaintJoined (*e.eventComponent);
+    }
+    void globalFocusChanged (juce::Component* now) override
+    {
+        if (m_lastFocus != nullptr) ControlsLookAndFeel::repaintJoined (*m_lastFocus);
+        if (now != nullptr && m_root.isParentOf (now)) ControlsLookAndFeel::repaintJoined (*now);
+        m_lastFocus = (now != nullptr && m_root.isParentOf (now)) ? now : nullptr;
+    }
 
     juce::Component& m_root;
     ControlsLookAndFeel& m_laf;
+    juce::Component::SafePointer<juce::Component> m_lastFocus;
 };
 } // namespace scope
