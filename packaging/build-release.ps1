@@ -7,10 +7,7 @@
 
     Builds PlugNspectr Pre and Post and Biltroy Scope (VST3, Release, x64)
     from the top-level CMakeLists.txt: the same source lists CI compiles and
-    the macOS release uses. The committed Projucer .sln/.vcxproj are not used
-    for releases: they list their sources by hand and fell behind CMake
-    (PostTabs.cpp and Plot.cpp were missing), so a release built from them
-    could fail to link while CI was green.
+    the macOS release uses.
 
     -JuceDir defaults to $env:JUCE_DIR, then `git config pns.juceDir`, then
     the CMake default (C:/Program Files/JUCE).

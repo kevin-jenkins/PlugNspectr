@@ -1,7 +1,7 @@
 # PlugNspectrPost — UI test tooling
 
 A standalone CMake build that compiles the PlugNspectrPost UI/processor sources
-into two dev tools, **without touching the Projucer/VST3 project**:
+into two dev tools, beside the plugin build:
 
 | Target | What it is |
 |---|---|
@@ -15,9 +15,6 @@ what you see here matches the plugin.
 
 - JUCE at `C:/Program Files/JUCE` (override with `-DJUCE_DIR=...`).
 - Visual Studio 2026 (or adjust the generator).
-- **Build the VST3 once first** so the Projucer-generated
-  `PlugNspectrPost/JuceLibraryCode/BinaryData.{cpp,h}` (the logo) exist — they're
-  `.gitignore`d, so a fresh clone must generate them via a normal plugin build.
 
 ## Configure & build
 

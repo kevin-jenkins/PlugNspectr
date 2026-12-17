@@ -112,7 +112,7 @@ PlugNspectrPostEditor::PlugNspectrPostEditor (PlugNspectrPostProcessor& p)
 
     m_about.setLogo (m_pnsLogo);
 #ifdef JucePlugin_VersionString
-    m_about.setSystemInfo (JucePlugin_VersionString,   // from the .jucer / CMake project version
+    m_about.setSystemInfo (JucePlugin_VersionString,   // from the CMake project version
 #else
     m_about.setSystemInfo ("dev",                       // tools builds (render harness) carry no version
 #endif
