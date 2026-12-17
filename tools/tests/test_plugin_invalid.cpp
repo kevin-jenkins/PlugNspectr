@@ -84,6 +84,52 @@ TEST_CASE ("Plugin output (#138): a plugin that keeps putting out NaN keeps the 
     }
 }
 
+TEST_CASE ("Plugin output (#138): a value too large for the analysis counts as invalid")
+{
+    pns::InvalidOutputWatch w;
+    w.prepare (kSr);
+    pushBlock (w, 0, 10, 1.0e29f);   // loud, but analysable
+    CHECK_FALSE (w.recent (0));
+    pushBlock (w, 0, 10, -2.0e31f);
+    CHECK (w.recent (0));
+}
+
+TEST_CASE ("Plugin output (#138): a host calling in blocks longer than the hold neither hides it nor makes it blink")
+{
+    // 32768 samples at 48 kHz is 683 ms, over kHoldSeconds.
+    const int big = 32768;
+    std::vector<float> l (big, 0.1f), r (big, 0.1f);
+    const float* ch[] = { l.data(), r.data() };
+    pns::InvalidOutputWatch w;
+    w.prepare (kSr);
+    l[0] = std::numeric_limits<float>::quiet_NaN();   // at the block's very start
+    uint32_t t = 1000;
+    w.push (ch, 2, big, [t] { return t; });
+    CHECK (w.recent (t));
+    // Every block bad, 683 ms apart: on all the way between them.
+    for (int k = 0; k < 4; ++k)
+    {
+        CHECK (w.recent (t + 682));
+        t += 683;
+        w.push (ch, 2, big, [t] { return t; });
+        CHECK (w.recent (t));
+    }
+    // Good blocks after: on through the next one, off after two.
+    l[0] = 0.1f;
+    w.push (ch, 2, big, [t] { return t; });
+    CHECK (w.recent (t + 683));
+    w.push (ch, 2, big, [t] { return t; });
+    CHECK_FALSE (w.recent (t + 1366));
+}
+
+TEST_CASE ("Plugin output (#138): a reader whose clock is behind the audio thread's stamp sees it on")
+{
+    pns::InvalidOutputWatch w;
+    w.prepare (kSr);
+    pushBlock (w, 2001, 0);
+    CHECK (w.recent (2000));   // read its clock a moment before the block was stamped
+}
+
 TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output before anything writes it")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
@@ -97,15 +143,31 @@ TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output bef
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < kBlk; ++i)
                     pre.setSample (c, i, 0.25f * (float) std::sin (0.03 * i)), post.setSample (c, i, 0.25f * (float) std::sin (0.03 * i));
-            if (nan) post.setSample (1, 7, std::numeric_limits<float>::quiet_NaN());
+            if (nan) for (int i = 0; i < kBlk; ++i) post.setSample (1, i, std::numeric_limits<float>::quiet_NaN());   // the whole block, every channel's level
             p->injectProgramBlock (pre, post);
         }
     };
+    static uint32_t now = 1000;
+    p->setMsClockForTest ([] { return now; });   // wall-clock time stands still: only audio clears it
     run (20, false);
     CHECK_FALSE (p->pluginOutputInvalid());
+    const auto before = p->getRms();
+    const float inputDb = p->getPostInputDb();
     run (1, true);
     CHECK (p->pluginOutputInvalid());
+    // Its levels hold rather than turn NaN (a view's smoothing would keep it).
+    CHECK (std::isfinite (p->getRms().postDb));
+    CHECK (p->getRms().postDb == before.postDb);
+    CHECK (p->getPostInputDb() == inputDb);
     run (kHold / kBlk + 2, false);
+    CHECK_FALSE (p->pluginOutputInvalid());
+
+    // The host stops calling: wall-clock time clears it.
+    run (1, true);
+    REQUIRE (p->pluginOutputInvalid());
+    now += 499;
+    CHECK (p->pluginOutputInvalid());
+    now += 1;
     CHECK_FALSE (p->pluginOutputInvalid());
 
     // A new session starts clear.

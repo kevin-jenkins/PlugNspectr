@@ -60,6 +60,8 @@ bool warned (E& e)
 TEST_CASE ("Plugin output UI (#138): the headline says the plugin is outputting NaN or Inf, on every tab, and clears when it stops")
 {
     auto p = prepared();
+    static uint32_t now = 1000;
+    p->setMsClockForTest ([] { return now; });   // the frame's ticks take what time they take
     auto e = openPostUi (*p);
     play (*p, 20, false);
     ticks (*e);

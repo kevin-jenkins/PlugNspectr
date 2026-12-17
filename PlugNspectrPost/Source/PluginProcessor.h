@@ -530,12 +530,14 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
-    // True while the plugin under test is putting out NaN or Inf: a
-    // non-finite sample within the last pns::InvalidOutputWatch::kHoldSeconds.
-    // The averages leave such frames out, so readings hold at the last good
-    // measurement meanwhile (#138). Any thread.
-    bool pluginOutputInvalid() const { return m_invalidOut.recent (juce::Time::getMillisecondCounter()); }
-    const pns::InvalidOutputWatch& invalidOutputForTest() const { return m_invalidOut; }
+    // True while the plugin under test is putting out invalid samples (NaN,
+    // Inf, or beyond pns::InvalidOutputWatch::kMaxValid): one within the last
+    // kHoldSeconds. The averages and levels leave them out, so readings hold
+    // at the last good measurement meanwhile (#138). Any thread.
+    bool pluginOutputInvalid() const { return m_invalidOut.recent (m_msClock.load()()); }
+    // Test seam: the millisecond clock both sides read (default: JUCE's).
+    using MsClock = uint32_t (*)();
+    void setMsClockForTest (MsClock c) { m_msClock.store (c != nullptr ? c : &realMsClock); }
     // True when Pre can't be reached because of versions: the link could not
     // be opened, or no Pre is connected while a Pre or Post of another version
     // is running (each version has its own segment name). Probes shared
@@ -689,6 +691,15 @@ private:
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
     pns::InvalidOutputWatch       m_invalidOut;   // push: audio thread
+    static uint32_t               realMsClock() { return juce::Time::getMillisecondCounter(); }
+    std::atomic<MsClock>          m_msClock { &realMsClock };
+    // The plugin's own output, a whole host block, before anything here
+    // writes to it. Audio thread.
+    void watchPluginOutput (const juce::AudioBuffer<float>& b)
+    {
+        const MsClock clock = m_msClock.load();
+        m_invalidOut.push (b.getArrayOfReadPointers(), b.getNumChannels(), b.getNumSamples(), [clock] { return clock(); });
+    }
 
     // L/R/Mid/Side channel selection + derived per-block analysis signals.
     std::atomic<int>                       m_channelMode { 0 };

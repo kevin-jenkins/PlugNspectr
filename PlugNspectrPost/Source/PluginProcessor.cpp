@@ -809,6 +809,7 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                              juce::MidiBuffer& /*midiMessages*/)
 {
     juce::ScopedNoDenormals noDenormals;
+    watchPluginOutput (buffer);
 
     // Track host transport so the editor can auto-stop a measurement stimulus
     // when playback stops. Leave the last value if the host reports no playhead.
@@ -854,9 +855,6 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 // RMS. Split out so the render harness can drive it with recorded audio.
 void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
-    // The plugin's own output, before anything here writes to the buffer.
-    m_invalidOut.push (buffer.getArrayOfReadPointers(), buffer.getNumChannels(), buffer.getNumSamples(),
-                       [] { return juce::Time::getMillisecondCounter(); });
     const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
     dropSpectraOnChannelChange (in.mode);
     deriveAnalysisChannel (buffer, in);
@@ -1208,23 +1206,31 @@ pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock 
 }
 
 // RMS for the dynamics display, on the derived analysis channel.
+// The mean square of x's valid samples (pns::InvalidOutputWatch), or -1 when
+// none is or the sum overflows: such a block is left out, so a level read
+// from it holds rather than turning NaN for good in a view's smoothing (#138).
+static double validMeanSquare (const float* x, int n)
+{
+    double sumSq = 0.0;
+    int    k = 0;
+    for (int i = 0; i < n; ++i)
+        if (! pns::InvalidOutputWatch::invalid (x[i])) { sumSq += (double) x[i] * x[i]; ++k; }
+    return k > 0 && std::isfinite (sumSq) ? sumSq / k : -1.0;
+}
+
 void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 {
-    float postSumSq = 0.0f;
-    for (int i = 0; i < in.numSmp; ++i)
-        postSumSq += m_anaPost[i] * m_anaPost[i];
-    const float postRms = std::sqrt (postSumSq / (float) juce::jmax (in.numSmp, 1));
-    const float postDb  = 20.0f * std::log10 (juce::jmax (postRms, 1.0e-6f));
+    const double postMs = validMeanSquare (m_anaPost.data(), in.numSmp);
+    if (postMs < 0.0) return;   // held: nothing valid from the plugin
+    const float postDb = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (postMs), 1.0e-6f));
 
     float preDb    = -90.0f;
     bool  preValid = false;
     if (in.preSmp > 0)
     {
-        float preSumSq = 0.0f;
-        for (int i = 0; i < in.preSmp; ++i)
-            preSumSq += m_anaPre[i] * m_anaPre[i];
-        const float preRms = std::sqrt (preSumSq / (float) in.preSmp);
-        preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
+        const double preMs = validMeanSquare (m_anaPre.data(), in.preSmp);
+        if (preMs < 0.0) return;
+        preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), 1.0e-6f));
         preValid = true;
     }
     publishRms ({ preDb, postDb, preValid });
@@ -1234,15 +1240,11 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 // channels. Lets the Tone view tell "Side is empty" from "no audio".
 void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    float most = 0.0f;
+    double most = -1.0;
     for (int c = 0; c < in.numCh; ++c)
-    {
-        const float* x = buffer.getReadPointer (c);
-        float sumSq = 0.0f;
-        for (int i = 0; i < in.numSmp; ++i) sumSq += x[i] * x[i];
-        most = juce::jmax (most, sumSq / (float) juce::jmax (in.numSmp, 1));
-    }
-    m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
+        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), in.numSmp));
+    if (most < 0.0) return;   // held: nothing valid from the plugin (#138)
+    m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
 }
 
 // Listen to the difference (backlog #53). Every edge we can see coming goes
@@ -1368,6 +1370,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
     // worth), analysed in kAnaBlock pieces at their offset into it.
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
     const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
+    watchPluginOutput (post);
     for (int block = 0; block < n; block += pns::kMaxSamples)
     {
         const int len = juce::jmin (pns::kMaxSamples, n - block);

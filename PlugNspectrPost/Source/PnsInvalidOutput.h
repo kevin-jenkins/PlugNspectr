@@ -1,23 +1,27 @@
 /*
   ==============================================================================
-    PnsInvalidOutput.h - whether the plugin under test is putting out NaN or
-    Inf (kevin-jenkins/biltroy-bench-backlog#138).
+    PnsInvalidOutput.h - whether the plugin under test is putting out invalid
+    samples: NaN, Inf, or so large they overflow the analysis
+    (kevin-jenkins/biltroy-bench-backlog#138).
 
     Every average leaves a frame holding one out, so while the plugin keeps
     doing it the readings hold at the last good measurement. This says so,
     so a held curve isn't taken for a live one.
 
-    Recent: a non-finite sample arrived within the last kHoldSeconds, of
-    audio and of wall-clock time. Audio, so a host rendering faster than real
-    time clears it as it plays; wall-clock, so it clears when the host stops
-    calling (transport stopped, bypassed, removed) instead of sticking on.
+    Recent: an invalid sample in a host block within the last kHoldSeconds,
+    of audio and of wall-clock time. Audio, so a host rendering faster than
+    real time clears it as it plays; wall-clock, so it clears when the host
+    stops calling (transport stopped, bypassed, removed) instead of sticking
+    on. Both holds are at least two host blocks long, so a host calling in
+    blocks longer than kHoldSeconds neither hides it nor makes it blink.
 
-    push() is the audio thread's: no allocation, no lock, no wait. recent()
-    is any thread's.
+    push() takes a whole host block and is the audio thread's: no
+    allocation, no lock, no wait. recent() is any thread's.
   ==============================================================================
 */
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -27,17 +31,21 @@ namespace pns
 class InvalidOutputWatch
 {
 public:
-    static constexpr double kHoldSeconds = 0.5;   // the warning outlasts the last bad sample by this
+    static constexpr double kHoldSeconds = 0.5;    // the warning outlasts the last bad block by this
+    static constexpr float  kMaxValid    = 1e30f;  // ~600 dBFS: beyond it the analysis overflows
+
+    static bool invalid (float x) noexcept { return ! (std::abs (x) <= kMaxValid); }   // NaN too
 
     void prepare (double sampleRate)
     {
-        m_holdSamples = (int64_t) ((sampleRate > 0.0 ? sampleRate : 48000.0) * kHoldSeconds);
+        m_sampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
         m_holdLeft = 0;
+        m_holdMs.store ((uint32_t) (kHoldSeconds * 1000.0), std::memory_order_relaxed);
         m_recent.store (false, std::memory_order_relaxed);
     }
 
-    // One block of the plugin's output. `nowMs()`: a millisecond counter,
-    // called only on a block holding a non-finite sample.
+    // One whole host block of the plugin's output. `nowMs()`: a millisecond
+    // counter, called only on a block holding an invalid sample.
     template <typename Clock>
     void push (const float* const* ch, int numCh, int n, Clock&& nowMs) noexcept
     {
@@ -46,10 +54,12 @@ public:
         for (int c = 0; c < numCh && ! bad; ++c)
             if (const float* x = ch[c])
                 for (int i = 0; i < n; ++i)
-                    if (! std::isfinite (x[i])) { bad = true; break; }
+                    if (invalid (x[i])) { bad = true; break; }
+        const int64_t holdSamples = std::max ((int64_t) (m_sampleRate * kHoldSeconds), 2 * (int64_t) n);
         if (bad)
         {
-            m_holdLeft = m_holdSamples;
+            m_holdLeft = holdSamples;
+            m_holdMs.store ((uint32_t) std::ceil (1000.0 * (double) holdSamples / m_sampleRate), std::memory_order_relaxed);
             m_lastBadMs.store (nowMs(), std::memory_order_relaxed);
             m_recent.store (true, std::memory_order_release);
         }
@@ -60,17 +70,20 @@ public:
         }
     }
 
-    // A non-finite sample within the last kHoldSeconds of audio and of time.
+    // An invalid sample within the hold, of audio and of time. A stamp newer
+    // than `nowMs` (the audio thread moved on since the caller read its
+    // clock) counts as recent.
     bool recent (uint32_t nowMs) const noexcept
     {
         if (! m_recent.load (std::memory_order_acquire)) return false;
-        const uint32_t since = nowMs - m_lastBadMs.load (std::memory_order_relaxed);   // wraps safely
-        return since < (uint32_t) (kHoldSeconds * 1000.0);
+        const int32_t since = (int32_t) (nowMs - m_lastBadMs.load (std::memory_order_relaxed));   // wraps safely
+        return since < (int32_t) m_holdMs.load (std::memory_order_relaxed);
     }
 
 private:
-    int64_t               m_holdSamples = 24000;
+    double                m_sampleRate = 48000.0;
     int64_t               m_holdLeft = 0;          // audio thread
+    std::atomic<uint32_t> m_holdMs { 500 };
     std::atomic<bool>     m_recent { false };
     std::atomic<uint32_t> m_lastBadMs { 0 };
 };
