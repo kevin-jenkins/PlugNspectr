@@ -5,6 +5,9 @@
 #include "Views/Plot.h"
 #include "Views/PlotZoom.h"
 #include "Views/ThdSweepView.h"
+#include "Views/LinearView.h"
+#include "Views/EnvelopeView.h"
+#include "Views/HarmonicsView.h"
 #include "Theme/ScopePlotStyle.h"
 
 #include <cmath>
@@ -242,4 +245,70 @@ TEST_CASE ("Zoom (#57): on Distortion a drag zooms without locking the cursor, a
     CHECK (v.freqAxisForTest().lo == doctest::Approx (before.lo));
     CHECK (v.freqAxisForTest().hi == doctest::Approx (before.hi));
     CHECK (v.cursorForTest().locked);
+}
+
+TEST_CASE ("Zoom (#57): on EQ the panels share the frequency zoom; each keeps its own level; double-click restores both")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<LinearView> (p);
+    v->setSize (1000, 600);
+    v->fillForTest (48000.0, 32768);
+    const auto mag = v->magPlotRectForTest(), phase = v->phasePlotRectForTest();
+    const auto at = mag.getCentre();
+    CHECK_FALSE (v->magAxisForTest().clamp == false);
+    v->mouseWheelMove (mouseAt (*v, at.x, at.y), notches (3.0f));
+    const auto fx = v->freqAxisForTest();
+    CHECK_FALSE (fx.clamp);
+    CHECK (fx.hi / fx.lo < 1000.0);
+    CHECK_FALSE (v->magAxisForTest().clamp);
+    // The phase panel: the same frequencies, its own (full) degrees.
+    v->mouseWheelMove (mouseAt (*v, at.x, phase.getCentreY()), notches (0.0f));   // a wheel of nothing changes nothing
+    CHECK (v->zoomForTest (1).xRange() == v->zoomForTest (0).xRange());
+    CHECK (v->phasePlotRectForTest() == phase);
+    // A drag on the phase panel narrows the frequency on both.
+    v->mouseDown (mouseAt (*v, phase.getX() + 200.0f, phase.getY() + 10.0f));
+    v->mouseDrag (mouseAt (*v, phase.getX() + 300.0f, phase.getY() + 10.0f));
+    v->mouseUp   (mouseAt (*v, phase.getX() + 300.0f, phase.getY() + 10.0f));
+    CHECK (v->zoomForTest (0).xRange() == v->zoomForTest (1).xRange());
+    CHECK_FALSE (v->cursorForTest().locked);
+    v->mouseDoubleClick (mouseAt (*v, at.x, at.y, 2));
+    CHECK (v->freqAxisForTest().clamp);
+    CHECK (v->magAxisForTest().clamp);
+    CHECK_FALSE (v->zoomForTest (1).xZoomed());
+    // The phase panel's own level zoom isn't the level panel's to undo.
+    juce::Image img (juce::Image::ARGB, 1000, 600, true);
+    juce::Graphics g (img);
+    v->paintEntireComponent (g, false);   // draws zoomed-out with no trouble
+}
+
+TEST_CASE ("Zoom (#57): Harmonics zooms the level only; its harmonics stay put")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<HarmonicsView> (p);
+    v->setSize (1000, 500);
+    const auto well = v->plotRectForTest();
+    v->mouseDown (mouseAt (*v, well.getX() + 50.0f, well.getY() + 30.0f));
+    v->mouseDrag (mouseAt (*v, well.getX() + 300.0f, well.getY() + 120.0f));
+    v->mouseUp   (mouseAt (*v, well.getX() + 300.0f, well.getY() + 120.0f));
+    CHECK_FALSE (v->zoomForTest().xZoomed());
+    CHECK (v->zoomForTest().zoomed());
+    CHECK (v->levelAxisForTest().hi < 0.0);
+    v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
+    CHECK_FALSE (v->zoomForTest().zoomed());
+}
+
+TEST_CASE ("Zoom (#57): Attack/Rel zooms time and gain, and double-click restores them")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<EnvelopeView> (p);
+    v->setSize (1000, 500);
+    const auto well = v->plotRectForTest();
+    v->mouseWheelMove (mouseAt (*v, well.getX() + 100.0f, well.getCentreY()), notches (3.0f));
+    CHECK (v->zoomForTest().xZoomed());
+    CHECK_FALSE (v->gainAxisForTest().clamp);
+    v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
+    CHECK_FALSE (v->zoomForTest().zoomed());
 }

@@ -31,6 +31,8 @@ public:
     Axis y (const Axis& autoY) const { m_autoY = autoY; return apply (m_y, autoY); }
     bool zoomed() const noexcept { return m_x.has_value() || m_y.has_value(); }
     bool xZoomed() const noexcept { return m_x.has_value(); }
+    // An x axis of categories (Harmonics' H2..H8) isn't zoomed: the level is.
+    void fixX() { m_fixX = true; m_x.reset(); }
 
     // Back to the automatic range; true if that changed anything.
     bool reset()
@@ -76,7 +78,7 @@ public:
         if (! band) return false;
         m_to = p;
         const auto r = juce::Rectangle<float> (m_from, m_to).getIntersection (plot.rect());
-        if (r.getWidth() >= kDragPx)
+        if (r.getWidth() >= kDragPx && ! m_fixX)
             m_x = within (m_autoX, sorted (plot.xValueAt (r.getX()), plot.xValueAt (r.getRight())), m_x);
         if (r.getHeight() >= kDragPx)
             m_y = within (m_autoY, sorted (plot.yValueAt (r.getBottom()), plot.yValueAt (r.getY())), m_y);
@@ -103,7 +105,7 @@ public:
         if (! (well || xBand || yBand)) return false;
         const double f = juce::jlimit (0.25, 4.0, std::exp (-(double) w.deltaY * 1.6));
         const auto before = std::make_pair (m_x, m_y);
-        if (well || xBand)
+        if ((well || xBand) && ! m_fixX)
             m_x = scaled (plot.xAxis(), m_autoX, plot.xAxis().toUnit (plot.xValueAt (p.x)), f, m_x);
         if (well || yBand)
             m_y = scaled (plot.yAxis(), m_autoY, plot.yAxis().toUnit (plot.yValueAt (p.y)), f, m_y);
@@ -165,7 +167,7 @@ private:
 
     std::optional<Range> m_x, m_y;
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
-    bool m_pressed = false, m_band = false, m_started = false;
+    bool m_pressed = false, m_band = false, m_started = false, m_fixX = false;
     juce::Point<float> m_from, m_to;
 };
 } // namespace pns::plot

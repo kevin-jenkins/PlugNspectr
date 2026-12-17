@@ -133,7 +133,30 @@ void EnvelopeView::mouseExit (const juce::MouseEvent&)
 
 void EnvelopeView::mouseDown (const juce::MouseEvent& e)
 {
+    m_zoom.down (e.position, plot());
     if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
+}
+
+void EnvelopeView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void EnvelopeView::mouseUp (const juce::MouseEvent& e)
+{
+    if (m_zoom.up (e.position, plot())) repaint();
+}
+
+void EnvelopeView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (m_zoom.wheel (e.position, w, plot())) repaint();
+}
+
+void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (m_zoom.doubleClick (e.position, plot())) repaint();
 }
 
 //==============================================================================
@@ -146,8 +169,8 @@ pns::plot::Plot EnvelopeView::plot() const
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    return { m_style, geo, area, pns::plot::Axis::linear (0.0, kCycleMs),
-             pns::plot::Axis::linear (-m_range.span, m_range.step) };
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.0, kCycleMs)),
+             m_zoom.y (pns::plot::Axis::linear (-m_range.span, m_range.step)) };
 }
 
 std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
@@ -337,14 +360,18 @@ void EnvelopeView::paint (juce::Graphics& g)
     for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
         ticks.push_back ({ (double) ms, juce::String (ms) });
     p.drawXGrid (g, ticks);
-    if (validBins() >= 2)   // empty, the well says what the steps are
     {
-        drawStep (g, p, 0.0f, kStepUp);
-        drawStep (g, p, kStepDownMs, kStepDown);
+        const pns::plot::Plot::WellClip clip (p, g);
+        if (validBins() >= 2)   // empty, the well says what the steps are
+        {
+            drawStep (g, p, 0.0f, kStepUp);
+            drawStep (g, p, kStepDownMs, kStepDown);
+        }
+        drawStored (g, p);
+        drawCurve (g, p);
+        drawAttack (g, p);
     }
-    drawStored (g, p);
-    drawCurve (g, p);
-    drawAttack (g, p);
+    m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawCursor (g, p);
 

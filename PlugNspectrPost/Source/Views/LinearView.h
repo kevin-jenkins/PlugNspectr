@@ -8,6 +8,8 @@
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
+#include <array>
 #include "ViewCommon.h"
 #include "ReferenceSlots.h"
 #include "../PnsState.h"
@@ -132,6 +134,13 @@ public:
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest (int panel) noexcept { return m_zoom[(size_t) panel]; }   // 0 level, 1 phase
+    pns::plot::Axis freqAxisForTest() const;
+    pns::plot::Axis magAxisForTest() const;
 
 private:
     // Frames before a curve with no trusted bins is reported as unmeasurable.
@@ -141,6 +150,13 @@ private:
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
+    // #57: a zoom per panel, the frequency range shared: a change on one is
+    // copied to the other (linkZoom), so the panels stay one above the other.
+    std::array<pns::plot::Zoom, 2> m_zoom;
+    int m_pressPanel = -1;   // the panel a drag started in
+    int  panelAt (juce::Point<float>) const;   // 0 level, 1 phase, -1 neither (its area: the well and its labels)
+    pns::plot::Plot panelPlotOf (int panel) const;
+    void linkZoom (int from) { m_zoom[(size_t) (1 - from)].setX (m_zoom[(size_t) from].xRange()); }
 
     // One measured curve with what the panels draw from it. Bins are those of
     // an m_n-point FFT.
@@ -179,7 +195,7 @@ private:
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
-    pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const;
+    pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const;
     bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void selectCurves (int c);
@@ -216,7 +232,8 @@ private:
         uint32_t rev = 0xffffffffu;
         juce::Rectangle<float> rect;
         int curves = -1;
-        double top = -1.0, lo = 0.0, hi = 0.0;
+        double top = -1.0;
+        pns::plot::Axis x, y;   // the panel's axes, zoomed or not
         struct Entry { juce::Path path; int curve, dash; };
         std::vector<Entry> paths;
     };
