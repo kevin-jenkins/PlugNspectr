@@ -42,6 +42,7 @@ namespace beforeafter
     constexpr double kMaxMatchDb = 40.0;   // a bigger difference is not matched: Before goes silent
     constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
     constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
+    constexpr double kDropDb = 30.0;       // Post this far under what the match says, in 100 ms: drop it
 }
 
 class BeforeAfter
@@ -92,7 +93,12 @@ public:
     // While Pre plays on, a Post whose whole window is under the gate, or
     // more than kMaxMatchDb from Pre, is no longer the sound the match was
     // made on (a trim pulled right down, a mute): the match is dropped, and
-    // Before goes silent until there is a new one.
+    // Before goes silent until there is a new one. A sudden drop is caught
+    // in 100 ms, before the window shows it: Post's newest segment more than
+    // kDropDb under what the match says for Pre's. Only that direction:
+    // Post louder makes Before quieter, never louder, and a tail is Post
+    // louder. A plugin that gates its output does the same, and Before is
+    // silent for a moment until the match is back.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
                   bool preReal, bool monoOut = false)
     {
@@ -102,6 +108,12 @@ public:
         if (m_post.segments() == m_seen || ! m_post.ready() || ! m_pre.ready()) return;
         m_seen = m_post.segments();
         const double post = m_post.lufs(), pre = m_pre.lufs();
+        const double preNew = m_pre.lastSegmentLufs(), postNew = m_post.lastSegmentLufs();
+        if (m_matchValid && preNew >= loudness::kSilentLufs && postNew - preNew < m_matchDb - beforeafter::kDropDb)
+        {
+            m_matchValid = false;   // Post dropped away from the match: don't play it
+            return;
+        }
         auto playing = [] (double window, double newest)
         {
             return window >= loudness::kSilentLufs && newest >= loudness::kSilentLufs
@@ -153,8 +165,9 @@ public:
         {
             // A side that isn't heard yet takes its gain at once: gliding
             // there over kGainMs as it fades in would play it unmatched.
+            // Fading out with no match, it keeps the last one.
             if (m_mix * m_gate <= 0.0f) m_preGain = preTo;
-            else                        m_preGain += m_gainCoef * (preTo - m_preGain);
+            else if (! gateShut)        m_preGain += m_gainCoef * (preTo - m_preGain);
             if (m_mix >= 1.0f)          m_postGain = postTo;
             else                        m_postGain += m_gainCoef * (postTo - m_postGain);
             m_mix  = toward (m_mix, mixTo);

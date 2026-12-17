@@ -654,3 +654,47 @@ TEST_CASE ("Before/after: music 30 dB quieter than the last is matched again aft
     REQUIRE (p->getLoudnessMatchDb (db));
     CHECK (std::abs (db + 12.04f) < 0.05f);
 }
+
+TEST_CASE ("Before/after: a match the plugin has just left is dropped within a few hundred ms")
+{
+    // As above, but Before is pressed half a second after the trim is pulled
+    // down 50 dB, and once in a verse 25 dB under the chorus the match was
+    // made on.
+    const size_t n = 48000 * 10, at = blockAt (6);
+    for (float verse : { 1.0f, 0.056f })
+    {
+        CAPTURE (verse);
+        auto x = programme (n, 45);
+        for (size_t i = blockAt (4); i < n; ++i) x[i] *= verse;
+        std::vector<float> y (x);
+        for (size_t i = at; i < n; ++i) y[i] *= 0.00316f;
+        auto p = monitoringProcessor();
+        const size_t beforeAt = blockAt (6.5);   // the match is dropped by 6.2 s
+        const auto out = run (*p, x, y, [&] (size_t s) {
+            p->setBeforeAfterOn (s >= beforeAt);
+            p->setHearBefore (true);
+        });
+        CHECK (maxAbs (out, beforeAt + kFade, n - 512) == 0.0f);   // after Post fades out
+    }
+}
+
+TEST_CASE ("Before/after: dropping the match while Before plays fades out with no bump")
+{
+    // A -30 dB plugin that then mutes, heard on Before: Before fades out at
+    // the match it had, never louder.
+    const size_t n = 48000 * 8, mute = blockAt (6);
+    const auto x = programme (n, 47);
+    std::vector<float> y = scaled (x, 0.0316f);
+    for (size_t i = mute; i < n; ++i) y[i] = 0.0f;
+    auto p = monitoringProcessor();
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (4));
+        p->setHearBefore (true);
+    });
+    float db = 0.0f;
+    CHECK_FALSE (p->getLoudnessMatchDb (db));
+    // Never above the matched Before, scaled sample by sample.
+    const float g = 0.0316f;
+    for (size_t i = mute; i < mute + 48000 / 2; ++i) REQUIRE (std::abs (out[i]) <= std::abs (x[i]) * g * 1.02f + 1e-6f);
+    CHECK (maxAbs (out, mute + 48000 / 2, n - 512) == 0.0f);
+}
