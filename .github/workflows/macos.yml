@@ -1,6 +1,6 @@
 name: macOS release
 
-# Builds the Mac release: Biltroy Scope and PlugNspectr Pre and Post as
+# Builds the Mac release: Biltroy Scope as
 # universal (arm64 + x86_64) VST3 and AU, then packages, installs and
 # validates them:
 #   1. packaging/make-release-macos.sh checks every bundle's version, that it
@@ -125,7 +125,7 @@ jobs:
       - name: Notarize and staple the .pkg
         env:
           REQUIRE_SIGNING: ${{ vars.MACOS_REQUIRE_SIGNING }}
-        run: packaging/macos/notarize.sh "dist/PlugNspectr-$VERSION-macOS.pkg"
+        run: packaging/macos/notarize.sh "dist/BiltroyScope-$VERSION-macOS.pkg"
 
       - name: Install the .pkg
         run: |
@@ -138,8 +138,8 @@ jobs:
           sudo chmod 775 /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
           before="$(modes)"
           echo "$before"
-          sudo installer -pkg "dist/PlugNspectr-$VERSION-macOS.pkg" -target /
-          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+          sudo installer -pkg "dist/BiltroyScope-$VERSION-macOS.pkg" -target /
+          for p in "Biltroy Scope"; do
             for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
               [ -d "$b" ] || { echo "::error::the .pkg did not install $b"; exit 1; }
               echo "installed: $b"
@@ -151,7 +151,7 @@ jobs:
             [ -z "$line" ] || grep -qxF "$line" <<< "$after" || { echo "::error::the install changed $line"; exit 1; }
           done <<< "$before"
           # The receipts own the bundles only, never /Library or its folders.
-          for id in com.biltroyaudio.plugnspectr.vst3 com.biltroyaudio.plugnspectr.au; do
+          for id in com.biltroyaudio.biltroyscope.vst3 com.biltroyaudio.biltroyscope.au; do
             pkgutil --pkg-info "$id"   # fails if there is no such receipt
             pkgutil --files "$id" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr |
               grep -vxE '\.|.*\.(vst3|component)' && { echo "::error::$id owns more than its bundles"; exit 1; } || true
@@ -160,7 +160,7 @@ jobs:
       - name: Check the installed plugins' signatures
         if: env.SIGN_PLUGIN != ''
         run: |
-          for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+          for p in "Biltroy Scope"; do
             for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
               codesign --verify --deep --strict "$b"
               shown=$(codesign --display --verbose=2 "$b" 2>&1)
@@ -174,13 +174,13 @@ jobs:
         run: |
           # Make the AU registry rescan, so it sees the just-installed components.
           killall -9 AudioComponentRegistrar 2>/dev/null || true
-          for sub in BNSP BNSQ BScp; do
+          for sub in BScp; do
             echo "== auval aufx $sub Bilt =="
             auval -v aufx "$sub" Bilt
           done
           # The Intel slice too, under Rosetta; without it the step fails.
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
-            for sub in BNSP BNSQ BScp; do
+            for sub in BScp; do
               echo "== auval (x86_64) aufx $sub Bilt =="
               arch -x86_64 auval -v aufx "$sub" Bilt
             done
@@ -195,7 +195,7 @@ jobs:
           unzip -q pluginval.zip
 
       - name: Validate VST3 and AU with pluginval
-        # Instantiating Pre and Post exercises the POSIX shared-memory path.
+        # Instantiating Scope exercises the POSIX shared-memory path.
         # Native (arm64), then the Intel slices under Rosetta; without Rosetta
         # or a universal pluginval the step fails.
         run: |
@@ -208,7 +208,7 @@ jobs:
             exit 1
           fi
           for prefix in "${runs[@]}"; do
-            for p in PlugNspectrPre PlugNspectrPost "Biltroy Scope"; do
+            for p in "Biltroy Scope"; do
               for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
                 echo "== ${prefix:-native} pluginval $b =="
                 $prefix "$PV" --strictness-level 7 --validate "$b"
@@ -219,7 +219,7 @@ jobs:
       - name: Upload the zip and .pkg
         uses: actions/upload-artifact@v4
         with:
-          name: PlugNspectr-${{ env.VERSION }}-macOS
+          name: BiltroyScope-${{ env.VERSION }}-macOS
           path: |
             dist/*.zip
             dist/*.pkg

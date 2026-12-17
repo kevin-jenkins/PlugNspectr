@@ -5,22 +5,17 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "post_ui.h"
 
 #include <memory>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
-using E = PlugNspectrPostEditor;
+using E = PostUi;
 
 namespace
 {
-std::unique_ptr<E> openEditor (P& p)
-{
-    std::unique_ptr<E> e (dynamic_cast<E*> (p.createEditor()));
-    REQUIRE (e != nullptr);
-    return e;
-}
+std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
 juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
 } // namespace
 

@@ -1,5 +1,5 @@
 <#
-    make-release.ps1 - package a PlugNspectr release zip (Windows).
+    make-release.ps1 - package a Biltroy Scope release zip (Windows).
 
     Builds are NOT run here. Build with CMake first, then:
 
@@ -11,8 +11,8 @@
     moduleinfo.json or file version differs from -Version, or if its VST3
     class ID differs from the released one.
 
-    Produces <OutDir>/PlugNspectr-<Version>-Windows-x64.zip containing the
-    PlugNspectr Pre, PlugNspectr Post and Biltroy Scope VST3 bundles plus
+    Produces <OutDir>/BiltroyScope-<Version>-Windows-x64.zip containing the
+    Biltroy Scope VST3 bundle plus
     INSTALL.txt, rendered from packaging/INSTALL.txt.
 
     The licence wording lives in that tracked template - never inline here and
@@ -32,19 +32,16 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repoRoot $BuildDir }
-$name     = "PlugNspectr-$Version-Windows-x64"
+$name     = "BiltroyScope-$Version-Windows-x64"
 $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "pns-pkg-$Version"
 $staging  = Join-Path $stageDir $name
 $zipPath  = Join-Path $OutDir "$name.zip"
 
 # Each bundle and its released VST3 class ID. A different ID makes hosts
 # treat it as a different plugin, and existing projects lose their
-# instances. Pre and Post keep JUCE's VST3-can-replace-VST2 IDs (Bilt +
-# BNSP/BNSQ), as shipped since 1.0; Biltroy Scope (BScp) has a plain VST3 ID.
-# The macOS twin, make-release-macos.sh, checks the same three.
+# instances. Biltroy Scope (BScp) has a plain VST3 ID. The macOS twin,
+# make-release-macos.sh, checks the same.
 $bundles = @(
-    @{ Target = 'PlugNspectrPre';  Product = 'PlugNspectrPre';  Cid = '565354424E5350706C75676E73706563' },
-    @{ Target = 'PlugNspectrPost'; Product = 'PlugNspectrPost'; Cid = '565354424E5351706C75676E73706563' },
     @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope';   Cid = 'ABCDEF019182FAEB42696C7442536370' }
 )
 

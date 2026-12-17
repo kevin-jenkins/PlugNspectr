@@ -1,60 +1,34 @@
-# PlugNspectrPost — UI test tooling
+# Test build and render harness
 
-A standalone CMake build that compiles the PlugNspectrPost UI/processor sources
-into two dev tools, beside the plugin build:
+The CMake project that builds Biltroy Scope's test suites and its render
+harness, beside the plugin build. The suites, what they cover and how to run
+them are in [tools/tests/README.md](../tests/README.md).
 
-| Target | What it is |
+```powershell
+cmake -S tools/render-harness -B tools/render-harness/build -DJUCE_DIR="C:/Program Files/JUCE"
+cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi RenderHarness
+```
+
+## RenderHarness
+
+The end-to-end check with rendered audio. It drives Post's processor through
+its test seam (no DAW, no live Pre), shows the result in Scope's window
+(Scope's frame over the Post processor, `tools/tests/post_ui.h`), and writes PNG
+frames or prints the measured numbers. Run it from any working folder: frames
+are written to `./frames`.
+
+| Mode | What it does |
 |---|---|
-| **RenderHarness** (`PnsRenderHarness.exe`) | Headless harness — instantiates the real editor, injects synthetic audio through a test seam, ticks the 60 fps timer, and writes PNG frames. No DAW, no display needed. |
-| **PnsPostStandalone** (`PlugNspectrPost.exe`) | The full UI as a launchable standalone app with its own audio device, for instant manual iteration. |
-
-Both build from the same `PlugNspectrPost/Source/*.cpp` that ships in the VST3, so
-what you see here matches the plugin.
-
-## Prerequisites
-
-- JUCE at `C:/Program Files/JUCE` (override with `-DJUCE_DIR=...`).
-- Visual Studio 2026 (or adjust the generator).
-
-## Configure & build
+| `linear`, `dyntest`, `envtest` | Print EQ curve, compression and attack/release numbers against closed-form references |
+| `transport-test` | Arm Measure, stop the transport, check the test signal stops |
+| `dynamics [frames] [grDb]` (default) | A swelling ~-42 dBFS signal with fixed gain reduction, as frames |
+| `spectrum-render`, `stereo-render`, `osc-render`, `linear-render`, `linear-ms-render`, `linear-eq-render`, `transfer-render`, `envelope-render`, `dynamics-bypass`, `dynamics-switch` | Frames of one tab under a synthetic signal |
+| `program-render <tab> <audio> <comp\|sat\|eq\|wide\|tone> <seconds> <start> <out.png>` | A real recording through a small built-in "plugin"; `<tab>` is `tone`, `dynamics`, `waveform`, `stereo`, `harmonics` or `null` |
+| `distortion-render <out.png>` | One Distortion sweep through a saturator |
 
 ```powershell
-$cmake = "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-
-# Configure
-& $cmake -S tools/render-harness -B tools/render-harness/build -G "Visual Studio 18 2026" -A x64
-
-# Build everything (or pass --target RenderHarness / PnsPostStandalone_Standalone)
-& $cmake --build tools/render-harness/build --config Release
+& tools\render-harness\build\RenderHarness_artefacts\Release\RenderHarness.exe linear
 ```
 
-## Run the harness
-
-```powershell
-cd tools/render-harness/out      # any working dir; frames are written to ./frames
-& ..\build\RenderHarness_artefacts\Release\RenderHarness.exe dynamics 90
-```
-
-Writes `frames/frame_000.png …` — a sequence of the Dynamics tab being fed a
-~-42 dBFS swelling signal with light compression. Inspect them, diff consecutive
-frames to check scroll/jitter, or wire into CI as a visual-regression check.
-
-## How it works
-
-- `PlugNspectrPostProcessor::injectTestCapture(pre, post, preDb, postDb)` — a
-  test-only seam that pushes synthetic pre/post audio + RMS into the same path
-  the editor reads (the capture ring, drained via `readCaptureSince()`, plus
-  `getRms()`), bypassing shared memory. Channel 0 is the derived analysis signal;
-  channels 1/2 are raw L/R for the Stereo goniometer.
-- `setTestPreActive(true)` forces `isPreActive()` so the "No Pre signal" overlay
-  stays off.
-- `PlugNspectrPostEditor::selectTabForTest(index)` selects a tab programmatically.
-
-These seams are compiled into the normal plugin too but are inert unless called.
-
-## Extending
-
-- New scenarios: add cases in `Main.cpp`'s `makeFrame` (e.g. silence→signal to
-  exercise calibrate/re-arm, or a hot signal to check the 1× no-zoom path).
-- Other tabs: `selectTabForTest(0|2|3)` and feed `getSpectra` (would need a
-  similar inject seam for the FFT path).
+The PlugNspectr 1.x Post standalone app went with the 1.x plugins
+(kevin-jenkins/biltroy-bench-backlog#118).

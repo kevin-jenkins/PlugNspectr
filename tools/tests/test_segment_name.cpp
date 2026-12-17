@@ -134,12 +134,14 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
         REQUIRE (older.planted);
         CHECK (pns::isOtherVersionAlive());
     }
-    SUBCASE ("the unversioned 1.x name counts too")
+    SUBCASE ("a live PlugNspectr 1.x pair is not a clash: Scope has its own segment")
     {
+        // 1.x pairs and Scope pairs share a project (ScopeProcessor.h), so
+        // 1.x's unversioned name is not one of Scope's versions.
         OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, juce::Time::getMillisecondCounter());
         if (! old.planted) return;   // a real 1.x pair holds it: nothing to stage
-        if (juce::String (pns::kSegmentName).startsWith ("PlugNspectrIPC"))
-            CHECK (pns::isOtherVersionAlive());
+        REQUIRE (juce::String (pns::kSegmentName).startsWith ("BiltroyScope"));
+        if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
     }
     SUBCASE ("a leftover whose heartbeats stopped is not")
     {

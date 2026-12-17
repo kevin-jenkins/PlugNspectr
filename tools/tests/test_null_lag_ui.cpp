@@ -7,7 +7,7 @@
 #include "helpers.h"
 #include "programme.h"
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "post_ui.h"
 
 #include <array>
 #include <cstdlib>
@@ -16,7 +16,7 @@
 #include <random>
 
 using P = PlugNspectrPostProcessor;
-using E = PlugNspectrPostEditor;
+using E = PostUi;
 
 namespace
 {
@@ -48,8 +48,7 @@ struct Rig
         p.setRateAndBufferSizeDetails (sr, pnst::kBlk);   // what a host sets before prepareToPlay
         p.prepareToPlay (sr, pnst::kBlk);
         p.setTestPreActive (true);
-        e.reset (dynamic_cast<E*> (p.createEditor()));
-        REQUIRE (e != nullptr);
+        e = openPostUi (p);
         e->selectTabForTest (E::TabNull);
     }
 
@@ -77,8 +76,7 @@ struct Rig
     void reopenEditor()
     {
         e.reset();
-        e.reset (dynamic_cast<E*> (p.createEditor()));
-        REQUIRE (e != nullptr);
+        e = openPostUi (p);
         e->selectTabForTest (E::TabNull);
     }
 
