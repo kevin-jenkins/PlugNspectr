@@ -57,6 +57,14 @@ PlotStyle PlotStyle::classic()
     s.panel       = PnsTheme::kBgPanel.withAlpha (0.86f);       // PnsTheme::drawFrostedPanel
     s.panelBorder = PnsTheme::kBorderSubtle.withAlpha (0.9f);
     s.panelRadius = (float) PnsTheme::kCornerRadius;
+    s.panelText   = PnsTheme::kTextPrimary;
+    s.chip        = PnsTheme::kBgDark.withAlpha (0.78f);        // Dynamics' readout chips
+    s.chipBorder  = PnsTheme::kBorderSubtle;
+    s.chipRadius  = 8.0f;
+    s.highlight   = juce::Colours::white;
+    s.scrim       = PnsTheme::kBgDark;
+    s.valueFont   = PnsTheme::fontSized (16.0f, true);
+    s.messageFont = PnsTheme::fontPrimary();
     return s;
 }
 
@@ -92,6 +100,20 @@ void Plot::drawWell (juce::Graphics& g) const
         g.setColour (m_style.wellBorder);
         g.drawRoundedRectangle (m_rect.reduced (0.5f), m_style.wellRadius, 1.0f);
     }
+}
+
+void Plot::clipToWell (juce::Graphics& g) const
+{
+    if (m_style.squareEdge) return;
+    juce::Path well;
+    well.addRoundedRectangle (m_rect, m_style.wellRadius);
+    g.reduceClipRegion (well);
+}
+
+int Plot::lineRow (float y) const
+{
+    const int row = juce::roundToInt (y);
+    return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
 }
 
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
@@ -148,8 +170,12 @@ void Plot::drawOutline (juce::Graphics& g) const
 
 void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::String& tech) const
 {
+    drawTitle (g, m_area.withHeight (13.0f), plain, tech);
+}
+
+void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const
+{
     // The plain name first, small caps and bright; the engineering term after it, dimmer.
-    const auto r = m_area.withHeight (13.0f);
     juce::GlyphArrangement ga;
     ga.addLineOfText (m_style.titleFont, plain.toUpperCase(), 0.0f, 0.0f);
     const float w = ga.getBoundingBox (0, -1, true).getWidth();
