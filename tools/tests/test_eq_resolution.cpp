@@ -223,10 +223,27 @@ std::unique_ptr<P> liveEq()
 }
 } // namespace
 
-TEST_CASE ("EQ worker (#156): the audio thread hands it frames without waking it by signal")
+TEST_CASE ("Wake semaphore (#156): a post never blocks, is kept for the next wait, and wakes a waiter")
 {
-    // Signalling an event locks a mutex: the audio thread only sets a ready
-    // flag, and the worker finds it by looking.
+    pns::WakeSemaphore w;
+    CHECK_FALSE (w.wait (0));
+    w.post();
+    CHECK (w.wait (0));          // kept for the wait that came after it
+    for (int i = 0; i < 100000; ++i) w.post();   // nobody waiting: each returns
+    CHECK (w.wait (0));
+
+    pns::WakeSemaphore v;
+    std::atomic<bool> inWait { false }, woke { false };
+    std::thread waiter ([&] { inWait = true; woke = v.wait (60000); });
+    for (int i = 0; i < 2000 && ! inWait.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    v.post();
+    waiter.join();               // a post that didn't wake it would hold this for a minute
+    CHECK (woke.load());
+    CHECK (v.posts() == 1);
+}
+
+TEST_CASE ("EQ worker (#156): the audio thread wakes it by a post for each frame it hands over")
+{
     auto proc = liveEq();
     for (int f = 0; f < 4; ++f)
     {
@@ -235,21 +252,21 @@ TEST_CASE ("EQ worker (#156): the audio thread hands it frames without waking it
     }
     CHECK (proc->eqFramesOnWorkerForTest() >= 4);
     CHECK (proc->eqFramesElsewhereForTest() == 0);
-    CHECK (proc->eqWakeSignalsForTest() == 0);
+    CHECK (proc->eqWakePostsForTest() >= proc->eqFramesOnWorkerForTest());
     P::MeasResult m;
     proc->getMeasurement (m);
     REQUIRE (m.frames > 0);
     CHECK (std::abs (m.magDb[(size_t) pnst::binAt (1000.0, m.fftSize)] - (-6.02f)) < 0.5f);
 }
 
-TEST_CASE ("EQ worker (#156): held inside its wait, it holds up no callback, and takes the waiting frame when let go")
+TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes the waiting frame when let go")
 {
     std::atomic<bool> hold { true };
-    std::atomic<int>  waits { 0 };
+    std::atomic<int>  held { 0 };
     auto proc = std::make_unique<P>();
-    proc->setEqWorkerWaitForTest ([&]
+    proc->setEqWorkerHookForTest ([&]
     {
-        ++waits;
+        ++held;
         while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1));
     });
     proc->prepareToPlay (pnst::kSR, 128);
@@ -257,18 +274,19 @@ TEST_CASE ("EQ worker (#156): held inside its wait, it holds up no callback, and
     proc->setEqFftSize (16384);
     proc->setLinearMeasuring (true);
     proc->setStereoMeasuring (false);
-    for (int i = 0; i < 2000 && waits.load() == 0; ++i)
-        std::this_thread::sleep_for (std::chrono::milliseconds (1));
-    REQUIRE (waits.load() > 0);   // the worker is inside its wait
 
-    // Four frames' worth of callbacks while it stays there: every one
-    // returns, the first frame waits in its slot, the rest are dropped.
+    // Four frames' worth of callbacks: the first frame wakes the worker,
+    // which stays held. Every callback returns; that frame waits in its
+    // slot, and the three after it are dropped without a post.
     feedLive (*proc, 4);
+    for (int i = 0; i < 2000 && held.load() == 0; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    REQUIRE (held.load() > 0);
     CHECK (proc->eqFramesOnWorkerForTest() == 0);
+    CHECK (proc->eqWakePostsForTest() == 1);
     CHECK_FALSE (proc->waitForEqWorkerForTest (20));
 
     hold = false;
     REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
     CHECK (proc->eqFramesOnWorkerForTest() == 1);
-    CHECK (proc->eqWakeSignalsForTest() == 0);
 }
