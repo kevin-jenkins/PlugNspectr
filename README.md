@@ -4,9 +4,9 @@
 [![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
-![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU-9cf)
+![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
 
-> A two-plugin signal-chain analyzer for Windows (VST3) and macOS (VST3 + AU).
+> A two-plugin signal-chain analyzer for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
 > Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
 
 > **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The tabs and controls below are Scope's, where Pre and Post are the names of its two roles; the install steps are still 1.3.0's. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
@@ -71,7 +71,7 @@ Two complementary kinds of analysis:
 ## Requirements
 
 - **OS:** Windows 10 or later (64-bit), or macOS 11+ (Apple Silicon & Intel — universal binary)
-- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro)
+- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro); Pro Tools through AAX on both
 - **Format:** VST3 (Windows & macOS) · Audio Unit (macOS)
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
@@ -84,14 +84,11 @@ Two complementary kinds of analysis:
 
 > **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
 
-**Windows (VST3, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to:
-```
-C:\Program Files\Common Files\VST3\
-```
+**Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy the `Biltroy Scope.aaxplugin` folder from the zip's `AAX` folder to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
-**macOS 11 or later (VST3 and AU, Apple Silicon and Intel):** either run `BiltroyScope-<version>-macOS.pkg`, which installs both formats for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`, or copy the bundles from `BiltroyScope-<version>-macOS.zip` to `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/`. Both are signed and notarized by Apple. Use the `.pkg` or the zip, not both: two copies of a plugin can load the older one.
+**macOS 11 or later (VST3, AU and AAX, Apple Silicon and Intel):** either run `BiltroyScope-<version>-macOS.pkg`, which installs every format for all users in `/Library/Audio/Plug-Ins/VST3/`, `/Library/Audio/Plug-Ins/Components/` and, for Pro Tools, `/Library/Application Support/Avid/Audio/Plug-Ins/`, or copy the bundles from `BiltroyScope-<version>-macOS.zip` to `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/`, and the `.aaxplugin` to `/Library/Application Support/Avid/Audio/Plug-Ins/`. Both are signed and notarized by Apple. Use the `.pkg` or the zip, not both: two copies of a plugin can load the older one.
 
-Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live.
+Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live, AAX for Pro Tools (it lists Scope with no category; restart Pro Tools to find it).
 
 > **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
 
@@ -648,7 +645,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-- **v2.0.0**: Biltroy Scope replaces Pre and Post; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; your own defaults and colour-blind-safe colours
 
 ### Planned
 - Linear-vs-minimum-phase readout
