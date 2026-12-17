@@ -414,6 +414,14 @@ public:
     // (the inject* seams; the live path must never add to this one).
     int eqFramesOnWorkerForTest() const { return m_eqFramesOnWorker.load(); }
     int eqFramesElsewhereForTest() const { return m_eqFramesElsewhere.load(); }
+    // Test seam: the locks the EQ worker and the UI take; the audio thread never does.
+    const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
+    const juce::CriticalSection& mimoLockForTest()   const { return m_mimoLock; }
+    const juce::CriticalSection& eqWorkLockForTest() const { return m_eqWorkLock; }
+    // Test seam: a hook resetStereoMeasurement runs between sizing its new
+    // accumulator and swapping it in; the accumulator's bins.
+    void setMimoResetPauseForTest (std::function<void()> f) { m_mimoResetPauseForTest = std::move (f); }
+    int  mimoBinsForTest() const { const juce::ScopedLock sl (m_mimoLock); return (int) m_mimo.sxx[0][0].size(); }
 
     //==========================================================================
     // Dynamics transfer curve — output level vs input level, measured by Pre
@@ -475,7 +483,7 @@ public:
     int  thdnBand() const        { return m_harm.band(); }
     // The tone frequency Pre should play for a requested one: the nearest odd
     // bin of the Harmonics FFT at the current sample rate.
-    double harmonicsToneHz (double requestedHz) const { return pns::HarmonicsEngine::toneHz (requestedHz, harmSampleRate()); }
+    double harmonicsToneHz (double requestedHz) const { return pns::HarmonicsEngine::toneHz (requestedHz, measSampleRate()); }
     // Editor: what the tone is doing. A change of frequency or level, or the
     // tone starting, restarts the average. Off = hold the last result.
     // Returns the snapped frequency Pre must play (harmonicsToneHz).
@@ -490,7 +498,7 @@ public:
         const uint32_t now = imdStandard != nullptr ? shape : (uint32_t) pns::ToneSine;
         if (m_harmShape.exchange (now) != now) m_harm.reset();
         return m_harm.setTone (imdStandard != nullptr ? imdStandard->highHz : requestedHz,
-                               levelDb, measuring, harmSampleRate());
+                               levelDb, measuring, measSampleRate());
     }
     uint32_t harmonicsShape() const { return m_harmShape.load(); }
     // Intermodulation: the twin tone's products in the Harmonics averages,
@@ -499,7 +507,7 @@ public:
     void getImd (ImdResult& out) const;
     uint32_t harmonicsGeneration() const   { return m_harm.generation(); }
     uint32_t harmonicsToneRevision() const { return m_harm.toneRevision(); }
-    void getHarmonics (HarmResult& out) const { m_harm.read (out, harmSampleRate()); }
+    void getHarmonics (HarmResult& out) const { m_harm.read (out, measSampleRate()); }
     // THD+N alone, analysed off the caller's thread once the editor asked
     // for that (startHarmonicsBackground): a copy when its generation moved.
     void     getHarmonicsThdn (HarmResult& out) const { m_harm.readThdn (out); }
@@ -875,7 +883,7 @@ private:
     // EQ Curve FFT, sized by setEqFftSize; everything below sized to match.
     // Resizing holds m_eqResizeLock; the audio thread only try-locks it and
     // skips the EQ engines for that block (the measurement restarts anyway).
-    int                                  m_eqN = 0;
+    std::atomic<int>                     m_eqN { 0 };   // written under every EQ lock; read without one by the UI and the state
     std::unique_ptr<juce::dsp::FFT>      m_eqFft;
     std::unique_ptr<juce::dsp::WindowingFunction<float>> m_eqWindow;
     juce::SpinLock                       m_eqResizeLock;
@@ -922,7 +930,7 @@ private:
     // one on the stack.
     mutable std::vector<double> m_snapSxx, m_snapSyy, m_snapSxyRe, m_snapSxyIm;
     int                                  m_measFrames = 0;
-    double                               m_measSampleRate = 0.0;
+    std::atomic<double>                  m_measSampleRate { 0.0 };   // prepareToPlay; read on every thread
     mutable juce::CriticalSection        m_measLock;
 
     // Bulk Pre→Post latency (samples), estimated from the cross-spectrum so the
@@ -972,6 +980,7 @@ private:
     int                                  m_mimoLatency = 0;
     std::vector<double>                  m_mimoLatRe, m_mimoLatIm;   // latency scratch (eqBins)
     mutable juce::CriticalSection        m_mimoLock;
+    std::function<void()>                m_mimoResetPauseForTest;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
                                        const float* postL, const float* postR, int n, bool inlineFft, uint32_t gen);
@@ -998,7 +1007,8 @@ private:
     //==========================================================================
     pns::HarmonicsEngine                 m_harm;
     std::atomic<uint32_t>                m_harmShape { pns::ToneSine };   // what the averages hold (ToneShape)
-    double harmSampleRate() const { return (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate(); }
+    // The rate the engines measure at: prepareToPlay's, else the host's.
+    double measSampleRate() const { const double r = m_measSampleRate.load(); return r > 0.0 ? r : getSampleRate(); }
 
     void pushSamplesToAccum (const float* src, int count,
                              std::array<float, kFftSize>& accum,

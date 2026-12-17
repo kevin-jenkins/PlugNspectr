@@ -388,15 +388,14 @@ int PlugNspectrPostProcessor::phatLatency (const double* re, const double* im, f
 
 void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
 {
-    // Snapshot under the lock, then do the ~8k sqrt/log/atan2 outside it — the
-    // audio thread takes this lock to publish every measurement frame (same
-    // pattern as getStereo).
+    // Snapshot under the lock, then do the ~8k sqrt/log/atan2 outside it: the
+    // EQ worker takes this lock to publish every measurement frame.
     {
         juce::ScopedLock sl (m_measLock);
         out.frames         = m_measFrames;
         out.latencySamples = m_latencySamples;
         out.alignSamples   = m_alignLag.load();
-        out.sampleRate     = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        out.sampleRate     = measSampleRate();
         out.fftSize        = m_eqN;
         m_snapSxx  .assign (m_Sxx  .begin(), m_Sxx  .end());
         m_snapSyy  .assign (m_Syy  .begin(), m_Syy  .end());
@@ -569,7 +568,7 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
         out.latencySamples = m_mimoLatency;
     }
     out.alignSamples = m_alignLag.load();
-    out.sampleRate   = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    out.sampleRate   = measSampleRate();
     const int bins   = (int) m_mimoSnap.sxx[0][0].size();
     out.fftSize      = (bins - 1) * 2;
     for (int i = 0; i < 2; ++i)
@@ -629,15 +628,20 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
 
 void PlugNspectrPostProcessor::resetStereoMeasurement()
 {
-    MimoAccum fresh (eqBins());           // allocate outside the lock the worker takes
+    for (;;)
     {
-        juce::ScopedLock sl (m_mimoLock);
+        const int bins = eqBins();
+        MimoAccum fresh (bins);           // allocate outside the lock the worker takes
+        if (m_mimoResetPauseForTest) m_mimoResetPauseForTest();
+        const juce::ScopedLock sl (m_mimoLock);
+        if (bins != eqBins()) continue;   // resized since (setEqFftSize holds this lock): size it again
         std::swap (m_mimo, fresh);
         m_mimoFrames  = 0;
         m_mimoLatency = 0;
         ++m_mimoGen;                      // the audio thread restarts its frame; frames in flight are dropped
-    }
-}                                         // (and the old vectors are freed here, unlocked)
+        return;
+    }                                     // (the lock is let go before the old vectors are freed)
+}
 
 void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
 {
@@ -727,7 +731,7 @@ void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
 
 void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
 {
-    out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    out.sampleRate = measSampleRate();
     m_transfer.read (out);
 }
 
@@ -758,7 +762,7 @@ void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const floa
 // Attack/release envelope (PnsEnvelope.h).
 void PlugNspectrPostProcessor::getEnvelope (EnvResult& out) const
 {
-    out.sampleRate = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    out.sampleRate = measSampleRate();
     m_envelope.read (out.grDb, out.valid);
 }
 
@@ -769,7 +773,7 @@ void PlugNspectrPostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
 
 pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
 {
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    const double sr = measSampleRate();
     auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
     m_envelope.read (*curve);
     const auto shape = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds,
@@ -788,7 +792,7 @@ void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
 {
     // As Pre will play them, so settings that play the same (a NaN, or two
     // values past a limit) are no change.
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : (getSampleRate() > 0.0 ? getSampleRate() : 48000.0);
+    const double sr = (measSampleRate() > 0.0 ? measSampleRate() : 48000.0);
     const auto asked = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, sr);
     const auto now   = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
     if (asked == now) return;
@@ -801,7 +805,7 @@ void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
 void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
                                                     int n, uint32_t envPosAtStart, uint32_t period)
 {
-    const double sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+    const double sr = measSampleRate();
     m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
                      pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
 }
@@ -994,7 +998,7 @@ void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>
 void PlugNspectrPostProcessor::getImd (ImdResult& out) const
 {
     HarmResult h;
-    m_harm.read (h, harmSampleRate());
+    m_harm.read (h, measSampleRate());
     pns::imd::readAverages (out, pns::imd::standardFor (m_harmShape.load()), h.sampleRate, h.fftSize,
                             h.specPreDb, h.preFrames, h.specPostDb, h.frames);
 }
@@ -1156,7 +1160,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     if (! stepPlays) m_stepPlaying = false;
     if (stepPlays)
     {
-        const double   sr = (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate();
+        const double   sr = measSampleRate();
         const uint32_t id = m_stimulusId.load();
         if (! m_stepPlaying) m_envelope.restartCycle();   // the plugin comes to it from whatever it did
         const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
@@ -1187,7 +1191,7 @@ void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
     const bool running = in.preReady && measN > 0 && cycle > 0
                       && m_preIn.dynModeActive == pns::StimSweep
                       && (int) m_preIn.sweepLength == m_sweep.length()
-                      && std::abs (m_preIn.sampleRate - m_measSampleRate) <= 0.5;
+                      && std::abs (m_preIn.sampleRate - m_measSampleRate.load()) <= 0.5;
     m_sweepRunning.store (running);
     if (! running || ! m_sweepMeasuring.load()) { m_sweep.idle(); return; }
     const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
