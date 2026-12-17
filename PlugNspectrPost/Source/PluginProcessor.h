@@ -418,6 +418,10 @@ public:
     const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
     const juce::CriticalSection& mimoLockForTest()   const { return m_mimoLock; }
     const juce::CriticalSection& eqWorkLockForTest() const { return m_eqWorkLock; }
+    // Test seam: a hook resetStereoMeasurement runs between sizing its new
+    // accumulator and swapping it in; the accumulator's bins.
+    void setMimoResetPauseForTest (std::function<void()> f) { m_mimoResetPauseForTest = std::move (f); }
+    int  mimoBinsForTest() const { const juce::ScopedLock sl (m_mimoLock); return (int) m_mimo.sxx[0][0].size(); }
 
     //==========================================================================
     // Dynamics transfer curve — output level vs input level, measured by Pre
@@ -976,6 +980,7 @@ private:
     int                                  m_mimoLatency = 0;
     std::vector<double>                  m_mimoLatRe, m_mimoLatIm;   // latency scratch (eqBins)
     mutable juce::CriticalSection        m_mimoLock;
+    std::function<void()>                m_mimoResetPauseForTest;
 
     void pushStereoMeasurementSamples (const float* preL, const float* preR,
                                        const float* postL, const float* postR, int n, bool inlineFft, uint32_t gen);

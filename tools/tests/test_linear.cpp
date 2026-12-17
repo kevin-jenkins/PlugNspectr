@@ -462,13 +462,14 @@ TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn 
         juce::Random rng (12);
         while (! stop) programBlock (*proc, rng);
     });
-    int reads = 0, bad = 0, withData = 0;
+    int reads = 0, bad = 0, withData = 0, withStereo = 0;
     const int k = pnst::binAt (1000.0, N);
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
     while (std::chrono::steady_clock::now() < end)
     {
         if (reads % 40 == 39)  proc->setEqFftSize (proc->getEqFftSize() == N ? 2 * N : N);
         if (reads % 25 == 24)  proc->resetMeasurement();
+        if (reads % 25 == 12)  proc->resetStereoMeasurement();
         P::MeasResult r;
         proc->getMeasurement (r);
         P::StereoMeasResult sr;
@@ -477,6 +478,14 @@ TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn 
         if (r.fftSize != N && r.fftSize != 2 * N) ++bad;
         if ((int) r.magDb.size() != r.fftSize / 2 + 1) ++bad;
         if (r.sampleRate != pnst::kSR || sr.sampleRate != pnst::kSR) ++bad;
+        if ((int) sr.magDb[0].size() != sr.fftSize / 2 + 1 || (int) sr.magDb[1].size() != sr.fftSize / 2 + 1) ++bad;
+        if (sr.frames > 1)   // one frame's 2x2 input matrix is singular: H needs two
+        {
+            ++withStereo;
+            const int kk = k * sr.fftSize / N;
+            for (int c = 0; c < 2; ++c)
+                if (std::abs (sr.magDb[c][(size_t) kk] - (-6.02f)) > 0.5f) ++bad;
+        }
         if (r.frames > 0)
         {
             ++withData;
@@ -487,7 +496,21 @@ TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn 
     }
     stop = true;
     audio.join();
-    INFO ("reads " << reads << ", with data " << withData);
+    INFO ("reads " << reads << ", with data " << withData << ", stereo " << withStereo);
     CHECK (bad == 0);
     CHECK (withData > 10);
+    CHECK (withStereo > 10);
+}
+
+// A resize landing while resetStereoMeasurement sizes its new accumulator
+// (#139): what it swaps in is the new size, or the worker would write past it.
+TEST_CASE ("Linear: a stereo reset racing a resize sizes its accumulator for the new FFT")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, blk);
+    REQUIRE (proc->getEqFftSize() == N);
+    proc->setMimoResetPauseForTest ([&] { if (proc->getEqFftSize() == N) proc->setEqFftSize (2 * N); });
+    proc->resetStereoMeasurement();
+    proc->setMimoResetPauseForTest ({});
+    CHECK (proc->mimoBinsForTest() == 2 * N / 2 + 1);
 }

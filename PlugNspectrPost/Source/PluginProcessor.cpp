@@ -628,15 +628,20 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
 
 void PlugNspectrPostProcessor::resetStereoMeasurement()
 {
-    MimoAccum fresh (eqBins());           // allocate outside the lock the worker takes
+    for (;;)
     {
-        juce::ScopedLock sl (m_mimoLock);
+        const int bins = eqBins();
+        MimoAccum fresh (bins);           // allocate outside the lock the worker takes
+        if (m_mimoResetPauseForTest) m_mimoResetPauseForTest();
+        const juce::ScopedLock sl (m_mimoLock);
+        if (bins != eqBins()) continue;   // resized since (setEqFftSize holds this lock): size it again
         std::swap (m_mimo, fresh);
         m_mimoFrames  = 0;
         m_mimoLatency = 0;
         ++m_mimoGen;                      // the audio thread restarts its frame; frames in flight are dropped
-    }
-}                                         // (and the old vectors are freed here, unlocked)
+        return;
+    }                                     // (the lock is let go before the old vectors are freed)
+}
 
 void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
 {
