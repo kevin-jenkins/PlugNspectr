@@ -78,8 +78,6 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Resources/BiltroyScopeArt.cmak
 biltroy_scope_art(BiltroyScope)
 
 target_compile_definitions(BiltroyScope PRIVATE
-    PNS_SCOPE_BUILD=1                         # Scope's names in Post's interface (PnsNames.h) and its own IPC segment (SharedMemoryBlock.h)
-    PNS_SHM_KEEP_NAME=1                       # macOS: never unlink the shared names (see SharedMemoryBlock.h)
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0              # never shipped as VST2: a plain VST3 class ID
