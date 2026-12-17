@@ -17,7 +17,8 @@
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
-#include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"   // PnsLookAndFeel, for the tabs' own controls
+#include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"
+#include "ScopeControls.h"   // the tabs' own controls
 
 namespace scope
 {
@@ -149,7 +150,7 @@ private:
     void paintDock (juce::Graphics&);
 
     PlugNspectrPostProcessor& m_proc;
-    PnsLookAndFeel            m_postLaf;   // the tabs keep the look they have in 1.x until #96 redraws them
+    ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look (#125)
     PostTabs                  m_content;
     frame::Layout             m_layout;
 
