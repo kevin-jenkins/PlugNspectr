@@ -105,6 +105,7 @@ juce_generate_juce_header(PnsTests)
 set(PNS_POST_TESTS
     "${TESTS_DIR}/test_linear.cpp"
     "${TESTS_DIR}/test_dynamics.cpp"
+    "${TESTS_DIR}/test_transfer_fit.cpp"
     "${TESTS_DIR}/test_envelope.cpp"
     "${TESTS_DIR}/test_channel_rms.cpp"
     "${TESTS_DIR}/test_shared_abi.cpp"
@@ -240,6 +241,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_scope_ui.cpp"
     "${TESTS_DIR}/test_plot_ui.cpp"
     "${TESTS_DIR}/test_listen_views_ui.cpp"
+    "${TESTS_DIR}/test_compression_view_ui.cpp"
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"

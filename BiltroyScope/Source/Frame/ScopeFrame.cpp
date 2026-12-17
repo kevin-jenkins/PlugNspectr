@@ -229,6 +229,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 {
     m_content.setLookAndFeel (&m_postLaf);
     m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
+    m_content.setScopeLayout (true);               // and the TEST tabs in Scope's layouts
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
