@@ -4,6 +4,8 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <limits>
+
 using P = PlugNspectrPostProcessor;
 
 namespace
@@ -53,3 +55,26 @@ TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
 // whenever a real PlugNspectrPre is live on the machine (e.g. a DAW session
 // open) — it isn't hermetic. Pre-connection is integration behavior, not a unit
 // test. The derivation check above stays hermetic: postDb comes from the buffer.
+
+// The levels go to the editor in one lock-free word (#139): each pair reads
+// back exactly, Post's level never mixes with another block's Pre level, and
+// a Pre level that isn't a number reads as no Pre, not as a NaN on the meter.
+TEST_CASE ("RMS: the published levels read back exactly")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    juce::AudioBuffer<float> pre (1, 16), post (1, 16);
+    pre.clear(); post.clear();
+
+    proc.injectTestCapture (pre, post, -12.25f, -3.5f);
+    auto r = proc.getRms();
+    CHECK (r.preValid);
+    CHECK (r.preDb  == -12.25f);
+    CHECK (r.postDb == -3.5f);
+
+    proc.injectTestCapture (pre, post, std::numeric_limits<float>::quiet_NaN(), -7.0f);
+    r = proc.getRms();
+    CHECK_FALSE (r.preValid);
+    CHECK (r.preDb  == -90.0f);
+    CHECK (r.postDb == -7.0f);
+}
