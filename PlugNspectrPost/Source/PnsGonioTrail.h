@@ -24,63 +24,90 @@ namespace pns
 {
 
 template <int Points>
-struct GonioTrail
+class GonioTrail
 {
+public:
+    static_assert (Points > 1, "a trail needs two points to draw a line");
+    using Ring = std::array<float, (size_t) Points>;
+
     static constexpr int   kMaxPointsPerChunk = 512;
     static constexpr float kPeakDecay = 0.995f;      // per chunk
     static constexpr float kFillTarget = 0.9f;       // the envelope's share of the square
     static constexpr float kMinScale = 0.5f, kMaxScale = 12.0f;
     static constexpr float kScaleFollow = 0.20f;     // per chunk
     static constexpr float kSilence = 1.0e-4f;       // a chunk this quiet leaves the gain alone
+    static constexpr float kInitialScale = 2.0f;
 
-    std::array<float, (size_t) Points> xPost {}, yPost {}, xPre {}, yPre {};
-    int   pos  = 0;        // where the next point goes
-    int   fill = 0;        // points in the ring
-    float scale = 2.0f;    // the gain the trail is drawn at
-    float peak  = 0.0f;    // the envelope the gain tracks
+    const Ring& xPost() const noexcept { return m_xPost; }
+    const Ring& yPost() const noexcept { return m_yPost; }
+    const Ring& xPre()  const noexcept { return m_xPre; }
+    const Ring& yPre()  const noexcept { return m_yPre; }
+    int   pos()   const noexcept { return m_pos; }     // where the next point goes
+    int   fill()  const noexcept { return m_fill; }    // points in the ring
+    float scale() const noexcept { return m_scale; }   // the gain the trail is drawn at
+    float peak()  const noexcept { return m_peak; }    // the envelope the gain tracks
+    int   oldest() const noexcept { return m_fill == Points ? m_pos : 0; }
 
     // The points, not the gain: a cleared trail redraws at the gain it had.
     void clear()
     {
-        xPost.fill (0.0f); yPost.fill (0.0f);
-        xPre .fill (0.0f); yPre .fill (0.0f);
-        pos = fill = 0;
+        m_xPost.fill (0.0f); m_yPost.fill (0.0f);
+        m_xPre .fill (0.0f); m_yPre .fill (0.0f);
+        m_pos = m_fill = 0;
     }
 
-    int oldest() const noexcept { return fill == Points ? pos : 0; }
-
-    // n samples of Post L/R and, when preL is not null, Pre L/R.
+    // n samples each of Post L/R and Pre L/R. The gain follows Post alone.
     void push (const float* postL, const float* postR, const float* preL, const float* preR, int n)
     {
         if (n <= 0) return;
-        constexpr float kR = 0.70710678f;   // 1/sqrt2
         float chunkPeak = 0.0f;
         const int step = juce::jmax (1, n / kMaxPointsPerChunk);
         for (int i = 0; i < n; i += step)
         {
             const float l = postL[i], r = postR[i];
-            xPost[(size_t) pos] = (l - r) * kR;
-            yPost[(size_t) pos] = (l + r) * kR;
-            if (preL != nullptr)
-            {
-                xPre[(size_t) pos] = (preL[i] - preR[i]) * kR;
-                yPre[(size_t) pos] = (preL[i] + preR[i]) * kR;
-            }
+            setPoint (m_pos, l, r, preL[i], preR[i]);
             chunkPeak = juce::jmax (chunkPeak, std::abs (l), std::abs (r));
-            pos  = (pos + 1) % Points;
-            fill = juce::jmin (fill + 1, Points);
+            m_pos  = (m_pos + 1) % Points;
+            m_fill = juce::jmin (m_fill + 1, Points);
         }
         followGain (chunkPeak);
     }
 
+    // A full ring of given points, oldest first, drawn at `scale`: the
+    // editor's demo picture. The envelope is left as it was.
+    template <typename PointAt>
+    void fillForTest (PointAt pointAt, float scale)
+    {
+        for (int i = 0; i < Points; ++i)
+            pointAt (i, m_xPost[(size_t) i], m_yPost[(size_t) i], m_xPre[(size_t) i], m_yPre[(size_t) i]);
+        m_fill = Points; m_pos = 0; m_scale = scale;
+    }
+
 private:
+    static constexpr float kRot = 0.70710678f;   // 1/sqrt2
+
+    void setPoint (int at, float l, float r, float preL, float preR)
+    {
+        m_xPost[(size_t) at] = (l - r) * kRot;
+        m_yPost[(size_t) at] = (l + r) * kRot;
+        m_xPre [(size_t) at] = (preL - preR) * kRot;
+        m_yPre [(size_t) at] = (preL + preR) * kRot;
+    }
+
+    // jmax above has already dropped a NaN sample, so chunkPeak is a number.
     void followGain (float chunkPeak)
     {
-        if (! (chunkPeak > kSilence)) return;   // a NaN peak leaves it alone too
-        peak = juce::jmax (chunkPeak, peak * kPeakDecay);
-        const float target = juce::jlimit (kMinScale, kMaxScale, kFillTarget / juce::jmax (peak, kSilence));
-        scale += (target - scale) * kScaleFollow;
+        if (chunkPeak <= kSilence) return;
+        m_peak = juce::jmax (chunkPeak, m_peak * kPeakDecay);
+        const float target = juce::jlimit (kMinScale, kMaxScale, kFillTarget / juce::jmax (m_peak, kSilence));
+        m_scale += (target - m_scale) * kScaleFollow;
     }
+
+    Ring  m_xPost {}, m_yPost {}, m_xPre {}, m_yPre {};
+    int   m_pos  = 0;
+    int   m_fill = 0;
+    float m_scale = kInitialScale;
+    float m_peak  = 0.0f;
 };
 
 } // namespace pns

@@ -29,7 +29,13 @@ public:
     using Curve = std::array<float, (size_t) Bins>;
     using Valid = std::array<bool, (size_t) Bins>;
 
-    explicit OctaveSmoother (double octaves) : m_halfRatio (std::pow (2.0, octaves * 0.5)) {}
+    static_assert (Bins > 0);
+
+    // octaves > 0: the width of the window, centred on each bin.
+    explicit OctaveSmoother (double octaves) : m_halfRatio (std::pow (2.0, octaves * 0.5))
+    {
+        jassert (octaves > 0.0);
+    }
 
     void apply (const Curve& in, const Valid& valid, Curve& out)
     {

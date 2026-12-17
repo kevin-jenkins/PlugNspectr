@@ -326,7 +326,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     g.drawText ("L", (int) sq.getX() + 2, (int) cy - 6, 12, 11, juce::Justification::centredLeft);
     g.drawText ("R", (int) sq.getRight() - 14, (int) cy - 6, 12, 11, juce::Justification::centredRight);
 
-    if (m_gonio.fill < 2) return;
+    if (m_gonio.fill() < 2) return;
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (sq.toNearestInt());
@@ -345,7 +345,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
                           const std::array<float, kGonioPoints>& ys,
                           juce::Colour c, float thickness)
     {
-        const int count = m_gonio.fill;
+        const int count = m_gonio.fill();
         if (count < 2) return;
         const int start = m_gonio.oldest();
 
@@ -358,8 +358,8 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
             // segment along it and the trace appears to smear off the graph.
             // Overshoot instead and let the clip region cut it, so a loud
             // transient leaves the square cleanly.
-            const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonio.scale) * half;
-            const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonio.scale) * half;
+            const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonio.scale()) * half;
+            const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonio.scale()) * half;
             if (k == 0) p.startNewSubPath (px, py);
             else        p.lineTo (px, py);
         }
@@ -375,8 +375,8 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     // amount of alpha fixes occlusion. Drawing the reference over the result
     // keeps it readable while Post still reads as the dominant shape, since it
     // is the wider and heavier stroke.
-    plotTrail (m_gonio.xPost, m_gonio.yPost, m_style.post.withAlpha (0.80f), 1.3f);
-    plotTrail (m_gonio.xPre,  m_gonio.yPre,  m_style.pre .withAlpha (0.85f), 1.0f);
+    plotTrail (m_gonio.xPost(), m_gonio.yPost(), m_style.post.withAlpha (0.80f), 1.3f);
+    plotTrail (m_gonio.xPre(),  m_gonio.yPre(),  m_style.pre .withAlpha (0.85f), 1.0f);
 
 }
 

@@ -57,13 +57,12 @@ public:
         m_st.bbWidthPre = -18.0f; m_st.bbWidthPost = -9.0f;
         m_st.bbCorrPre  = 0.8f;   m_st.bbCorrPost  = -0.2f;
         m_st.monoLossPre = -0.5f; m_st.monoLossPost = -4.5f;
-        for (int i = 0; i < kGonioPoints; ++i)
+        m_gonio.fillForTest ([] (int i, float& xPost, float& yPost, float& xPre, float& yPre)
         {
             const float a = (float) i * 0.05f;
-            m_gonio.xPre [(size_t) i] = 0.05f * std::sin (a * 3.0f); m_gonio.yPre [(size_t) i] = 0.4f * std::sin (a);
-            m_gonio.xPost[(size_t) i] = 0.25f * std::sin (a * 2.0f); m_gonio.yPost[(size_t) i] = 0.35f * std::cos (a);
-        }
-        m_gonio.fill = kGonioPoints; m_gonio.pos = 0; m_gonio.scale = 1.0f;
+            xPre  = 0.05f * std::sin (a * 3.0f); yPre  = 0.4f  * std::sin (a);
+            xPost = 0.25f * std::sin (a * 2.0f); yPost = 0.35f * std::cos (a);
+        }, 1.0f);
         repaint();
     }
     void setStereoSourceForTest (bool stereo) { m_st.stereoSource = stereo; repaint(); }
@@ -77,6 +76,10 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     juce::Rectangle<float> laneAreaForTest (int i) const { return m_laneArea[(size_t) i]; }
+    // What update() made of the processor and the capture, as drawn.
+    const auto& gonioForTest() const noexcept { return m_gonio; }
+    float widthForTest (bool post, int bin) const { return (post ? m_dWidthPost : m_dWidthPre)[(size_t) bin]; }
+    float corrForTest  (bool post, int bin) const { return (post ? m_dCorrPost  : m_dCorrPre )[(size_t) bin]; }
 
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
