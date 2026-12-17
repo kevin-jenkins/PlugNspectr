@@ -133,7 +133,7 @@ TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a kne
 {
     E::Curves c {};
     fill (c, E::AllWindows, -30.0, 0.0, comp (-40.0, 4.0));
-    CHECK_FALSE (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x's fit: the knee rule alone
+    CHECK (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x reads it the same way (#121)
     auto f = pns::fitRamp (c, -27.0, 3.0);
     CHECK (f.compresses);
     CHECK (f.fromStart);
@@ -175,4 +175,64 @@ TEST_CASE ("Transfer fit: a floor at the start (a gate's silence, a noise floor)
     E::Curves n {};
     fill (n, E::AllWindows, -100.0, 0.0, noisy);
     CHECK_FALSE (pns::fitRamp (n, -97.0, 3.0).fromStart);
+}
+
+//==============================================================================
+// The knee is read from where the plugin tracks its input, not from the
+// quietest point: a gate's silence or a noise floor at the ramp's bottom is
+// reported as what it is (kevin-jenkins/biltroy-bench-backlog#121).
+namespace
+{
+// A 4:1 compressor at -20 dB over a noise floor at `floorDb` (power sum).
+std::function<double (double)> overNoise (double floorDb, bool compress)
+{
+    return [=] (double x)
+    {
+        const double y = (compress && x > -20.0) ? -20.0 + (x + 20.0) / 4.0 : x;
+        return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, floorDb / 10.0));
+    };
+}
+} // namespace
+
+TEST_CASE ("Transfer fit (#121): a compressor with a gate below -70 dB reports its real knee, and the gate")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -100.0, 0.0, [] (double x) { return x < -70.0 ? -140.0 : comp (-20.0, 4.0) (x); });
+    const auto f = pns::fitTransfer (c, -100.0, 0.0);
+    CHECK (f.compresses);
+    CHECK_FALSE (f.fromStart);
+    CHECK (f.kneeDb == doctest::Approx (-19.0));
+    CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.02));
+    CHECK (f.floor == pns::TransferFit::Floor::Gate);
+    CHECK (f.floorToDb == doctest::Approx (-70.0).epsilon (0.02));
+}
+
+TEST_CASE ("Transfer fit (#121): a noise floor at the ramp's bottom isn't compression")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -100.0, 0.0, overNoise (-90.0, false));
+    const auto f = pns::fitTransfer (c, -100.0, 0.0);
+    CHECK (f.measured);
+    CHECK_FALSE (f.compresses);
+    CHECK (f.floor == pns::TransferFit::Floor::Noise);
+    CHECK (f.floorToDb > -90.0f);   // up to where the output tracks its input again
+    CHECK (f.floorToDb < -75.0f);
+
+    E::Curves n {};   // ... and over it, a compressor's knee as without it
+    fill (n, E::AllWindows, -100.0, 0.0, overNoise (-90.0, true));
+    const auto g = pns::fitTransfer (n, -100.0, 0.0);
+    CHECK (g.compresses);
+    CHECK (g.kneeDb > -21.0f);
+    CHECK (g.kneeDb < -18.0f);
+    CHECK (g.floor == pns::TransferFit::Floor::Noise);
+}
+
+TEST_CASE ("Transfer fit (#121): a clean compressor's knee is unchanged, with no floor")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -60.0, 0.0, comp (-20.0, 4.0));
+    const auto f = pns::fitTransfer (c, -60.0, 0.0);
+    CHECK (f.kneeDb == doctest::Approx (-19.0));
+    CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.02));
+    CHECK (f.floor == pns::TransferFit::Floor::None);
 }
