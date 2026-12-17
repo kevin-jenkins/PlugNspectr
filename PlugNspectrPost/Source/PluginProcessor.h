@@ -34,6 +34,7 @@
 #include "PnsStimulusRequests.h"
 #include "PnsEqFrame.h"
 #include "PnsEqWorker.h"
+#include "PnsEqMono.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -337,17 +338,7 @@ public:
     // Linear measurement — transfer function of the plugin(s) under analysis,
     // estimated as H1 = Sxy / Sxx (cross-spectrum of Pre→Post). Drives the
     // magnitude / phase / group-delay display on the Linear tab.
-    struct MeasResult
-    {
-        std::vector<float> magDb;                // 20·log10|H|, fftSize/2+1 bins
-        std::vector<float> phase;                // arg(H), wrapped radians
-        std::vector<float> coh;                  // coherence 0..1 (estimate trust)
-        int    fftSize        = 0;
-        int    frames         = 0;               // averaged frames (0 = no data yet)
-        int    latencySamples = 0;               // measured bulk Pre→Post delay, after alignment
-        int    alignSamples   = 0;               // delay already removed by alignment (setAlignLag)
-        double sampleRate     = 0.0;
-    };
+    using MeasResult = pns::EqMono::Result;   // PnsEqMono.h
     void getMeasurement (MeasResult& out) const;
     void resetMeasurement ();
     // EQ Curve FFT size (power of two, kEqFftMin..kEqFftMax). Message thread;
@@ -410,7 +401,7 @@ public:
     int eqWakePostsForTest() const { return m_eqWorker.wakePostsForTest(); }
     int eqFramesElsewhereForTest() const { return m_eqWorker.framesElsewhereForTest(); }
     // Test seam: the locks the EQ worker and the UI take; the audio thread never does.
-    const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
+    const juce::CriticalSection& measLockForTest()   const { return m_eqMono.lock(); }
     const juce::CriticalSection& mimoLockForTest()   const { return m_mimoLock; }
     const juce::CriticalSection& eqWorkLockForTest() const { return m_eqWorker.workLock(); }
     // Test seam: a hook resetStereoMeasurement runs between sizing its new
@@ -788,47 +779,18 @@ private:
     // The EQ worker (PnsEqWorker.h): the audio thread hands it finished
     // frames, one slot per engine.
     pns::EqWorker                        m_eqWorker { [this] { runEqJobs(); } };
-    std::vector<float>                   m_eqJobMono[2], m_eqJobSt[4];   // m_eqN each
-    std::atomic<bool>                    m_eqJobMonoReady { false }, m_eqJobStReady { false };
-    uint32_t                             m_eqJobMonoGen = 0, m_eqJobStGen = 0;
+    std::vector<float>                   m_eqJobSt[4];   // eqN each
+    std::atomic<bool>                    m_eqJobStReady { false };
+    uint32_t                             m_eqJobStGen = 0;
     // Bumped by a reset or resize: the audio thread restarts its frame and
     // the worker drops frames gathered before it.
-    std::atomic<uint32_t>                m_measGen { 0 }, m_mimoGen { 0 };
-    uint32_t                             m_measSeenGen = 0, m_mimoSeenGen = 0;   // audio thread
+    std::atomic<uint32_t>                m_mimoGen { 0 };
+    uint32_t                             m_mimoSeenGen = 0;   // audio thread
     void runEqJobs();   // on the worker, under its work lock
 
-    std::vector<float>                   m_measPreAccum, m_measPostAccum;   // m_eqN
-    int                                  m_measPos = 0;
-    std::vector<float>                   m_measPreFft, m_measPostFft;       // 2·m_eqN
-
-    // Exponentially-averaged cross/auto spectra (double for numeric headroom).
-    std::vector<double>                  m_Sxx;     // |Pre|²             (eqBins)
-    std::vector<double>                  m_Syy;     // |Post|²
-    std::vector<double>                  m_SxyRe;   // Re{conj(Pre)·Post}
-    std::vector<double>                  m_SxyIm;   // Im{conj(Pre)·Post}
-    // getMeasurement's snapshot (message thread only), so the maths runs
-    // outside m_measLock instead of making the audio thread wait for it. On
-    // the heap: the processor is already large, and tests / the harness hold
-    // one on the stack.
-    mutable std::vector<double> m_snapSxx, m_snapSyy, m_snapSxyRe, m_snapSxyIm;
-    int                                  m_measFrames = 0;
+    // The one-curve EQ measurement (PnsEqMono.h).
+    pns::EqMono                          m_eqMono { m_eqFrame, m_eqWorker };
     std::atomic<double>                  m_measSampleRate { 0.0 };   // prepareToPlay; read on every thread
-    mutable juce::CriticalSection        m_measLock;
-
-    // Bulk Pre→Post latency (samples), estimated from the cross-spectrum so the
-    // Linear view can de-rotate the pure-delay phase ramp.
-    int                                  m_latencySamples = 0;
-
-    // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
-    // accumulating the cross-spectrum once per full frame.
-    // inlineFft: do the FFTs here (test seams) instead of on the EQ worker.
-    void pushMeasurementSamples (const float* pre, const float* post, int n, bool inlineFft, uint32_t gen);
-    void processMeasurementFrame (const float* pre, const float* post, uint32_t gen);
-
-    // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
-    // delay. Called under m_measLock from pushMeasurementSamples.
-    void computeLatency();
-
     //==========================================================================
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
     std::atomic<bool>                    m_stereoMeasuring { false };
