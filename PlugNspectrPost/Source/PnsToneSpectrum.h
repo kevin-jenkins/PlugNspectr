@@ -13,6 +13,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 
 #include <algorithm>
 #include <array>
@@ -122,10 +123,6 @@ namespace pns
         void setBusyForTest (bool b) { m_busyForTest = b; }
 
     private:
-        static bool allFinite (const float* v, size_t n)
-        {
-            return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
-        }
 
         const int m_lrMode;
 

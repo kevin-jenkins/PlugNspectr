@@ -29,6 +29,8 @@ namespace pns
         // runJobs: does whatever the audio thread has handed over. Called on
         // the worker, under workLock().
         explicit EqWorker (std::function<void()> runJobs) : m_runJobs (std::move (runJobs)) {}
+        // The owner must stop() it first, while what runJobs touches is still
+        // alive; this only covers an owner that never started it.
         ~EqWorker() { stop(); }
 
         // Off the audio thread: starts the worker, once.

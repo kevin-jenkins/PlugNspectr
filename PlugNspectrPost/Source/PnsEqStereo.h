@@ -300,10 +300,6 @@ namespace pns
             }
         }
 
-        static bool allFinite (const float* v, size_t n)
-        {
-            return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
-        }
 
         EqFrame&  m_frame;
         EqWorker& m_worker;

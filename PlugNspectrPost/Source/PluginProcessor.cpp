@@ -11,17 +11,6 @@
 #include <cmath>
 #include <limits>
 
-namespace
-{
-// A NaN or Inf from the plugin, or a level so huge the FFT overflows (#138).
-// A frame holding one is left out of an average, which would otherwise stay
-// NaN for good (decay * NaN is NaN).
-bool allFinite (const float* v, size_t n)
-{
-    return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
-}
-} // namespace
-
 //==============================================================================
 PlugNspectrPostProcessor::PlugNspectrPostProcessor()
     : AudioProcessor (BusesProperties()
@@ -123,8 +112,9 @@ void PlugNspectrPostProcessor::setEqFftSize (int n)
 // One-curve EQ measurement (PnsEqMono.h).
 void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
 {
+    const int alignLag = m_alignLag.load();   // before the maths: the lag the curve was read with
     m_eqMono.read (out);
-    out.alignSamples = m_alignLag.load();
+    out.alignSamples = alignLag;
     out.sampleRate   = measSampleRate();
 }
 
@@ -143,8 +133,9 @@ void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const f
 // Two-curve EQ measurement (PnsEqStereo.h).
 void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool midSide) const
 {
+    const int alignLag = m_alignLag.load();   // before the maths, as getMeasurement
     m_eqStereo.read (out, midSide);
-    out.alignSamples = m_alignLag.load();
+    out.alignSamples = alignLag;
     out.sampleRate   = measSampleRate();
 }
 
