@@ -13,6 +13,9 @@
 #include <random>
 #include <vector>
 
+// Approx below is relative: .scale (0.0), since the levels compared are
+// far below doctest's default scale of 1.
+
 namespace
 {
 constexpr double kSr = 48000.0;
@@ -236,7 +239,7 @@ TEST_CASE ("Before/after: when Post is louder, after is turned down and before i
         p->setHearBefore (s >= beforeAt);
     });
     const size_t a0 = onAt + kSettle;
-    CHECK (rmsOf (out, a0, beforeAt) == doctest::Approx (rmsOf (x, a0, beforeAt)).epsilon (0.01));
+    CHECK (rmsOf (out, a0, beforeAt) == doctest::Approx (rmsOf (x, a0, beforeAt)).epsilon (0.01).scale (0.0));
     const size_t b0 = beforeAt + kFade;
     for (size_t i = b0; i < out.size() - 512; ++i) REQUIRE (std::abs (out[i] - x[i]) < 1e-5f);   // post*g + (x - post*g)
 }
@@ -481,7 +484,7 @@ TEST_CASE ("Before/after: matched, Before is silent until there is a match")
     const auto out = run (*p, x, y, [&] (size_t s) { if (valid == 0 && p->getLoudnessMatchDb (db)) valid = s; });
     REQUIRE (valid > 0);
     CHECK (maxAbs (out, kFade, valid - 512) == 0.0f);   // the block that found the match may fade in
-    CHECK (rmsOf (out, valid + kFade + kSettle, out.size() - 512) == doctest::Approx (rmsOf (y, valid + kFade + kSettle, out.size() - 512)).epsilon (0.05));
+    CHECK (rmsOf (out, valid + kFade + kSettle, out.size() - 512) == doctest::Approx (rmsOf (y, valid + kFade + kSettle, out.size() - 512)).epsilon (0.05).scale (0.0));
 }
 
 TEST_CASE ("Before/after: a difference too big to be the same sound is not matched, and Before stays silent")
@@ -559,7 +562,7 @@ TEST_CASE ("Before/after: a mono Post hears stereo Pre as its mid, and matches i
     CHECK (std::abs (db + 6.02f) < 0.05f);
     // Before is the mid, turned down to Post: Post itself.
     const size_t from = blockAt (4);
-    CHECK (rmsOf (out, from, n - 512) == doctest::Approx (0.5f * rmsOf (mid, from, n - 512)).epsilon (0.01));
+    CHECK (rmsOf (out, from, n - 512) == doctest::Approx (0.5f * rmsOf (mid, from, n - 512)).epsilon (0.01).scale (0.0));
 }
 
 TEST_CASE ("Before/after: Before comes in at the match from its first sample, not gliding down to it")
@@ -658,23 +661,31 @@ TEST_CASE ("Before/after: music 30 dB quieter than the last is matched again aft
 TEST_CASE ("Before/after: a match the plugin has just left is dropped within a few hundred ms")
 {
     // As above, but Before is pressed half a second after the trim is pulled
-    // down 50 dB, and once in a verse 25 dB under the chorus the match was
-    // made on.
+    // down 50 dB or 22 dB, and in a verse 25 dB under the chorus the match
+    // was made on.
     const size_t n = 48000 * 10, at = blockAt (6);
+    for (float trim : { 0.00316f, 0.079f })
     for (float verse : { 1.0f, 0.056f })
     {
+        CAPTURE (trim);
         CAPTURE (verse);
         auto x = programme (n, 45);
         for (size_t i = blockAt (4); i < n; ++i) x[i] *= verse;
         std::vector<float> y (x);
-        for (size_t i = at; i < n; ++i) y[i] *= 0.00316f;
+        for (size_t i = at; i < n; ++i) y[i] *= trim;
         auto p = monitoringProcessor();
         const size_t beforeAt = blockAt (6.5);   // the match is dropped by 6.2 s
         const auto out = run (*p, x, y, [&] (size_t s) {
             p->setBeforeAfterOn (s >= beforeAt);
             p->setHearBefore (true);
         });
-        CHECK (maxAbs (out, beforeAt + kFade, n - 512) == 0.0f);   // after Post fades out
+        // Never louder than Post: silent until the match is made again on
+        // the new level (after Post has faded out).
+        for (size_t w = beforeAt + kFade; w + 4800 < n - 512; w += 4800)
+        {
+            CAPTURE (w);
+            REQUIRE (rmsOf (out, w, w + 4800) <= 1.12f * rmsOf (y, w, w + 4800) + 1e-6f);
+        }
     }
 }
 
@@ -697,4 +708,91 @@ TEST_CASE ("Before/after: dropping the match while Before plays fades out with n
     const float g = 0.0316f;
     for (size_t i = mute; i < mute + 48000 / 2; ++i) REQUIRE (std::abs (out[i]) <= std::abs (x[i]) * g * 1.02f + 1e-6f);
     CHECK (maxAbs (out, mute + 48000 / 2, n - 512) == 0.0f);
+}
+
+namespace
+{
+// Speech-like Pre: 1 s phrases and 0.5 s gaps over room noise at about
+// -60 dBFS. Through a gate: Post is the phrases at `gain`, and silence in
+// the gaps.
+struct GatedCase
+{
+    size_t n = 48000 * 10;
+    std::vector<float> pre, post;
+    std::vector<uint8_t> phrase;
+    GatedCase (float gain)
+    {
+        const auto x = programme (n, 49);
+        std::mt19937 rng (10);
+        std::uniform_real_distribution<float> d (-0.0017f, 0.0017f);
+        pre.resize (n); post.resize (n); phrase.resize (n);
+        for (size_t i = 0; i < n; ++i)
+        {
+            phrase[i] = (i % 72000) < 48000;
+            pre[i]  = (phrase[i] ? x[i] : 0.0f) + d (rng);
+            post[i] = phrase[i] ? gain * pre[i] : 0.0f;
+        }
+    }
+};
+}
+
+TEST_CASE ("Before/after: through a gate, Before keeps every phrase onset and the match")
+{
+    GatedCase c (0.5f);
+    auto p = monitoringProcessor();
+    const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (4));
+        p->setHearBefore (true);
+    });
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    const float g = std::pow (10.0f, db / 20.0f);
+    // Every phrase from 5 s on, from its first 100 ms: Pre at the match.
+    for (size_t start = 72000 * 4; start + 48000 < c.n - 512; start += 72000)
+    {
+        CAPTURE (start);
+        CHECK (rmsOf (out, start, start + 4800) == doctest::Approx (g * rmsOf (c.pre, start, start + 4800)).epsilon (0.02).scale (0.0));
+    }
+}
+
+TEST_CASE ("Before/after: through a gate with make-up gain, After holds its level in every phrase")
+{
+    // Post the louder side: After is turned down by the match, and must not
+    // bounce back up in the gaps.
+    GatedCase c (2.0f);
+    auto p = monitoringProcessor();
+    const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (4));
+        p->setHearBefore (false);
+    });
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    REQUIRE (db > 3.0f);
+    const float g = std::pow (10.0f, -db / 20.0f);
+    for (size_t start = 72000 * 4; start + 48000 < c.n - 512; start += 72000)
+    {
+        CAPTURE (start);
+        CHECK (rmsOf (out, start, start + 4800) == doctest::Approx (g * rmsOf (c.post, start, start + 4800)).epsilon (0.02).scale (0.0));
+    }
+}
+
+TEST_CASE ("Before/after: when a match is dropped, After keeps its level until there is a new one")
+{
+    // Post 6 dB louder, so After is turned down 6 dB; then the plugin's trim
+    // is pulled down 25 dB, which drops the match. After must not jump back
+    // up by 6 dB while the new match is made.
+    const size_t n = 48000 * 10, at = blockAt (6);
+    const auto x = programme (n, 51);
+    std::vector<float> y = scaled (x, 2.0f);
+    for (size_t i = at; i < n; ++i) y[i] *= 0.056f;
+    auto p = monitoringProcessor();
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (4));
+        p->setHearBefore (false);
+    });
+    for (size_t w = at; w + 4800 < blockAt (8.9); w += 4800)
+    {
+        CAPTURE (w);
+        CHECK (rmsOf (out, w, w + 4800) == doctest::Approx (0.5f * rmsOf (y, w, w + 4800)).epsilon (0.02).scale (0.0));
+    }
 }

@@ -42,7 +42,7 @@ namespace beforeafter
     constexpr double kMaxMatchDb = 40.0;   // a bigger difference is not matched: Before goes silent
     constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
     constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
-    constexpr double kDropDb = 30.0;       // Post this far under what the match says, in 100 ms: drop it
+    constexpr double kDropDb = 20.0;       // Post this far under what the match says, in 100 ms: drop it
 }
 
 class BeforeAfter
@@ -70,9 +70,9 @@ public:
     {
         m_pre.reset();
         m_post.reset();
-        m_matchValid = false;
+        m_matchValid = m_hasMatch = false;
         m_matchDb = 0.0f;
-        m_seen = 0;
+        m_seen = m_droppedAt = 0;
         m_preRef = -200.0;
     }
 
@@ -95,10 +95,11 @@ public:
     // made on (a trim pulled right down, a mute): the match is dropped, and
     // Before goes silent until there is a new one. A sudden drop is caught
     // in 100 ms, before the window shows it: Post's newest segment more than
-    // kDropDb under what the match says for Pre's. Only that direction:
-    // Post louder makes Before quieter, never louder, and a tail is Post
-    // louder. A plugin that gates its output does the same, and Before is
-    // silent for a moment until the match is back.
+    // kDropDb under what the match says for Pre's, while Pre is playing
+    // (not in a gap, where a gate or a denoiser rightly leaves Post far
+    // under it). Only that direction: Post louder makes Before quieter,
+    // never louder, and a tail is Post louder. A dropped match still sets
+    // After's gain, so After doesn't jump while Before waits.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
                   bool preReal, bool monoOut = false)
     {
@@ -109,16 +110,17 @@ public:
         m_seen = m_post.segments();
         const double post = m_post.lufs(), pre = m_pre.lufs();
         const double preNew = m_pre.lastSegmentLufs(), postNew = m_post.lastSegmentLufs();
-        if (m_matchValid && preNew >= loudness::kSilentLufs && postNew - preNew < m_matchDb - beforeafter::kDropDb)
-        {
-            m_matchValid = false;   // Post dropped away from the match: don't play it
-            return;
-        }
         auto playing = [] (double window, double newest)
         {
             return window >= loudness::kSilentLufs && newest >= loudness::kSilentLufs
                 && newest >= window - beforeafter::kStoppingDb;
         };
+        if (m_matchValid && playing (pre, preNew) && postNew - preNew < m_matchDb - beforeafter::kDropDb)
+        {
+            m_matchValid = false;   // Post dropped away from the match: don't play it
+            m_droppedAt  = m_seen;  // and make the next one on a window wholly after the drop
+            return;
+        }
         m_preRef = std::max (pre, m_preRef - beforeafter::kRelaxDbPerSegment);
         if (! playing (pre, m_pre.lastSegmentLufs()) || pre < m_preRef - beforeafter::kStoppingDb)
             return;   // held: silence, the music stopping, or only Pre's noise floor
@@ -127,9 +129,10 @@ public:
             m_matchValid = false;
             return;
         }
-        if (! playing (post, m_post.lastSegmentLufs())) return;
+        if (! playing (post, postNew)) return;
+        if (m_seen < m_droppedAt + (uint64_t) loudness::kSegments) return;
         m_matchDb = (float) (post - pre);
-        m_matchValid = true;
+        m_matchValid = m_hasMatch = true;
     }
 
     // How much louder Post is than Pre (dB); valid once both have been heard
@@ -153,7 +156,7 @@ public:
         const float mixTo = active && before ? 1.0f : 0.0f;
         const bool  gateShut = hold || (match && ! m_matchValid);
         float preTo = 1.0f, postTo = 1.0f;
-        if (active && match && m_matchValid)
+        if (active && match && m_hasMatch)   // a dropped match still sets the gains: only Before's gate shuts
         {
             if (m_matchDb > 0.0f) postTo = std::pow (10.0f, -m_matchDb / 20.0f);
             else                  preTo  = std::pow (10.0f,  m_matchDb / 20.0f);
@@ -165,9 +168,8 @@ public:
         {
             // A side that isn't heard yet takes its gain at once: gliding
             // there over kGainMs as it fades in would play it unmatched.
-            // Fading out with no match, it keeps the last one.
             if (m_mix * m_gate <= 0.0f) m_preGain = preTo;
-            else if (! gateShut)        m_preGain += m_gainCoef * (preTo - m_preGain);
+            else                        m_preGain += m_gainCoef * (preTo - m_preGain);
             if (m_mix >= 1.0f)          m_postGain = postTo;
             else                        m_postGain += m_gainCoef * (postTo - m_postGain);
             m_mix  = toward (m_mix, mixTo);
@@ -205,7 +207,8 @@ private:
     float m_mix = 0.0f, m_gate = 0.0f, m_preGain = 1.0f, m_postGain = 1.0f;
     float m_matchDb = 0.0f;
     bool  m_matchValid = false;
-    uint64_t m_seen = 0;
+    bool  m_hasMatch = false;     // a match was made since forgetMatch(), dropped or not
+    uint64_t m_seen = 0, m_droppedAt = 0;
     double   m_preRef = -200.0;   // Pre's loudness while the music played, LUFS
 };
 } // namespace pns
