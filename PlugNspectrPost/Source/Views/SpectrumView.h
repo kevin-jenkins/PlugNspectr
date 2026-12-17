@@ -42,6 +42,8 @@ public:
         }
         repaint();
     }
+    // Test seam: the hairline locked at x.
+    void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
     // Test seam: past the warm-up, with a cut marker near 1 kHz and a boost
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
