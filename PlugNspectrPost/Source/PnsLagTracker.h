@@ -87,7 +87,7 @@ namespace pns
                 handOver (need);
                 if (m_waitForEstimateForTest)
                 {
-                    while (! m_jobDone.load (std::memory_order_acquire))
+                    while (m_jobBusy && ! m_jobDone.load (std::memory_order_acquire))   // not busy: no thread to be had
                         std::this_thread::sleep_for (std::chrono::microseconds (200));
                     takeEstimate();
                 }
