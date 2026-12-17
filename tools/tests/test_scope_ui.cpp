@@ -829,6 +829,7 @@ TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever 
     CHECK (f.measureButtonForTest().isAmber());
     const int mid = f.replacingChangesForTest();
     post.setTestPreActive (false);
+    post.setTestPreAbsent (true);   // not the machine's: a real Pre may be running
     f.tickForTest();
     CHECK_FALSE (f.replacingAudio());
     CHECK (f.replacingChangesForTest() == mid + 1);
@@ -872,6 +873,7 @@ TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber (#95)")
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
     auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreAbsent (true);   // no Pre, even if one runs on this machine
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
     f.measureButtonForTest().onClick();
     f.tickForTest();
