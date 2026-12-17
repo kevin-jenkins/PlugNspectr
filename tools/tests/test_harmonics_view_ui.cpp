@@ -652,6 +652,19 @@ TEST_CASE ("Harmonics: the floor's label never sits on the labels over the bars,
         }
         CHECK (box.getBottom() <= r.v->plotRectForTest().getBottom());
         if (floorDb > -150.0) CHECK_FALSE (box.isEmpty());   // with room: under its line
+        else                  CHECK (box.isEmpty());         // none: left off, not pushed up
+    }
+
+    // Zoomed (#57) so the floor's line runs near the top, under the legend,
+    // where the labels on the line move: clear of the legend and of them.
+    r.v->setResultForTest (harmResult());
+    for (double hi : { -100.0, -110.0, -115.0, -118.0, -120.0, -122.0 })
+    {
+        CAPTURE (hi);
+        r.v->zoomForTest().setY (std::make_pair (-200.0, hi));
+        const auto box = r.v->floorLabelBoxForTest();
+        CHECK_FALSE (box.intersects (r.v->legendBoxForTest()));
+        for (const auto& l : r.v->barLabelsForTest()) CHECK_FALSE (box.intersects (l.box));
     }
 }
 
@@ -706,4 +719,11 @@ TEST_CASE ("Harmonics: THD with no harmonic over the floor reads <fl, as the row
     res.post.thdPct = 0.0;
     r.v->setResultForTest (res);
     CHECK (r.v->thdPostTextForTest() == "<fl");
+
+    // A tone with no harmonic in band (over a quarter of the rate): THD is
+    // not measured, "n/a" as each row reads, not "<fl".
+    for (auto& b : res.post.inBand) b = false;
+    res.post.inBand[0] = true;
+    r.v->setResultForTest (res);
+    CHECK (r.v->thdPostTextForTest() == "n/a");
 }

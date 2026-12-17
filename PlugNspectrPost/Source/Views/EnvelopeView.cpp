@@ -235,10 +235,13 @@ juce::Rectangle<float> EnvelopeView::stepNameBox (const pns::plot::Plot& p, floa
     const auto legendBox = p.legendBounds (legend());
     const float w = textWidth (m_style.legendFont, name) + 2.0f;
     const juce::Rectangle<float> right (gx + 4.0f, r.getY() + 4.0f, w, 14.0f);
-    if (! right.intersects (legendBox)) return right;
+    if (right.getRight() <= r.getRight() && ! right.intersects (legendBox)) return right;
     const auto left = right.withX (gx - 4.0f - w);
     if (left.getX() >= r.getX() && ! left.intersects (legendBox)) return left;
-    return right.withY (legendBox.getBottom() + 4.0f);
+    // Under the legend, on whichever side of the mark has room, so it is
+    // whole and the mark never runs through it.
+    const auto side = right.getRight() <= r.getRight() ? right : left;
+    return side.withY (legendBox.getBottom() + 4.0f).constrainedWithin (r);
 }
 
 juce::Rectangle<float> EnvelopeView::stepDownNameBoxForTest() const { return stepNameBox (plot(), kStepDownMs, kStepDown); }

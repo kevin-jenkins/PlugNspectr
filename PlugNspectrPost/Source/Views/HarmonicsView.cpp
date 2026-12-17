@@ -62,10 +62,12 @@ juce::String fmtThdn (const pns::analysis::Thdn& t)
 }
 
 // THD as a percentage while it is readable that way, in dB once it is tiny.
-juce::String fmtThd (double pct, bool valid)
+juce::String fmtThd (const pns::analysis::Harmonics& s, bool valid)
 {
     if (! valid) return "---";
-    if (pct <= 0.0)   return "<fl";   // no harmonic stood over the floor: as their rows read
+    const double pct = s.thdPct;
+    if (pct <= 0.0)   // none read: "n/a" with none in band (a high tone), else "<fl", as their rows read
+        return std::any_of (std::begin (s.inBand) + 1, std::end (s.inBand), [] (bool b) { return b; }) ? "<fl" : "n/a";
     if (pct >= 0.001) return juce::String (pct, pct < 0.1 ? 4 : 2) + " %";
     return juce::String (juce::roundToInt (20.0 * std::log10 (juce::jmax (pct / 100.0, 1.0e-15)))) + " dB";
 }
@@ -503,7 +505,7 @@ std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const pns::plot::
         // #57): its label under the legend. Either way, a label held down
         // onto its own bar (one running off the top) reads on a panel.
         const bool underLegend = r.intersects (legendBox);
-        if (underLegend) r.setY (legendBox.getBottom() + 3.0f);
+        if (underLegend) r = r.withY (legendBox.getBottom() + 3.0f).constrainedWithin (p.rect());
         const bool onPanel = underLegend || r.intersects (bar.withTrimmedTop (1.0f));
         out.push_back ({ h, text, r, onPanel });
     }
@@ -542,8 +544,8 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
 }
 
 // Under the line: the labels over the bars sit on it, so with no room under
-// it (a floor near the axis's bottom) it goes without; never pushed up onto
-// the line over them.
+// it (a floor near the axis's bottom), or where it would meet the legend or
+// a label, it goes without; never pushed up onto the line over them.
 juce::Rectangle<float> HarmonicsView::floorLabelBox (const pns::plot::Plot& p) const
 {
     if (! postRead()) return {};
@@ -554,7 +556,13 @@ juce::Rectangle<float> HarmonicsView::floorLabelBox (const pns::plot::Plot& p) c
     const auto text = floorLabel();
     const float w = textWidth (m_style.legendFont, text) + 2.0f;
     const juce::Rectangle<float> box (r.getRight() - 8.0f - w, fy + 3.0f, w, 14.0f);
-    return box.getBottom() <= r.getBottom() - 1.0f ? box : juce::Rectangle<float> {};
+    if (box.getBottom() > r.getBottom() - 1.0f) return {};
+    // Zoomed (#57) with the line near the top: clear of the legend and of
+    // the labels moved under it, or left off.
+    if (box.intersects (p.legendBounds (legend()))) return {};
+    for (const auto& l : barLabels (p))
+        if (box.intersects (l.box)) return {};
+    return box;
 }
 
 // In the title row, left of the band: the bars reach the well's top.
@@ -675,7 +683,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawReadouts (g, p);
 }
 
-juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.post.thdPct, postRead()); }
+juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.post, postRead()); }
 
 juce::String HarmonicsView::wellMessage() const
 {
@@ -745,9 +753,9 @@ int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
     drawSectionTitle (g, col, y, "DISTORTION (THD)");
     y += 14;
     // THD is a ratio to the tone: none without one standing clear of the floor.
-    drawReadoutRow (g, col, y, "Pre", fmtThd (m_res.pre.thdPct, preRead()), m_style.panelText);
+    drawReadoutRow (g, col, y, "Pre", fmtThd (m_res.pre, preRead()), m_style.panelText);
     y += kReadoutRowH;
-    drawReadoutRow (g, col, y, "Post", fmtThd (m_res.post.thdPct, postRead()), m_style.post);
+    drawReadoutRow (g, col, y, "Post", fmtThd (m_res.post, postRead()), m_style.post);
     return y + kReadoutRowH + 4;
 }
 

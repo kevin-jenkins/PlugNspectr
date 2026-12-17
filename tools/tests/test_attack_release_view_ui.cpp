@@ -456,6 +456,10 @@ TEST_CASE ("Attack/Rel: zoomed (#57), the step's name keeps clear of the legend,
         REQUIRE_FALSE (legend.isEmpty());
         CHECK_FALSE (name.isEmpty());
         CHECK_FALSE (name.intersects (legend));
+        CHECK (r.v->plotRectForTest().contains (name));   // whole, not clipped at the well's edge
+        const auto well = r.v->plotRectForTest();
+        const float gx = well.getX() + (float) ((500.0 - 330.0) / (hi - 330.0)) * well.getWidth();
+        CHECK_FALSE ((name.getX() < gx - 1.0f && name.getRight() > gx + 1.0f));   // the mark never runs through it
         CHECK (r.v->attackLabelBoxForTest().isEmpty());
     }
 }
