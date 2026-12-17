@@ -53,6 +53,21 @@ TEST_CASE ("Scope role: A before B makes A Pre and B Post, and locks")
     CHECK (b.lockedRole() == Role::Post);
 }
 
+TEST_CASE ("Scope role: a long steady chain stays locked, its streak held at the lock")
+{
+    // The streak counts blocks voting the same way; left to count, it would
+    // overflow after weeks of playback (#141). Held at the lock, the pair
+    // stays locked and ready however long it runs.
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    h.cycles (3 * kLock, { &a, &b });
+    CHECK (a.streakForTest() == kLock);
+    CHECK (b.streakForTest() == kLock);
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+}
+
 TEST_CASE ("Scope role: the load order doesn't matter, only the chain order")
 {
     // B was created (and started processing) first, but sits after A.
