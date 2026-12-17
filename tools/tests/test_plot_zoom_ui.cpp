@@ -12,6 +12,7 @@
 #include "Views/OscilloscopeView.h"
 #include "Views/NullView.h"
 #include "Views/StereoView.h"
+#include "Views/ImdView.h"
 #include "Theme/ScopePlotStyle.h"
 
 #include <cmath>
@@ -542,4 +543,24 @@ TEST_CASE ("Zoom (#57): Spectrum's double-click resets the zoom and leaves the l
         CHECK_FALSE (v->zoomForTest().zoomed());
         CHECK (v->lockedForTest() == lockedBefore);
     }
+}
+
+TEST_CASE ("Zoom (#57): the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<ImdView> (p);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 500);
+    v->setShape (pns::ToneSmpte);
+    const auto well = v->plotRectForTest();
+    v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
+    CHECK (v->zoomForTest().zoomed());
+    CHECK_FALSE (v->freqAxisForTest().clamp);
+    (void) v->createComponentSnapshot (v->getLocalBounds());
+    v->setShape (pns::ToneCcif);
+    CHECK_FALSE (v->zoomForTest().zoomed());
+    v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
+    v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
+    CHECK_FALSE (v->zoomForTest().zoomed());
 }
