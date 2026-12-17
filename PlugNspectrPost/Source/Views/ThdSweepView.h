@@ -8,6 +8,7 @@
 #include "ViewCommon.h"
 #include "../PnsState.h"
 #include "Plot.h"
+#include "ReferenceSlots.h"
 
 #include <array>
 #include <vector>
@@ -40,8 +41,9 @@ public:
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     bool disarm();
 
-    // Saved state: the frozen THD curve, if any.
-    bool hasFrozen() const { return m_hasFrozen; }
+    // Saved state: none of its own now; the stored THD curves are the
+    // processor's reference store's (#55).
+    bool hasFrozen() const { return m_slots.any(); }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
 
@@ -55,10 +57,12 @@ public:
     void clickMeasureForTest()           { click (m_measureBtn); }
     void clickLengthForTest (int index)  { click (m_lengthBtn[(size_t) index]); }
     juce::TextButton& lengthButtonForTest (int index) { return m_lengthBtn[(size_t) index]; }
-    juce::TextButton& freezeButtonForTest()           { return m_freezeBtn; }
+    juce::TextButton& freezeButtonForTest()           { return m_slots.storeButtonForTest(); }
+    ReferenceSlots& slotsForTest()                    { return m_slots; }
     const pns::SweepDistortion& resultForTest() const { return m_dist; }
-    const std::vector<float>& frozenHzForTest() const  { return m_frozenHz; }
-    const std::vector<float>& frozenThdForTest() const { return m_frozenThd; }
+    // The first stored curve's points and name.
+    std::vector<float> frozenHzForTest() const  { const auto s = stored(); return s.empty() ? std::vector<float>() : s[0].hz; }
+    std::vector<float> frozenThdForTest() const { const auto s = stored(); return s.empty() ? std::vector<float>() : s[0].thd; }
     juce::String statusForTest() const { return statusText(); }
     juce::Rectangle<float> statusRectForTest() const { return statusRect (plot()); }
     juce::String frozenLabelForTest() const { return frozenLabel(); }
@@ -69,8 +73,10 @@ public:
     pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     juce::Path frozenPathForTest() const
     {
-        const std::vector<double> hz (m_frozenHz.begin(), m_frozenHz.end());
-        return curve (plot(), hz, m_frozenThd, {});
+        const auto s = stored();
+        if (s.empty()) return {};
+        const std::vector<double> hz (s[0].hz.begin(), s[0].hz.end());
+        return curve (plot(), hz, s[0].thd, {});
     }
     // A result to draw without a capture.
     void setResultForTest (const pns::SweepDistortion& d) { m_dist = d; repaint(); }
@@ -110,10 +116,13 @@ private:
     bool notHearingPre() const { return m_proc.sweepStatus() == pns::SweepStatus::NotHearingPre; }
     juce::Path curve (const pns::plot::Plot&, const std::vector<double>& hz, const std::vector<float>& pct,
                       const std::vector<uint8_t>& ok) const;
-    void doFreeze();
+    // The stored THD curves as the view draws them: where each was read, its
+    // values, its name and its slot's dash pattern.
+    struct Stored { std::vector<float> hz, thd; juce::String name; int dash = 0; };
+    std::vector<Stored> stored() const;
+    std::optional<pns::refs::Curve> captureCurve() const;
     void syncButtons();
     void selectLength (int index);
-    void showFreeze();
     // A click as the user makes it (toggle, then onClick), now: triggerClick
     // only posts one.
     static void click (juce::TextButton& b)
@@ -131,12 +140,8 @@ private:
     bool     m_running = false;
     HoverCursor m_cursor;
 
-    bool m_hasFrozen = false;
-    std::vector<float> m_frozenHz, m_frozenThd;   // the THD curve, where it was read
-    bool m_frozenLegacy = false;                  // converted from 1.3.0's stepped sweep
-
     juce::TextButton m_measureBtn { "Measure" };
-    juce::TextButton m_freezeBtn  { "Freeze"  };
+    ReferenceSlots   m_slots;   // the stored curves (#55)
     std::array<juce::TextButton, pns::sweep::kNumLengths> m_lengthBtn;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThdSweepView)

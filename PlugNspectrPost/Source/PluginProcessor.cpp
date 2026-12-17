@@ -17,6 +17,8 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 #endif
 {
+    // A stored, cleared or renamed curve is a change to the project.
+    m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
     setEqFftSize (kEqFftDefault);
 }
 
@@ -1628,6 +1630,7 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
     root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
     root.appendChild (getUiState(), nullptr);
+    root.appendChild (m_refs.toTree(), nullptr);
     if (auto xml = root.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -1658,6 +1661,10 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
             if (root["sweepLength"].toString() == pns::sweep::kLengths[i].key) length = i;
         setSweepLength (length);
     }
+    // The reference curves: a state from before them has none, and each tab
+    // may bring its old frozen curve in once (Store::allowLegacy).
+    m_refs.fromTree (root.getChildWithName ("References"));
+    if ((int) root.getProperty ("version", 0) < 2) m_refs.allowLegacy();
     const auto ui = root.getChildWithName ("UI");
     auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
     juce::ScopedLock sl (m_stateLock);   // new tree and generation together:

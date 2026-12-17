@@ -88,7 +88,8 @@ juce::String hzText (double f)
 } // namespace
 
 //==============================================================================
-ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p) : m_proc (p)
+ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Distortion)
 {
     m_proc.startSweepBackground();   // analyses each capture off the message thread
 
@@ -102,13 +103,9 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p) : m_proc (p)
     };
     addAndMakeVisible (m_measureBtn);
 
-    m_freezeBtn.onClick = [this]
-    {
-        if (m_hasFrozen) m_hasFrozen = false; else doFreeze();
-        showFreeze();
-        repaint();
-    };
-    addAndMakeVisible (m_freezeBtn);
+    m_slots.capture   = [this] { return captureCurve(); };
+    m_slots.onChanged = [this] { repaint(); };
+    addAndMakeVisible (m_slots);
 
     for (int i = 0; i < pns::sweep::kNumLengths; ++i)
     {
@@ -125,8 +122,8 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p) : m_proc (p)
     syncButtons();
 }
 
-// The plots' look. The sweep lengths (one segmented group) and Freeze (a
-// plain button) take the window's: in Scope the frame's controls look.
+// The plots' look. The sweep lengths (one segmented group) and the stored
+// curves' buttons take the window's: in Scope the frame's controls look.
 void ThdSweepView::setPlotStyle (const pns::plot::PlotStyle& s)
 {
     m_style = s;
@@ -159,6 +156,9 @@ void ThdSweepView::syncButtons()
     const int len = m_proc.getSweepLength();
     for (int i = 0; i < pns::sweep::kNumLengths; ++i)
         m_lengthBtn[(size_t) i].setToggleState (i == len, juce::dontSendNotification);
+    int read = 0;   // Store offers once two points were read
+    for (int i = 0; i < m_dist.size() && read < 2; ++i) read += thdRead (m_dist, i) ? 1 : 0;
+    m_slots.refresh (read >= 2);
 }
 
 void ThdSweepView::update()
@@ -178,30 +178,43 @@ void ThdSweepView::update()
     if (changed) repaint();
 }
 
-void ThdSweepView::doFreeze()
+// The THD curve where it was read, with the sweep it came from; none
+// unless at least two points were.
+std::optional<pns::refs::Curve> ThdSweepView::captureCurve() const
 {
-    m_frozenHz.clear();
-    m_frozenThd.clear();
+    pns::refs::Curve c;
+    auto& hz = c.series["hz"];
+    auto& thd = c.series["thd"];
     for (int i = 0; i < m_dist.size(); ++i)
         if (thdRead (m_dist, i))
         {
-            m_frozenHz.push_back ((float) m_dist.freqHz[(size_t) i]);
-            m_frozenThd.push_back (m_dist.thdPct[(size_t) i]);
+            hz.push_back ((float) m_dist.freqHz[(size_t) i]);
+            thd.push_back (m_dist.thdPct[(size_t) i]);
         }
-    m_hasFrozen = m_frozenHz.size() > 1;
-    m_frozenLegacy = false;
+    if (hz.size() < 2) return std::nullopt;
+    c.settings.set ("sampleRate", m_dist.sampleRate);
+    return c;
 }
 
-void ThdSweepView::freezeForTest() { doFreeze(); showFreeze(); repaint(); }
-
-void ThdSweepView::showFreeze()
+std::vector<ThdSweepView::Stored> ThdSweepView::stored() const
 {
-    m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
-    m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
+    std::vector<Stored> curves;
+    int slot = 0;
+    for (const auto& c : m_slots.slots())
+    {
+        const int dash = m_slots.dashOf (slot++);
+        const auto* hz = c.get ("hz");
+        const auto* thd = c.get ("thd");
+        if (hz == nullptr || thd == nullptr || hz->size() < 2 || hz->size() != thd->size()) continue;
+        curves.push_back ({ *hz, *thd, c.name, dash });
+    }
+    return curves;
 }
+
+void ThdSweepView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
 // Right to left along the title row: Measure (where the view shows its own),
-// Freeze, then the sweep lengths as one segmented group.
+// the stored curves, then the sweep lengths as one segmented group.
 void ThdSweepView::resized()
 {
     auto row = titleRow().toNearestInt();
@@ -210,7 +223,7 @@ void ThdSweepView::resized()
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
         row.removeFromRight (kGroupGap);
     }
-    m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
+    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (kGroupGap);
     for (int i = pns::sweep::kNumLengths - 1; i >= 0; --i)
         m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW).withSizeKeepingCentre (kSegW, kSegmentH));
@@ -240,8 +253,8 @@ pns::plot::Plot ThdSweepView::plot() const
     float peak = 0.0f;
     for (int i = 0; i < m_dist.size(); ++i)
         if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i], m_dist.thdFloorPct[(size_t) i]);
-    if (m_hasFrozen)
-        for (float v : m_frozenThd) peak = juce::jmax (peak, v);
+    for (const auto& s : stored())
+        for (float v : s.thd) if (std::isfinite (v)) peak = juce::jmax (peak, v);
     // Topped one decade (20 dB) above the highest reading, never above 100 %.
     const float top = pctToDb (std::pow (10.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f))));
     const float hi  = juce::jlimit (-kSpanDb / 2.0f, 0.0f, top);
@@ -264,17 +277,17 @@ juce::Path ThdSweepView::curve (const pns::plot::Plot& p, const std::vector<doub
                                  pns::plot::Reduce::None, 0.5);
 }
 
-// The floor under everything, the frozen curve, then THD over its fill.
+// The floor under everything, the stored curves, then THD over its fill.
 void ThdSweepView::drawCurves (juce::Graphics& g, const pns::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
     if (m_dist.valid)
         p.strokePre (g, curve (p, m_dist.freqHz, m_dist.thdFloorPct, floorShown()));
-    if (m_hasFrozen)
+    for (const auto& s : stored())
     {
-        const std::vector<double> hz (m_frozenHz.begin(), m_frozenHz.end());
-        p.strokeReference (g, curve (p, hz, m_frozenThd, {}));
+        const std::vector<double> hz (s.hz.begin(), s.hz.end());
+        p.strokeReference (g, curve (p, hz, s.thd, {}), m_style.reference, s.dash);
     }
     if (! m_dist.valid) return;
     const auto thd = curve (p, m_dist.freqHz, m_dist.thdPct, thdShown());
@@ -282,12 +295,13 @@ void ThdSweepView::drawCurves (juce::Graphics& g, const pns::plot::Plot& p) cons
     p.strokePost (g, thd);
 }
 
-// The frozen curve's name: one from 1.3.0 measured something else (H2..H8
-// from a stepped tone, noise in its peaks), so it says so.
+// The first stored curve's name. One brought in from 1.3.0 measured
+// something else (H2..H8 from a stepped tone, noise in its peaks), and is
+// named so (loadState).
 juce::String ThdSweepView::frozenLabel() const
 {
-    if (! m_hasFrozen) return {};
-    return m_frozenLegacy ? "Frozen (1.3.0, H2-H8)" : "Frozen";
+    const auto s = stored();
+    return s.empty() ? juce::String() : s[0].name;
 }
 
 std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
@@ -295,7 +309,8 @@ std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
     std::vector<pns::plot::LegendItem> items;
     if (m_dist.valid)
         items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, { kThdName, m_style.post } };
-    if (m_hasFrozen) items.push_back ({ frozenLabel(), m_style.reference, true });
+    const auto refs = m_slots.legend (m_style.reference);
+    items.insert (items.end(), refs.begin(), refs.end());
     return items;
 }
 
@@ -473,17 +488,12 @@ PnsTheme::Summary ThdSweepView::summary() const
 }
 
 //==============================================================================
-// Saved: the frozen THD curve as its frequencies and values. A 1.3.0 project
-// saved the stepped sweep's 120 bins instead; those convert to the same form
-// (each bin's frequency and value, where it was measured). The editor saves
-// into a fresh tree, so the old keys don't come along.
+// Saved: nothing of its own; the stored curves are the processor's (#55).
+// The old frozen-curve keys go, so a cleared curve can't come back from them.
 void ThdSweepView::saveState (juce::ValueTree& v) const
 {
-    v.setProperty ("frozen", m_hasFrozen, nullptr);
-    if (! m_hasFrozen) return;
-    v.setProperty ("frozenFrom130", m_frozenLegacy, nullptr);
-    v.setProperty ("frozenHz",  pns::state::encodeFloats (m_frozenHz),  nullptr);
-    v.setProperty ("frozenThd", pns::state::encodeFloats (m_frozenThd), nullptr);
+    for (const auto* k : { "frozen", "frozenFrom130", "frozenHz", "frozenThd", "frozenCurve", "frozenValid" })
+        v.removeProperty (k, nullptr);
 }
 
 static bool loadLegacyFrozen (const juce::ValueTree& v, std::vector<float>& hz, std::vector<float>& thd)
@@ -502,28 +512,37 @@ static bool loadLegacyFrozen (const juce::ValueTree& v, std::vector<float>& hz, 
     return true;
 }
 
+// A project from before the store (#55) kept one frozen THD curve here, as
+// its frequencies and values; a 1.3.0 one saved the stepped sweep's 120 bins
+// instead, which convert to the same form (each bin's frequency and value,
+// where it was measured). Either becomes the first slot, once.
 void ThdSweepView::loadState (const juce::ValueTree& v)
 {
-    m_frozenHz.clear();
-    m_frozenThd.clear();
-    bool ok = false;
-    m_frozenLegacy = false;
-    if ((bool) v.getProperty ("frozen", false))
+    if ((bool) v.getProperty ("frozen", false) && m_proc.references().takeLegacy (pns::refs::Tab::Distortion))
     {
+        std::vector<float> hz, thd;
+        bool ok = false, from130 = false;
         if (v.hasProperty ("frozenHz"))
         {
-            ok = pns::state::decodeFloats (v["frozenHz"].toString(),  m_frozenHz)
-              && pns::state::decodeFloats (v["frozenThd"].toString(), m_frozenThd, m_frozenHz.size());
-            m_frozenLegacy = (bool) v.getProperty ("frozenFrom130", false);
+            ok = pns::state::decodeFloats (v["frozenHz"].toString(),  hz)
+              && pns::state::decodeFloats (v["frozenThd"].toString(), thd, hz.size());
+            from130 = (bool) v.getProperty ("frozenFrom130", false);
         }
         else
         {
-            ok = loadLegacyFrozen (v, m_frozenHz, m_frozenThd);
-            m_frozenLegacy = true;
+            ok = loadLegacyFrozen (v, hz, thd);
+            from130 = true;
+        }
+        if (ok && hz.size() > 1 && hz.size() == thd.size())
+        {
+            pns::refs::Curve c;
+            c.name = from130 ? "Frozen (1.3.0, H2-H8)" : "Frozen";
+            c.settings.set ("from130", from130);
+            c.series["hz"] = std::move (hz);
+            c.series["thd"] = std::move (thd);
+            m_proc.references().add (pns::refs::Tab::Distortion, std::move (c));
         }
     }
-    m_hasFrozen = ok && m_frozenHz.size() > 1 && m_frozenHz.size() == m_frozenThd.size();
-    if (! m_hasFrozen) { m_frozenHz.clear(); m_frozenThd.clear(); }
-    showFreeze();
+    syncButtons();
     repaint();
 }

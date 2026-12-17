@@ -119,21 +119,22 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     CHECK (countNear (img1, style.reference) > 300);
 }
 
-TEST_CASE ("EQ curve: the stored curve is dashed, and a stored curve's button clears it (#107)")
+TEST_CASE ("EQ curve: a stored curve is dashed, named in the legend, and cleared from its slots' menu (#107, #55)")
 {
     EqRig r;
     auto& b = r.v->storeButtonForTest();
     CHECK (b.isEnabled());   // a trusted measurement to keep
-    CHECK (b.getButtonText() == LinearView::kStoreText);
-    CHECK (b.getProperties()[LinearView::kDashedProperty] == juce::var (true));
-    CHECK_FALSE (b.getToggleState());
+    CHECK (b.getButtonText() == ReferenceSlots::kStoreText);
+    CHECK (b.getProperties()[ReferenceSlots::kDashedProperty] == juce::var (true));
     CHECK_FALSE (r.v->hasFrozen());
+    CHECK_FALSE (r.v->slotsForTest().slotsButtonForTest().isVisible());
 
     r.v->clickStoreForTest();
     CHECK (r.v->hasFrozen());
-    CHECK (b.getButtonText() == LinearView::kStoredText);
-    CHECK (b.getProperties()[LinearView::kDashedProperty] == juce::var (false));
-    CHECK (b.getToggleState());
+    CHECK (b.isVisible());   // room for more
+    auto& slots = r.v->slotsForTest().slotsButtonForTest();
+    CHECK (slots.isVisible());
+    CHECK (slots.getButtonText() == "Stored 1");
 
     auto style = scope::theme::plotStyle();
     style.reference = juce::Colour (0xFFFFFF00u);
@@ -141,14 +142,14 @@ TEST_CASE ("EQ curve: the stored curve is dashed, and a stored curve's button cl
     const auto legend = r.v->legendForTest();
     REQUIRE (legend.size() == 2);
     CHECK (legend[0].name == LinearView::kPostName);
-    CHECK (legend[1].name == LinearView::kStoredName);
+    CHECK (legend[1].name == "Curve 1");
     CHECK (legend[1].dashed);
+    CHECK (legend[1].dash == 0);
     CHECK (legend[1].colour == style.reference);
 
-    r.v->clickStoreForTest();
+    r.v->slotsForTest().choose (ReferenceSlots::kClear + 0);
     CHECK_FALSE (r.v->hasFrozen());
-    CHECK (b.getButtonText() == LinearView::kStoreText);
-    CHECK (b.getProperties()[LinearView::kDashedProperty] == juce::var (true));
+    CHECK_FALSE (slots.isVisible());
     CHECK (r.v->legendForTest().size() == 1);
 }
 
@@ -163,15 +164,13 @@ TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend an
     };
     CHECK (names() == juce::StringArray { "L", "R" });
     r.v->freezeForTest();
-    CHECK (names() == juce::StringArray { "L", "R", "Stored L", "Stored R" });
-    // Each stored curve dashed in its own curve's colour, so L is told from R.
+    CHECK (names() == juce::StringArray { "L", "R", "Curve 1" });
+    // One entry per slot, in the legend's text colour: the live entries say
+    // which colour is L and which R, and the stored curves draw in those.
     const auto items = r.v->legendForTest();
     const auto style = pns::plot::PlotStyle::classic();
-    CHECK (items[2].colour == items[0].colour);
-    CHECK (items[3].colour == items[1].colour);
-    CHECK (items[2].colour != items[3].colour);
+    CHECK (items[2].colour == style.legendText);
     CHECK (items[2].dashed);
-    CHECK (items[3].dashed);
     CHECK_FALSE (items[0].dashed);
     CHECK (items[1].colour == style.second);
 
@@ -277,22 +276,33 @@ TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer 
     }
 }
 
-TEST_CASE ("EQ curve: the curves mode and the stored curve come back with the project (#107)")
+TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored curve shows in its own mode (#107, #55)")
 {
     juce::ValueTree saved ("Linear");
-    {
-        EqRig r (LinearView::CurvesLR);
-        r.v->clickStoreForTest();
-        REQUIRE (r.v->hasFrozen());
-        r.v->saveState (saved);
-    }
+    EqRig r (LinearView::CurvesLR);
+    r.v->clickStoreForTest();
+    REQUIRE (r.v->hasFrozen());
+    r.v->saveState (saved);
+    CHECK_FALSE (saved.getChildWithName ("Frozen").isValid());   // the processor's store keeps it
+
     EqRig back;
     back.v->loadState (saved);
     CHECK (back.v->curvesMode() == LinearView::CurvesLR);
-    CHECK (back.v->hasFrozen());
-    CHECK (back.v->storeButtonForTest().getButtonText() == LinearView::kStoredText);
-    CHECK (back.v->storeButtonForTest().getToggleState());
     CHECK (back.v->curveButtonForTest (LinearView::CurvesLR).getToggleState());
+
+    // An L/R curve isn't drawn over one curve: it waits for its mode.
+    auto storedNames = [&r]
+    {
+        juce::StringArray s;
+        for (const auto& i : r.v->legendForTest()) if (i.dashed) s.add (i.name);
+        return s;
+    };
+    CHECK (storedNames() == juce::StringArray { "Curve 1" });
+    r.v->selectCurvesForTest (LinearView::CurvesOne);
+    CHECK (storedNames().isEmpty());
+    CHECK (r.v->hasFrozen());   // still kept
+    r.v->selectCurvesForTest (LinearView::CurvesLR);
+    CHECK (storedNames() == juce::StringArray { "Curve 1" });
 }
 
 TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with its controls in the window's look (#107)")
@@ -327,8 +337,8 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     CHECK (fillOf (v.curveButtonForTest (LinearView::CurvesOne)) == tk::colour::selection::segment);
     CHECK (fillOf (v.curveButtonForTest (LinearView::CurvesLR))  == tk::colour::surface::control);
 
-    // Store: dashed while it offers, plain and on once a curve is stored.
-    CHECK (juce::String (LinearView::kDashedProperty) == juce::String (L::kDashed));
+    // Store: dashed while it offers; the slots' menu beside it, plain.
+    CHECK (juce::String (ReferenceSlots::kDashedProperty) == juce::String (L::kDashed));
     auto& store = v.storeButtonForTest();
     CHECK (L::kindOf (store) == L::Kind::Dashed);
     auto fits = [] (juce::TextButton& b)
@@ -341,9 +351,11 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     fits (store);
     CHECK (store.getHeight() == tk::size::controlHeight);
     v.clickStoreForTest();
-    CHECK (L::kindOf (store) == L::Kind::Plain);
-    fits (store);
-    v.clickStoreForTest();
+    auto& stored = v.slotsForTest().slotsButtonForTest();
+    CHECK (L::kindOf (stored) == L::Kind::Plain);
+    fits (stored);
+    CHECK (stored.getHeight() == tk::size::controlHeight);
+    v.slotsForTest().choose (ReferenceSlots::kClearAll);
 
     // The theme, and none of 1.x's colours. Not kAccentPrimary: the theme's
     // post colour is the same cyan.
@@ -435,27 +447,48 @@ TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over 
     CHECK (r.v->readoutForTest (f)[3] == "delay --- ms");
 }
 
-TEST_CASE ("EQ curve: a stored curve keeps its coherence through the project; an older project's draws whole (#107)")
+TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen curve comes in as the first slot, with or without it (#107, #55)")
 {
-    juce::ValueTree saved ("Linear");
+    EqRig r;
+    r.v->clickStoreForTest();
+    const auto c = r.p->references().slot (pns::refs::Tab::Eq, 0);
+    REQUIRE (c.has_value());
+    for (auto key : { "mag0", "phase0", "group0", "coh0" }) CHECK (c->get (key) != nullptr);
+    CHECK ((int) c->settings["fftSize"] == 32768);
+
+    // The 1.x/#107 shape: one Frozen child, the curve's coherence optional.
+    auto frozenTree = [] (const pns::refs::Curve& from, bool coh)
     {
-        EqRig r;
-        r.v->clickStoreForTest();
-        r.v->saveState (saved);
-    }
-    const auto curve = saved.getChildWithName ("Frozen").getChild (0);
-    CHECK (curve.hasProperty ("coh"));
-    for (auto key : { "mag", "phase", "group" }) CHECK (curve.hasProperty (key));
+        juce::ValueTree v ("Linear"), fz ("Frozen"), cv ("Curve");
+        v.setProperty ("curves", "One", nullptr);
+        fz.setProperty ("fftSize", from.settings["fftSize"], nullptr);
+        fz.setProperty ("sampleRate", from.settings["sampleRate"], nullptr);
+        cv.setProperty ("mag",   pns::state::encodeFloats (*from.get ("mag0")),   nullptr);
+        cv.setProperty ("phase", pns::state::encodeFloats (*from.get ("phase0")), nullptr);
+        cv.setProperty ("group", pns::state::encodeFloats (*from.get ("group0")), nullptr);
+        if (coh) cv.setProperty ("coh", pns::state::encodeFloats (*from.get ("coh0")), nullptr);
+        fz.appendChild (cv, nullptr);
+        v.appendChild (fz, nullptr);
+        return v;
+    };
+    for (bool coh : { true, false })
     {
+        CAPTURE (coh);
         EqRig back;
-        back.v->loadState (saved);
-        CHECK (back.v->hasFrozen());
+        back.p->references().allowLegacy();   // as a version-1 state does
+        back.v->loadState (frozenTree (*c, coh));
+        REQUIRE (back.v->hasFrozen());
+        const auto got = back.p->references().slot (pns::refs::Tab::Eq, 0);
+        CHECK (got->name == "Frozen");
+        CHECK ((got->get ("coh0") != nullptr) == coh);
+        back.v->createComponentSnapshot (back.v->getLocalBounds());   // draws either way
+
+        // Once: the editor reloading the same tree doesn't add it again.
+        back.v->loadState (frozenTree (*c, coh));
+        CHECK (back.p->references().count (pns::refs::Tab::Eq) == 1);
     }
-    // A project saved before coherence was kept: the stored curve still loads.
-    auto old = saved.createCopy();
-    old.getChildWithName ("Frozen").getChild (0).removeProperty ("coh", nullptr);
-    EqRig back;
-    back.v->loadState (old);
-    CHECK (back.v->hasFrozen());
-    back.v->createComponentSnapshot (back.v->getLocalBounds());   // draws without it
+    // Without a version-1 state behind it, a stray Frozen child is ignored.
+    EqRig fresh;
+    fresh.v->loadState (frozenTree (*c, true));
+    CHECK_FALSE (fresh.v->hasFrozen());
 }

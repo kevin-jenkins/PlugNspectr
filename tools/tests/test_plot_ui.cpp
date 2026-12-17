@@ -381,3 +381,38 @@ TEST_CASE ("Plot grid: with zeroLine off, a 0 tick is an ordinary grid line (1.x
         CHECK (at (0.0) == (zeroLine ? s.zeroLine : s.grid).getARGB());
     }
 }
+
+TEST_CASE ("Plot (#55): each stored curve's dash pattern is its own, in the legend as on the plot")
+{
+    const auto style = scope::theme::plotStyle();
+    // The on/off pattern along one dashed line, as a string of 0s and 1s.
+    auto runOf = [&] (int dash)
+    {
+        juce::Image img (juce::Image::ARGB, 400, 60, true);
+        const Plot p (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                      pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0));
+        {
+            juce::Graphics g (img);
+            juce::Path ref;
+            ref.startNewSubPath (p.rect().getX(), p.y (0.5));
+            ref.lineTo (p.rect().getRight(), p.y (0.5));
+            p.strokeReference (g, ref, juce::Colours::white, dash);
+        }
+        juce::String bits;
+        const int y = juce::roundToInt (Plot (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                                              pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0)).y (0.5));
+        for (int x = 60; x < 300; ++x) bits << (img.getPixelAt (x, y).getAlpha() > 128 ? '1' : '0');
+        return bits;
+    };
+    juce::StringArray seen;
+    for (int d = 0; d < pns::plot::kNumDashes; ++d)
+    {
+        const auto bits = runOf (d);
+        CAPTURE (d);
+        CHECK (bits.containsChar ('1'));
+        CHECK (bits.containsChar ('0'));   // dashed, not solid
+        CHECK_FALSE (seen.contains (bits));
+        seen.add (bits);
+    }
+    CHECK (runOf (pns::plot::kNumDashes + 3) == runOf (pns::plot::kNumDashes - 1));   // past the last: the last
+}

@@ -7,6 +7,7 @@
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "ViewCommon.h"
+#include "ReferenceSlots.h"
 #include "../PnsState.h"
 
 //==============================================================================
@@ -45,9 +46,9 @@ public:
     void setFftSizeForTest (int n) { selectFftSize (n); }
     void syncFromProcessor();   // reflect the processor's FFT size in the buttons
 
-    // Saved state: curves mode and the frozen reference (its own FFT size and
-    // sample rate). The FFT size itself is the processor's to save.
-    bool hasFrozen() const { return m_hasFrozen; }
+    // Saved state: the curves mode. The FFT size is the processor's to save,
+    // and the stored curves the processor's reference store (#55).
+    bool hasFrozen() const { return m_slots.any(); }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
 
@@ -65,13 +66,15 @@ public:
     juce::Rectangle<float> phasePlotRectForTest() const;
     juce::TextButton& sizeButtonForTest (int i)  { return m_sizeBtn[i]; }
     juce::TextButton& curveButtonForTest (int i) { return m_curveBtn[i]; }
-    juce::TextButton& storeButtonForTest()       { return m_freezeBtn; }
-    void clickStoreForTest()                     { m_freezeBtn.onClick(); }
+    juce::TextButton& storeButtonForTest()       { return m_slots.storeButtonForTest(); }
+    void clickStoreForTest()                     { m_slots.storeForTest(); }
+    ReferenceSlots& slotsForTest()               { return m_slots; }
+    void selectCurvesForTest (int c)             { selectCurves (c); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::StringArray readoutForTest (double hz) const { return readoutRows (hz, hz, hz); }
     // Over a pixel column from fLo to fHi: trusted as the line drawn there is.
     juce::StringArray readoutForTest (double hz, double fLo, double fHi) const { return readoutRows (hz, fLo, fHi); }
-    bool storeEnabledForTest() const { return m_freezeBtn.isEnabled(); }
+    bool storeEnabledForTest() { return m_slots.storeButtonForTest().isEnabled(); }
     void setCoherenceForTest (int curve, size_t from, size_t to, float coh)
     {
         auto& c = m_curve[curve].coh;
@@ -86,13 +89,7 @@ public:
     void setCrosstalkForTest (float aToB, float bToA) { m_xtalkDb[0] = aToB; m_xtalkDb[1] = bToA; }
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
-    static constexpr const char* kStoreText   = "+ Store curve";
-    static constexpr const char* kStoredText  = "Clear stored curve";
     static constexpr const char* kPostName    = "Your plugin";
-    static constexpr const char* kStoredName  = "Stored curve";
-    // Scope's dashed-button flag (scope::ControlsLookAndFeel::kDashed): the
-    // Post views build without Scope's headers, so a test pins the two equal.
-    static constexpr const char* kDashedProperty = "scope.dashed";
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = 32, kSegmentH = 28;
 
@@ -141,17 +138,16 @@ private:
     HoverCursor m_cursor;
 
     // One measured curve with what the panels draw from it. Bins are those of
-    // an m_n-point FFT (frozen: an m_frozenN-point one).
+    // an m_n-point FFT.
     struct Curve
     {
         std::vector<float> magDb, phaseDeg, groupMs, coh;
-        std::vector<float> frozenMag, frozenPhase, frozenGroup, frozenCoh;
     };
     enum Quantity { QMag, QPhase, QGroup };
 
     // The row over the panels, and the panels: level two thirds, phase a third.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f, kPanelTitleH = 22.0f;
-    static constexpr int   kRowH = kControlH, kButtonW = 78, kStoreW = 140, kSizeW = 48, kGroupGap = 10;
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kSizeW = 48, kGroupGap = 10;
     static constexpr int   kCurveW[3] { 84, 56, 56 };
     static constexpr float kMagLo = -48.0f, kMagHi = 12.0f, kMagStep = 12.0f;
     static constexpr float kPhaseLo = -180.0f, kPhaseHi = 180.0f, kPhaseStep = 90.0f;
@@ -161,7 +157,6 @@ private:
     std::vector<pns::plot::LegendItem> legend() const;
     static constexpr float kMinTickGap = 18.0f;   // px between level labels, at least
     static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
-    juce::Colour storedColour (int i) const;
     static constexpr float kTrustCoh = 0.5f;   // as the curve: under it a bin draws faint
     bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;
     void syncStoreEnabled();
@@ -173,14 +168,15 @@ private:
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
     bool judged (const Curve& c) const;
-    void syncStoreButton();
+    juce::Colour storedColour (int curve) const;   // a stored curve's colour
+    std::optional<pns::refs::Curve> captureCurve() const;   // what Store keeps
+    bool shown (const pns::refs::Curve& c) const;            // a slot taken in this curves mode
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
     pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax) const;
     bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
-    void doFreeze();
     void selectCurves (int c);
     void selectFftSize (int n);
     // Phase de-rotated by the bulk delay, and group delay from it.
@@ -196,23 +192,16 @@ private:
     int    m_frames = 0;                       // frames behind what is shown
     double m_sampleRate = 0.0;
     int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
-    int    m_frozenN = 0;                      // …and of the frozen reference
-    double m_frozenSr = 0.0;                   // sample rate the reference was measured at
-    int    m_frozenRev = 0;                    // bumped on every freeze / clear
-    mutable int             m_savedRev = -1;   // m_frozenRev that m_savedFrozen encodes
-    mutable juce::ValueTree m_savedFrozen;     // encoded reference (cached: up to ~1.4 MB of text at 64k, two curves)
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
-    // Frozen reference (A/B compare), per curve (in Curve)
-    bool m_hasFrozen = false;
     pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
 
     juce::TextButton m_measureBtn { "Measure" };
-    juce::TextButton m_freezeBtn  { "Freeze"  };
+    ReferenceSlots   m_slots;   // the stored curves (#55)
     juce::TextButton m_curveBtn[3] { juce::TextButton { "One curve" }, juce::TextButton { "L / R" },
                                      juce::TextButton { "M / S" } };
     juce::TextButton m_sizeBtn[3]  { juce::TextButton { "16k" }, juce::TextButton { "32k" },

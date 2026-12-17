@@ -397,3 +397,43 @@ TEST_CASE ("Attack/Rel in Scope: the 1000 ms gridline and a right-edge cursor si
     CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
     CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
 }
+
+TEST_CASE ("Attack/Rel (#55): a stored gain curve is drawn dashed under the live one, named in the legend, and kept in view")
+{
+    // One rig at a time: each holds a processor on the test thread's stack.
+    auto style = scope::theme::plotStyle();
+    style.reference = juce::Colour (0xFF00FF7Fu);   // nothing else on the tab
+    std::optional<pns::refs::Curve> kept;
+    {
+        EnvRig r;
+        r.v->setPlotStyle (style);
+        r.v->storeForTest();
+        REQUIRE (r.v->hasStored());
+        kept = r.p.references().slot (pns::refs::Tab::AttackRelease, 0);
+        r.v->setResultForTest (envResult (3.0f));   // a smaller cut now
+        CHECK (r.v->gainAxisForTest().lo <= -8.0);   // the stored 8 dB still fits
+        juce::StringArray names;
+        for (const auto& i : r.v->legendForTest()) if (i.dashed) names.add (i.name);
+        CHECK (names == juce::StringArray { "Curve 1" });
+        const auto img = r.snap().getClippedImage (r.v->plotRectForTest().toNearestInt());
+        CHECK (countExact (img, style.reference) > 50);
+    }
+    {
+        // With nothing measured, the stored curve still draws, under the well's message.
+        EnvRig empty (false);
+        empty.v->setPlotStyle (style);
+        REQUIRE (kept.has_value());
+        empty.p.references().add (pns::refs::Tab::AttackRelease, *kept);
+        empty.v->update();
+        CHECK (empty.v->messageForTest().isNotEmpty());
+        CHECK (countExact (empty.snap(), style.reference) > 50);
+    }
+    {
+        // Nothing measured: nothing to store.
+        EnvRig none (false);
+        none.v->update();
+        CHECK_FALSE (none.v->slotsForTest().storeButtonForTest().isEnabled());
+        none.v->storeForTest();
+        CHECK_FALSE (none.v->hasStored());
+    }
+}

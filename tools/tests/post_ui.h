@@ -41,7 +41,20 @@ public:
     int    linearCurvesForTest() const     { return content().linearView().curvesMode(); }
     bool   linearFrozenForTest() const     { return content().linearView().hasFrozen(); }
 
-    void   freezeTransferForTest()         { content().transferView().freezeForTest(); }
+    // A plain 1:1 curve, -60..0 dB, stored: Store keeps only a measurement.
+    void   freezeTransferForTest()
+    {
+        using E = pns::TransferEngine;
+        PlugNspectrPostProcessor::TransferResult t {};
+        for (int b = 0; b < E::kBins; ++b)
+            if (const float in = E::kMinDb + (float) b * E::kBinW; in >= -60.0f)
+            {
+                t.outDb[E::AllWindows][(size_t) b] = in;
+                t.valid[E::AllWindows][(size_t) b] = true;
+            }
+        content().transferView().setTransferForTest (t);
+        content().transferView().freezeForTest();
+    }
     bool   transferFrozenForTest()         { return content().transferView().hasFrozen(); }
 
     ThdSweepView& thdViewForTest()         { return content().thdView(); }

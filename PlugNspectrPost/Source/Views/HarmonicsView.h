@@ -7,6 +7,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "ReferenceSlots.h"
 
 //==============================================================================
 // Harmonics view: what a pure test tone comes out with, on the processor's
@@ -49,6 +50,10 @@ public:
     static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
     juce::StringArray readoutForTest (int h) const { return readoutRows (h); }
     void hoverForTest (int h) { m_hovered = h; repaint(); }
+    ReferenceSlots& slotsForTest() { return m_slots; }
+    void storeForTest() { m_slots.storeForTest(); repaint(); }
+    bool hasStored() const { return m_slots.any(); }
+    juce::Path storedPathForTest (int slot) const { return storedPath (plot(), m_slots.slots()[(size_t) slot]); }
 
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
@@ -108,6 +113,13 @@ private:
 
     // ── Drawing helpers ───────────────────────────────────────────────────
     std::vector<pns::plot::LegendItem> legend() const;
+    // The stored curves (#55): series "db", each harmonic's level below the
+    // tone, and "valid", 1 where it was read; drawn as a dashed line over
+    // the plugin's bars, H2 to H8.
+    std::optional<pns::refs::Curve> captureCurve() const;
+    bool storable() const;
+    juce::Path storedPath (const pns::plot::Plot&, const pns::refs::Curve&) const;
+    void drawStored    (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBars      (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBarLabels (juce::Graphics&, const pns::plot::Plot&) const;
     void drawFloor     (juce::Graphics&, const pns::plot::Plot&) const;
@@ -137,6 +149,7 @@ private:
     pns::plot::PlotStyle   m_style = pns::plot::PlotStyle::classic();
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
+    ReferenceSlots m_slots;   // the stored curves (#55)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonicsView)
 };
