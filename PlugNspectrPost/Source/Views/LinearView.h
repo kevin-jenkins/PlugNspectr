@@ -78,10 +78,9 @@ public:
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
     static constexpr const char* kStoreText   = "+ Store curve";
-    static constexpr const char* kStoredText  = "Stored curve";
+    static constexpr const char* kStoredText  = "Clear stored curve";
     static constexpr const char* kPostName    = "Your plugin";
     static constexpr const char* kStoredName  = "Stored curve";
-    static constexpr const char* kStoredNames = "Stored curves";
     // Scope's dashed-button flag (scope::ControlsLookAndFeel::kDashed): the
     // Post views build without Scope's headers, so a test pins the two equal.
     static constexpr const char* kDashedProperty = "scope.dashed";
@@ -115,6 +114,7 @@ public:
             }
         }
         for (int i = 0; i < 3; ++i) m_curveBtn[i].setToggleState (i == curves, juce::dontSendNotification);
+        syncStoreEnabled();
         repaint();
     }
 
@@ -142,7 +142,7 @@ private:
 
     // The row over the panels, and the panels: level two thirds, phase a third.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f, kPanelTitleH = 22.0f;
-    static constexpr int   kRowH = kControlH, kButtonW = 78, kStoreW = 112, kSizeW = 48, kGroupGap = 10;
+    static constexpr int   kRowH = kControlH, kButtonW = 78, kStoreW = 140, kSizeW = 48, kGroupGap = 10;
     static constexpr int   kCurveW[3] { 84, 56, 56 };
     static constexpr float kMagLo = -48.0f, kMagHi = 12.0f, kMagStep = 12.0f;
     static constexpr float kPhaseLo = -180.0f, kPhaseHi = 180.0f, kPhaseStep = 90.0f;
@@ -152,6 +152,10 @@ private:
     std::vector<pns::plot::LegendItem> legend() const;
     static constexpr float kMinTickGap = 18.0f;   // px between level labels, at least
     static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
+    juce::Colour storedColour (int i) const;
+    static constexpr float kTrustCoh = 0.5f;   // as the curve: under it a bin draws faint
+    bool trusted (int curve, size_t bin) const;
+    void syncStoreEnabled();
     juce::String delayNote() const;
     juce::String crosstalkNote() const;
     juce::String wellMessage() const;

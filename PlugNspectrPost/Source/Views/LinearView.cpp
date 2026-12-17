@@ -81,12 +81,25 @@ LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
 // button, on, that clears it.
 void LinearView::syncStoreButton()
 {
+    syncStoreEnabled();   // first: JUCE leaves a disabled button's toggle alone
     m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
     m_freezeBtn.setButtonText (m_hasFrozen ? kStoredText : kStoreText);
     m_freezeBtn.getProperties().set (kDashedProperty, ! m_hasFrozen);
     m_freezeBtn.setTooltip (m_hasFrozen ? "Clear the stored curve"
                                         : "Keep these curves, dashed, to compare a change against");
     m_freezeBtn.repaint();
+}
+
+// Store has nothing to keep until the curves are trusted; clearing always works.
+void LinearView::syncStoreEnabled()
+{
+    m_freezeBtn.setEnabled (m_hasFrozen || m_frames >= kMinTrustFrames);
+}
+
+bool LinearView::trusted (int c, size_t k) const
+{
+    const auto& coh = m_curve[c].coh;
+    return m_frames >= kMinTrustFrames && k < coh.size() && coh[k] >= kTrustCoh;
 }
 
 void LinearView::syncFromProcessor()
@@ -120,6 +133,7 @@ void LinearView::selectCurves (int c)
     // the other kind.
     m_proc.resetMeasurement();
     m_proc.resetStereoMeasurement();
+    m_frames = 0;   // nothing of the new kind yet: no curve, legend or readout from the old one
     m_hasFrozen = false;
     ++m_frozenRev;
     syncStoreButton();
@@ -162,7 +176,7 @@ void LinearView::doFreeze()
     ++m_frozenRev;
 }
 
-void LinearView::freezeForTest() { doFreeze(); repaint(); }
+void LinearView::freezeForTest() { doFreeze(); syncStoreButton(); repaint(); }
 
 void LinearView::saveState (juce::ValueTree& v) const
 {
@@ -372,6 +386,7 @@ void LinearView::update()
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     for (int i = 0; i < nCurves; ++i)
         derivePhase (m_curve[i], phase[i], latency);
+    syncStoreEnabled();
 }
 
 // Hairline cursor: hover to read values; click to lock/unlock. Live across
@@ -448,7 +463,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // The stored curves first, dashed, then the live curves over them.
     if (m_hasFrozen)
         for (int i = 0; i < nCurves; ++i)
-            p.strokeReference (g, buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr));
+            p.strokeReference (g, buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr), storedColour (i));
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
@@ -468,9 +483,14 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 // panel is short at the smallest window).
 std::vector<pns::plot::Tick> LinearView::levelTicks (Quantity q, float vMin, float vMax, float wellH)
 {
-    float step = q == QMag ? kMagStep : kPhaseStep;
-    while ((vMax - vMin) / step > 1.0f && wellH * step / (vMax - vMin) < kMinTickGap)
-        step *= 2.0f;
+    // Only steps that divide the range, so both ends keep their labels.
+    const float base = q == QMag ? kMagStep : kPhaseStep, range = vMax - vMin;
+    float step = base;
+    for (int m = 1; step < range && wellH * step / range < kMinTickGap; ++m)
+    {
+        step = base * (float) (m + 1);
+        while (step < range && std::fmod (range, step) > 0.01f) step += base;
+    }
     std::vector<pns::plot::Tick> ticks;
     for (float v = vMax; v >= vMin - 0.01f; v -= step)
         ticks.push_back ({ v, juce::String (juce::roundToInt (v)) });
@@ -485,15 +505,26 @@ std::vector<pns::plot::LegendItem> LinearView::legend() const
         if (m_curves == CurvesOne) items.push_back ({ kPostName, curveColour (0) });
         else for (int i = 0; i < 2; ++i) items.push_back ({ curveName (i), curveColour (i) });
     }
-    if (m_hasFrozen) items.push_back ({ m_curves == CurvesOne ? kStoredName : kStoredNames, m_style.reference, true });
+    if (m_hasFrozen)
+    {
+        if (m_curves == CurvesOne) items.push_back ({ kStoredName, storedColour (0), true });
+        else for (int i = 0; i < 2; ++i) items.push_back ({ "Stored " + curveName (i), storedColour (i), true });
+    }
     return items;
 }
 
+// One stored curve in the reference colour; two each in their live curve's
+// colour (dashed, so never mistaken for it), so L stays told from R.
+juce::Colour LinearView::storedColour (int i) const
+{
+    return m_curves == CurvesOne ? m_style.reference : curveColour (i);
+}
+
 // The note left of the controls: the plugin's delay, which the phase has
-// lined up; nothing before a measurement.
+// lined up; nothing before a measurement, or with no delay to line up.
 juce::String LinearView::delayNote() const
 {
-    if (m_frames == 0) return {};
+    if (m_frames == 0 || m_latSamples == 0) return {};
     return "Plugin delay " + juce::String (m_latSamples) + " samples (" + juce::String (m_latMs, 2) + " ms), lined up";
 }
 
@@ -527,8 +558,12 @@ juce::StringArray LinearView::readoutRows (double f) const
         for (int c = 0; c < nCurves; ++c)
         {
             const auto& v = q == QMag ? m_curve[c].magDb : q == QPhase ? m_curve[c].phaseDeg : m_curve[c].groupMs;
-            const float x = k < v.size() ? v[k] : 0.0f;
-            s << (c > 0 ? " / " : "") << (dec < 0 ? juce::String (juce::roundToInt (x)) : juce::String (x, dec));
+            s << (c > 0 ? " / " : "");
+            // Only what the curve draws bright: a bin under the coherence
+            // floor (noise, or no reading yet) has no value to give.
+            if (! trusted (c, k)) { s << "---"; continue; }
+            const float x = v[k];
+            s << (dec < 0 ? juce::String (juce::roundToInt (x)) : juce::String (x, dec));
         }
         return s + unit;
     };
@@ -581,7 +616,7 @@ void LinearView::paint (juce::Graphics& g)
     // Cursor: a hairline down both panels, a dot on each curve, the readout box.
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     const auto magP = panelPlot (pn.mag, kMagLo, kMagHi);
-    if (m_cursor.x >= 0.0f)
+    if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
         if (const auto rows = readoutRows (magP.xValueAt (juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x)));
             rows.size() > 0)
         {
@@ -596,7 +631,8 @@ void LinearView::paint (juce::Graphics& g)
                 for (int c = 0; c < nCurves; ++c)
                 {
                     const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
-                    if (k < v.size()) dots.push_back ({ plot.y (v[k]), curveColour (c) });
+                    if (trusted (c, k) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
+                        dots.push_back ({ plot.y (juce::jlimit (pp.lo, pp.hi, v[k])), curveColour (c) });
                 }
                 plot.drawCursorLine (g, cx, dots);
             }
@@ -659,14 +695,14 @@ PnsTheme::Summary LinearView::summary() const
     Ext ext[2];
     juce::String s;
     float best = 0.0f;
-    int trusted = 0;
+    int nTrusted = 0;
     for (int i = 0; i < nCurves; ++i)
-        if (ext[i] = extremes (m_curve[i]); ext[i].hiV >= ext[i].loV) ++trusted;
+        if (ext[i] = extremes (m_curve[i]); ext[i].hiV >= ext[i].loV) ++nTrusted;
     // Nothing trusted yet: still settling. One curve trusted and the other
     // not after a while: that one has no signal of its own to measure.
-    if (trusted == 0 && nCurves == 2 && m_frames >= kSettleFrames)
+    if (nTrusted == 0 && nCurves == 2 && m_frames >= kSettleFrames)
         return { "Neither curve can be measured yet: L and R must carry separate signals. Keep Measure on and playback running." };
-    if (trusted == 0 || (trusted < nCurves && m_frames < kSettleFrames))
+    if (nTrusted == 0 || (nTrusted < nCurves && m_frames < kSettleFrames))
         return { "Measuring... keep playback running." };
     for (int i = 0; i < nCurves; ++i)
     {

@@ -116,6 +116,7 @@ public:
     void strokePre       (juce::Graphics&, const juce::Path&) const;
     void strokePost      (juce::Graphics&, const juce::Path&) const;
     void strokeReference (juce::Graphics&, const juce::Path&) const;   // dashed
+    void strokeReference (juce::Graphics&, const juce::Path&, juce::Colour) const;   // dashed, in its own colour
     void strokeLine      (juce::Graphics&, const juce::Path&, juce::Colour, float width, bool glow) const;
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 

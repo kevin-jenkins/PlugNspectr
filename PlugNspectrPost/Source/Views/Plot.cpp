@@ -326,9 +326,14 @@ void Plot::strokePost (juce::Graphics& g, const juce::Path& p) const
 
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
 {
+    strokeReference (g, p, m_style.reference);
+}
+
+void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c) const
+{
     juce::Path dashed;
     juce::PathStrokeType (m_style.referenceStroke).createDashedStroke (dashed, p, kRefDash, 2);
-    g.setColour (m_style.reference);
+    g.setColour (c);
     g.fillPath (dashed);
 }
 

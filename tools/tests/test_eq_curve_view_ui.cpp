@@ -94,8 +94,6 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     // Each field gets a colour nothing else on the tab uses; a view that went
     // back to a 1.x constant (or the old magenta) for one would count zero.
     EqRig r (LinearView::CurvesLR);
-    r.v->freezeForTest();
-    r.v->fillForTest (48000.0, 32768, LinearView::CurvesLR, 9.0f);   // a change: the stored curves sit 9 dB under
     auto style = scope::theme::plotStyle();
     style.well       = juce::Colour (0xFF202020u);
     style.post       = juce::Colour (0xFF00FF00u);
@@ -109,15 +107,23 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     CHECK (countExact (plots, style.well) > 50000);
     CHECK (countNear (plots, style.post)      > 300);
     CHECK (countNear (plots, style.second)    > 300);
-    CHECK (countNear (plots, style.reference) > 300);
-    CHECK (countNear (img,   style.legendText, 60) > 50);   // the legend's names, and the delay note
+    CHECK (countNear (img,   style.legendText, 60) > 50);   // the legend's names
     CHECK (countNear (img, juce::Colour (232, 121, 249), 8) == 0);
+
+    // One stored curve: the reference colour, where the live one has moved off it.
+    EqRig one;
+    one.v->freezeForTest();
+    one.v->fillForTest (48000.0, 32768, LinearView::CurvesOne, 9.0f);
+    one.v->setPlotStyle (style);
+    const auto img1 = one.snap().getClippedImage (one.v->magPlotRectForTest().toNearestInt());
+    CHECK (countNear (img1, style.reference) > 300);
 }
 
 TEST_CASE ("EQ curve: the stored curve is dashed, and a stored curve's button clears it (#107)")
 {
     EqRig r;
     auto& b = r.v->storeButtonForTest();
+    CHECK (b.isEnabled());   // a trusted measurement to keep
     CHECK (b.getButtonText() == LinearView::kStoreText);
     CHECK (b.getProperties()[LinearView::kDashedProperty] == juce::var (true));
     CHECK_FALSE (b.getToggleState());
@@ -157,7 +163,17 @@ TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend an
     };
     CHECK (names() == juce::StringArray { "L", "R" });
     r.v->freezeForTest();
-    CHECK (names() == juce::StringArray { "L", "R", LinearView::kStoredNames });
+    CHECK (names() == juce::StringArray { "L", "R", "Stored L", "Stored R" });
+    // Each stored curve dashed in its own curve's colour, so L is told from R.
+    const auto items = r.v->legendForTest();
+    const auto style = pns::plot::PlotStyle::classic();
+    CHECK (items[2].colour == items[0].colour);
+    CHECK (items[3].colour == items[1].colour);
+    CHECK (items[2].colour != items[3].colour);
+    CHECK (items[2].dashed);
+    CHECK (items[3].dashed);
+    CHECK_FALSE (items[0].dashed);
+    CHECK (items[1].colour == style.second);
 
     EqRig m (LinearView::CurvesMS);
     const auto rows = m.v->readoutForTest (1000.0);
@@ -190,6 +206,15 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
     CHECK (rows[3].endsWith (" ms"));
     CHECK (r.v->readoutForTest (250.0)[0] == "250 Hz");
 
+    // Over 15 kHz the test fill's coherence is 0.2: the curve draws faint
+    // there, and the readout has no value to give.
+    const auto faint = r.v->readoutForTest (17000.0);
+    CHECK (faint[1] == "level --- dB");
+    CHECK (faint[3] == "delay --- ms");
+    // Both curves, each its own value or none.
+    EqRig two (LinearView::CurvesLR);
+    CHECK (two.v->readoutForTest (17000.0)[1] == "level --- / --- dB");
+
     // Nothing measured: no readout, and the message says how to start.
     EqRig empty;
     auto p = std::make_unique<PlugNspectrPostProcessor>();
@@ -200,12 +225,14 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
     CHECK (fresh.messageForTest().contains ("Pre plays noise through your plugin"));
     CHECK (fresh.legendForTest().empty());
     CHECK (fresh.delayNoteForTest().isEmpty());
+    CHECK_FALSE (fresh.storeButtonForTest().isEnabled());   // nothing measured: nothing to store
     CHECK (empty.v->messageForTest().isEmpty());
 }
 
 TEST_CASE ("EQ curve: the plugin's delay and the crosstalk read in words over the plot (#107)")
 {
     EqRig r;
+    CHECK (r.v->delayNoteForTest().isEmpty());   // nothing to line up: nothing to say
     r.v->setLatencyForTest (64);
     CHECK (r.v->delayNoteForTest() == "Plugin delay 64 samples (1.33 ms), lined up");
     CHECK (r.v->crosstalkNoteForTest().isEmpty());   // one curve: nothing crosses
@@ -233,13 +260,14 @@ TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer 
         CHECK (values (r.v->phaseTicksForTest()) == std::vector<float> { 180, 0, -180 });
     }
     // At any size the labels have room and the ends stay labelled.
-    for (int h : { 260, 300, 360, 420, 520, 700, 1000 })
+    for (int h : { 120, 160, 200, 260, 300, 360, 420, 520, 700, 1000 })
     {
         CAPTURE (h);
         EqRig r (LinearView::CurvesOne, 900, h);
         for (auto [ticks, rect, lo, hi] : { std::tuple { r.v->magTicksForTest(),   r.v->magPlotRectForTest(),   -48.0f, 12.0f },
                                             std::tuple { r.v->phaseTicksForTest(), r.v->phasePlotRectForTest(), -180.0f, 180.0f } })
         {
+            if (rect.getHeight() < 18.0f) continue;   // no room for two labels: the view is too short to draw at all
             REQUIRE (ticks.size() >= 2);
             CHECK (ticks.front().value == hi);
             CHECK (ticks.back().value == lo);
@@ -303,9 +331,18 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     CHECK (juce::String (LinearView::kDashedProperty) == juce::String (L::kDashed));
     auto& store = v.storeButtonForTest();
     CHECK (L::kindOf (store) == L::Kind::Dashed);
+    auto fits = [] (juce::TextButton& b)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, b.getHeight()), b.getButtonText(), 0.0f, 0.0f);
+        CAPTURE (b.getButtonText());
+        CHECK ((float) b.getWidth() - 16.0f >= std::ceil (ga.getBoundingBox (0, -1, true).getWidth()));
+    };
+    fits (store);
     CHECK (store.getHeight() == tk::size::controlHeight);
     v.clickStoreForTest();
     CHECK (L::kindOf (store) == L::Kind::Plain);
+    fits (store);
     v.clickStoreForTest();
 
     // The theme, and none of 1.x's colours. Not kAccentPrimary: the theme's
@@ -327,6 +364,17 @@ TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (
     f.tabForTest (PostTabIds::TabLinear).onClick();
     auto& v = f.contentForTest().linearView();
     REQUIRE (v.isVisible());
+    v.fillForTest (48000.0, 32768, LinearView::CurvesLR);
+    v.setLatencyForTest (12345);
+    v.setCrosstalkForTest (-40.0f, -41.0f);
+    v.setCursorForTest ((int) v.magPlotRectForTest().getRight() - 4);
+    v.createComponentSnapshot (v.getLocalBounds());
+    // The delay note fits left of the controls, in the plot style's font.
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (scope::theme::plotStyle().legendFont, v.delayNoteForTest(), 0.0f, 0.0f);
+        CHECK (8.0f + ga.getBoundingBox (0, -1, true).getWidth() <= (float) v.sizeButtonForTest (0).getX() - 10.0f);
+    }
     // Every control inside the view, none on top of another.
     std::vector<juce::Rectangle<int>> boxes;
     for (int i = 0; i < 3; ++i) { boxes.push_back (v.sizeButtonForTest (i).getBounds()); boxes.push_back (v.curveButtonForTest (i).getBounds()); }
