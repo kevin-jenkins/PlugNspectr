@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "TransferView.h"
 #include "ViewCommon.h"
 
@@ -178,7 +179,7 @@ void TransferView::paint (juce::Graphics& g)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("Press Measure (top right) - Pre ramps a tone up in level to map how hard your plugin compresses",
+        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre ramps a tone up in level to map how hard your plugin compresses",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }

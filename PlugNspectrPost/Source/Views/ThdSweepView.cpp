@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "ThdSweepView.h"
 #include "ViewCommon.h"
 
@@ -339,7 +340,7 @@ juce::String ThdSweepView::statusText() const
     if (notHearingPre()) return kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
-        return "Press Measure (top right) - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
+        return juce::String (PnsNames::kPressMeasure) + " - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
     return {};
 }
 

@@ -113,6 +113,7 @@
     "post": 2.4,
     "reference": 1.6,
     "knob": 3.5,
+    "icon": 1.7,
     "referenceDash": [6, 4],
     "cursorDash": [3, 3]
   },
@@ -135,6 +136,9 @@
     { "text": "accent.warning", "on": "surface.window",   "min": 4.5 },
     { "text": "text.onWarning", "on": "accent.warning",   "min": 4.5 },
     { "text": "accent.brand",               "on": "selection.tab",     "min": 3.0 },
+    { "text": "text.secondary",             "on": "surface.bar",       "min": 3.0 },
+    { "text": "text.cursor",                "on": "surface.bar",       "min": 3.0 },
+    { "text": "text.cursor",                "on": "selection.tab",     "min": 3.0 },
     { "text": "control.knobArc",            "on": "surface.bar",       "min": 3.0 },
     { "text": "control.knobArc",            "on": "control.knobTrack", "min": 3.0 },
     { "text": "palette.standard.pre",       "on": "surface.plotWell", "min": 3.0 },
