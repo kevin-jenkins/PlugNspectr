@@ -39,7 +39,7 @@ $log = & $cmake @cfgArgs 2>&1
 if ($LASTEXITCODE -ne 0) { $log | Write-Host; Write-Host "CMake configure failed" -ForegroundColor Red; exit 1 }
 
 # A job count, not a bare --parallel: Makefiles read that as "no limit".
-$buildArgs = @("--build", $bld, "--config", "Release", "--parallel", [Environment]::ProcessorCount, "--target") + $suites
+$buildArgs = @("--build", $bld, "--config", "Release", "--parallel", [Environment]::ProcessorCount, "--target") + $suites + @("RenderHarness")
 # Make stops at the first failing target; -k carries on, so one (costly) macOS
 # CI run reports every compile error. Make only: Ninja and Xcode read -k otherwise.
 $generator = Select-String -Path $cache -Pattern '^CMAKE_GENERATOR:INTERNAL=(.*)$' |

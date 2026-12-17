@@ -131,3 +131,27 @@ target_link_libraries(PnsTestsScopeUi PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# RenderHarness: the end-to-end check with rendered audio. It drives Post's
+# processor through its test seam, shows it in Scope's window (Scope's frame
+# over the Post processor, as PnsTestsScopeUi does) and writes PNG frames or
+# prints the measured numbers. No DAW, no live Pre. Modes: tools/render-harness/
+# README.md.
+# ---------------------------------------------------------------------------
+juce_add_console_app(RenderHarness PRODUCT_NAME "RenderHarness")
+juce_generate_juce_header(RenderHarness)
+target_sources(RenderHarness PRIVATE
+    Main.cpp
+    "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    "${POST_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
+    ${POST_VIEW_SOURCES})
+target_include_directories(RenderHarness PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_compile_definitions(RenderHarness PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+biltroy_theme_tokens(RenderHarness)
+biltroy_scope_art(RenderHarness)
+target_link_libraries(RenderHarness PRIVATE
+    juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
