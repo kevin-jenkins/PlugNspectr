@@ -392,3 +392,67 @@ TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (
     CHECK (ph.getBottom() <= (float) v.getHeight());
     for (const auto& b : boxes) CHECK ((float) b.getBottom() <= mag.getY());
 }
+
+TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to keep (#107)")
+{
+    EqRig r;
+    CHECK (r.v->storeEnabledForTest());
+    r.v->setCoherenceForTest (0, 0, 1u << 20, 0.2f);   // noise everywhere: nothing to keep
+    CHECK_FALSE (r.v->storeEnabledForTest());
+    r.v->setCoherenceForTest (0, 600, 700, 0.9f);
+    CHECK (r.v->storeEnabledForTest());
+
+    // Two curves: one solved and one not (a stereo measurement that solved nothing on R).
+    EqRig two (LinearView::CurvesLR);
+    CHECK (two.v->storeEnabledForTest());
+    two.v->setCoherenceForTest (1, 0, 1u << 20, 0.0f);
+    CHECK_FALSE (two.v->storeEnabledForTest());
+
+    // Above the top the curve is judged to, a trusted bin doesn't count.
+    EqRig high;
+    high.v->setCoherenceForTest (0, 0, 1u << 20, 0.2f);
+    high.v->setCoherenceForTest (0, 16300, 16385, 0.9f);   // 23.9 kHz and up at 48 kHz / 32k
+    CHECK_FALSE (high.v->storeEnabledForTest());
+}
+
+TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over its pixel column (#107)")
+{
+    EqRig r;
+    const double f = 1000.0;
+    const auto k = (size_t) std::lround (f * 32768 / 48000.0);
+    // A bright column with one weak bin at the cursor: the line is bright, so it reads.
+    r.v->setCoherenceForTest (0, k - 20, k + 21, 0.9f);
+    r.v->setCoherenceForTest (0, k, k + 1, 0.3f);
+    CHECK (r.v->readoutForTest (f, f * 0.99, f * 1.01)[1] != "level --- dB");
+    // A faint column with one strong bin: faint, so it doesn't.
+    r.v->setCoherenceForTest (0, k - 20, k + 21, 0.2f);
+    r.v->setCoherenceForTest (0, k, k + 1, 0.95f);
+    CHECK (r.v->readoutForTest (f, f * 0.99, f * 1.01)[1] == "level --- dB");
+    // The delay's slope reads the bins either side: one strong bin between weak ones isn't enough.
+    CHECK (r.v->readoutForTest (f)[3] == "delay --- ms");
+}
+
+TEST_CASE ("EQ curve: a stored curve keeps its coherence through the project; an older project's draws whole (#107)")
+{
+    juce::ValueTree saved ("Linear");
+    {
+        EqRig r;
+        r.v->clickStoreForTest();
+        r.v->saveState (saved);
+    }
+    const auto curve = saved.getChildWithName ("Frozen").getChild (0);
+    CHECK (curve.hasProperty ("coh"));
+    for (auto key : { "mag", "phase", "group" }) CHECK (curve.hasProperty (key));
+    {
+        EqRig back;
+        back.v->loadState (saved);
+        CHECK (back.v->hasFrozen());
+    }
+    // A project saved before coherence was kept: the stored curve still loads.
+    auto old = saved.createCopy();
+    old.getChildWithName ("Frozen").getChild (0).removeProperty ("coh", nullptr);
+    EqRig back;
+    back.v->loadState (old);
+    CHECK (back.v->hasFrozen());
+    back.v->createComponentSnapshot (back.v->getLocalBounds());   // draws without it
+}

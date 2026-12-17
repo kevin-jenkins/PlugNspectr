@@ -68,7 +68,16 @@ public:
     juce::TextButton& storeButtonForTest()       { return m_freezeBtn; }
     void clickStoreForTest()                     { m_freezeBtn.onClick(); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
-    juce::StringArray readoutForTest (double hz) const { return readoutRows (hz); }
+    juce::StringArray readoutForTest (double hz) const { return readoutRows (hz, hz, hz); }
+    // Over a pixel column from fLo to fHi: trusted as the line drawn there is.
+    juce::StringArray readoutForTest (double hz, double fLo, double fHi) const { return readoutRows (hz, fLo, fHi); }
+    bool storeEnabledForTest() const { return m_freezeBtn.isEnabled(); }
+    void setCoherenceForTest (int curve, size_t from, size_t to, float coh)
+    {
+        auto& c = m_curve[curve].coh;
+        for (size_t k = from; k < to && k < c.size(); ++k) c[k] = coh;
+        syncStoreEnabled();
+    }
     juce::String delayNoteForTest() const     { return delayNote(); }
     juce::String crosstalkNoteForTest() const { return crosstalkNote(); }
     juce::String messageForTest() const       { return wellMessage(); }
@@ -136,7 +145,7 @@ private:
     struct Curve
     {
         std::vector<float> magDb, phaseDeg, groupMs, coh;
-        std::vector<float> frozenMag, frozenPhase, frozenGroup;
+        std::vector<float> frozenMag, frozenPhase, frozenGroup, frozenCoh;
     };
     enum Quantity { QMag, QPhase, QGroup };
 
@@ -154,12 +163,15 @@ private:
     static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
     juce::Colour storedColour (int i) const;
     static constexpr float kTrustCoh = 0.5f;   // as the curve: under it a bin draws faint
-    bool trusted (int curve, size_t bin) const;
+    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;
     void syncStoreEnabled();
     juce::String delayNote() const;
     juce::String crosstalkNote() const;
     juce::String wellMessage() const;
-    juce::StringArray readoutRows (double hz) const;
+    struct CursorBins { size_t k, lo, hi; };
+    CursorBins cursorBins (double f, double fLo, double fHi) const;
+    juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
+    bool storable() const;
     void syncStoreButton();
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,

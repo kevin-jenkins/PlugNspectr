@@ -93,13 +93,37 @@ void LinearView::syncStoreButton()
 // Store has nothing to keep until the curves are trusted; clearing always works.
 void LinearView::syncStoreEnabled()
 {
-    m_freezeBtn.setEnabled (m_hasFrozen || m_frames >= kMinTrustFrames);
+    m_freezeBtn.setEnabled (m_hasFrozen || storable());
 }
 
-bool LinearView::trusted (int c, size_t k) const
+// Every curve the mode shows has a bin worth keeping, under the top the
+// curve is judged to: a stereo measurement that solved nothing has none.
+bool LinearView::storable() const
+{
+    if (m_frames < kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
+    const auto top = (size_t) (topHz() * m_n / m_sampleRate);
+    for (int c = 0; c < (m_curves == CurvesOne ? 1 : 2); ++c)
+    {
+        const auto& coh = m_curve[c].coh;
+        bool any = false;
+        for (size_t k = 1; k < coh.size() && k <= top && ! any; ++k) any = coh[k] >= kTrustCoh;
+        if (! any) return false;
+    }
+    return true;
+}
+
+// Trusted as the bright line is: the mean coherence over the bins the
+// cursor's pixel column covers (with the bin either side of k, which the
+// delay's slope reads), at least kTrustCoh.
+bool LinearView::trusted (int c, size_t k, size_t kLo, size_t kHi) const
 {
     const auto& coh = m_curve[c].coh;
-    return m_frames >= kMinTrustFrames && k < coh.size() && coh[k] >= kTrustCoh;
+    if (m_frames < kMinTrustFrames || k >= coh.size()) return false;
+    kLo = std::min ({ kLo, k, k > 0 ? k - 1 : k });
+    kHi = std::min (coh.size() - 1, std::max ({ kHi, k, k + 1 }));
+    double sum = 0.0;
+    for (size_t b = kLo; b <= kHi; ++b) sum += coh[b];
+    return sum / (double) (kHi - kLo + 1) >= kTrustCoh;
 }
 
 void LinearView::syncFromProcessor()
@@ -161,6 +185,7 @@ void LinearView::doFreeze()
         c.frozenMag   = c.magDb;
         c.frozenPhase = c.phaseDeg;
         c.frozenGroup = c.groupMs;
+        c.frozenCoh   = c.coh;   // so the stored curve's untrusted part breaks as the live one's does
     }
     m_frozenN   = m_n;
     m_frozenSr  = m_sampleRate;
@@ -195,6 +220,8 @@ void LinearView::saveState (juce::ValueTree& v) const
                 c.setProperty ("mag",   pns::state::encodeFloats (m_curve[i].frozenMag),   nullptr);
                 c.setProperty ("phase", pns::state::encodeFloats (m_curve[i].frozenPhase), nullptr);
                 c.setProperty ("group", pns::state::encodeFloats (m_curve[i].frozenGroup), nullptr);
+                if (! m_curve[i].frozenCoh.empty())   // optional: a project from before it draws its stored curve whole
+                    c.setProperty ("coh", pns::state::encodeFloats (m_curve[i].frozenCoh), nullptr);
                 m_savedFrozen.appendChild (c, nullptr);
             }
         }
@@ -224,6 +251,8 @@ void LinearView::loadState (const juce::ValueTree& v)
         ok = pns::state::decodeFloats (cv["mag"].toString(),   tmp[i].frozenMag,   bins)
           && pns::state::decodeFloats (cv["phase"].toString(), tmp[i].frozenPhase, bins)
           && pns::state::decodeFloats (cv["group"].toString(), tmp[i].frozenGroup, bins);
+        if (ok && ! pns::state::decodeFloats (cv["coh"].toString(), tmp[i].frozenCoh, bins))
+            tmp[i].frozenCoh.clear();
     }
     if (ok)
     {
@@ -232,6 +261,7 @@ void LinearView::loadState (const juce::ValueTree& v)
             m_curve[i].frozenMag   = std::move (tmp[i].frozenMag);
             m_curve[i].frozenPhase = std::move (tmp[i].frozenPhase);
             m_curve[i].frozenGroup = std::move (tmp[i].frozenGroup);
+            m_curve[i].frozenCoh   = std::move (tmp[i].frozenCoh);
         }
         m_frozenN = N; m_frozenSr = sr; m_hasFrozen = true; ++m_frozenRev;
     }
@@ -463,7 +493,11 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // The stored curves first, dashed, then the live curves over them.
     if (m_hasFrozen)
         for (int i = 0; i < nCurves; ++i)
-            p.strokeReference (g, buildPath (pick (m_curve[i], true), m_frozenN, nullptr, m_frozenSr), storedColour (i));
+            {
+                const auto& fc = m_curve[i].frozenCoh;
+                p.strokeReference (g, buildPath (pick (m_curve[i], true), m_frozenN, fc.empty() ? nullptr : &fc, m_frozenSr),
+                                   storedColour (i));
+            }
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
@@ -547,11 +581,21 @@ juce::String LinearView::wellMessage() const
 }
 
 // The readout at the cursor's frequency: level, phase and delay, per curve.
-juce::StringArray LinearView::readoutRows (double f) const
+// The bin nearest f, and the bins between fLo and fHi (the cursor's pixel
+// column, as the line drawn there averages them).
+LinearView::CursorBins LinearView::cursorBins (double f, double fLo, double fHi) const
+{
+    const int last = (int) m_curve[0].magDb.size() - 1;
+    auto bin = [&] (double hz) { return (size_t) juce::jlimit (1, last, (int) std::lround (hz * m_n / m_sampleRate)); };
+    return { bin (f), bin (juce::jmin (fLo, f)), bin (juce::jmax (fHi, f)) };
+}
+
+juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) const
 {
     if (m_frames == 0 || m_sampleRate <= 0.0 || m_curve[0].magDb.size() < 2) return {};
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    const auto k = (size_t) juce::jlimit (1, (int) m_curve[0].magDb.size() - 1, (int) std::lround (f * m_n / m_sampleRate));
+    const auto cb = cursorBins (f, fLo, fHi);
+    const auto k  = cb.k;
     auto both = [&] (Quantity q, int dec, const juce::String& unit)
     {
         juce::String s;
@@ -561,7 +605,7 @@ juce::StringArray LinearView::readoutRows (double f) const
             s << (c > 0 ? " / " : "");
             // Only what the curve draws bright: a bin under the coherence
             // floor (noise, or no reading yet) has no value to give.
-            if (! trusted (c, k)) { s << "---"; continue; }
+            if (! trusted (c, k, cb.lo, cb.hi)) { s << "---"; continue; }
             const float x = v[k];
             s << (dec < 0 ? juce::String (juce::roundToInt (x)) : juce::String (x, dec));
         }
@@ -617,12 +661,13 @@ void LinearView::paint (juce::Graphics& g)
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     const auto magP = panelPlot (pn.mag, kMagLo, kMagHi);
     if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
-        if (const auto rows = readoutRows (magP.xValueAt (juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x)));
-            rows.size() > 0)
+    {
+        const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
+        const double f = magP.xValueAt (cx), fLo = magP.xValueAt (cx - 0.5f), fHi = magP.xValueAt (cx + 0.5f);
+        if (const auto rows = readoutRows (f, fLo, fHi); rows.size() > 0)
         {
-            const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
-            const double f = magP.xValueAt (cx);
-            const auto k = (size_t) juce::jlimit (1, (int) m_curve[0].magDb.size() - 1, (int) std::lround (f * m_n / m_sampleRate));
+            const auto cb = cursorBins (f, fLo, fHi);
+            const auto k  = cb.k;
             struct P { juce::Rectangle<float> r; float lo, hi; Quantity q; };
             for (const auto& pp : { P { pn.mag, kMagLo, kMagHi, QMag }, P { pn.phase, kPhaseLo, kPhaseHi, QPhase } })
             {
@@ -631,7 +676,7 @@ void LinearView::paint (juce::Graphics& g)
                 for (int c = 0; c < nCurves; ++c)
                 {
                     const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
-                    if (trusted (c, k) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
+                    if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
                         dots.push_back ({ plot.y (juce::jlimit (pp.lo, pp.hi, v[k])), curveColour (c) });
                 }
                 plot.drawCursorLine (g, cx, dots);
@@ -645,6 +690,7 @@ void LinearView::paint (juce::Graphics& g)
             }
             magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, std::ceil (w) + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
         }
+    }
 
     if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
