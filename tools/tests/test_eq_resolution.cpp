@@ -161,9 +161,9 @@ TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
         worstMs = std::max (worstMs, 1000.0 * juce::Time::highResolutionTicksToSeconds (t1 - t0));
         // Give the worker time for each frame, as real time would (a 64k
         // frame lands every 0.68 s), so none is dropped here.
-        if ((b + 1) % (32768 / blk) == 0) REQUIRE (proc->waitForEqWorkerForTest (5000));
+        if ((b + 1) % (32768 / blk) == 0) REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
     }
-    REQUIRE (proc->waitForEqWorkerForTest (5000));
+    REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
 
     P::MeasResult m;
     proc->getMeasurement (m);

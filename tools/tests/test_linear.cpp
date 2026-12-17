@@ -150,6 +150,12 @@ TEST_CASE ("Linear: 10000-sample chain delay measures cleanly once aligned")
                 hist[(size_t) ((b * blk + i) % kDelay)] = x;
             }
             proc->injectProgramBlock (pre, post);
+            // The live path hands each frame to the EQ worker and drops one
+            // that arrives while the last is still being processed. Real
+            // time leaves the worker the frame's duration; this loop does
+            // not, so wait for it, or which frames get averaged depends on
+            // the scheduler (and the result read below may miss the last).
+            REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
         }
         P::MeasResult r;
         proc->getMeasurement (r);
@@ -216,7 +222,7 @@ struct LevelRig
             }
             proc->injectProgramBlock (pre, post, stim);
         }
-        REQUIRE (proc->waitForEqWorkerForTest (5000));
+        REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
     }
 
     std::pair<int, float> mono()
