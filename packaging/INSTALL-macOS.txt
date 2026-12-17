@@ -1,4 +1,4 @@
-Biltroy Scope {VERSION}  -  macOS (VST3 and Audio Unit, Apple Silicon and Intel)
+Biltroy Scope {VERSION}  -  macOS ({FORMATS}, Apple Silicon and Intel)
 
 Biltroy Scope is one plugin for both ends of the chain: put one before and
 one after the plugin you want to see, on the same track or bus, and each
@@ -11,28 +11,34 @@ INSTALL
   one in ~/Library) can load an older one. Remove the other copy first.
 
   The installer:
-    BiltroyScope-{VERSION}-macOS.pkg puts the VST3 and AU plugins in
+    BiltroyScope-{VERSION}-macOS.pkg puts the plugins in
       /Library/Audio/Plug-Ins/VST3/
       /Library/Audio/Plug-Ins/Components/
-    It is not yet signed, so macOS blocks it the first time. Open it, then
-    go to System Settings > Privacy & Security and click "Open Anyway".
+{AAX}      /Library/Application Support/Avid/Audio/Plug-Ins/   (AAX, for Pro Tools)
+{UNSIGNED}    It is not yet signed, so macOS blocks it the first time. Open it, then
+{UNSIGNED}    go to System Settings > Privacy & Security and click "Open Anyway".
+{SIGNED}    It is signed and notarized by Apple: open it and follow the steps.
 
   Or by hand, from this zip:
     VST3/*.vst3       ->  ~/Library/Audio/Plug-Ins/VST3/
     AU/*.component    ->  ~/Library/Audio/Plug-Ins/Components/
-    These builds are not yet signed or notarized, so clear the download
-    quarantine on the plugins you copied, once, in Terminal:
-      cd ~/Library/Audio/Plug-Ins/VST3
-      xattr -dr com.apple.quarantine "Biltroy Scope.vst3"
-      cd ~/Library/Audio/Plug-Ins/Components
-      xattr -dr com.apple.quarantine "Biltroy Scope.component"
+{AAX}    AAX/*.aaxplugin   ->  /Library/Application Support/Avid/Audio/Plug-Ins/
+{AAX}                         (Pro Tools looks only there, for every user)
+{UNSIGNED}    These builds are not yet signed or notarized, so clear the download
+{UNSIGNED}    quarantine on the plugins you copied, once, in Terminal:
+{UNSIGNED}      cd ~/Library/Audio/Plug-Ins/VST3
+{UNSIGNED}      xattr -dr com.apple.quarantine "Biltroy Scope.vst3"
+{UNSIGNED}      cd ~/Library/Audio/Plug-Ins/Components
+{UNSIGNED}      xattr -dr com.apple.quarantine "Biltroy Scope.component"
 
   Then rescan plugins in your DAW (Logic: restart it).
+{AAX}  Pro Tools: restart it.
 
 The plugin appears under "Biltroy Audio" as "Biltroy Scope".
 Manual: https://www.biltroyaudio.com/scope/manual
 
 Requires macOS {MIN_MACOS} or later and a VST3 or AU host (Logic, Cubase, Reaper, Live, ...).
+{AAX}Pro Tools loads the AAX.
 
 Licensed under the GNU Affero General Public License v3.0 (AGPLv3).
 Biltroy Scope is built with the JUCE framework, used under its AGPLv3

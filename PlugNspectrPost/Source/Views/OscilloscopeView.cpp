@@ -5,10 +5,8 @@
 #include <cmath>
 #include <limits>
 
-namespace
-{
 // Where the plot sits under the toolbar, as on the TEST tabs.
-pns::plot::PlotGeometry geometry()
+pns::plot::PlotGeometry OscilloscopeView::geometry()
 {
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 8.0f; geo.marginT = 22.0f; geo.marginB = 22.0f;
@@ -19,19 +17,18 @@ pns::plot::PlotGeometry geometry()
     return geo;
 }
 
+namespace
+{
 const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 
-// An amplitude as the axis shows it: 1, 0.5, 0.25, 0.125, with a sign.
-juce::String amplitudeText (float v)
-{
-    const juce::String t = juce::String (std::abs (v), 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
-    return (v < 0.0f ? kMinus : juce::String()) + t;
-}
 
 // Saved under the keys the old settings pill used, so a project saved before
 // keeps its choice: its 10 and 50 ms read as the nearest windows now.
 const juce::Identifier kWindowKey ("opt_Zoom"), kLevelsKey ("opt_Levels");
 const char* const kLevelValues[] { "Matched", "As played" };
+// The display and the curve's trim (#68).
+const juce::Identifier kDisplayKey ("opt_Display");
+const char* const kDisplayValues[] { "Time", "Curve" };
 } // namespace
 
 //==============================================================================
@@ -76,6 +73,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
     m_freezeBtn.setTooltip ("Hold the picture to study it");
     m_freezeBtn.onClick = [this] { setFrozen (! m_frozen); };
     addAndMakeVisible (m_freezeBtn);
+    addCurveControls();
     syncButtons();
 }
 
@@ -87,6 +85,12 @@ void OscilloscopeView::syncButtons()
     m_levelBtn[1].setToggleState (! m_matchLevels, juce::dontSendNotification);
     m_freezeBtn.setToggleState (m_frozen, juce::dontSendNotification);
     m_freezeBtn.setButtonText (m_frozen ? "Frozen" : "Freeze");
+    const bool curve = m_display == Display::Curve;
+    m_displayBtn[0].setToggleState (! curve, juce::dontSendNotification);
+    m_displayBtn[1].setToggleState (curve,   juce::dontSendNotification);
+    for (auto& b : m_levelBtn) b.setVisible (! curve);   // the curve is drawn as played
+    m_trimSlider.setVisible (curve);
+    m_trimSlider.setValue (m_trim, juce::dontSendNotification);
 }
 
 void OscilloscopeView::selectWindow (int i)
@@ -121,6 +125,7 @@ void OscilloscopeView::saveState (juce::ValueTree& v) const
 {
     v.setProperty (kWindowKey, juce::String (windowMs()) + " ms", nullptr);
     v.setProperty (kLevelsKey, kLevelValues[m_matchLevels ? 0 : 1], nullptr);
+    v.setProperty (kDisplayKey, kDisplayValues[m_display == Display::Curve ? 1 : 0], nullptr);
 }
 
 void OscilloscopeView::loadState (const juce::ValueTree& v)
@@ -135,6 +140,8 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
     }
     if (v.hasProperty (kLevelsKey))
         setMatchLevels (v[kLevelsKey].toString() != kLevelValues[1]);
+    if (v.hasProperty (kDisplayKey))
+        selectDisplay (v[kDisplayKey].toString() == kDisplayValues[1] ? Display::Curve : Display::Time);
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -147,24 +154,38 @@ void OscilloscopeView::resized()
 {
     // Right to left along the row: Freeze, the window's length, the levels.
     auto row = titleRow().toNearestInt();
+    layoutDots();
     m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
     row.removeFromRight (kGroupGap);
     for (int i = kNumWindows; --i >= 0;)
         m_windowBtn[(size_t) i].setBounds (row.removeFromRight (64).withSizeKeepingCentre (64, kSegmentH));
     row.removeFromRight (kGroupGap);
-    m_levelBtn[1].setBounds (row.removeFromRight (92).withSizeKeepingCentre (92, kSegmentH));
-    m_levelBtn[0].setBounds (row.removeFromRight (120).withSizeKeepingCentre (120, kSegmentH));
+    // The levels, or in their place the curve's trim.
+    const auto levels = row.removeFromRight (kLevelsW);
+    auto lv = levels;
+    m_levelBtn[1].setBounds (lv.removeFromRight (92).withSizeKeepingCentre (92, kSegmentH));
+    m_levelBtn[0].setBounds (lv.removeFromRight (120).withSizeKeepingCentre (120, kSegmentH));
+    m_trimSlider.setBounds (levels.withSizeKeepingCentre (levels.getWidth(), kSegmentH));
+    row.removeFromRight (kGroupGap);
+    for (int i = 2; --i >= 0;)
+        m_displayBtn[(size_t) i].setBounds (row.removeFromRight (kDisplayW).withSizeKeepingCentre (kDisplayW, kSegmentH));
 }
 
-pns::plot::Plot OscilloscopeView::plot() const
+juce::Rectangle<float> OscilloscopeView::plotArea() const
 {
     auto a = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
     a.removeFromTop (kRowTop + (float) kRowH + kRowGap);
     a.removeFromBottom (8.0f);
+    return a;
+}
+
+pns::plot::Plot OscilloscopeView::plot() const
+{
     const float r = shownRange();
-    return { m_style, geometry(), a,
+    return { m_style, geometry(), plotArea(),
              m_zoom.x (pns::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (pns::plot::Axis::linear (-r, r)) };
 }
+
 
 //──────────────────────────────────────────────────────────────────────────────
 void OscilloscopeView::resetRing (double sr)
@@ -179,12 +200,19 @@ void OscilloscopeView::resetRing (double sr)
     m_hasDisplay = false;   // a moment at another rate would be cut and labelled wrong
     m_heldPre.clear();
     m_heldPost.clear();
+    for (auto& r : m_ringRaw) r.assign ((size_t) m_ringLen, 0.0f);
+    for (auto& h : m_heldRaw) h.clear();
+    m_points.clear();
+    m_lockedSince = m_gapEnd = 0;
+    m_heldForCurve = false;
+    m_checked = {};   // the count starts again: an old moment's index can recur
 }
 
-void OscilloscopeView::push (float pre, float post)
+void OscilloscopeView::push (float pre, float post, const Raw& raw)
 {
     m_ringPre [(size_t) m_ringWrite] = pre;
     m_ringPost[(size_t) m_ringWrite] = post;
+    for (int c = 0; c < kRawChannels; ++c) m_ringRaw[(size_t) c][(size_t) m_ringWrite] = raw[(size_t) c];
     if (++m_ringWrite == m_ringLen) m_ringWrite = 0;
     if (m_ringAvail < m_ringLen) ++m_ringAvail;
     ++m_totalWritten;
@@ -208,16 +236,29 @@ void OscilloscopeView::consumeCapture (const CaptureChunk& cap)
 
     if (cap.elapsed > (uint64_t) cap.n)
         for (uint64_t k = 0, gap = juce::jmin<uint64_t> (cap.elapsed - (uint64_t) cap.n, (uint64_t) m_ringLen); k < gap; ++k)
-            push (0.0f, 0.0f);
+        {
+            push (0.0f, 0.0f, {});
+            m_gapEnd = m_totalWritten;   // the curve pairs nothing across the silence put in
+        }
 
     const float* prePtr  = cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr;
     const float* postPtr = cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr;
+    // The raw pair (a chunk of the analysis channel alone: it stands for both).
+    auto rawOf = [] (const juce::AudioBuffer<float>& b, int ch)
+    {
+        const int c = b.getNumChannels() > ch ? ch : 0;
+        return b.getNumChannels() > 0 ? b.getReadPointer (c) : nullptr;
+    };
+    const std::array<const float*, kRawChannels> rawPtr {
+        rawOf (cap.pre, PlugNspectrPostProcessor::kCapL),  rawOf (cap.pre, PlugNspectrPostProcessor::kCapR),
+        rawOf (cap.post, PlugNspectrPostProcessor::kCapL), rawOf (cap.post, PlugNspectrPostProcessor::kCapR) };
     // A runaway level from the plugin is kept as silence: the window would
     // centre on it and diagnose clipping that isn't there (#138). The ring
     // already writes NaN and Inf as silence.
     auto keep = [] (const float* p, int i) { return p != nullptr && ! pns::InvalidOutputWatch::invalid (p[i]) ? p[i] : 0.0f; };
     for (int i = 0; i < cap.n; ++i)
-        push (keep (prePtr, i), keep (postPtr, i));
+        push (keep (prePtr, i), keep (postPtr, i),
+              { keep (rawPtr[0], i), keep (rawPtr[1], i), keep (rawPtr[2], i), keep (rawPtr[3], i) });
 }
 
 // Hold the longest window round Post's sample at peakAt, Pre read m_lag earlier.
@@ -225,14 +266,21 @@ void OscilloscopeView::hold (uint64_t peakAt, int count)
 {
     m_heldPre .resize ((size_t) count);
     m_heldPost.resize ((size_t) count);
+    for (auto& h : m_heldRaw) h.resize ((size_t) count);
     const uint64_t first = peakAt - (uint64_t) (count / 2);
     for (int s = 0; s < count; ++s)
     {
-        m_heldPre [(size_t) s] = m_ringPre [(size_t) ringPos (first + (uint64_t) s - (uint64_t) m_lag)];
-        m_heldPost[(size_t) s] = m_ringPost[(size_t) ringPos (first + (uint64_t) s)];
+        const int pre = ringPos (first + (uint64_t) s - (uint64_t) m_lag), post = ringPos (first + (uint64_t) s);
+        m_heldPre [(size_t) s] = m_ringPre [(size_t) pre];
+        m_heldPost[(size_t) s] = m_ringPost[(size_t) post];
+        for (int c = 0; c < kRawChannels; ++c)
+            m_heldRaw[(size_t) c][(size_t) s] = m_ringRaw[(size_t) c][(size_t) (c < kPostL ? pre : post)];
     }
     m_heldAt     = peakAt;
     m_hasDisplay = true;
+    // For the curve: locked, and Pre's first sample heard since the lock and any gap.
+    m_heldForCurve = m_locked && first >= curveFrom() + (uint64_t) m_lag;
+    m_heldLag = m_lag;
     measureShown();
 }
 
@@ -248,6 +296,7 @@ void OscilloscopeView::measureShown()
     const int n = shownCount(), first = shownFirst();
     m_shapePre  = pns::analysis::measureShape (m_heldPre .data() + first, n);
     m_shapePost = pns::analysis::measureShape (m_heldPost.data() + first, n);
+    pairShown();
 }
 
 std::vector<float> OscilloscopeView::shownForTest (bool post) const
@@ -287,6 +336,8 @@ void OscilloscopeView::update()
     const uint64_t back = (uint64_t) (sr * kLookBackSeconds);
     uint64_t lo = oldest() + (uint64_t) before + (uint64_t) lag;
     if (m_totalWritten > back) lo = std::max (lo, m_totalWritten - back);
+    if (m_display == Display::Curve && m_locked)   // the curve's moment: heard since the lock, past any gap
+        lo = std::max (lo, curveFrom() + (uint64_t) before + (uint64_t) lag);
     const uint64_t hi = m_totalWritten - (uint64_t) after;   // the last index with a whole window after it
     if (lo > hi) return;
 
@@ -349,6 +400,10 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_ringRate = 0.0;   // no ring: the moment given is the window
     m_heldAt   = m_totalWritten;
     m_hasDisplay = n > 1;
+    m_heldRaw = { m_heldPre, m_heldPre, m_heldPost, m_heldPost };
+    m_heldForCurve = true;   // a test's moment comes lined up
+    m_checked = {};
+    m_heldLag = m_lag;
     if (m_hasDisplay) measureShown();
     repaint();
 }
@@ -376,6 +431,7 @@ float OscilloscopeView::shownRange() const
 void OscilloscopeView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
+    if (m_display == Display::Curve) { paintCurve (g); return; }
     const auto p = plot();
     if (! p.isValid()) return;
 
@@ -410,7 +466,7 @@ OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot&
     if (p.yAxis().clamp)
     {
         for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
-            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, amplitudeText (v) });
+            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, pns::waveshaper::amplitudeLabel (v) });
         return t;
     }
     const auto k = pns::plot::linearTicks (p.yAxis(), 6);
@@ -610,6 +666,7 @@ PnsTheme::Summary OscilloscopeView::summary() const
 //==============================================================================
 pns::exporting::Table OscilloscopeView::exportTable() const
 {
+    if (m_display == Display::Curve) return curveTable();
     pns::exporting::Table t;
     const int n = shownCount(), first = shownFirst();
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
@@ -627,3 +684,4 @@ pns::exporting::Table OscilloscopeView::exportTable() const
     for (int i = 0; i < n; ++i) out[(size_t) i] = m_heldPost[(size_t) (first + i)] * g;
     return t;
 }
+

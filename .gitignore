@@ -24,3 +24,5 @@ Thumbs.db
 # Top-level CMake plugin build (cross-platform / CI)
 /build/
 /build-release/
+/build-aax/
+/dist/

@@ -1,11 +1,14 @@
 <#
     build-release.ps1 - build the Windows release plugins with CMake.
 
-        powershell -File packaging/build-release.ps1 [-JuceDir C:\path\to\JUCE] [-BuildDir build-release]
+        powershell -File packaging/build-release.ps1 [-JuceDir C:\path\to\JUCE] [-BuildDir build-release] [-Aax]
 
     Then package with make-release.ps1 (same -BuildDir).
 
-    Builds Biltroy Scope (VST3, Release, x64)
+    Builds Biltroy Scope (VST3, Release, x64); with -Aax the AAX too (unsigned:
+    packaging/aax/sign-aax.ps1 signs it), and beside it <bundle>.built-from, the
+    commit it was built from and whether the plugin's sources were clean
+    ("<sha> clean|dirty"), which sign-aax.ps1 checks against its checkout
     from the top-level CMakeLists.txt: the same source lists CI compiles and
     the macOS release uses.
 
@@ -19,7 +22,8 @@
 #>
 param(
     [string] $JuceDir = $env:JUCE_DIR,
-    [string] $BuildDir = 'build-release'
+    [string] $BuildDir = 'build-release',
+    [switch] $Aax
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,9 +58,23 @@ $bundles = @(
 foreach ($b in $bundles) {
     $old = Join-Path $BuildDir "$($b.Target)_artefacts\Release\VST3\$($b.Product).vst3"
     if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+    $old = Join-Path $BuildDir "$($b.Target)_artefacts\Release\AAX\$($b.Product).aaxplugin"
+    foreach ($o in @($old, "$old.built-from")) { if (Test-Path $o) { Remove-Item $o -Recurse -Force } }
+}
+
+# The commit the AAX is built from, read before the build: a commit made while it
+# builds must not be recorded as this build's.
+$sources = @('BiltroyScope', 'PlugNspectrPre', 'PlugNspectrPost', 'theme', 'CMakeLists.txt')
+if ($Aax) {
+    $sha = & git -C $repoRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or -not $sha) { throw "cannot read the commit with git: the AAX needs its .built-from record" }
+    $dirty = & git -C $repoRoot status --porcelain -- @sources
+    if ($LASTEXITCODE -ne 0) { throw "git status failed: the AAX needs its .built-from record" }
+    $state = if ($dirty) { 'dirty' } else { 'clean' }
 }
 
 $targets = @('BiltroyScope_VST3')
+if ($Aax) { $targets += 'BiltroyScope_AAX' }
 & $cmake --build $BuildDir --config Release --parallel --target @targets
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
 
@@ -65,4 +83,14 @@ foreach ($b in $bundles) {
     if (-not (Test-Path $info)) { throw "$($b.Product) built but has no moduleinfo.json - the VST3 manifest step did not run" }
     $ver = ((Get-Content $info -Raw) | Select-String '"Version":\s*"([^"]+)"').Matches[0].Groups[1].Value
     Write-Host "$($b.Product) OK - moduleinfo.json Version $ver"
+    if ($Aax) {
+        $aaxBundle = Join-Path $BuildDir "$($b.Target)_artefacts\Release\AAX\$($b.Product).aaxplugin"
+        $dll = Join-Path $aaxBundle "Contents\x64\$($b.Product).aaxplugin"
+        if (-not (Test-Path $dll -PathType Leaf)) { throw "$($b.Product) AAX built but has no $dll" }
+        $fv = (Get-Item $dll).VersionInfo.FileVersion
+        if ($fv -ne $ver) { throw "$($b.Product) AAX is file version $fv, the VST3 $ver" }
+        # ASCII, one line, as sign-aax.ps1 reads it.
+        [IO.File]::WriteAllText("$aaxBundle.built-from", "$sha $state`n", [Text.Encoding]::ASCII)
+        Write-Host "$($b.Product) AAX OK - file version $fv, built from $sha ($state)"
+    }
 }

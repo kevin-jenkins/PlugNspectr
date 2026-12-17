@@ -23,5 +23,14 @@ namespace PnsNames
     inline constexpr const char* kStartTone    = "Press Measure (bottom right)";
     inline constexpr const char* kStartToneNow = "Press Measure";
     inline constexpr const char* kOscIdle      = "Play some audio";
+    // The Waveform curve (#68) before the plugin's delay is known.
+    inline constexpr const char* kCurveWaiting = "Finding your plugin's delay first: each sample out is paired with the sample in that made it, so the curve waits until the two are lined up";
+    inline constexpr const char* kCurveFound   = "Your plugin's delay is found: play some audio to draw its curve";
+    // Over the curve, when another trim pairs the moment clearly thinner.
+    inline constexpr const char* kCurveThinnerAt  = "Pairs thinner at trim ";
+    inline constexpr const char* kCurveThinnerWhy = ": your plugin's delay may have changed since it was found, or it delays this sound (a filter's phase)";
+    inline constexpr const char* kCurveThinnerThanSet = " than at the trim set";
+    inline constexpr const char* kCurveNoInput = "Nothing came into your plugin to pair its output with";
+    inline constexpr const char* kCurveSilent  = "Your plugin's output is silent: there is no curve to draw";
     inline constexpr const char* kOscToneTip   = "";   // no test tone on a LISTEN tab
 }
