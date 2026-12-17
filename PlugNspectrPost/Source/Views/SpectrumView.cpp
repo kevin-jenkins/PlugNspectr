@@ -142,6 +142,13 @@ void SpectrumView::setSmoothPreset (SmoothPreset p)
     }
 }
 
+// The preset the display averages are at, by name.
+juce::String SpectrumView::smoothingName() const
+{
+    return m_curves.decay == Curves::kFastDecay   ? "Fast"
+         : m_curves.decay == Curves::kMediumDecay ? "Medium" : "Slow";
+}
+
 void SpectrumView::update()
 {
     const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
@@ -683,7 +690,7 @@ pns::exporting::Table SpectrumView::exportTable() const
     const double binW = sr / PlugNspectrPostProcessor::kFftSize;
     t.settings = { { "FFT size", juce::String (PlugNspectrPostProcessor::kFftSize) },
                    { "Sample rate (Hz)", juce::String (sr, 0) },
-                   { "Smoothing", m_curves.decay <= 0.7f ? "Fast" : m_curves.decay <= 0.9f ? "Medium" : "Slow" } };
+                   { "Smoothing", smoothingName() } };
     t.xName = "Frequency (Hz)";
     std::vector<int> bins;
     for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)

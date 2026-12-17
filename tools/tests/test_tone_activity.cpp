@@ -4,6 +4,8 @@
 #include "doctest.h"
 #include "PnsToneActivity.h"
 
+#include <cmath>
+
 using T = pns::ToneActivity;
 
 namespace
@@ -53,6 +55,19 @@ TEST_CASE ("tone activity: silence is Post under kSilentMag")
     T t;
     for (int i = 0; i < T::kWarmupFrames; ++i) t.step (T::kSilentMag);
     CHECK (t.warmedUp());
+    T u;
+    for (int i = 0; i < T::kWarmupFrames; ++i) u.step (std::nextafter (T::kSilentMag, 0.0f));
+    CHECK_FALSE (u.warmedUp());
+}
+
+TEST_CASE ("tone activity: a short pause doesn't hold the markers' cadence back")
+{
+    T t;
+    for (int i = 0; i < T::kWarmupFrames; ++i) t.step (playing());   // the first pick
+    const int pause = T::kSilenceFrames / 2;
+    for (int i = 0; i < pause; ++i) CHECK_FALSE (t.step (silent()).markersDue);
+    for (int i = 0; i < T::kMarkerUpdateFrames - pause - 1; ++i) CHECK_FALSE (t.step (playing()).markersDue);
+    CHECK (t.step (playing()).markersDue);   // kMarkerUpdateFrames after the last, the pause counted
 }
 
 TEST_CASE ("tone activity: reset starts the warm-up again")

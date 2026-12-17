@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <numeric>
 #include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
@@ -56,6 +57,10 @@ public:
     }
     // Test seam: every curve flat at one magnitude (one past the axis's end
     // clamps to it).
+    int   markerCountForTest() const { return (int) m_markers.markers().size(); }
+    // Summed over the bins: the long-term and the display average of Post.
+    float avgPostSumForTest() const  { return std::accumulate (m_curves.avgPost.begin(), m_curves.avgPost.end(), 0.0f); }
+    float postSumForTest() const     { return std::accumulate (m_curves.post.begin(), m_curves.post.end(), 0.0f); }
     void fillFlatForTest (float mag)
     {
         m_curves.pre.fill (mag); m_curves.post.fill (mag); m_curves.avgPre.fill (mag); m_curves.avgPost.fill (mag);
@@ -188,6 +193,7 @@ private:
     // ── Fluctuation markers (PnsPeakMarkers.h) ────────────────────────────
     pns::PeakMarkers<PlugNspectrPostProcessor::kNumSpecBins> m_markers;
     void pickMarkers();
+    juce::String smoothingName() const;   // the export's Smoothing row
 
     // The change pill (#145): its sides held between readings of one place
     // in one signal (the bin, the curves read, the channel, since a reset),

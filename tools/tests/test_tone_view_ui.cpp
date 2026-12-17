@@ -39,7 +39,67 @@ juce::String headlineAfter (P& proc, SpectrumView& view, double seconds, bool pa
     }
     return view.summary().text;
 }
+
+// `seconds` of silence in and out, the view updated at 30 Hz.
+void silenceFor (P& proc, SpectrumView& view, double seconds)
+{
+    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+    pre.clear(); post.clear();
+    for (int b = 0; b < (int) (seconds * 10.0); ++b)
+    {
+        proc.injectProgramBlock (pre, post);
+        for (int u = 0; u < 3; ++u) view.update();
+    }
+}
+
+std::unique_ptr<P> preparedProc()
+{
+    auto proc = std::make_unique<P>();
+    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    return proc;
+}
 } // namespace
+
+TEST_CASE ("Tone view: silence long enough to start over takes the markers away (#144)")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    view.setSize (900, 500);
+    headlineAfter (*proc, view, 6.0, true, 7);   // past the warm-up and a pick
+    REQUIRE (view.markerCountForTest() > 0);
+    silenceFor (*proc, view, 4.0);
+    CHECK (view.markerCountForTest() == 0);
+}
+
+TEST_CASE ("Tone view: a new channel starts the long average from zero, not from a frame (#29, #144)")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    headlineAfter (*proc, view, 2.0, false, 3);
+    proc->setChannelMode (P::ChanL);
+    headlineAfter (*proc, view, 0.1, false, 4);   // one block, three frames of the new channel
+    REQUIRE (view.postSumForTest() > 0.0f);
+    // Three frames from zero at kAvgDecay: about 1 % of the display curve.
+    CHECK (view.avgPostSumForTest() < 0.05f * view.postSumForTest());
+}
+
+TEST_CASE ("Tone view: the export names the smoothing preset it was taken with")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    using S = SpectrumView::SmoothPreset;
+    for (auto [preset, name] : { std::pair { S::Fast, "Fast" }, std::pair { S::Medium, "Medium" }, std::pair { S::Slow, "Slow" } })
+    {
+        view.setSmoothPreset (preset);
+        const auto t = view.exportTable();
+        const auto it = std::find_if (t.settings.begin(), t.settings.end(),
+                                      [] (const auto& kv) { return kv.first == "Smoothing"; });
+        REQUIRE (it != t.settings.end());
+        CHECK (it->second == juce::String (name));
+    }
+}
 
 TEST_CASE ("Tone view: Side of a mono signal says so, instead of asking for audio")
 {
