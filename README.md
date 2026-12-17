@@ -391,6 +391,8 @@ Over the plots, **Plugin delay** reports the measured Pre→Post delay in sample
 
 **16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a stored curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
 
+**By level** shows whether the plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays the Distortion tab's sweep at each level in turn, quietest first, and the tab draws one level-change curve per level, each in its own colour, with the levels named in the legend. **3 · 4 · 5** sets how many levels. In the dock, **TOP** sets the loudest level (−40 to 0 dBFS) and **STEP** the distance between levels (2 to 20 dB). If the levels would go below −60 dBFS, the step closes up to fit. A plugin that acts the same at every level draws the same curve at each one. The headline gives the **biggest spread** between the curves and the frequency where it is. A level where Post hears nothing, such as a gate that stays shut, is named, and its curve is left out. The levels are Pre's output, so a trim between Pre and the plugin shifts the real drive. The curves start over when the levels, the sweep length or the sample rate change. While the EQ Curve tab is measuring by level, the Distortion tab's result waits. Its Measure button takes the sweep back.
+
 ---
 
 ### Compression Tab

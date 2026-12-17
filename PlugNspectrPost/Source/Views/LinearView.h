@@ -18,9 +18,11 @@
 // EQ curve: the plugin's transfer function from Pre's noise, as level change
 // and phase shift by frequency (group delay in the cursor's readout), one
 // curve or two (L and R, or Mid and Side), on the shared plot component in
-// the style it is given (kevin-jenkins/biltroy-bench-backlog#107). Its own
-// controls (FFT size, curves, the stored curve) are plain JUCE controls in
-// the window's look. The view draws and forwards input only.
+// the style it is given (kevin-jenkins/biltroy-bench-backlog#107). By level
+// (#62), the level change alone, a curve per drive level from Pre's sweep
+// played at each level in turn (PnsDriveFamily.h). Its own controls (FFT
+// size or the number of levels, curves, the stored curve) are plain JUCE
+// controls in the window's look. The view draws and forwards input only.
 //==============================================================================
 class LinearView : public juce::Component,
                    public pns::exporting::Source
@@ -45,9 +47,24 @@ public:
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
 
     // One curve (the header's analysis channel), or two from one stereo
-    // measurement: L and R, or Mid and Side (see StereoMeasResult).
-    enum Curves { CurvesOne = 0, CurvesLR = 1, CurvesMS = 2 };
-    int  curvesMode() const { return m_curves; }
+    // measurement: L and R, or Mid and Side (see StereoMeasResult). Or by
+    // level (#62): the sweep, on the analysis channel, at each drive level.
+    enum Curves { CurvesOne = 0, CurvesLR = 1, CurvesMS = 2, CurvesLevels = 3 };
+    int  curvesMode() const { return m_byLevel ? (int) CurvesLevels : m_curves; }
+    bool byLevel() const    { return m_byLevel; }
+
+    // The drive levels (#62), as the dock's knobs and the view's count set
+    // them: `count` levels, the loudest at `topDb`, `stepDb` apart (closed
+    // up to fit above the engine's lowest). The engine keeps the levels and
+    // saves them with the project; a new set starts the curves over.
+    int   levelCount() const;
+    float loudestDb() const;
+    float levelStepDb() const;
+    void  setLevels (int count, float topDb, float stepDb);
+    float wantedStepDb() const { return m_stepWant > 0.0f ? m_stepWant : levelStepDb(); }   // the step asked for, before closing up
+    static std::vector<float> spreadLevels (int count, float topDb, float stepDb);
+    static constexpr float kTopMinDb = -40.0f, kTopMaxDb = 0.0f, kStepMinDb = 2.0f, kStepMaxDb = 20.0f;
+    std::function<void()> onLevelsChanged;   // the levels changed (Pre's next level with them)
     void setCurvesForTest (int c) { selectCurves (c); }
 
     // Measurement FFT size (resolution): 16k, 32k or 64k points.
@@ -67,6 +84,7 @@ public:
     bool disarm() { if (! m_measureActive) return false;
                     m_measureActive = false;
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
+                    if (m_byLevel) runLevels (false);
                     repaint(); return true; }
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
     const HoverCursor& cursorForTest() const noexcept { return m_cursor; }
@@ -74,6 +92,11 @@ public:
     juce::Rectangle<float> phasePlotRectForTest() const;
     juce::TextButton& sizeButtonForTest (int i)  { return m_sizeBtn[i]; }
     juce::TextButton& curveButtonForTest (int i) { return m_curveBtn[i]; }
+    juce::TextButton& countButtonForTest (int i) { return m_countBtn[i]; }
+    juce::Colour levelColourForTest (int i) const { return levelColour (i); }
+    juce::String statusForTest() const           { return levelStatus(); }
+    // Test seam: a drive-family result as if measured.
+    void fillLevelsForTest (const pns::DriveFamilyResult& r) { m_family = r; m_familyGen = 0xfffffffeu; repaint(); }
     juce::TextButton& storeButtonForTest()       { return m_slots.storeButtonForTest(); }
     void clickStoreForTest()                     { m_slots.storeForTest(); }
     ReferenceSlots& slotsForTest()               { return m_slots; }
@@ -127,7 +150,7 @@ public:
                 c.coh[k]      = f > 15000.0 ? 0.2f : 0.95f;
             }
         }
-        for (int i = 0; i < 3; ++i) m_curveBtn[i].setToggleState (i == curves, juce::dontSendNotification);
+        for (int i = 0; i < 4; ++i) m_curveBtn[i].setToggleState (i == curves, juce::dontSendNotification);
         syncStoreEnabled();
         repaint();
     }
@@ -178,7 +201,8 @@ private:
     // The row over the panels, and the panels: level two thirds, phase a third.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f, kPanelTitleH = 22.0f;
     static constexpr int   kRowH = kControlH, kButtonW = 78, kSizeW = 48, kGroupGap = 10;
-    static constexpr int   kCurveW[3] { 84, 56, 56 };
+    static constexpr int   kCurveW[4] { 84, 56, 56, 72 };
+    static constexpr int   kCountW = 34;
     static constexpr float kMagLo = -48.0f, kMagHi = 12.0f, kMagStep = 12.0f;
     static constexpr float kPhaseLo = -180.0f, kPhaseHi = 180.0f, kPhaseStep = 90.0f;
     struct Panels { juce::Rectangle<float> mag, phase; };
@@ -215,6 +239,22 @@ private:
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;
 
+    // By level (#62).
+    void runLevels (bool on);                 // the engine's family and the sweep, on or off together
+    void syncLevelControls();                 // which row of controls shows, the count's buttons
+    juce::Colour levelColour (int i) const;   // curve i of the family's count, quietest first
+    static juce::String levelName (float db); // "-18 dBFS"
+    juce::String levelStatus() const;         // the line at the well's top left
+    std::vector<pns::plot::LegendItem> levelLegend() const;
+    juce::StringArray levelReadout (double hz) const;
+    size_t levelPoint (double hz) const;      // the family's grid point nearest hz
+    bool   levelRead (int curve, size_t k) const;   // curve's point k is drawn
+    double levelTopHz() const;                // as topHz, at the family's rate
+    void drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const;
+    void drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) const;
+    PnsTheme::Summary levelSummary() const;
+    pns::exporting::Table levelTable() const;
+
     PlugNspectrPostProcessor& m_proc;
 
     PlugNspectrPostProcessor::MeasResult       m_meas;     // one-curve mode
@@ -223,7 +263,12 @@ private:
     double m_sampleRate = 0.0;
     int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only
-    int    m_curves = CurvesOne;
+    int    m_curves = CurvesOne;               // the noise measurement's curves (kept while by level)
+    bool   m_byLevel = false;
+    pns::DriveFamilyResult m_family;           // by level: the last read
+    uint32_t m_familyGen = 0xffffffffu;
+    float  m_progress = 0.0f;                  // the sweep's, while by level
+    float  m_stepWant = 0.0f;                  // STEP as last turned (0: none yet); TOP and the count keep it
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
@@ -247,8 +292,9 @@ private:
         std::vector<Entry> paths;
     };
     mutable std::array<RefPaths, 3> m_refPaths;   // by Quantity
-    juce::TextButton m_curveBtn[3] { juce::TextButton { "One curve" }, juce::TextButton { "L / R" },
-                                     juce::TextButton { "M / S" } };
+    juce::TextButton m_curveBtn[4] { juce::TextButton { "One curve" }, juce::TextButton { "L / R" },
+                                     juce::TextButton { "M / S" }, juce::TextButton { "By level" } };
+    juce::TextButton m_countBtn[3] { juce::TextButton { "3" }, juce::TextButton { "4" }, juce::TextButton { "5" } };
     juce::TextButton m_sizeBtn[3]  { juce::TextButton { "16k" }, juce::TextButton { "32k" },
                                      juce::TextButton { "64k" } };
     bool m_measureActive = false;

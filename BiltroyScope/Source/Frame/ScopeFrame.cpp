@@ -227,6 +227,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
     m_content.onHeadlineChanged = [this] { repaint (0, 0, getWidth(), tk::size::plotTop); };
+    m_content.onTestPanelChanged = [this] { refreshTestPanel(); };
 
     for (int i = 0; i < TabCount; ++i)
     {
@@ -367,6 +368,7 @@ ScopeFrame::~ScopeFrame()
     m_content.setLookAndFeel (nullptr);
     // No callback may reach the controls once they start going away.
     m_content.onTabChanged = m_content.onStimulusChanged = m_content.onHeadlineChanged = nullptr;
+    m_content.onTestPanelChanged = nullptr;
 }
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
@@ -469,7 +471,7 @@ void ScopeFrame::applyHostState()
     const auto ui = m_content.applyHostState();
     m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
-    syncKnobs();
+    rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
     // The window size only when the window opens: a preset load must not
     // resize an open window.
     if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
@@ -551,9 +553,19 @@ void ScopeFrame::onTabChanged()
     if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
         m_content.stopMeasure (m_shownTab);
     m_shownTab = index;
-    // The test-signal panel belongs to the TEST tabs alone, the same on each:
-    // the tab's own knobs, then Measure at the far right. Hidden rather than
-    // greyed: a dimmed control still asks to be touched.
+    rebuildTestPanel();
+    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
+    if (index < kFirstMeasTab && m_content.toneActive())
+        m_content.setToneActive (false);
+    onStimulusChanged();
+}
+
+// The test-signal panel belongs to the TEST tabs alone, the same on each:
+// the tab's own knobs, then Measure at the far right. Hidden rather than
+// greyed: a dimmed control still asks to be touched.
+void ScopeFrame::rebuildTestPanel()
+{
+    const int index = m_content.activeTab();
     const bool isTest = index >= kFirstMeasTab;
     m_panel = m_content.testPanel (index);
     jassert ((int) m_panel.knobs.size() <= kKnobSlots);
@@ -572,10 +584,18 @@ void ScopeFrame::onTabChanged()
     syncKnobs();
     m_measureBtn.setVisible (isTest);
     m_measureBtn.setSignal (m_panel.signal);
-    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
-    if (! isTest && m_content.toneActive())
-        m_content.setToneActive (false);
-    onStimulusChanged();
+}
+
+// A knob being turned keeps its range: only another set of knobs (or signal)
+// rebuilds the dock.
+void ScopeFrame::refreshTestPanel()
+{
+    const auto now = m_content.testPanel (m_content.activeTab());
+    bool same = now.signal == m_panel.signal && now.knobs.size() == m_panel.knobs.size();
+    for (size_t i = 0; same && i < now.knobs.size(); ++i)
+        same = now.knobs[i].label == m_panel.knobs[i].label;
+    if (same) { m_panel = now; syncKnobs(); }
+    else      { rebuildTestPanel(); repaint(); }
 }
 
 // What is heard, not only what was asked for: a test signal plays only while

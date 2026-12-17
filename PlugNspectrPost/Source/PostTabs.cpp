@@ -42,7 +42,10 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onRampChanged    = [this] { writeCmdBlock(); edited(); };
-    m_linearView.onCurvesChanged    = [this] { edited(); };
+    m_linearView.onCurvesChanged    = [this] { edited(); if (onTestPanelChanged) onTestPanelChanged(); };
+    // By level (#62): a new set starts the curves over at the quietest, which
+    // Pre plays next; the dock's knobs show the set.
+    m_linearView.onLevelsChanged    = [this] { writeCmdBlock(); edited(); if (onTestPanelChanged) onTestPanelChanged(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
@@ -59,6 +62,7 @@ PostTabs::~PostTabs()
 {
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     m_proc.setSweepMeasuring (false);
+    m_proc.setDriveFamilyOn (false);   // the EQ curve's by-level sweep with it (#62)
     m_proc.postCommand (pns::PNS_CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
     // silence (or programme) into the held result. Same shape, so a twin
@@ -243,8 +247,10 @@ void PostTabs::writeCmdBlock()
     c.testToneFrequency = toneHz;
     c.testToneLevelDb   = m_toneLevel;
     c.testToneActive    = toneOn ? 1u : 0u;
-    // Noise stimulus only while the Linear tab is showing AND Measure is on.
-    c.measureActive     = (live && m_activeTab == TabLinear && m_linearView.isMeasureActive()) ? 1u : 0u;
+    // Noise stimulus only while the Linear tab is showing AND Measure is on,
+    // and not by level, which plays the sweep (#62).
+    const bool byLevel  = m_activeTab == TabLinear && m_linearView.byLevel();
+    c.measureActive     = (live && m_activeTab == TabLinear && ! byLevel && m_linearView.isMeasureActive()) ? 1u : 0u;
     // Dynamics stimulus: level ramp on the Transfer tab, level step on the
     // Envelope tab, only while showing + Measure on. The Distortion tab's
     // sweep is added below, on the same terms, at the header's tone level.
@@ -252,7 +258,8 @@ void PostTabs::writeCmdBlock()
     // else follows the analysis channel, so Side measures with an anti-phase
     // signal and L / R with that channel alone.
     using P = PlugNspectrPostProcessor;
-    const bool twoCurve = (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+    const bool twoCurve = (m_activeTab == TabLinear && (m_linearView.curvesMode() == LinearView::CurvesLR
+                                                         || m_linearView.curvesMode() == LinearView::CurvesMS));
     const int  chMode   = m_proc.getChannelMode();
     c.stimRouting       = twoCurve              ? pns::StimStereo
                         : chMode == P::ChanSide ? pns::StimSide
@@ -270,7 +277,11 @@ void PostTabs::writeCmdBlock()
     c.rampSeconds       = ramp.seconds;
     c.rampBack          = ramp.back ? 1u : 0u;
     m_proc.setSweepLevelDb ((float) m_toneLevel);
-    m_proc.postCommand (live && m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
+    // The sweep, at the header's level or, by level, at the next level the
+    // family wants (withSweepCommand picks): the tick sends it again when
+    // that moves on.
+    m_sentDriveDb = m_proc.getDriveNextLevelDb();
+    m_proc.postCommand (live && (m_activeTab == TabThd || byLevel) ? m_proc.withSweepCommand (c) : c);
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so
     // pausing/leaving the tab/stopping transport all hold the curve.
@@ -283,7 +294,8 @@ bool PostTabs::channelChoiceApplies() const
     // Meaningless on Stereo (it uses both channels inherently) and on a two-
     // curve EQ measurement (which shows both).
     return m_activeTab != TabStereo
-        && ! (m_activeTab == TabLinear && m_linearView.curvesMode() != LinearView::CurvesOne);
+        && ! (m_activeTab == TabLinear && (m_linearView.curvesMode() == LinearView::CurvesLR
+                                           || m_linearView.curvesMode() == LinearView::CurvesMS));
 }
 
 bool PostTabs::isStimulusActive() const
@@ -320,7 +332,21 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             if (const auto* imdStandard = pns::imd::standardFor (m_harmShape))
                 return { imdStandard->signal, { levelKnob() } };
             return { "Sine", { toneKnob(), levelKnob() } };
-        case TabLinear:    return { "Pink noise",  {} };
+        case TabLinear:
+        {
+            if (! m_linearView.byLevel()) return { "Pink noise", {} };
+            // By level (#62): the loudest level and the step down to the next.
+            auto& lv = m_linearView;
+            juce::NormalisableRange<double> top (LinearView::kTopMinDb, LinearView::kTopMaxDb, 1.0);
+            juce::NormalisableRange<double> step (LinearView::kStepMinDb, LinearView::kStepMaxDb, 1.0);
+            return { "Sine sweeps",
+                     { TestKnob { "TOP", top, [&lv] { return (double) lv.loudestDb(); },
+                                  [&lv] (double v) { lv.setLevels (lv.levelCount(), (float) v, lv.wantedStepDb()); },
+                                  [] (double db) { return juce::String (juce::roundToInt (db)) + " dBFS"; } },
+                       TestKnob { "STEP", step, [&lv] { return (double) lv.levelStepDb(); },
+                                  [&lv] (double v) { lv.setLevels (lv.levelCount(), lv.loudestDb(), (float) v); },
+                                  [] (double db) { return juce::String (db, std::abs (db - std::round (db)) < 0.05 ? 0 : 1) + " dB"; } } } };
+        }
         case TabTransfer:
         {
             // The ramp's start level and tone (#69); the way back and speed are in the tab's toolbar.
@@ -419,6 +445,11 @@ void PostTabs::tick()
         m_harmToneRev = m_proc.harmonicsToneRevision();
         writeCmdBlock();
     }
+    // By level (#62): a capture filed moves the family on to its next level,
+    // which Pre must be told to play.
+    if (m_activeTab == TabLinear && m_linearView.byLevel() && m_linearView.isMeasureActive()
+        && m_proc.getDriveNextLevelDb() != m_sentDriveDb)
+        writeCmdBlock();
     followTransport();
     drainCapture();
 

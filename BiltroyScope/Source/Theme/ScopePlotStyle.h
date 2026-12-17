@@ -34,6 +34,8 @@ inline pns::plot::PlotStyle plotStyle (const ::biltroy::theme::DataPalette& pal 
     s.post       = colour (pal.post);
     s.reference  = colour (pal.reference);
     s.second     = colour (pal.second);
+    s.levels     = { colour (pal.level1), colour (pal.level2), colour (pal.level3),
+                     colour (pal.level4), colour (pal.level5) };
     s.preAlpha   = 1.0f;
     s.preStroke  = tk::stroke::pre;
     s.postStroke = tk::stroke::post;
