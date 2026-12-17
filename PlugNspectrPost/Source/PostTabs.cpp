@@ -37,7 +37,8 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     // Measure toggles re-publish the cmd block (stimulus on/off).
     m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
-    m_transferView.onRampChanged    = [this] { writeCmdBlock(); };
+    m_transferView.onRampChanged    = [this] { writeCmdBlock(); edited(); };
+    m_linearView.onCurvesChanged    = [this] { edited(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
@@ -137,6 +138,7 @@ bool PostTabs::hostStateChanged() const
 
 juce::ValueTree PostTabs::applyHostState()
 {
+    const juce::ScopedValueSetter<bool> applying (m_applying, true);
     // A load must never start a test signal: whatever was armed stops first
     // (a view's Measure stays armed while another tab is showing).
     disarmAllStimuli();
@@ -297,14 +299,14 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     {
         auto r = toneHzRange();
         r.setSkewForCentre (1000.0);
-        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); },
+        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); edited(); },
                           [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
                                                : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
                                                               : juce::String (juce::roundToInt (f)) + " Hz"; } };
     };
     auto levelKnob = [this]
     {
-        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); },
+        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); edited(); },
                           [] (double db) { return juce::String (db, 1) + " dB"; } };
     };
     switch (tab)

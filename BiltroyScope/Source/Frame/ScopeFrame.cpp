@@ -271,6 +271,13 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     };
     addAndMakeVisible (m_channel);
 
+    // A setting only the tabs keep (#137): saved now, and the host told.
+    m_content.onEdited = [this]
+    {
+        m_content.pushState (getWidth(), getHeight());
+        if (onProjectChanged) onProjectChanged();
+    };
+
     m_infoBtn->onClick = [this]
     {
         // The palette as saved now: another process's Scope may have changed it.
