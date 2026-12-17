@@ -8,6 +8,7 @@
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 //==============================================================================
 // Harmonics view: what a pure test tone comes out with, on the processor's
@@ -152,7 +153,7 @@ private:
                            const juce::String& value, juce::Colour, int valueX = kValueX) const;
 
     PlugNspectrPostProcessor& m_proc;
-    pns::plot::PlotStyle   m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle   m_style = scope::theme::plotStyle();
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
     ReferenceSlots m_slots;   // the stored curves (#55)

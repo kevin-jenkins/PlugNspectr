@@ -7,6 +7,7 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 //==============================================================================
 // Dynamics view — waveform comparison (top) + GR scrolling meter (bottom)
@@ -158,7 +159,7 @@ private:
 
     //──────────────────────────────────────────────────────────────────────────
     PlugNspectrPostProcessor& m_proc;
-    pns::plot::PlotStyle      m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
     bool                      m_preConnected     = false;
 
     void mouseDoubleClick (const juce::MouseEvent&) override;

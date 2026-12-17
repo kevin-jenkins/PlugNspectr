@@ -213,7 +213,7 @@ TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alo
     CHECK (r.v->barLabelForTest (7) == "n/a");
 
     // The plugin's 2nd reaches 38 dB below the top; the tone alone has none there.
-    auto style = pns::plot::PlotStyle::classic();
+    auto style = scope::theme::plotStyle();
     const juce::Colour pre (0xFFFF00FFu), post (0xFF00FFFFu);
     style.pre = pre; style.post = post;
     r.v->setPlotStyle (style);
@@ -335,7 +335,7 @@ TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars an
     CHECK (r.v->barLabelForTest (1).isEmpty());
     CHECK (r.v->floorLabelForTest().isEmpty());
     CHECK (r.v->readoutForTest (1)[1] == "Through your plugin  -44 dBFS");   // the level alone
-    auto style = pns::plot::PlotStyle::classic();
+    auto style = scope::theme::plotStyle();
     const juce::Colour post (0xFF00FFFFu);
     style.post = post;
     r.v->setPlotStyle (style);

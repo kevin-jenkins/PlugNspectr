@@ -291,7 +291,7 @@ pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, flo
     geo.dottedGrid = false;
     geo.xLabelGap = 1.0f; geo.xLabelH = 11.0f;
     geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
-    geo.truncateLabelY = true; geo.zeroLabelBright = false; geo.outline = true;
+    geo.truncateLabelY = true; geo.zeroLabelBright = false;
     return { m_style, geo, r, pns::plot::Axis::frequency(), pns::plot::Axis::linear (vMin, vMax) };
 }
 
@@ -501,7 +501,6 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         }
 
     if (q == QMag) p.drawLegend (g, legend());
-    p.drawOutline (g);
 }
 
 // The panel's round step, doubled until the labels have room (the phase

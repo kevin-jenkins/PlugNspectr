@@ -441,7 +441,6 @@ void ThdSweepView::paint (juce::Graphics& g)
     p.drawLegend (g, legend());
     drawStatus (g, p);
     drawCursor (g, p);   // over the status: it's what the mouse asked for
-    p.drawOutline (g);
 }
 
 //==============================================================================

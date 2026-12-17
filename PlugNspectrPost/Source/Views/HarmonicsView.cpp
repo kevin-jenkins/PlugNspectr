@@ -496,7 +496,6 @@ void HarmonicsView::paint (juce::Graphics& g)
     p.drawLegend (g, legend());
     drawBadge (g, p);
     drawHover (g, p);
-    p.drawOutline (g);
     drawReadouts (g, p);
 }
 

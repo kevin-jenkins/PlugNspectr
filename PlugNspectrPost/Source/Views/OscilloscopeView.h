@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <vector>
 
@@ -126,6 +127,6 @@ private:
     pns::plot::Plot plot() const;
 
     PlugNspectrPostProcessor& m_proc;
-    pns::plot::PlotStyle      m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeView)
 };

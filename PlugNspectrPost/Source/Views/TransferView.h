@@ -10,16 +10,15 @@
 #include "../PnsState.h"
 #include "Plot.h"
 #include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
 #include <vector>
 
 //==============================================================================
 // Transfer view — measured dynamics transfer curve (output level vs input level)
-//
-// Two layouts over the same curves. 1.x's: one square plot, -60..0 dB, the
-// curve over every window. Scope's (kevin-jenkins/biltroy-bench-backlog#108):
-// level in vs out beside the gain change, over the range the ramp plays, with
+// (kevin-jenkins/biltroy-bench-backlog#108): level in vs out beside the gain
+// change, over the range the ramp plays, with
 // the way up and the way down in two colours and the threshold marked.
 //==============================================================================
 class TransferView : public juce::Component
@@ -55,16 +54,14 @@ public:
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
                     repaint(); return true; }
 
-    // The plot's look (1.x's by default; Scope passes the Biltroy theme's).
+    // The plot's look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Scope's layout: two plots side by side over the ramp's range, under the
-    // TEST tabs' row (#119): the controls at the heights of the frame's look
-    // (#125), the row where every TEST tab has it, so nothing moves between tabs.
-    void setScopeLayout (bool on);
+    // Two plots side by side over the ramp's range, under the TEST tabs' row
+    // (#119): the controls at the heights of the frame's look (#125), the row
+    // where every TEST tab has it, so nothing moves between tabs.
     static constexpr int   kControlH = 32, kSegmentH = 28;   // a test holds these to the theme's
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
-    bool isScopeLayout() const noexcept { return m_scope; }
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
     // over `seconds`, then back to the start, at once or ramping down as long
@@ -83,7 +80,7 @@ public:
     static constexpr double kRampMinDb = -100.0, kRampMaxDb = 0.0, kRampMinSpanDb = 1.0;
     static constexpr double kRampMinHz = 100.0, kRampMaxHz = 10000.0;
     static constexpr double kRampMinSeconds = 1.0, kRampMaxSeconds = 60.0;
-    // The toolbar's speeds (Scope): Fast is today's ramp, Slow lets a slow
+    // The toolbar's speeds: Fast is today's ramp, Slow lets a slow
     // release keep up.
     static constexpr double kFastRampSeconds = 6.0, kSlowRampSeconds = 20.0;
     static Ramp sanitize (Ramp r);
@@ -103,7 +100,7 @@ public:
     struct AxisForTest { float lo, hi, step; };
     AxisForTest gainAxisForTest() const { const auto r = gainRange(); return { r.lo, r.hi, r.step }; }
     float cursorInputDbForTest() const;
-    // The toolbar (Scope): the way back (0 up only, 1 up and down) and the
+    // The toolbar: the way back (0 up only, 1 up and down) and the
     // speed (0 slow, 1 fast; -1 for a length neither names).
     bool rampControlsShownForTest() const { return m_wayBtn[0].isVisible(); }
     int  wayForTest() const   { return m_wayBtn[1].getToggleState() ? 1 : m_wayBtn[0].getToggleState() ? 0 : -1; }
@@ -123,7 +120,6 @@ public:
 private:
     using Engine = pns::TransferEngine;
     static constexpr int   kBins = Engine::kBins;
-    static constexpr float kLoDb = -60.0f, kHiDb = 0.0f;   // 1.x's plot
     // The stored curves, as the view draws them: every window's curve, its
     // valid bins, and its slot's dash pattern.
     struct Stored { std::array<float, kBins> out {}; std::array<bool, kBins> valid {}; int dash = 0; };
@@ -139,10 +135,7 @@ private:
     pns::TransferFit fit() const;
     bool cursorInPlot (juce::Point<float>) const;
 
-    pns::plot::Plot classicPlot() const;
-    void paintClassic (juce::Graphics&);
-
-    // Scope's two plots and what they show.
+    // The two plots and what they show.
     struct Range { float lo, hi, step; };   // ticks at the step's multiples
     std::pair<double, double> shownRampDb() const;   // the curves' ramp, or (none yet) the settings'
     Range inRange() const;                  // the RMS levels the ramp fills, out to 5 dB
@@ -155,8 +148,7 @@ private:
     pns::plot::Plot gainPlot() const;
     void paintScope (juce::Graphics&);
 
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
-    bool                 m_scope = false;
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
 
     PlugNspectrPostProcessor& m_proc;

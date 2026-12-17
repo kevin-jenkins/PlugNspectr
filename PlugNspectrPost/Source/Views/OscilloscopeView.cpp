@@ -426,7 +426,6 @@ void OscilloscopeView::paint (juce::Graphics& g)
         g.setColour (m_style.legendText);
         g.drawText (PnsNames::kOscIdle, pr.toNearestInt(), juce::Justification::centred);
     }
-    p.drawOutline (g);
 
     if (! legend.empty())
     {

@@ -78,7 +78,6 @@ TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain chan
     {
         CAPTURE (size.x);
         r.e->setSize (size.x, size.y);
-        REQUIRE (tv.isScopeLayout());
         REQUIRE (tv.isVisible());
         const auto level = tv.levelPlotRectForTest(), gain = tv.gainPlotRectForTest();
         CHECK (level.getWidth() > 150.0f);
@@ -89,25 +88,12 @@ TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain chan
     }
 }
 
-TEST_CASE ("Compression (#108): PlugNspectr Post keeps its one square plot")
-{
-    P p;
-    p.prepareToPlay (48000.0, 512);
-    TransferView v (p);
-    v.setSize (1000, 600);
-    CHECK_FALSE (v.isScopeLayout());
-    const auto r = v.levelPlotRectForTest();
-    CHECK (r.getWidth() == doctest::Approx (r.getHeight() - 16.0f));   // 1.x's margins round a square
-    CHECK (v.gainPlotRectForTest().isEmpty());
-}
-
 TEST_CASE ("Compression (#108): the plots span the RMS levels the ramp fills, out to 5 dB")
 {
     // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
     p.prepareToPlay (48000.0, 512);
     TransferView v (p);
-    v.setScopeLayout (true);
     v.setSize (1100, 500);
     CHECK (v.inputRangeForTest() == juce::Range<float> (-65.0f, 0.0f));
     v.setRamp ({ -95.0, -12.0, 1000.0, 6.0, true });
@@ -126,7 +112,6 @@ TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one wa
     s.postAverage = juce::Colour (0xffe01090);
     s.glow = false;
     v.setPlotStyle (s);
-    v.setScopeLayout (true);
     v.setSize (1100, 520);
 
     P::TransferResult t {};
@@ -149,12 +134,6 @@ TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one wa
     img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (countColour (img, s.post, level) > 40);
     CHECK (countColour (img, s.postAverage, v.getLocalBounds()) == 0);
-
-    // In 1.x's layout, every window's curve only.
-    v.setScopeLayout (false);
-    v.setTransferForTest (t);
-    img = v.createComponentSnapshot (v.getLocalBounds());
-    CHECK (countColour (img, s.postAverage, v.getLocalBounds()) == 0);
 }
 
 TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hysteresis when the ways differ")
@@ -175,7 +154,8 @@ TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hyster
     P::TransferResult flat {};
     fill (flat, E::AllWindows, -60.0, 0.0, [] (double x) { return x; });
     v.setTransferForTest (flat);
-    CHECK (v.summary().text == "No compression across the measured range  -  -60 to 0 dB");
+    // The range the ramp plays, in RMS: the default ramp peaks at 0 dBFS.
+    CHECK (v.summary().text == "No compression across the measured range  -  -60 to -3 dB");
 
     fill (t, E::Rising,  -60.0, 0.0, gate (-40.0));
     fill (t, E::Falling, -60.0, 0.0, gate (-50.0));
@@ -336,7 +316,6 @@ struct ScopeView
     {
         p.prepareToPlay (48000.0, 512);
         v = std::make_unique<TransferView> (p);
-        v->setScopeLayout (true);
         v->setSize (1100, 520);
     }
 };
@@ -543,17 +522,6 @@ TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the 
     tv.setRamp ({ -60.0, 0.0, 1000.0, 12.0, false });   // a saved length neither names
     CHECK (tv.speedForTest() == -1);
     CHECK (tv.wayForTest() == 0);
-}
-
-TEST_CASE ("Compression (#69): 1.x shows no ramp controls")
-{
-    P p;
-    p.prepareToPlay (48000.0, 512);
-    TransferView v (p);
-    v.setSize (900, 500);
-    CHECK_FALSE (v.rampControlsShownForTest());
-    v.setScopeLayout (true);
-    CHECK (v.rampControlsShownForTest());
 }
 
 TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")

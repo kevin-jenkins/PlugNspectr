@@ -6,8 +6,7 @@
     series (Pre, Post with its fill, the stored reference), legend, marks and
     the cursor with its readout box. A view describes its plot (area, axes,
     ticks, geometry) and hands its data over; the look comes from a PlotStyle
-    value, so the same view draws 1.x's look in PlugNspectr Post and the Biltroy
-    theme in Scope without a second code path.
+    value, built from the Biltroy theme.
   ==============================================================================
 */
 
@@ -19,13 +18,12 @@
 namespace pns::plot
 {
 //==============================================================================
-// The look: colours, strokes and fonts. classic() is PlugNspectr 1.x; Scope
-// builds its own from the Biltroy theme tokens.
+// The look: colours, strokes and fonts. Scope builds it from the Biltroy
+// theme tokens (scope::theme::plotStyle()).
 struct PlotStyle
 {
     juce::Colour background, well, wellBorder;
     float        wellRadius = 8.0f;
-    bool         squareEdge = true;    // 1.x's square 1 px edge over the well; off, the rounded well is its own frame
     juce::Colour grid, zeroLine, tickLabel, zeroLabel;
     juce::Font   tickFont { juce::FontOptions() };
 
@@ -56,8 +54,6 @@ struct PlotStyle
     juce::Colour readout, readoutBorder, threshold;
     float        chipRadius = 8.0f;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
-
-    static PlotStyle classic();
 };
 
 //==============================================================================
@@ -71,8 +67,6 @@ struct PlotGeometry
     float yLabelInset = 2.0f, yLabelPad = 5.0f, yLabelH = 14.0f;
     bool  truncateLabelY = false;   // label y from (int) rather than rounding
     bool  zeroLabelBright = true;   // the 0 label in zeroLabel, not tickLabel
-    bool  outline = false;          // a square outline over the well, after the curves
-    bool  zeroLine = true;          // a 0 tick gets the zero line; off, it is an ordinary grid line
 };
 
 // dash picks one of kNumDashes patterns for a dashed item (0: the reference's
@@ -96,9 +90,8 @@ public:
     const Axis& yAxis() const noexcept { return m_y; }
 
     void drawWell    (juce::Graphics&) const;
-    // For views that draw inside the well themselves. 1.x's square-edged card
-    // lets lines sit on its edge; a rounded well keeps everything inside it:
-    // clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
+    // For views that draw inside the well themselves. The rounded well keeps
+    // everything inside it: clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
     // lineRow moves a horizontal line on the bottom edge one row up, and
     // lineCol a vertical line on the right edge one column left.
     void clipToWell  (juce::Graphics&) const;
@@ -107,7 +100,6 @@ public:
     // The grids' lines stay inside the well (lineCol / lineRow on its edges).
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
-    void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
     void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well

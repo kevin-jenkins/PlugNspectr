@@ -167,9 +167,9 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     constexpr float kML = 42.0f, kMR = 10.0f, kMT = 16.0f, kMB = 16.0f;
     pns::plot::PlotGeometry geo;
     geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-    geo.outline = true;
+
     // The lane maps its own x (freqToX) and y (valToY, with an inset): the
-    // plot draws the well, title, outline, traces and cursor.
+    // plot draws the well, title, traces and cursor.
     const pns::plot::Plot lane (m_style, geo, area, pns::plot::Axis::frequency(),
                                 pns::plot::Axis::linear (vMin, vMax));
     const juce::Rectangle<float> plot = lane.rect();
@@ -339,7 +339,6 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
     if (haveBoth)
         lane.strokePost (g, pPost);
-    lane.drawOutline (g);
     g.restoreState();
 
     // Cursor readout: the line keeps to the well itself (drawCursorLine), and
@@ -372,7 +371,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
                                                     area.getY() + 16.0f + (area.getHeight() - 16.0f) * 0.5f });
     pns::plot::PlotGeometry geo;
     geo.marginL = geo.marginR = geo.marginT = geo.marginB = 0.0f;
-    geo.outline = true;
+
     const pns::plot::Plot gonio (m_style, geo, sq, pns::plot::Axis::linear (-1.0, 1.0),
                                  pns::plot::Axis::linear (-1.0, 1.0));
 
@@ -397,7 +396,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     g.drawText ("L", (int) sq.getX() + 2, (int) cy - 6, 12, 11, juce::Justification::centredLeft);
     g.drawText ("R", (int) sq.getRight() - 14, (int) cy - 6, 12, 11, juce::Justification::centredRight);
 
-    if (m_gonioFill < 2) { gonio.drawOutline (g); return; }
+    if (m_gonioFill < 2) return;
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (sq.toNearestInt());
@@ -449,7 +448,6 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     plotTrail (m_gxPost, m_gyPost, m_style.post.withAlpha (0.80f), 1.3f);
     plotTrail (m_gxPre,  m_gyPre,  m_style.pre .withAlpha (0.85f), 1.0f);
 
-    gonio.drawOutline (g);
 }
 
 void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) const

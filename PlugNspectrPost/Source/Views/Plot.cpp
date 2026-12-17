@@ -9,69 +9,6 @@
 
 namespace pns::plot
 {
-PlotStyle PlotStyle::classic()
-{
-    PlotStyle s;
-    s.background = PnsTheme::kBgDark;
-    s.well       = PnsTheme::kBgPanel;
-    s.wellBorder = PnsTheme::kBorderSubtle;
-    s.wellRadius = 8.0f;
-    s.grid       = PnsTheme::kGridLine;
-    s.zeroLine   = PnsTheme::kZeroLine;
-    s.tickLabel  = PnsTheme::kGridLabel;
-    s.zeroLabel  = PnsTheme::kTextSecondary;
-    s.tickFont   = PnsTheme::fontLabel();
-
-    s.pre        = PnsTheme::kColorPre;
-    s.post       = PnsTheme::kColorPost;
-    s.reference  = PnsTheme::kTextSecondary;
-    s.second     = juce::Colour (232, 121, 249);   // 1.x's second EQ curve: a soft magenta
-    s.preAlpha   = PnsTheme::kColorPreAlpha;
-    s.preStroke = 1.0f; s.postStroke = 2.0f; s.referenceStroke = 1.0f;
-    s.postFillAlpha = 0.10f; s.preFillAlpha = 0.05f;
-    s.glow = true;
-
-    s.cursorLine      = PnsTheme::kAccentPrimary.withAlpha (0.45f);
-    s.cursorBox       = PnsTheme::kBgDark.withAlpha (0.92f);
-    s.cursorBoxBorder = PnsTheme::kAccentPrimary.withAlpha (0.7f);
-    s.cursorText      = PnsTheme::kTextPrimary;
-    s.cursorTextDim   = PnsTheme::kTextSecondary;
-    s.lockDot         = PnsTheme::kAccentPrimary;
-    s.cursorFont      = PnsTheme::fontLabel();
-
-    s.title      = PnsTheme::kTextSecondary.brighter (0.25f);
-    s.titleDim   = PnsTheme::kGridLabel;
-    s.legendText = PnsTheme::kTextSecondary;
-    s.markLine   = PnsTheme::kTextSecondary;
-    s.markText   = PnsTheme::kTextSecondary;
-    s.titleFont  = juce::Font (juce::FontOptions().withName (juce::Font::getDefaultSansSerifFontName())
-                                                  .withHeight (10.5f).withStyle ("Bold"));
-    s.titleTechFont = PnsTheme::fontLabel();
-    s.legendFont = PnsTheme::fontLabel();
-
-    s.preAverage  = PnsTheme::kColorPreAvg;
-    s.postAverage = PnsTheme::kColorPostAvg;
-    s.averageAlpha = 0.75f;
-    s.gainChange  = PnsTheme::kColorGainRed;
-    s.ceiling     = PnsTheme::kClipLine;
-    s.warn        = PnsTheme::kWarn;
-    s.panel       = PnsTheme::kBgPanel.withAlpha (0.86f);       // PnsTheme::drawFrostedPanel
-    s.panelBorder = PnsTheme::kBorderSubtle.withAlpha (0.9f);
-    s.panelRadius = (float) PnsTheme::kCornerRadius;
-    s.panelText   = PnsTheme::kTextPrimary;
-    s.chip        = PnsTheme::kBgDark.withAlpha (0.78f);        // Dynamics' readout chips
-    s.chipBorder  = PnsTheme::kBorderSubtle;
-    s.chipRadius  = 8.0f;
-    s.highlight   = juce::Colours::white;
-    s.scrim       = PnsTheme::kBgDark;
-    s.readout       = PnsTheme::kBgWidget.withAlpha (0.85f);   // Stereo's readout table
-    s.readoutBorder = PnsTheme::kBorderSubtle;
-    s.threshold     = PnsTheme::kBorderActive;
-    s.valueFont   = PnsTheme::fontSized (16.0f, true);
-    s.messageFont = PnsTheme::fontPrimary();
-    return s;
-}
-
 //==============================================================================
 Plot::Plot (const PlotStyle& s, const PlotGeometry& geo, juce::Rectangle<float> area, Axis xAxis, Axis yAxis)
     : m_style (s), m_geo (geo), m_area (area), m_x (xAxis), m_y (yAxis)
@@ -119,7 +56,6 @@ void Plot::drawWell (juce::Graphics& g) const
 
 void Plot::clipToWell (juce::Graphics& g) const
 {
-    if (m_style.squareEdge) return;
     juce::Path well;
     well.addRoundedRectangle (m_rect, m_style.wellRadius);
     g.reduceClipRegion (well);
@@ -128,13 +64,13 @@ void Plot::clipToWell (juce::Graphics& g) const
 int Plot::lineRow (float y) const
 {
     const int row = juce::roundToInt (y);
-    return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
+    return juce::jmin (row, (int) m_rect.getBottom() - 1);
 }
 
 int Plot::lineCol (float x) const
 {
     const int col = juce::roundToInt (x);
-    return m_style.squareEdge ? col : juce::jmin (col, (int) m_rect.getRight() - 1);
+    return juce::jmin (col, (int) m_rect.getRight() - 1);
 }
 
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
@@ -151,7 +87,7 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
             const float gx = x (t.value);
             if (m_geo.dottedGrid)
             {
-                const float dx = m_style.squareEdge ? gx : within (px + 0.5f, right - 0.5f, gx);
+                const float dx = within (px + 0.5f, right - 0.5f, gx);
                 dashedLine (g, { dx, py, dx, bottom }, kGridDash, 2);
             }
             else g.drawVerticalLine (lineCol (gx), py, bottom);
@@ -171,7 +107,7 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
     const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
-    auto isZero = [&] (const Tick& t) { return m_geo.zeroLine && std::abs (t.value) < 1.0e-3; };
+    auto isZero = [&] (const Tick& t) { return std::abs (t.value) < 1.0e-3; };
     {
         // As drawXGrid: inside the well, a line on its bottom edge one row up.
         juce::Graphics::ScopedSaveState inWell (g);
@@ -189,7 +125,7 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
                 g.setColour (m_style.grid);
                 if (m_geo.dottedGrid)
                 {
-                    const float dy = m_style.squareEdge ? gy : within (py + 0.5f, bottom - 0.5f, gy);
+                    const float dy = within (py + 0.5f, bottom - 0.5f, gy);
                     dashedLine (g, { px, dy, right, dy }, kGridDash, 2);
                 }
                 else g.drawHorizontalLine (lineRow (gy), px, right);
@@ -208,13 +144,6 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
         g.drawText (t.label, lx, ly, (int) m_geo.marginL - (int) m_geo.yLabelPad,
                     (int) m_geo.yLabelH, juce::Justification::centredRight);
     }
-}
-
-void Plot::drawOutline (juce::Graphics& g) const
-{
-    if (! m_geo.outline || ! m_style.squareEdge) return;
-    g.setColour (m_style.wellBorder);
-    g.drawRect (m_rect.getX(), m_rect.getY(), m_rect.getWidth(), m_rect.getHeight(), 1.0f);
 }
 
 void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::String& tech) const

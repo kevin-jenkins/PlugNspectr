@@ -9,6 +9,7 @@
 #include "../PnsState.h"
 #include "Plot.h"
 #include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
 #include <vector>
@@ -139,7 +140,7 @@ private:
     }
 
     PlugNspectrPostProcessor& m_proc;
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     pns::SweepDistortion m_dist;
     uint32_t m_gen = 0;
     float    m_progress = 0.0f;
