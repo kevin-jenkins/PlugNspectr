@@ -287,6 +287,14 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             fc->giveAwayKeyboardFocus();
     };
     addAndMakeVisible (*m_infoBtn);
+    m_snapBtn.onClick = [this]
+    {
+        juce::Component::SafePointer<ScopeFrame> safe (this);
+        SnapshotButton::buildMenu (! exportTable().empty())
+            .showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m_snapBtn),
+                            [safe] (int id) { if (safe != nullptr) safe->chooseSnapshot (id); });
+    };
+    addAndMakeVisible (m_snapBtn);
     // The version is the build's, from the CMake project version: the one
     // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
@@ -360,6 +368,64 @@ void ScopeFrame::showAboutForTest (bool on)
 {
     if (on) m_infoBtn->onClick();
     else    m_about->close();
+}
+
+//==============================================================================
+// Snapshot (#58): the same for every tab; each gives its view and its table.
+juce::Image ScopeFrame::snapshotImage()
+{
+    return snapshot::capture (m_content.activeView());
+}
+
+pns::exporting::Table ScopeFrame::exportTable()
+{
+    const auto* src = m_content.activeExport();
+    if (src == nullptr) return {};
+    auto t = src->exportTable();
+    t.tab = kTabLabels[juce::jlimit (0, TabCount - 1, m_content.activeTab())];
+    return t;
+}
+
+bool ScopeFrame::savePng (const juce::File& f)
+{
+    const auto img = snapshotImage();
+    if (! img.isValid()) return false;
+    juce::MemoryOutputStream png;
+    return juce::PNGImageFormat().writeImageToStream (img, png) && f.replaceWithData (png.getData(), png.getDataSize());
+}
+
+bool ScopeFrame::exportCsv (const juce::File& f)
+{
+    const auto t = exportTable();
+    return ! t.empty() && f.replaceWithText (pns::exporting::toCsv (t), false, false, "\r\n");
+}
+
+bool ScopeFrame::copyImage()
+{
+    return imageToClipboard != nullptr && imageToClipboard (snapshotImage());
+}
+
+void ScopeFrame::chooseSnapshot (int itemId)
+{
+    if (itemId == snapshot::kCopyImage) { copyImage(); return; }
+    if (itemId != snapshot::kSavePng && itemId != snapshot::kExportCsv) return;
+
+    const bool png = itemId == snapshot::kSavePng;
+    const juce::String tab = kTabLabels[juce::jlimit (0, TabCount - 1, m_content.activeTab())];
+    const auto name = "Biltroy Scope " + tab + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S")
+                    + (png ? ".png" : ".csv");
+    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name);
+    juce::Component::SafePointer<ScopeFrame> safe (this);
+    m_chooser = std::make_unique<juce::FileChooser> (png ? "Save PNG" : "Export CSV", start, png ? "*.png" : "*.csv");
+    m_chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                | juce::FileBrowserComponent::warnAboutOverwriting,
+                            [safe, png] (const juce::FileChooser& fc)
+                            {
+                                if (safe == nullptr) return;
+                                const auto f = fc.getResult();
+                                if (f != juce::File())
+                                    png ? safe->savePng (f) : safe->exportCsv (f);
+                            });
 }
 
 
@@ -703,6 +769,7 @@ void ScopeFrame::resized()
     m_channel.setBounds (L.channels);
 
     m_infoBtn->setBounds (L.about);
+    m_snapBtn.setBounds (L.snapshot);
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope

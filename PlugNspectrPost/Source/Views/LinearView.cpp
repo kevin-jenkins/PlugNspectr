@@ -768,3 +768,54 @@ PnsTheme::Summary LinearView::summary() const
     return { s, false, boost ? "Biggest boost" : "Biggest cut",
              (best >= 0.0f ? "+" : "") + juce::String (best, 1), "dB" };
 }
+
+//==============================================================================
+pns::exporting::Table LinearView::exportTable() const
+{
+    pns::exporting::Table t;
+    const int nCurves = m_curves == CurvesOne ? 1 : 2;
+    t.settings = { { "FFT size", juce::String (m_n) },
+                   { "Sample rate (Hz)", juce::String (m_sampleRate, 0) },
+                   { "Frames", juce::String (m_frames) },
+                   { "Curves", m_curves == CurvesOne ? "One" : m_curves == CurvesLR ? "L / R" : "Mid / Side" },
+                   { "Coherence trusted from", juce::String (kTrustCoh, 2) } };
+    t.xName = "Frequency (Hz)";
+    auto add = [&] (const juce::String& name, double sr, int n,
+                    const std::vector<float>* mag, const std::vector<float>* ph, const std::vector<float>* coh)
+    {
+        if (sr <= 0.0 || n <= 0 || mag == nullptr) return;
+        const double top = juce::jmin (20000.0, 0.45 * sr);
+        std::vector<double> xs, m, p, c;
+        for (size_t k = 1; k < mag->size(); ++k)
+        {
+            const double f = (double) k * sr / n;
+            if (f < 20.0) continue;
+            if (f > top) break;
+            xs.push_back (f);
+            m.push_back ((*mag)[k]);
+            p.push_back (ph  != nullptr && k < ph->size()  ? (double) (*ph)[k]  : std::numeric_limits<double>::quiet_NaN());
+            c.push_back (coh != nullptr && k < coh->size() ? (double) (*coh)[k] : std::numeric_limits<double>::quiet_NaN());
+        }
+        const juce::String tag = name.isEmpty() ? juce::String() : name + " ";
+        t.addOn (tag + "level (dB)", xs, m);
+        t.addOn (tag + "phase (deg)", xs, p);
+        t.addOn (tag + "coherence", xs, c);
+    };
+    if (m_frames > 0)
+        for (int i = 0; i < nCurves; ++i)
+        {
+            const auto& c = m_curve[i];
+            add (nCurves == 1 ? juce::String (kPostName) : juce::String (kPostName) + " " + curveName (i),
+                 m_sampleRate, m_n, &c.magDb, &c.phaseDeg, &c.coh);
+        }
+    for (const auto& ref : m_slots.slots())
+    {
+        if (! shown (ref)) continue;
+        const double sr = ref.settings.getWithDefault ("sampleRate", 0.0);
+        const int n = ref.settings.getWithDefault ("fftSize", 0);
+        for (int i = 0; i < nCurves; ++i)
+            add (nCurves == 1 ? ref.name : ref.name + " " + curveName (i), sr, n,
+                 ref.get ("mag" + juce::String (i)), ref.get ("phase" + juce::String (i)), ref.get ("coh" + juce::String (i)));
+    }
+    return t;
+}

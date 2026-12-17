@@ -945,3 +945,46 @@ PnsTheme::Summary SpectrumView::summary() const
         text << ";  " << addedText.substring (0, 1).toLowerCase() << addedText.substring (1);
     return { text, false, "Biggest change", hero, unit };
 }
+
+//==============================================================================
+pns::exporting::Table SpectrumView::exportTable() const
+{
+    pns::exporting::Table t;
+    const double sr = m_proc.getSampleRate();
+    if (sr <= 0.0) return t;
+    const double binW = sr / PlugNspectrPostProcessor::kFftSize;
+    t.settings = { { "FFT size", juce::String (PlugNspectrPostProcessor::kFftSize) },
+                   { "Sample rate (Hz)", juce::String (sr, 0) },
+                   { "Smoothing", m_decay <= 0.7f ? "Fast" : m_decay <= 0.9f ? "Medium" : "Slow" } };
+    t.xName = "Frequency (Hz)";
+    std::vector<int> bins;
+    for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+    {
+        const double f = k * binW;
+        if (f < kMinFreq) continue;
+        if (f > kMaxFreq) break;
+        bins.push_back (k);
+        t.x.push_back (f);
+    }
+    auto db = [] (float m) { return (double) juce::jlimit (kMinDb, kMaxDb, 20.0f * std::log10 (juce::jmax (m, 1.0e-6f))); };
+    auto column = [&] (const juce::String& name, auto&& value)
+    {
+        auto& c = t.add (name).values;
+        for (size_t i = 0; i < bins.size(); ++i) c[i] = value (bins[i]);
+    };
+    column ("Pre (dB)",  [&] (int k) { return db (m_pre [(size_t) k]); });
+    column ("Post (dB)", [&] (int k) { return db (m_post[(size_t) k]); });
+    if (m_showAvg)
+    {
+        auto avg = [&] (const auto& buf, int k)   // as drawn: a 5-bin mean
+        {
+            float sum = 0.0f; int n = 0;
+            for (int j = k - 2; j <= k + 2; ++j)
+                if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins) { sum += buf[(size_t) j]; ++n; }
+            return db (sum / (float) n);
+        };
+        column ("Pre average (dB)",  [&] (int k) { return avg (m_avgPre,  k); });
+        column ("Post average (dB)", [&] (int k) { return avg (m_avgPost, k); });
+    }
+    return t;
+}

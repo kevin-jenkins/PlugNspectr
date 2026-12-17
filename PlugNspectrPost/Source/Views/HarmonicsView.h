@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include <array>
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
@@ -19,12 +20,15 @@
 // is given (backlog #106); the readouts at its right; the THD+N band as a
 // segmented control above it. The view draws and forwards input only.
 //==============================================================================
-class HarmonicsView : public juce::Component
+class HarmonicsView : public juce::Component,
+                      public pns::exporting::Source
 {
 public:
     explicit HarmonicsView (PlugNspectrPostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
+    // #58: Harmonic number, its frequency, then each curve's level below the tone.
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner

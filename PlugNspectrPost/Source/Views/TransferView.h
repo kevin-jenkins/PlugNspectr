@@ -10,6 +10,7 @@
 #include "../PnsState.h"
 #include "Plot.h"
 #include "ReferenceSlots.h"
+#include "ExportTable.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
@@ -21,13 +22,16 @@
 // change, over the range the ramp plays, with
 // the way up and the way down in two colours and the threshold marked.
 //==============================================================================
-class TransferView : public juce::Component
+class TransferView : public juce::Component,
+                     public pns::exporting::Source
 {
 public:
     explicit TransferView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  ();
+    // Input level, then each curve drawn (live and stored): its output and gain (#58).
+    pns::exporting::Table exportTable() const override;
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     bool isMeasureActive() const { return m_measureActive; }

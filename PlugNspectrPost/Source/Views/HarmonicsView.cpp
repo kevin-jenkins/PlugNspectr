@@ -675,3 +675,35 @@ PnsTheme::Summary HarmonicsView::summary() const
     const juce::String flavour = (n % 2 == 0) ? "even - smooth, warm" : "odd - edgier, brighter";
     return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour, false, "Distortion", hero.value, hero.unit };
 }
+
+//==============================================================================
+pns::exporting::Table HarmonicsView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Tone (Hz)", juce::String (m_res.toneHz, 2) },
+                   { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
+                   { "THD Pre / Post (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) } };
+    t.xName = "Harmonic";
+    if (! hasResult()) return t;
+    for (int h = 0; h < kNumH; ++h) t.x.push_back (h + 1);
+    auto& hz = t.add ("Frequency (Hz)").values;
+    for (int h = 0; h < kNumH; ++h) hz[(size_t) h] = m_res.toneHz * (h + 1);
+    auto side = [&] (const juce::String& name, const pns::analysis::Harmonics& r, bool read)
+    {
+        auto& c = t.add (name).values;
+        for (int h = 0; h < kNumH; ++h)
+            if (read && r.amp[h] > 0.0) c[(size_t) h] = relDb (r, h);
+    };
+    side ("Test tone alone (dB re tone)",     m_res.pre,  preRead());
+    side ("Through your plugin (dB re tone)", m_res.post, postRead());
+    for (const auto& c : m_slots.slots())
+        if (drawable (c))
+        {
+            auto& col = t.add (c.name + " (dB re tone)").values;
+            const auto& db = *c.get ("db");
+            const auto& valid = *c.get ("valid");
+            for (int h = 0; h < kNumH; ++h)
+                if (valid[(size_t) h] >= 0.5f && std::isfinite (db[(size_t) h])) col[(size_t) h] = db[(size_t) h];
+        }
+    return t;
+}

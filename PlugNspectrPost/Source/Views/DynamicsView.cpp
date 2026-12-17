@@ -743,3 +743,36 @@ PnsTheme::Summary DynamicsView::summary() const
           << (delta > 0.0f ? "louder" : "quieter");
     return { s, false, "Average cut", juce::String (juce::jmax (0.0f, -m_avgGr), 1), "dB" };
 }
+
+//==============================================================================
+pns::exporting::Table DynamicsView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Window (s)", juce::String (m_zoomSeconds) },
+                   { "Sample rate (Hz)", juce::String (m_proc.getSampleRate(), 0) } };
+    t.xName = "Time (s, 0 = now)";
+    if (m_waveColsValid > 0)
+    {
+        std::vector<double> xs;
+        for (int c = 0; c < kWaveCols; ++c)
+            xs.push_back (((c + 1.5 - m_waveScrollFrac) / kWaveCols - 1.0) * m_zoomSeconds);
+        auto lane = [&] (const juce::String& name, const std::array<float, kWaveCols>& a)
+        {
+            std::vector<double> v (a.begin(), a.end());
+            for (int c = 0; c < kWaveCols - m_waveColsValid; ++c) v[(size_t) c] = std::numeric_limits<double>::quiet_NaN();
+            t.addOn (name, xs, v);
+        };
+        lane ("Pre peak up (FS)",    m_wavePreTop);
+        lane ("Pre peak down (FS)",  m_wavePreBot);
+        lane ("Post peak up (FS)",   m_wavePostTop);
+        lane ("Post peak down (FS)", m_wavePostBot);
+    }
+    std::vector<double> gx, gv;
+    for (int i = 0; i < kGrLen; ++i)
+    {
+        gx.push_back (-3.0 + 3.0 * i / (kGrLen - 1));
+        gv.push_back (m_gr[(size_t) ((m_grPos + i) % kGrLen)]);
+    }
+    t.addOn ("Turned down (dB)", gx, gv);
+    return t;
+}
