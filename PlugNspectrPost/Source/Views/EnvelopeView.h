@@ -8,6 +8,7 @@
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "ReferenceSlots.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 #include <array>
 #include <cmath>
@@ -116,7 +117,7 @@ private:
     static const std::array<Range, 15>& ranges();
     Range m_range { 6.0f, 2.0f };
 
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves (#55)
     bool m_measureActive = false;

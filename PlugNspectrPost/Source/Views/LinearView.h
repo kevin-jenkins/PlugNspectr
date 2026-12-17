@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ViewCommon.h"
 #include "ReferenceSlots.h"
 #include "../PnsState.h"
@@ -93,7 +94,7 @@ public:
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = 32, kSegmentH = 28;
 
-    // The plots' look (1.x's by default; Scope passes the Biltroy theme's).
+    // The plots' look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Test seam: a known one-curve result at the given rate and FFT size, as if
@@ -198,7 +199,7 @@ private:
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
-    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves (#55)

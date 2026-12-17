@@ -221,8 +221,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
       m_about (std::make_unique<ScopeAbout>())
 {
     m_content.setLookAndFeel (&m_controlsLaf);
-    m_content.setPlotStyle (theme::plotStyle());   // Tone and EQ curve draw in the Biltroy theme
-    m_content.setScopeLayout (true);               // and the TEST tabs in Scope's layouts
+    m_content.setPlotStyle (theme::plotStyle());   // every tab draws in the Biltroy theme
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };

@@ -6,6 +6,7 @@
 #include "../PnsNull.h"
 #include "ViewCommon.h"
 #include "Plot.h"
+#include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 
 //==============================================================================
 // Null view (kevin-jenkins/biltroy-bench-backlog#53): what the plugin changed,
@@ -61,7 +62,7 @@ private:
     pns::NullEngine::Result   m_res;
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
-    pns::plot::PlotStyle      m_style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
     juce::TextButton m_listenBtn { "Listen to difference" };
     juce::TextButton m_resetBtn  { "Start over" };

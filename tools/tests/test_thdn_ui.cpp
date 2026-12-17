@@ -182,7 +182,7 @@ TEST_CASE ("THD+N UI: the widest reading fits beside the at-floor mark")
     {
         CAPTURE (text);
         juce::GlyphArrangement ga;
-        ga.addLineOfText (HarmonicsView::readoutValueFont (pns::plot::PlotStyle::classic()), text, 0.0f, 0.0f);
+        ga.addLineOfText (HarmonicsView::readoutValueFont (scope::theme::plotStyle()), text, 0.0f, 0.0f);
         CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) field);
     }
 }

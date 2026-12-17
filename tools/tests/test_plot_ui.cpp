@@ -141,11 +141,13 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed (#96)"
     CHECK (roff > 20);
 }
 
-TEST_CASE ("Plot style: Tone and EQ curve draw in 1.x's look by default and in the Biltroy theme when given it (#96)")
+TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them (#96)")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
-    const auto scopeStyle = scope::theme::plotStyle();
+    auto given = scope::theme::plotStyle();   // sentinels: what a given style changes shows
+    given.well = juce::Colour (0xff123456u);
+    given.background = juce::Colour (0xff654321u);
     auto wellPixel = [] (juce::Component& c, juce::Rectangle<float> well)
     {
         const auto img = c.createComponentSnapshot (c.getLocalBounds());
@@ -155,20 +157,20 @@ TEST_CASE ("Plot style: Tone and EQ curve draw in 1.x's look by default and in t
         SpectrumView v (p);
         v.setSize (1000, 480);
         const juce::Rectangle<float> well (44.0f, 10.0f, 1000.0f - 56.0f, 480.0f - 34.0f);
-        CHECK (wellPixel (v, well) == PnsTheme::kBgPanel.getARGB());
-        CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, 1).getARGB() == PnsTheme::kBgDark.getARGB());
-        v.setPlotStyle (scopeStyle);
         CHECK (wellPixel (v, well) == tk::colour::surface::plotWell);
         CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, 1).getARGB() == tk::colour::surface::window);
+        v.setPlotStyle (given);
+        CHECK (wellPixel (v, well) == given.well.getARGB());
+        CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, 1).getARGB() == given.background.getARGB());
     }
     {
         LinearView v (p);
         v.setSize (1000, 600);
-        CHECK (wellPixel (v, v.magPlotRectForTest()) == PnsTheme::kBgPanel.getARGB());
-        CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, v.getHeight() - 2).getARGB() == PnsTheme::kBgDark.getARGB());
-        v.setPlotStyle (scopeStyle);
         CHECK (wellPixel (v, v.magPlotRectForTest()) == tk::colour::surface::plotWell);
         CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, v.getHeight() - 2).getARGB() == tk::colour::surface::window);
+        v.setPlotStyle (given);
+        CHECK (wellPixel (v, v.magPlotRectForTest()) == given.well.getARGB());
+        CHECK (v.createComponentSnapshot (v.getLocalBounds()).getPixelAt (1, v.getHeight() - 2).getARGB() == given.background.getARGB());
     }
 }
 
@@ -177,7 +179,7 @@ namespace
 // A plain 1000 x 400 plot over 20 Hz - 20 kHz and -60 .. 0.
 struct PathRig
 {
-    pns::plot::PlotStyle style = pns::plot::PlotStyle::classic();
+    pns::plot::PlotStyle style = scope::theme::plotStyle();
     Plot p { style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 1000.0f, 400.0f },
              pns::plot::Axis::frequency(), pns::plot::Axis::linear (-60.0, 0.0) };
 };
@@ -264,50 +266,9 @@ TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the ga
     CHECK (img.getPixelAt ((int) rig.p.x (15000.0), (int) rig.p.rect().getBottom() - 2).getAlpha() == 255);
 }
 
-TEST_CASE ("Plot style: classic() is 1.x's look (#96)")
+TEST_CASE ("Plot geometry: the default is Tone's (#96)")
 {
-    const auto s = pns::plot::PlotStyle::classic();
-    CHECK (s.background == PnsTheme::kBgDark);
-    CHECK (s.well == PnsTheme::kBgPanel);
-    CHECK (s.wellBorder == PnsTheme::kBorderSubtle);
-    CHECK (s.grid == PnsTheme::kGridLine);
-    CHECK (s.zeroLine == PnsTheme::kZeroLine);
-    CHECK (s.tickLabel == PnsTheme::kGridLabel);
-    CHECK (s.zeroLabel == PnsTheme::kTextSecondary);
-    CHECK (s.pre == PnsTheme::kColorPre);
-    CHECK (s.post == PnsTheme::kColorPost);
-    CHECK (s.preAlpha == doctest::Approx (PnsTheme::kColorPreAlpha));
-    CHECK (s.preStroke == 1.0f);
-    CHECK (s.postStroke == 2.0f);
-    CHECK (s.postFillAlpha == doctest::Approx (0.10f));
-    CHECK (s.preFillAlpha == doctest::Approx (0.05f));
-    CHECK (s.glow);
-    CHECK (s.squareEdge);
-    CHECK_FALSE (scope::theme::plotStyle().squareEdge);
-    CHECK (s.tickFont.getHeight() == doctest::Approx (PnsTheme::fontLabel().getHeight()));
-    // The LISTEN tabs' extras (#101)
-    CHECK (s.preAverage  == PnsTheme::kColorPreAvg);
-    CHECK (s.postAverage == PnsTheme::kColorPostAvg);
-    CHECK (s.averageAlpha == doctest::Approx (0.75f));
-    CHECK (s.gainChange  == PnsTheme::kColorGainRed);
-    CHECK (s.ceiling     == PnsTheme::kClipLine);
-    CHECK (s.warn        == PnsTheme::kWarn);
-    CHECK (s.panel       == PnsTheme::kBgPanel.withAlpha (0.86f));      // PnsTheme::drawFrostedPanel
-    CHECK (s.panelBorder == PnsTheme::kBorderSubtle.withAlpha (0.9f));
-    CHECK (s.panelRadius == doctest::Approx ((float) PnsTheme::kCornerRadius));
-    CHECK (s.panelText   == PnsTheme::kTextPrimary);                 // (#102)
-    CHECK (s.chip        == PnsTheme::kBgDark.withAlpha (0.78f));
-    CHECK (s.chipBorder  == PnsTheme::kBorderSubtle);
-    CHECK (s.chipRadius  == doctest::Approx (8.0f));
-    CHECK (s.highlight   == juce::Colours::white);
-    CHECK (s.scrim       == PnsTheme::kBgDark);                      // each view lays it on at its own strength
-    CHECK (s.readout       == PnsTheme::kBgWidget.withAlpha (0.85f));   // (#104)
-    CHECK (s.readoutBorder == PnsTheme::kBorderSubtle);
-    CHECK (s.threshold     == PnsTheme::kBorderActive);
-    CHECK (s.valueFont.getHeight()   == doctest::Approx (PnsTheme::fontSized (16.0f, true).getHeight()));
-    CHECK (s.valueFont.isBold());
-    CHECK (s.messageFont.getHeight() == doctest::Approx (PnsTheme::fontPrimary().getHeight()));
-    const pns::plot::PlotGeometry tone;   // the default geometry is Tone's
+    const pns::plot::PlotGeometry tone;
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
     CHECK (tone.marginT == 10.0f); CHECK (tone.marginB == 24.0f);
     CHECK (tone.dottedGrid);
@@ -350,36 +311,6 @@ TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, 
     for (int y = 10; y < 456; ++y)
         differ += in.getPixelAt (45, y) != out.getPixelAt (45, y) ? 1 : 0;
     CHECK (differ > 50);   // the hairline is drawn only in the first
-}
-
-TEST_CASE ("Plot grid: with zeroLine off, a 0 tick is an ordinary grid line (1.x's transfer plot, #108)")
-{
-    auto s = pns::plot::PlotStyle::classic();
-    s.well = juce::Colours::black;
-    s.wellBorder = juce::Colours::transparentBlack;
-    s.grid = juce::Colour (0xff00ff00);       // sentinels
-    s.zeroLine = juce::Colour (0xffff0000);
-    pns::plot::PlotGeometry geo;
-    geo.dottedGrid = false;
-    const std::vector<pns::plot::Tick> ticks { { -60.0, "-60" }, { -30.0, "-30" }, { 0.0, "0" } };
-
-    for (const bool zeroLine : { true, false })
-    {
-        CAPTURE (zeroLine);
-        geo.zeroLine = zeroLine;
-        juce::Image img (juce::Image::ARGB, 400, 300, true);
-        const pns::plot::Plot p (s, geo, { 0.0f, 0.0f, 400.0f, 300.0f },
-                                 pns::plot::Axis::linear (-60.0, 0.0), pns::plot::Axis::linear (-60.0, 0.0));
-        {
-            juce::Graphics g (img);
-            p.drawWell (g);
-            p.drawYGrid (g, ticks);
-        }
-        const int x = (int) p.rect().getCentreX();
-        auto at = [&] (double v) { return img.getPixelAt (x, juce::roundToInt (p.y (v))).getARGB(); };
-        CHECK (at (-30.0) == s.grid.getARGB());
-        CHECK (at (0.0) == (zeroLine ? s.zeroLine : s.grid).getARGB());
-    }
 }
 
 TEST_CASE ("Plot (#55): each stored curve's dash pattern is its own, in the legend as on the plot")

@@ -22,7 +22,6 @@ inline pns::plot::PlotStyle plotStyle()
     s.background = colour (tk::colour::surface::window);
     s.well       = colour (tk::colour::surface::plotWell);
     s.wellBorder = colour (tk::colour::surface::plotWell);
-    s.squareEdge = false;   // the rounded well is its own frame: no square edge over it
     s.wellRadius = (float) tk::size::radiusWell;
     s.grid       = colour (tk::colour::surface::grid);
     s.zeroLine   = colour (tk::colour::surface::zeroLine);

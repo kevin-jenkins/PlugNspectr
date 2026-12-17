@@ -11,7 +11,8 @@ namespace
 {
 float binDb (int b) { return pns::TransferEngine::kMinDb + (float) b * pns::TransferEngine::kBinW; }
 
-// 1.x's plot spans -60..0 dB: the engine's bins from here up.
+// The saved frozen curve's older keys hold -60..0 dB (1.x's plot): the
+// engine's bins from here up. Kept so older projects load, and 1.x reads ours.
 constexpr int kClassicFrom = (int) ((-60.0f - pns::TransferEngine::kMinDb) / pns::TransferEngine::kBinW);
 constexpr int kClassicBins = pns::TransferEngine::kBins - kClassicFrom;
 static_assert (kClassicBins == PlugNspectrPostProcessor::kDynBins, "1.x's plot ends at 0 dBFS, as the engine does");
@@ -40,7 +41,7 @@ TransferView::TransferView (PlugNspectrPostProcessor& p)
     m_slots.onChanged = [this] { repaint(); };
     addAndMakeVisible (m_slots);
 
-    // The ramp's way back and speed (Scope only): two segments each.
+    // The ramp's way back and speed: two segments each.
     const char* way[]   { "Up only", "Up and down" };
     const char* speed[] { "Slow ramp", "Fast ramp" };
     for (int i = 0; i < 2; ++i)
@@ -51,7 +52,7 @@ TransferView::TransferView (PlugNspectrPostProcessor& p)
             b.setClickingTogglesState (true);
             b.setRadioGroupId (group, juce::dontSendNotification);
             b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
-            addChildComponent (b);
+            addAndMakeVisible (b);
         };
         setup (m_wayBtn[(size_t) i], way[i], 0x7261);
         setup (m_speedBtn[(size_t) i], speed[i], 0x7262);
@@ -69,15 +70,6 @@ void TransferView::syncRampButtons()
         const double s = i == 0 ? kSlowRampSeconds : kFastRampSeconds;
         m_speedBtn[(size_t) i].setToggleState (m_ramp.seconds == s, juce::dontSendNotification);
     }
-}
-
-void TransferView::setScopeLayout (bool on)
-{
-    m_scope = on;
-    for (auto* b : { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] })
-        b->setVisible (on);
-    resized();
-    repaint();
 }
 
 // Something to keep: a curve of more than one level.
@@ -161,7 +153,6 @@ void TransferView::setRamp (const Ramp& asked)
 //==============================================================================
 bool TransferView::cursorInPlot (juce::Point<float> p) const
 {
-    if (! m_scope) return classicPlot().contains (p);
     return levelPlot().contains (p) || gainPlot().contains (p);
 }
 
@@ -182,14 +173,6 @@ void TransferView::mouseDown (const juce::MouseEvent& e)
 
 void TransferView::resized()
 {
-    const int y = PnsTheme::kPaddingSmall, h = PnsTheme::kButtonHeight;
-    if (! m_scope)
-    {
-        m_measureBtn.setBounds (getWidth() - 90, y, 78, h);
-        const int w = m_slots.preferredWidth();
-        m_slots.setBounds (getWidth() - 90 - 6 - w, y, w, h);
-        return;
-    }
     // Right to left along the row, as every TEST tab: Measure (where the view
     // shows its own), the stored curves, then the speed and the way back as segments.
     auto row = titleRow().toNearestInt();
@@ -222,10 +205,9 @@ void TransferView::update()
     m_slots.refresh (storable());
 }
 
-// 1.x reads its -60..0 dB plot; Scope, the bins the curves' ramp filled.
+// The fit reads the bins the curves' ramp filled.
 pns::TransferFit TransferView::fit() const
 {
-    if (! m_scope) return pns::fitTransfer (m_tr, kLoDb, kHiDb);
     const auto r = shownRampDb();
     return pns::fitRamp (m_tr, r.first, r.second);
 }
@@ -233,109 +215,7 @@ pns::TransferFit TransferView::fit() const
 void TransferView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
-    if (m_scope) paintScope (g);
-    else         paintClassic (g);
-}
-
-//==============================================================================
-// 1.x's square plot, centred under the button row: its margins and label
-// places are 1.x's, so it draws the same pixels through the shared plot.
-pns::plot::Plot TransferView::classicPlot() const
-{
-    auto a = getLocalBounds().toFloat().reduced (8.0f);
-    a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    const float side = juce::jmin (a.getWidth(), a.getHeight());
-    const juce::Rectangle<float> r (a.getX() + (a.getWidth() - side) * 0.5f, a.getY(), side, side);
-
-    pns::plot::PlotGeometry geo;
-    geo.marginL = 40.0f; geo.marginR = 12.0f; geo.marginT = 16.0f; geo.marginB = 20.0f;
-    geo.dottedGrid = false;
-    geo.xLabelGap = 2.0f; geo.xLabelH = 12.0f; geo.xLabelW = 28.0f;
-    geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
-    geo.zeroLabelBright = false; geo.outline = true;
-    geo.zeroLine = false;   // 0 dB is the plot's edge, drawn as grid
-    return { m_style, geo, r, pns::plot::Axis::linear (kLoDb, kHiDb), pns::plot::Axis::linear (kLoDb, kHiDb) };
-}
-
-void TransferView::paintClassic (juce::Graphics& g)
-{
-    const auto p = classicPlot();
-    if (! p.isValid()) return;
-    const auto pr = p.rect();
-
-    p.drawTitle (g, "Output level vs input level", "transfer curve, dB");
-    p.drawWell (g);
-
-    std::vector<pns::plot::Tick> ticks;
-    for (int v = (int) kLoDb; v <= (int) kHiDb; v += 10)
-        ticks.push_back ({ (double) v, juce::String (v) });
-    p.drawYGrid (g, ticks);
-    p.drawXGrid (g, ticks);
-
-    // Unity (no-change) reference diagonal.
-    g.setColour (m_style.zeroLine);
-    g.drawLine (p.x (kLoDb), p.y (kLoDb), p.x (kHiDb), p.y (kHiDb), 1.0f);
-
-    auto buildPath = [&] (const std::array<float, kBins>& out,
-                          const std::array<bool, kBins>& valid, int& count) -> juce::Path
-    {
-        juce::Path path;
-        bool started = false;
-        count = 0;
-        for (int b = kClassicFrom; b < kBins; ++b)
-        {
-            if (! valid[(size_t) b]) continue;
-            const float x = p.x (binDb (b)), y = p.y (juce::jlimit (kLoDb, kHiDb, out[(size_t) b]));
-            if (! started) { path.startNewSubPath (x, y); started = true; }
-            else             path.lineTo (x, y);
-            ++count;
-        }
-        return path;
-    };
-
-    // The stored curves, dashed, under the live curve.
-    for (const auto& s : stored())
-    {
-        int fc = 0;
-        const juce::Path fp = buildPath (s.out, s.valid, fc);
-        if (fc > 1) p.strokeReference (g, fp, m_style.reference, s.dash);
-    }
-
-    const auto& out   = m_tr.outDb[Engine::AllWindows];
-    const auto& valid = m_tr.valid[Engine::AllWindows];
-    int nValid = 0;
-    const juce::Path path = buildPath (out, valid, nValid);
-    if (nValid > 1)
-        p.strokeLine (g, path, m_style.post, 1.5f, m_style.glow);
-
-    // Cursor readout — input level → output level / gain reduction.
-    if (nValid > 1 && m_cursor.x >= 0.0f)
-    {
-        const float cx = juce::jlimit (pr.getX(), pr.getRight(), m_cursor.x);
-        const float inDb = (float) p.xValueAt (cx);
-        const int b = juce::jlimit (kClassicFrom, kBins - 1,
-                                    (int) std::lround ((inDb - Engine::kMinDb) / Engine::kBinW));
-        if (valid[(size_t) b])
-        {
-            const float outDb = juce::jlimit (kLoDb, kHiDb, out[(size_t) b]);
-            juce::StringArray rows;
-            rows.add (juce::String (inDb, 1) + " dB in");
-            rows.add (juce::String (outDb, 1) + " dB out");
-            rows.add ("GR " + juce::String (inDb - outDb, 1) + " dB");
-            p.drawCursorLine (g, cx, { { p.y (outDb), m_style.post } });
-            p.drawCursorBox (g, cx, pr.getY() + 6.0f, 104.0f, rows, m_cursor.locked, pr.getRight());
-        }
-    }
-
-    p.drawOutline (g);
-
-    if (nValid < 2)
-    {
-        g.setFont (PnsTheme::fontPrimary());
-        g.setColour (m_style.legendText);
-        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre ramps a tone up in level to map how hard your plugin compresses",
-                    getLocalBounds().reduced (20), juce::Justification::centred);
-    }
+    paintScope (g);
 }
 
 //==============================================================================
@@ -438,8 +318,8 @@ pns::plot::Plot TransferView::gainPlot() const
              pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (gr.lo, gr.hi) };
 }
 
-juce::Rectangle<float> TransferView::levelPlotRectForTest() const { return m_scope ? levelPlot().rect() : classicPlot().rect(); }
-juce::Rectangle<float> TransferView::gainPlotRectForTest()  const { return m_scope ? gainPlot().rect()  : juce::Rectangle<float>(); }
+juce::Rectangle<float> TransferView::levelPlotRectForTest() const { return levelPlot().rect(); }
+juce::Rectangle<float> TransferView::gainPlotRectForTest()  const { return gainPlot().rect(); }
 
 // What to draw: the ways up and down apart when Pre says which is which,
 // else every window (an older Pre, or the injected test seam).
@@ -549,7 +429,6 @@ void TransferView::paintScope (juce::Graphics& g)
                           m_style.postStroke, m_style.glow);
         if (f.compresses)   // named once, where the curve leaves the top of the well clear
             p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
-        p.drawOutline (g);
     };
     const juce::String gainTitle = "Gain change", gainTech = "dB, out minus in";
     drawOne (lp, false, "Level in vs out", "dBFS");

@@ -135,7 +135,7 @@ TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come
 TEST_CASE ("Attack/Rel: the gain is drawn as a cut below 0 dB, the steps and the attack marked (#109)")
 {
     EnvRig r;
-    auto style = pns::plot::PlotStyle::classic();
+    auto style = scope::theme::plotStyle();
     const juce::Colour post (0xFF00FFFFu);
     style.post = post; style.glow = false;
     r.v->setPlotStyle (style);
@@ -233,7 +233,7 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
         const size_t lo = every == 2 ? 74u : 72u, hi = 76u;
         const float t = (ms - 4.0f * (float) lo) / (4.0f * (float) (hi - lo));
         CHECK (rows[1] == "GR " + juce::String (e.grDb[lo] + t * (e.grDb[hi] - e.grDb[lo]), 2) + " dB");
-        auto style = pns::plot::PlotStyle::classic();
+        auto style = scope::theme::plotStyle();
         const juce::Colour boxFill (0xFF0000FFu);
         style.cursorBox = boxFill;
         r.v->setPlotStyle (style);
@@ -271,7 +271,7 @@ TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing (#109
     r.v->setResultForTest (e);
     CHECK (r.v->readoutForTest (900.0f).isEmpty());
     CHECK (r.v->readoutForTest (390.0f).size() == 2);
-    auto style = pns::plot::PlotStyle::classic();
+    auto style = scope::theme::plotStyle();
     const juce::Colour boxFill (0xFF0000FFu);
     style.cursorBox = boxFill;
     r.v->setPlotStyle (style);

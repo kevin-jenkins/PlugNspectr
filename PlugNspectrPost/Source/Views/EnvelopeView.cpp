@@ -347,7 +347,6 @@ void EnvelopeView::paint (juce::Graphics& g)
     drawAttack (g, p);
     p.drawLegend (g, legend());
     drawCursor (g, p);
-    p.drawOutline (g);
 
     if (const auto msg = wellMessage(); msg.isNotEmpty())
     {

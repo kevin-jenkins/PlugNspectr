@@ -168,7 +168,7 @@ TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend an
     // One entry per slot, in the legend's text colour: the live entries say
     // which colour is L and which R, and the stored curves draw in those.
     const auto items = r.v->legendForTest();
-    const auto style = pns::plot::PlotStyle::classic();
+    const auto style = scope::theme::plotStyle();
     CHECK (items[2].colour == style.legendText);
     CHECK (items[2].dashed);
     CHECK_FALSE (items[0].dashed);

@@ -74,20 +74,25 @@ TEST_CASE ("Tone: the legend's panel and average swatches follow the plot style 
     ToneRig r;
     const ToneLegend legend (r.v->getWidth());
 
-    SUBCASE ("1.x's look in PlugNspectr Post")
+    SUBCASE ("the Biltroy theme by default")
     {
-        const auto img = r.snap();
-        CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == argb (PnsTheme::kColorPreAvg));
-        CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == argb (PnsTheme::kColorPostAvg));
-    }
-    SUBCASE ("the Biltroy theme in Scope")
-    {
-        r.v->setPlotStyle (scope::theme::plotStyle());
         const auto img = r.snap();
         CHECK (img.getPixelAt (legend.swatch (1).x, legend.swatch (1).y).getARGB() == tk::palette::standard.post);
         CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == tk::palette::standard.preAverage);
         CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == tk::palette::standard.postAverage);
         CHECK (img.getPixelAt (legend.blank().x, legend.blank().y).getARGB() == tk::colour::surface::tooltip);
+    }
+    SUBCASE ("a style given it")
+    {
+        auto s = scope::theme::plotStyle();   // sentinels
+        s.post = juce::Colour (0xff10e020u); s.preAverage = juce::Colour (0xffe01090u);
+        s.postAverage = juce::Colour (0xff2040f0u); s.panel = juce::Colour (0xff303132u);
+        r.v->setPlotStyle (s);
+        const auto img = r.snap();
+        CHECK (img.getPixelAt (legend.swatch (1).x, legend.swatch (1).y).getARGB() == s.post.getARGB());
+        CHECK (img.getPixelAt (legend.swatch (2).x, legend.swatch (2).y).getARGB() == s.preAverage.getARGB());
+        CHECK (img.getPixelAt (legend.swatch (3).x, legend.swatch (3).y).getARGB() == s.postAverage.getARGB());
+        CHECK (img.getPixelAt (legend.blank().x, legend.blank().y).getARGB() == s.panel.getARGB());
     }
 }
 
@@ -249,25 +254,6 @@ TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's (#102)")
         CHECK (countExact (img, old) == 0);
 }
 
-TEST_CASE ("Dynamics in PlugNspectr Post: 1.x's colours (#102)")
-{
-    DynRig r;   // classic() by default
-    r.v->setPreConnectedForTest (false);   // with the cover, to pin its strength
-    const auto img = r.snap();
-    CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
-    CHECK (countExact (img, PnsTheme::kClipLine) > 2 * 800);
-    // Both clip lines on the card's square edges, as 1.x drew them.
-    CHECK (img.getPixelAt (500, 20)  == PnsTheme::kClipLine);
-    CHECK (img.getPixelAt (500, 312) == PnsTheme::kClipLine);
-    // The cut lane under the cover: the card under 1.x's 2/3 dark.
-    const auto want = PnsTheme::kBgPanel.overlaidWith (PnsTheme::kBgDark.withAlpha ((juce::uint8) 0xaa));
-    const auto got  = img.getPixelAt (500, 600 - 20 - 3);
-    CHECK (std::abs (got.getRed()   - want.getRed())   <= 2);
-    CHECK (std::abs (got.getGreen() - want.getGreen()) <= 2);
-    CHECK (std::abs (got.getBlue()  - want.getBlue())  <= 2);
-    CHECK (got != PnsTheme::kBgPanel);
-}
-
 TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
 {
     DynRig r;
@@ -409,13 +395,6 @@ TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the s
             tag += (c.getGreen() > 0x80 && c.getRed() < 0x60 && c.getBlue() < 0x60) ? 1 : 0;
         }
     CHECK (tag > 10);
-}
-
-TEST_CASE ("Stereo in PlugNspectr Post: 1.x's colours (#104)")
-{
-    StereoRig r;   // classic() by default
-    const auto img = r.snap();
-    CHECK (countExact (img, PnsTheme::kBorderActive) > 2 * 300);
 }
 
 //==============================================================================
@@ -566,9 +545,9 @@ TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cur
 TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't overlap (#105)")
 {
     // "-150" ends 4 px left of the well (x 52) and "20" starts at it: the
-    // columns between, beside the floor, hold no label ink in either style.
-    for (auto style : { scope::theme::plotStyle(), pns::plot::PlotStyle::classic() })
+    // columns between, beside the floor, hold no label ink.
     {
+        auto style = scope::theme::plotStyle();
         const juce::Colour window (0xFF102030u), label (0xFFFFFF00u);
         style.background = window; style.tickLabel = label;
         NullRig r;
@@ -585,14 +564,6 @@ TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't o
         CHECK (labelInk > 5);
         CHECK (ink == 0);
     }
-}
-
-TEST_CASE ("Null in PlugNspectr Post: 1.x's colours (#105)")
-{
-    NullRig r;   // classic() by default
-    r.fill();
-    const auto img = r.snap();
-    CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
 }
 
 TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edge sit on the well's last column, nothing of the grid outside it (#133)")
