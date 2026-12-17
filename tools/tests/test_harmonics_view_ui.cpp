@@ -192,7 +192,7 @@ TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none o
     HarmRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
     for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
-        CHECK (&r.v->bandButtonForTest (b).getLookAndFeel() == &r.v->getLookAndFeel());
+        CHECK (&r.v->bandButtonForTest (b).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
 TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's (#106)")

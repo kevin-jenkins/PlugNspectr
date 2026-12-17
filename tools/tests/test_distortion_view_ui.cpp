@@ -6,6 +6,8 @@
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/ThdSweepView.h"
+#include "Views/HarmonicsView.h"
+#include "Views/EnvelopeView.h"
 #include "Theme/ScopePlotStyle.h"
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
@@ -199,13 +201,28 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, true));
 }
 
+TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab (#110, #106, #109)")
+{
+    ScopeRig r;
+    r.e->setSize (1280, 800);
+    auto& c = r.frame().contentForTest();
+    r.frame().tabForTest (PostTabIds::TabThd).onClick();
+    const float distTop = c.thdView().plotRectForTest().getY();
+    r.frame().tabForTest (PostTabIds::TabHarmonics).onClick();
+    const float harmTop = c.harmonicsView().plotRectForTest().getY();
+    r.frame().tabForTest (PostTabIds::TabEnvelope).onClick();
+    const float envTop = c.envelopeView().plotRectForTest().getY();
+    CHECK (distTop == harmTop);
+    CHECK (distTop == envTop);
+}
+
 TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own (#110, #125)")
 {
     DistRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
     for (int i = 0; i < pns::sweep::kNumLengths; ++i)
-        CHECK (&r.v->lengthButtonForTest (i).getLookAndFeel() == &r.v->getLookAndFeel());
-    CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &r.v->getLookAndFeel());
+        CHECK (&r.v->lengthButtonForTest (i).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
+    CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
 TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor and the frozen curve (#110)")

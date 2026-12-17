@@ -129,7 +129,7 @@ void HarmonicsView::resized()
 {
     auto row = titleRow().toNearestInt();
     for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
-        m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW));
+        m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW).withSizeKeepingCentre (kBandW, kSegmentH));
 }
 
 void HarmonicsView::drawBandCaption (juce::Graphics& g) const

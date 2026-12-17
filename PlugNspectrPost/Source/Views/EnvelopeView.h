@@ -70,7 +70,9 @@ private:
     static constexpr int kBins = PlugNspectrPostProcessor::kEnvBins;
     static constexpr float kCycleMs = 1000.0f, kStepDownMs = 500.0f;
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = 32, kButtonW = 78;   // kRowH: Measure, a plain button (Scope's size.controlHeight)
+    // The title row is the controls' height on every tab (Measure, in 1.x, a
+    // plain button), so the title and the plot stay put from tab to tab.
+    static constexpr int   kRowH = 32, kButtonW = 78;
     HoverCursor m_cursor;
 
     // What the summary reads: the most gain reduction while the level is up,
