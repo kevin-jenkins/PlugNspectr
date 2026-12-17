@@ -418,7 +418,7 @@ const char* PostTabs::tabQuestion (int tab)
         case TabOscilloscope: return "Does it change the shape of the wave?";
         case TabStereo:       return "Does it make the sound wider or narrower?";
         case TabNull:         return "What exactly does it change?";
-        case TabHarmonics:    return "What does it add to a pure tone?";
+        case TabHarmonics:    return "What harmonics does it add?";
         case TabLinear:       return "Which frequencies does it change?";
         case TabTransfer:     return "How hard does it squash loud sounds?";
         case TabEnvelope:     return "How fast does it grab and let go?";
