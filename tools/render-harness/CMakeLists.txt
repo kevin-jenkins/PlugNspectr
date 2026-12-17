@@ -53,6 +53,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_sweep_distortion.cpp"
     "${TESTS_DIR}/test_drive_family.cpp"
     "${TESTS_DIR}/test_before_after.cpp"
+    "${TESTS_DIR}/test_plugin_invalid.cpp"
 )
 
 # Pre's stimulus generators and state.
@@ -70,6 +71,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_sweep_ui.cpp"
     "${TESTS_DIR}/test_drive_family_ui.cpp"
     "${TESTS_DIR}/test_before_after_ui.cpp"
+    "${TESTS_DIR}/test_plugin_invalid_ui.cpp"
 )
 
 # ---------------------------------------------------------------------------

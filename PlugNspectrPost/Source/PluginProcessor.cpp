@@ -93,6 +93,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_listenMix = m_listenGate = 0.0f;
     m_listenCap = 1.0f;
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_invalidOut.prepare (sampleRate);
     m_ba.prepare (sampleRate);   // and the match is measured afresh
     m_ba.forgetMatch();
     m_baReadout.store (kNoMatch);
@@ -853,6 +854,9 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 // RMS. Split out so the render harness can drive it with recorded audio.
 void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
+    // The plugin's own output, before anything here writes to the buffer.
+    m_invalidOut.push (buffer.getArrayOfReadPointers(), buffer.getNumChannels(), buffer.getNumSamples(),
+                       [] { return juce::Time::getMillisecondCounter(); });
     const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
     dropSpectraOnChannelChange (in.mode);
     deriveAnalysisChannel (buffer, in);

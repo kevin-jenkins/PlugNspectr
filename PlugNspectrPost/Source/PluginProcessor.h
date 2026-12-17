@@ -18,6 +18,7 @@
 #include "PnsEnvelopeFit.h"
 #include "PnsNull.h"
 #include "PnsBeforeAfter.h"
+#include "PnsInvalidOutput.h"
 
 #include <cmath>
 #include <limits>
@@ -529,6 +530,12 @@ public:
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
+    // True while the plugin under test is putting out NaN or Inf: a
+    // non-finite sample within the last pns::InvalidOutputWatch::kHoldSeconds.
+    // The averages leave such frames out, so readings hold at the last good
+    // measurement meanwhile (#138). Any thread.
+    bool pluginOutputInvalid() const { return m_invalidOut.recent (juce::Time::getMillisecondCounter()); }
+    const pns::InvalidOutputWatch& invalidOutputForTest() const { return m_invalidOut; }
     // True when Pre can't be reached because of versions: the link could not
     // be opened, or no Pre is connected while a Pre or Post of another version
     // is running (each version has its own segment name). Probes shared
@@ -681,6 +688,7 @@ private:
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
+    pns::InvalidOutputWatch       m_invalidOut;   // push: audio thread
 
     // L/R/Mid/Side channel selection + derived per-block analysis signals.
     std::atomic<int>                       m_channelMode { 0 };
