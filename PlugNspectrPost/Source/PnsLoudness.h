@@ -103,20 +103,26 @@ public:
     }
 
     // `n` samples of one channel (`right` null or equal to `left`) or two.
-    void push (const float* left, const float* right, int n)
+    // `mid`: two channels heard as one, (L + R) / 2, as a mono output plays
+    // them. A non-finite sample counts as silence and never reaches the
+    // filters, whose state it would poison for good.
+    void push (const float* left, const float* right, int n, bool mid = false)
     {
         if (left == nullptr || m_segmentLen <= 0) return;
         const bool stereo = right != nullptr && right != left;
+        auto finite = [] (float v) { return std::isfinite (v) ? (double) v : 0.0; };
         for (int i = 0; i < n; ++i)
         {
-            const double l = m_highPass[0].process (m_shelf[0].process ((double) left[i]));
+            const double xl = finite (left[i]);
+            const double xr = stereo ? finite (right[i]) : xl;
+            const double l = m_highPass[0].process (m_shelf[0].process (stereo && mid ? 0.5 * (xl + xr) : xl));
             double e = l * l;
-            if (stereo)
+            if (stereo && ! mid)
             {
-                const double r = m_highPass[1].process (m_shelf[1].process ((double) right[i]));
+                const double r = m_highPass[1].process (m_shelf[1].process (xr));
                 e = 0.5 * (e + r * r);
             }
-            m_acc += std::isfinite (e) ? e : 0.0;
+            m_acc += e;
             if (++m_inSegment == m_segmentLen)
             {
                 m_segments[(size_t) m_write] = m_acc / m_segmentLen;
@@ -138,6 +144,12 @@ public:
         double s = 0.0;
         for (int k = 0; k < m_filled; ++k) s += m_segments[(size_t) k];
         return loudness::lufsOf (s / m_filled);
+    }
+    // The newest 100 ms segment alone, LUFS.
+    double lastSegmentLufs() const
+    {
+        if (m_filled == 0) return -200.0;
+        return loudness::lufsOf (m_segments[(size_t) ((m_write + loudness::kSegments - 1) % loudness::kSegments)]);
     }
     // Segments finished since the last reset (a reader's clock).
     uint64_t segments() const { return m_count; }

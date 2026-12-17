@@ -18,6 +18,9 @@
 #include "PnsEnvelopeFit.h"
 #include "PnsNull.h"
 #include "PnsBeforeAfter.h"
+
+#include <cmath>
+#include <limits>
 #include "PnsHarmonics.h"
 #include "PnsImd.h"
 #include "PnsSweep.h"
@@ -290,9 +293,11 @@ public:
     // With the loudness match on, the louder of the two is turned down by the
     // difference in short-term loudness (3 s, K-weighted), so the comparison
     // is of the sound, not the level. The match is measured all the time on
-    // real Pre and held through silence; listening to the difference wins
-    // over this, and an offline render never plays it. The match on/off is
-    // saved with the project; on/off and the side are not.
+    // real Pre and held through silence and tails; matched, Before stays
+    // silent until there is a match. A lag or channel change waits for Pre to
+    // fade out, as it does for the difference. Listening to the difference
+    // wins over this, and an offline render never plays it. The match on/off
+    // is saved with the project; on/off and the side are not.
     void  setBeforeAfterOn (bool b)    { m_baOn.store (b); }
     bool  isBeforeAfterOn () const     { return m_baOn.load(); }
     void  setHearBefore (bool b)       { m_baBefore.store (b); }
@@ -301,7 +306,7 @@ public:
     bool  isLoudnessMatchOn () const   { return m_baMatch.load(); }
     // How much louder Post is than Pre, dB; false until both have been heard
     // for 3 s above BS.1770's absolute gate.
-    bool  getLoudnessMatchDb (float& db) const { db = m_baMatchDb.load(); return m_baMatchValid.load(); }
+    bool  getLoudnessMatchDb (float& db) const { db = m_baMatchDb.load(); return ! std::isnan (db); }
     // The engine, for tests (audio thread's).
     const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
     // Test seam: drive the engine directly, no IPC or editor required.
@@ -705,8 +710,7 @@ private:
     pns::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
     std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { true };
-    std::atomic<float>                     m_baMatchDb { 0.0f };
-    std::atomic<bool>                      m_baMatchValid { false };
+    std::atomic<float>                     m_baMatchDb { std::numeric_limits<float>::quiet_NaN() };   // NaN: no match yet
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
     float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
     float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain

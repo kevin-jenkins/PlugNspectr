@@ -95,7 +95,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
     m_ba.prepare (sampleRate);   // and the match is measured afresh
     m_ba.forgetMatch();
-    m_baMatchValid.store (false);
+    m_baMatchDb.store (std::numeric_limits<float>::quiet_NaN());
     m_appliedMode = -1;
     m_appliedLag  = 0;
     m_listenHold  = false;
@@ -894,7 +894,9 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
-    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag) && m_listenMix > 0.0f && m_listenGate > 0.0f;
+    // Before/after's Pre too (#54): it plays the whole programme, not a residual.
+    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag)
+                && ((m_listenMix > 0.0f && m_listenGate > 0.0f) || m_ba.preAudible());
     if (m_listenHold) { mode = m_appliedMode; alignLag = m_appliedLag; }
     else              { m_appliedMode = mode; m_appliedLag = alignLag; }
     in.mode = mode;
@@ -1320,9 +1322,8 @@ void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float
     const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
     const float* postL = buffer.getReadPointer (0);
     const float* postR = outCh > 1 ? buffer.getReadPointer (1) : postL;
-    m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal);
-    m_baMatchDb.store (m_ba.matchDb());
-    m_baMatchValid.store (m_ba.matchValid());
+    m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
+    m_baMatchDb.store (m_ba.matchValid() ? m_ba.matchDb() : std::numeric_limits<float>::quiet_NaN());
 }
 
 void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
@@ -1333,7 +1334,7 @@ void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer
     const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), pns::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
-                  in.numSmp, active, m_baBefore.load(), m_baMatch.load());
+                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listenHold);
 }
 
 void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
