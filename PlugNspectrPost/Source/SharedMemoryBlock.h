@@ -538,27 +538,25 @@ public:
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        // A write taken over while this writer stalled may have mixed with
-        // the new one: write it again, whole, once (#140).
-        for (int attempt = 0; attempt < 2; ++attempt)
-        {
-            if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
-            auto& a = h->audio;
-            a.numChannels   = juce::jmin (numCh, kMaxChannels);
-            a.numSamples    = juce::jmin (numSmp, kMaxSamples);
-            a.sampleRate    = sr;
-            a.dynEnvPos     = envPos;
-            a.dynModeActive = mode;
-            a.sweepLength   = sweepLength;
-            a.noiseLevelDb  = noiseLevelDb;
-            a.stimulusId    = stimulusId;
-            a.cycleLength   = cycleLength;
-            a.riseLength    = riseLength;
-            for (int ch = 0; ch < a.numChannels; ++ch)
-                std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
-            if (endWrite (h->audioSeq, s)) return true;
-        }
-        return false;
+        // A write taken over while this writer stalled is not written again:
+        // only a Pre stalled past the claim (500 ms) can be taken over, so its
+        // block is stale and the slot another Pre's. Any mix lasts one block,
+        // until the owner's next (#140).
+        if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
+        auto& a = h->audio;
+        a.numChannels   = juce::jmin (numCh, kMaxChannels);
+        a.numSamples    = juce::jmin (numSmp, kMaxSamples);
+        a.sampleRate    = sr;
+        a.dynEnvPos     = envPos;
+        a.dynModeActive = mode;
+        a.sweepLength   = sweepLength;
+        a.noiseLevelDb  = noiseLevelDb;
+        a.stimulusId    = stimulusId;
+        a.cycleLength   = cycleLength;
+        a.riseLength    = riseLength;
+        for (int ch = 0; ch < a.numChannels; ++ch)
+            std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
+        return endWrite (h->audioSeq, s);
     }
 
     // Copies the newest block. Only the samples in use are copied, not the
@@ -607,8 +605,8 @@ public:
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        const double start = juce::Time::getMillisecondCounterHiRes();
-        for (;;)
+        double start = juce::Time::getMillisecondCounterHiRes();
+        for (int pass = 0; pass < 3; ++pass)
         {
             while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
             {
@@ -622,8 +620,14 @@ public:
             if (endWrite (h->cmdSeq, s)) return true;
             // Taken over as stuck while this writer stalled mid-write: its
             // copy may have landed in the new write. Write it again, whole,
-            // so the slot ends holding one command (#140).
+            // with a wait of its own, so the slot ends holding one whole
+            // command, never a mix (#140). The last writer to finish wins, so
+            // this older command replaces the taker's: a whole command is
+            // safer for Pre than a mixed one, and this only follows a stall of
+            // 200 ms inside a copy of a few hundred bytes.
+            start = juce::Time::getMillisecondCounterHiRes();
         }
+        return false;
     }
 
     // Test seam: runs once, inside the next command write, between the

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -320,6 +321,43 @@ TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole (#1
     pns::PNS_CmdBlock out;
     REQUIRE (taker.readCommand (out));
     CHECK (out.testToneActive == 1u);
+    CHECK (out.testToneFrequency == doctest::Approx (997.0));
+}
+
+// The same, with the slot busy when the stalled writer finds its write taken:
+// a third writer has the next write open. The stalled writer waits for it
+// with a wait of its own, then writes its command again, whole (#140).
+TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot to write again (#140)")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport zombie, taker;
+    zombie.openForTest (mem.get());
+    taker.openForTest (mem.get());
+    uint32_t now = 100000;
+    zombie.setClockForTest (&now);
+    taker.setClockForTest (&now);
+
+    pns::PNS_CmdBlock theirs;
+    theirs.testToneFrequency = 55.0;
+    std::thread third;
+    zombie.setCommandWritePauseForTest ([&]
+    {
+        CHECK_FALSE (taker.writeCommand (theirs));
+        now += pns::Transport::kStuckWriteMs;
+        CHECK (taker.writeCommand (theirs));       // taken over at 3, closed at 4
+        mem->cmdSeq.store (5u);                    // a third writer opens the next
+        third = std::thread ([&mem]
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds (5));
+            mem->cmdSeq.store (6u);                // and closes it
+        });
+    });
+    const bool wrote = zombie.writeCommand (toneCommand());
+    third.join();
+    CHECK (wrote);
+    CHECK (mem->cmdSeq.load() == 8u);              // written again at 7, closed at 8
+    pns::PNS_CmdBlock out;
+    REQUIRE (taker.readCommand (out));
     CHECK (out.testToneFrequency == doctest::Approx (997.0));
 }
 
