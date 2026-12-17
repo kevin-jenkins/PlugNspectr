@@ -72,11 +72,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     resetStereo();
     m_harm.prepare (sampleRate);
     m_stPrePos = m_stPostPos = 0;
-    std::fill (m_alignRing.begin(),  m_alignRing.end(),  0.0f);
-    std::fill (m_alignRingL.begin(), m_alignRingL.end(), 0.0f);
-    std::fill (m_alignRingR.begin(), m_alignRingR.end(), 0.0f);
-    m_alignWrite = 0;
-    m_staleCount = 0;   // positions below 0 are stale by rule
+    m_align.reset();
     // Listening starts over from Post: a re-prepare forgets the gain, so the
     // difference must fade in again once the new session fits.
     m_listenMix = m_listenGate = 0.0f;
@@ -92,61 +88,14 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_nullLive    = false;
 }
 
-void PlugNspectrPostProcessor::markStale (int64_t from, int64_t until) noexcept
-{
-    if (until < from) return;
-    if (m_staleCount > 0 && from <= m_stale[(size_t) m_staleCount - 1].until + 1)
-    {
-        auto& last = m_stale[(size_t) m_staleCount - 1];
-        last.from  = juce::jmin (last.from, from);
-        last.until = juce::jmax (last.until, until);
-        return;
-    }
-    if (m_staleCount == kMaxStaleRanges)
-    {
-        m_stale[(size_t) m_staleCount - 1].until = until;   // covers more, never less
-        return;
-    }
-    m_stale[(size_t) m_staleCount++] = { from, until };
-}
-
-void PlugNspectrPostProcessor::dropStaleBefore (int64_t pos) noexcept
-{
-    int k = 0;
-    while (k < m_staleCount && m_stale[(size_t) k].until < pos) ++k;
-    if (k == 0) return;
-    std::copy (m_stale.begin() + k, m_stale.begin() + m_staleCount, m_stale.begin());
-    m_staleCount -= k;
-}
-
-bool PlugNspectrPostProcessor::staleWithin (int64_t from, int64_t until) const noexcept
-{
-    if (from < 0) return true;
-    for (int k = 0; k < m_staleCount; ++k)
-        if (m_stale[(size_t) k].from <= until && m_stale[(size_t) k].until >= from)
-            return true;
-    return false;
-}
-
-bool PlugNspectrPostProcessor::isStale (int64_t pos) const noexcept { return staleWithin (pos, pos); }
-
 // Per sample of this block's aligned Pre: is it real, and is there stale Pre
 // within one fade ahead (as far as the ring has been written: `alignLag`
 // samples past the read position)? True if every sample is real.
 bool PlugNspectrPostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
 {
-    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) numSmp) - alignLag;
     const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
-    bool allReal = true;
-    for (int i = 0; i < numSmp; ++i)
-    {
-        const int64_t p = firstAligned + i;
-        real[i]   = isStale (p) ? 0 : 1;
-        gateOk[i] = staleWithin (p, p + fade) ? 0 : 1;
-        allReal &= real[i] != 0;
-    }
-    return allReal;
+    return m_align.realFlags (numSmp, alignLag, fade, real, gateOk);
 }
 
 void PlugNspectrPostProcessor::releaseResources()
@@ -943,42 +892,9 @@ void PlugNspectrPostProcessor::pushHarmonicsBlock (const AnaBlock& in)
 // or not, so the ring stays on Post's clock.
 void PlugNspectrPostProcessor::alignPreBlock (const AnaBlock& in)
 {
-    const int numSmp = in.numSmp, preSmp = in.preSmp, alignLag = in.alignLag;
-    // Track which ring samples are not real, current Pre, for the null.
-    const int64_t w = (int64_t) m_alignWrite;
-    if (in.mode != m_nullMode)
-    {
-        markStale (w - kAlignRingLen, w - 1);   // everything already in the ring
-        m_nullMode = in.mode;
-    }
-    if (std::exchange (m_preSeqGap, false))
-        markStale (w, w + numSmp - 1);          // Pre lost blocks: this one follows a gap
-    else if (preSmp < numSmp)
-        markStale (w + preSmp, w + numSmp - 1); // only the missing tail
-    constexpr int mask = kAlignRingLen - 1;
-    for (int i = 0; i < numSmp; ++i)
-        m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i) & mask)] = (i < preSmp) ? m_anaPre[(size_t) i] : 0.0f;
-    for (int i = 0; i < numSmp; ++i)
-        m_anaPreAligned[(size_t) i] = m_alignRing[(size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask)];
-    // Raw L and R too, for the two-curve EQ measurement.
-    for (int i = 0; i < numSmp; ++i)
-    {
-        const size_t wi = (size_t) ((m_alignWrite + (uint64_t) i) & mask);
-        m_alignRingL[wi] = (i < preSmp) ? in.preRaw0[i] : 0.0f;
-        m_alignRingR[wi] = (i < preSmp) ? in.preRaw1[i] : 0.0f;
-    }
-    for (int i = 0; i < numSmp; ++i)
-    {
-        const size_t r = (size_t) ((m_alignWrite + (uint64_t) i - (uint64_t) alignLag) & mask);
-        m_anaPreAlignedL[(size_t) i] = m_alignRingL[r];
-        m_anaPreAlignedR[(size_t) i] = m_alignRingR[r];
-    }
-    m_alignWrite += (uint64_t) numSmp;
-    // A stale range goes only once no allowed lag can read it: a later, larger
-    // lag reads back over positions the current one has passed. Every block,
-    // so the list never fills (a full list stretches its last range over
-    // everything since: real Pre read as stale).
-    dropStaleBefore ((int64_t) (m_alignWrite - (uint64_t) numSmp) - kMaxAlignLag);
+    m_align.write (in.mode, std::exchange (m_preSeqGap, false),
+                   m_anaPre.data(), in.preRaw0, in.preRaw1, in.preSmp, in.numSmp, in.alignLag,
+                   m_anaPreAligned.data(), m_anaPreAlignedL.data(), m_anaPreAlignedR.data());
 }
 
 // Null: Post minus aligned, gain-matched Pre. Every block while active, Pre
@@ -1072,8 +988,8 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
                                                id != m_stimulusSeen || ! m_rampPlaying);
         m_stimulusSeen = id;
         m_rampPlaying  = true;
-        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
-        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);
+        const bool    real  = ! m_align.staleWithin (firstAligned, firstAligned + measN - 1);
         // The aligned Pre is alignLag samples older: that much earlier in the cycle.
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = cycle > 0 ? (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle : 0;
@@ -1096,8 +1012,8 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
                                                id != m_stepSeen || ! m_stepPlaying);
         m_stepSeen    = id;
         m_stepPlaying = true;
-        const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
-        const bool    real  = ! staleWithin (firstAligned, firstAligned + measN - 1);
+        const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);
+        const bool    real  = ! m_align.staleWithin (firstAligned, firstAligned + measN - 1);
         // The aligned Pre is alignLag samples older: that much earlier in the cycle.
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
@@ -1122,8 +1038,8 @@ void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
                       && std::abs (m_preIn.sampleRate - m_measSampleRate.load()) <= 0.5;
     m_sweepRunning.store (running);
     if (! running || ! m_sweepMeasuring.load()) { m_sweep.idle(); return; }
-    const int64_t firstAligned = (int64_t) (m_alignWrite - (uint64_t) in.numSmp) - in.alignLag;
-    const bool    real = ! staleWithin (firstAligned, firstAligned + measN - 1);
+    const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);
+    const bool    real = ! m_align.staleWithin (firstAligned, firstAligned + measN - 1);
     const int64_t pos  = ((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle;
     m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
 }

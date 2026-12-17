@@ -27,6 +27,7 @@
 #include "PnsInvalidOutput.h"
 #include "PnsCaptureRing.h"
 #include "PnsToneSpectrum.h"
+#include "PnsAlignRing.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -747,12 +748,10 @@ private:
     std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};
 
-    // Pre delayed by m_alignLag, for the measurement engines. The ring runs
-    // on Post's clock (Pre is zero-filled when absent) so the delay holds.
-    static constexpr int kAlignRingLen = 1 << 16;   // 341 ms at 192 kHz
-    static constexpr int kMaxAlignLag  = kAlignRingLen - kAnaBlock - 1;
-    std::vector<float>                     m_alignRing = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    uint64_t                               m_alignWrite = 0;
+    // Pre delayed by m_alignLag, for the measurement engines (PnsAlignRing.h).
+    static_assert (kAnaBlock == pns::AlignRing::kMaxBlock, "the align ring takes one analysis block at a time");
+    static constexpr int kMaxAlignLag  = pns::AlignRing::kMaxLag;
+    pns::AlignRing                         m_align;   // audio thread
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
     pns::LagTracker                        m_lagTracker;   // used from the message thread only (lagTracker()); its estimates run on its own worker
@@ -775,7 +774,6 @@ private:
     std::atomic<uint32_t>                  m_noiseLevelGen { 0 };      // bumped on a new level
     uint32_t                               m_noiseLevelSeen = 0;       // audio thread
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
-    int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     pns::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
@@ -792,24 +790,6 @@ private:
     int                                    m_appliedMode = -1;        // audio thread: channel mode in use
     int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
     bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
-    // Ranges of align-ring positions (m_alignWrite timeline) that are not
-    // real, current Pre: zero-filled for a missed Pre block, or written
-    // under another channel mode. Positions below 0 (before the first write
-    // since prepare) are never real. Kept as ranges, not a high-water mark,
-    // so the real Pre still in the ring ahead of a gap stays real, and the
-    // listen gate can see a gap coming `alignLag` samples before it plays.
-    // Few at once (a range is dropped once no allowed lag can read it, about
-    // 1.3 s at 48 kHz, since a lag increase reads back); when full, the last
-    // one grows to cover the new one, which only marks more as stale. Audio
-    // thread.
-    struct StaleRange { int64_t from, until; };
-    static constexpr int kMaxStaleRanges = 8;
-    std::array<StaleRange, kMaxStaleRanges> m_stale {};
-    int                                    m_staleCount = 0;
-    void markStale (int64_t from, int64_t until) noexcept;
-    void dropStaleBefore (int64_t pos) noexcept;
-    bool isStale (int64_t pos) const noexcept;
-    bool staleWithin (int64_t from, int64_t until) const noexcept;
     bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
     std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
@@ -960,11 +940,9 @@ private:
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
     std::atomic<bool>                    m_stereoMeasuring { false };
     std::atomic<bool>                    m_stereoMeasBlocked { false };
-    // Raw Pre L/R delayed by m_alignLag, like m_alignRing for the derived signal.
-    std::vector<float>                   m_alignRingL = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    std::vector<float>                   m_alignRingR = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    // On the heap like the rings: the processor is already large, and tests
-    // and the harness hold one on the stack.
+    // Raw Pre L/R delayed by m_alignLag, like m_anaPreAligned for the derived
+    // signal. On the heap: the processor is already large, and tests and the
+    // harness hold one on the stack.
     std::vector<float>                   m_anaPreAlignedL = std::vector<float> ((size_t) kAnaBlock, 0.0f);
     std::vector<float>                   m_anaPreAlignedR = std::vector<float> ((size_t) kAnaBlock, 0.0f);
 
