@@ -46,6 +46,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -284,6 +285,11 @@ private:
         double sr = 48000.0;
     };
 
+    static bool allFinite (const std::vector<float>& v)
+    {
+        return std::all_of (v.begin(), v.end(), [] (float x) { return std::isfinite (x); });
+    }
+
     static double toDb (double p) { return p > 0.0 ? juce::jmax (kFloorDb, 10.0 * std::log10 (p)) : kFloorDb; }
 
     // Band power (sum of one-sided bins) to the time signal's mean square:
@@ -327,15 +333,16 @@ private:
             m_work[(size_t) i]     = m_pre[(size_t) i]  * m_win[(size_t) i];
             m_workPost[(size_t) i] = m_post[(size_t) i] * m_win[(size_t) i];
         }
-        // A NaN or Inf from the plugin (#138): leave the frame out of the
-        // average and the listening gain alike, or it stays in both for good.
-        if (! std::isfinite (msPre) || ! std::isfinite (msPost)) return;
         if (msPre / kFftSize < kSilence) return;   // Pre silent: transport stopped, hold the reading
 
         std::fill (m_work.begin() + kFftSize, m_work.end(), 0.0f);
         std::fill (m_workPost.begin() + kFftSize, m_workPost.end(), 0.0f);
         m_fft.performRealOnlyForwardTransform (m_work.data(), true);
         m_fft.performRealOnlyForwardTransform (m_workPost.data(), true);
+        // A NaN or Inf from the plugin, or a level so huge the float FFT
+        // overflows (#138): leave the frame out of the listening gain and the
+        // average alike, or it stays in both for good.
+        if (! allFinite (m_work) || ! allFinite (m_workPost)) return;
 
         // The listening gain: this frame's band sums, averaged over only a
         // few frames, so it re-fits quickly when the plugin changes.

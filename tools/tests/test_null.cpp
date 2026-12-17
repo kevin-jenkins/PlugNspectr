@@ -253,11 +253,34 @@ TEST_CASE ("Null: one non-finite Post sample doesn't poison the average")
         feed (e, x, y);
         pns::NullEngine::Result r; e.getResult (r);
         CHECK (r.frames > 0);
+        // A poisoned average reads as no signal (NaN fails every > 0 test),
+        // and its null depth as the floor: both checked, not just the depth.
+        CHECK (r.signalPresent);
         CHECK (std::isfinite (r.nullDepthDb));
         CHECK (r.gainDb == doctest::Approx (-6.0206).epsilon (1e-4));
         CHECK (r.nullDepthDb < -90.0);
         for (float v : r.residualDb) REQUIRE (std::isfinite (v));
     }
+}
+
+TEST_CASE ("Null: a finite Post level too large for the FFT doesn't poison the engine")
+{
+    // 1e36 passes a time-domain finiteness test (its square sums fine in
+    // double), but a frame of it overflows the float FFT's bins to Inf. The
+    // frames that only touch the run are finite, if absurd, and take their
+    // time to average out: what must hold is that nothing goes NaN for good.
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000 * 4, 23);
+    auto y = scaled (x, 0.5f);
+    std::fill_n (y.begin() + 48000, 4096, 1.0e36f);
+    std::vector<float> diff;
+    feed (e, x, y, 0, &diff);
+    bool allFinite = true;
+    for (size_t i = (size_t) 48000 * 3; i < diff.size(); ++i) allFinite = allFinite && std::isfinite (diff[i]);
+    CHECK (allFinite);
+    pns::NullEngine::Result r; e.getResult (r);
+    CHECK (r.signalPresent);
+    CHECK (std::isfinite (r.gainDb));
 }
 
 TEST_CASE ("Null: the listening gain re-fits after a non-finite Post sample")

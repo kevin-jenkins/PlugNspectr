@@ -205,7 +205,8 @@ TEST_CASE ("Harmonics: pure gain reads a floor at -140 dB or lower and no audibl
 }
 
 // One NaN or Inf from the plugin (backlog #138): the frame holding it is
-// dropped, and the average reads as a clean run with one frame fewer.
+// dropped, and the average reads as a clean run with one frame fewer. (In
+// the warm-up, the skip takes the bad frame and the next one drops too.)
 TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the average")
 {
     const double sr = 48000.0;
