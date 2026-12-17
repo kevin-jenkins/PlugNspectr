@@ -2,6 +2,9 @@
 // the averages hold at the last good measurement, and Post says so while it
 // lasts.
 #include "doctest.h"
+#include "helpers.h"
+#include "sweep_helpers.h"
+#include "PnsDriveFamily.h"
 #include "PluginProcessor.h"
 #include "PnsInvalidOutput.h"
 #include "PnsAnalysis.h"
@@ -244,4 +247,60 @@ TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output bef
     REQUIRE (p->pluginOutputInvalid());
     p->prepareToPlay (kSr, kBlk);
     CHECK_FALSE (p->pluginOutputInvalid());
+}
+
+TEST_CASE ("Plugin output (#138): the capture ring writes NaN and Inf as silence, and finite samples as they are")
+{
+    auto p = std::make_unique<PlugNspectrPostProcessor>();
+    p->prepareToPlay (kSr, kBlk);
+    juce::AudioBuffer<float> pre (3, 8), post (3, 8);
+    for (int c = 0; c < 3; ++c)
+        for (int i = 0; i < 8; ++i) { pre.setSample (c, i, 0.1f * (float) i); post.setSample (c, i, 0.2f * (float) i); }
+    post.setSample (0, 2, std::numeric_limits<float>::quiet_NaN());
+    post.setSample (1, 3, std::numeric_limits<float>::infinity());
+    pre .setSample (2, 4, -std::numeric_limits<float>::infinity());
+    post.setSample (2, 5, 1.0e20f);   // finite: drawn as it is
+    p->injectTestCapture (pre, post, -12.0f, -12.0f);
+    uint64_t pos = 0;
+    juce::AudioBuffer<float> outPre, outPost;
+    REQUIRE (p->readCaptureSince (pos, outPre, outPost) == 8);
+    CHECK (outPost.getSample (0, 2) == 0.0f);
+    CHECK (outPost.getSample (1, 3) == 0.0f);
+    CHECK (outPre .getSample (2, 4) == 0.0f);
+    CHECK (outPost.getSample (2, 5) == 1.0e20f);
+    CHECK (outPost.getSample (0, 1) == doctest::Approx (0.2f));
+    CHECK (outPre .getSample (2, 7) == doctest::Approx (0.7f));
+}
+
+TEST_CASE ("Plugin output (#138): through the THD sweep, a cycle holding NaN or a runaway level is never filed")
+{
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
+    {
+        CAPTURE (bad);
+        auto p = pnst::sweepPost (0);
+        p->setDriveFamilyOn (true);
+        auto playOne = [&] (bool spoil)
+        {
+            p->setSweepLength (0);
+            const float db = p->withSweepCommand ({}).testToneLevelDb;
+            auto feed = pnst::feedFor (0);
+            feed.amp = std::pow (10.0, db / 20.0);
+            feed.device = [spoil, bad] (int at, double x) { return spoil && at == 5000 ? (double) bad : x; };
+            feed.run (*p, feed.plan.cycleSamples + pnst::kBlk);
+            p->analyseSweepPendingForTest();
+            return db;
+        };
+        CHECK (playOne (false) == -30.0f);
+        pns::DriveFamilyResult r;
+        p->getDriveFamily (r);
+        REQUIRE (r.validCount() == 1);
+        // The plugin spoils the next cycle: not filed, and the level is asked for again.
+        CHECK (playOne (true) == -18.0f);
+        p->getDriveFamily (r);
+        CHECK (r.validCount() == 1);
+        CHECK (p->withSweepCommand ({}).testToneLevelDb == -18.0f);
+        CHECK (playOne (false) == -18.0f);
+        p->getDriveFamily (r);
+        CHECK (r.validCount() == 2);
+    }
 }

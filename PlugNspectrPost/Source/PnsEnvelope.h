@@ -103,6 +103,9 @@ public:
         {
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
+            // NaN, Inf or a runaway sample: its window is left out, however
+            // little it moves the window's level (#138).
+            if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
             if (++m_pos >= period) m_pos = 0;
             if (m_warming && usable && ++m_warmed >= m_period) m_warming = false;   // a cycle of usable samples
 

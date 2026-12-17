@@ -561,25 +561,31 @@ TEST_CASE ("Envelope: the step starting again skips its first cycle")
 // real gain: its windows are left out, never a gain reduction of -400 dB.
 TEST_CASE ("Envelope: windows holding a runaway level are left out")
 {
-    pns::EnvelopeEngine e;
-    const uint32_t period = (uint32_t) pnst::kSR;
-    const int win = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR);
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
-    for (int b = 0; b < 40; ++b)   // 4 cycles, a runaway sample in every fifth block
+    // 1e6 in one sample leaves the window's level under +100 dBFS: the
+    // sample, not the level, decides.
+    for (float spike : { 1.0e20f, 1.0e6f })
     {
-        for (int k = 0; k < pnst::kBlk; ++k) { pre[(size_t) k] = 0.3f * (float) std::sin (0.13 * k); post[(size_t) k] = 0.5f * pre[(size_t) k]; }
-        if (b % 5 == 4) post[7] = 1.0e20f;
-        e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) ((b * pnst::kBlk) % period), period, pnst::kSR, true, win);
-    }
-    auto curve = std::make_unique<pns::EnvelopeEngine::Curve>();
-    e.read (*curve);
-    int nv = 0, bad = 0;
-    for (int b = 0; b < curve->bins; ++b)
-        if (curve->valid[(size_t) b])
+        CAPTURE (spike);
+        pns::EnvelopeEngine e;
+        const uint32_t period = (uint32_t) pnst::kSR;
+        const int win = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR);
+        std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+        for (int b = 0; b < 40; ++b)   // 4 cycles, a runaway sample in every fifth block
         {
-            ++nv;
-            if (std::abs (curve->grDb[(size_t) b] - 6.02f) > 0.1f) ++bad;
+            for (int k = 0; k < pnst::kBlk; ++k) { pre[(size_t) k] = 0.3f * (float) std::sin (0.13 * k); post[(size_t) k] = 0.5f * pre[(size_t) k]; }
+            if (b % 5 == 4) post[7] = spike;
+            e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) ((b * pnst::kBlk) % period), period, pnst::kSR, true, win);
         }
-    CHECK (nv > curve->bins / 2);
-    CHECK (bad == 0);
+        auto curve = std::make_unique<pns::EnvelopeEngine::Curve>();
+        e.read (*curve);
+        int nv = 0, bad = 0;
+        for (int b = 0; b < curve->bins; ++b)
+            if (curve->valid[(size_t) b])
+            {
+                ++nv;
+                if (std::abs (curve->grDb[(size_t) b] - 6.02f) > 0.1f) ++bad;
+            }
+        CHECK (nv > curve->bins / 2);
+        CHECK (bad == 0);
+    }
 }

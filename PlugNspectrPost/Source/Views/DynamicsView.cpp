@@ -59,8 +59,12 @@ void DynamicsView::update (const CaptureChunk& cap)
             for (int i = skip; i < capN; ++i)
             {
                 const auto idx = (size_t) ((m_totalSamplesWritten + i) % kSampleBufLen);
-                m_postSamples[idx] = postData ? postData[i] : 0.0f;
-                m_preSamples [idx] = preData  ? preData[i]  : 0.0f;
+                // A runaway level from the plugin is kept as silence, so it
+                // neither draws nor sets the scale; the cut skips it meanwhile
+                // through pluginOutputInvalid() (#138).
+                auto keep = [] (float x) { return pns::InvalidOutputWatch::invalid (x) ? 0.0f : x; };
+                m_postSamples[idx] = postData ? keep (postData[i]) : 0.0f;
+                m_preSamples [idx] = preData  ? keep (preData[i])  : 0.0f;
             }
             m_totalSamplesWritten += capN;
             m_sampleWritePos = (int) (m_totalSamplesWritten % kSampleBufLen);
@@ -210,7 +214,10 @@ void DynamicsView::update (const CaptureChunk& cap)
             }
             measured = pns::analysis::gainReduction (m_alignPre.data(), m_alignPost.data(), len, W);
         }
-        const bool  audible   = measured.audible && m_lagSettled;
+        // While the plugin puts out NaN, Inf or a runaway level, the ring
+        // holds silence in its place: not a full cut, so nothing is read and
+        // the averages and the auto-restart hold (#138).
+        const bool  audible   = measured.audible && m_lagSettled && ! m_proc.pluginOutputInvalid();
         const float currentGr = measured.meanDb;
         const float deepestGr = audible ? measured.minDb : 0.0f;
 

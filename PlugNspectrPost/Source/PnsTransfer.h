@@ -89,6 +89,9 @@ public:
 
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
+            // NaN, Inf or a runaway sample: its window is left out, however
+            // little it moves the window's level (#138).
+            if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
             if (++m_winCount < m_win) continue;
 
             const double preRms  = std::sqrt (m_sumSqPre  / m_win);

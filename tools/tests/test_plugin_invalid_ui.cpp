@@ -83,3 +83,90 @@ TEST_CASE ("Plugin output UI (#138): the headline says the plugin is outputting 
     CHECK_FALSE (warned (*e));
     CHECK_FALSE (e->headlineText().setup);
 }
+
+#include "Views/DynamicsView.h"
+
+TEST_CASE ("Plugin output UI (#138): Dynamics' average cut and scale hold while the plugin puts out NaN or a runaway level")
+{
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
+    {
+        CAPTURE (bad);
+        auto p = prepared();
+        static uint32_t now = 1000;
+        p->setMsClockForTest ([] { return now; });
+        auto v = std::make_unique<DynamicsView> (*p);
+        v->setSize (1000, 600);
+        v->setVisible (true);   // the scale is worked out only while the tab shows
+        v->setLagSamples (0, true);
+        uint64_t pos = 0;
+        int k = 0;
+        // Programme at 0.5 (a steady 6 dB cut), or with Post all bad.
+        auto play = [&] (int blocks, bool spoil)
+        {
+            constexpr int blk = 512;
+            for (int b = 0; b < blocks; ++b, ++k)
+            {
+                juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < blk; ++i)
+                    {
+                        const float x = 0.4f * (float) std::sin (0.031 * (k * blk + i)) * (0.6f + 0.4f * (float) std::sin (0.0007 * (k * blk + i)));
+                        pre.setSample (c, i, x);
+                        post.setSample (c, i, spoil ? bad : 0.5f * x);
+                    }
+                p->injectProgramBlock (pre, post);
+                CaptureChunk cap;
+                cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
+                cap.elapsed = (uint64_t) cap.n;
+                if (cap.n > 0) v->update (cap);
+            }
+        };
+        play ((int) (5.0 * pnst::kSR / 512), false);
+        const float avg = v->avgGrForTest(), scale = v->waveScaleForTest();
+        REQUIRE (avg == doctest::Approx (-6.02f).epsilon (0.05));
+        play ((int) (2.0 * pnst::kSR / 512), true);   // two seconds of it
+        CHECK (v->avgGrForTest() == doctest::Approx (avg).epsilon (0.01));
+        CHECK (v->waveScaleForTest() == scale);
+    }
+}
+
+TEST_CASE ("Plugin output UI (#138): a runaway level while Dynamics calibrates its scale doesn't set it")
+{
+    // The same programme with and without half a second of 1e20 early in the
+    // two seconds of calibration: the scale it locks to is the same.
+    auto lockedScale = [] (bool spoil)
+    {
+        auto p = prepared();
+        static uint32_t now;
+        now = 5000;
+        p->setMsClockForTest ([] { return now; });
+        auto v = std::make_unique<DynamicsView> (*p);
+        v->setSize (1000, 600);
+        v->setVisible (true);   // the scale is worked out only while the tab shows
+        v->setLagSamples (0, true);
+        uint64_t pos = 0;
+        constexpr int blk = 512;
+        const int blocks = (int) (5.0 * pnst::kSR / blk), bad0 = blocks / 20, bad1 = bad0 + (int) (0.5 * pnst::kSR / blk);
+        for (int k = 0; k < blocks; ++k)
+        {
+            juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < blk; ++i)
+                {
+                    const float x = 0.4f * (float) std::sin (0.031 * (k * blk + i));
+                    pre.setSample (c, i, x);
+                    post.setSample (c, i, spoil && k >= bad0 && k < bad1 ? 1.0e20f : 0.5f * x);
+                }
+            p->injectProgramBlock (pre, post);
+            now += (uint32_t) (1000 * blk / pnst::kSR) + 1;
+            CaptureChunk cap;
+            cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
+            cap.elapsed = (uint64_t) cap.n;
+            if (cap.n > 0) v->update (cap);
+        }
+        return v->waveScaleForTest();
+    };
+    const float clean = lockedScale (false);
+    REQUIRE (clean > 1.2f);   // 0.65 / 0.4: room above the 1.0 floor
+    CHECK (lockedScale (true) == doctest::Approx (clean).epsilon (0.02));
+}

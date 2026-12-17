@@ -30,6 +30,7 @@
 #include "PnsAnalysis.h"
 #include "PnsSweepPlan.h"
 #include "PnsSweepFloor.h"
+#include "PnsInvalidOutput.h"
 
 #include <array>
 #include <atomic>
@@ -148,6 +149,9 @@ public:
             const int p = (cyclePos + i) % cycle;
             if (p == 0) { m_recording = valid; m_next = 0; m_recordEpoch = m_epoch; }
             if (! m_recording || p != m_next) { m_recording = false; continue; }
+            // NaN, Inf or a runaway level from the plugin: the cycle is
+            // dropped, never analysed into the result or filed (#138).
+            if (InvalidOutputWatch::invalid (post[i])) { m_recording = false; continue; }
             m_recPre [(size_t) p] = pre[i];
             m_recPost[(size_t) p] = post[i];
             m_next = p + 1;

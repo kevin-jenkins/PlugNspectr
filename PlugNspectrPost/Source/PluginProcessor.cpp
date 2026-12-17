@@ -315,12 +315,12 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
 {
     if (gen != m_measGen.load()) return;   // reset or resized since: stale
-    if (! pns::allValid (pre, (size_t) m_eqN) || ! pns::allValid (post, (size_t) m_eqN)) return;   // #138
+    const int N = m_eqN, bins = eqBins();
+    if (! pns::allValid (pre, (size_t) N) || ! pns::allValid (post, (size_t) N)) return;   // #138
     countEqFrame();
     // Exponential forgetting — converges in a few seconds while still
     // tracking parameter changes on the plugin under analysis.
     constexpr double kDecay = 0.9;
-    const int N = m_eqN, bins = eqBins();
 
     std::copy (pre,  pre  + N, m_measPreFft.begin());
     std::copy (post, post + N, m_measPostFft.begin());
@@ -1441,14 +1441,18 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     const int rest  = n - first;
 
     // src == nullptr writes silence, so a missing Pre still advances the ring and
-    // stays time-aligned with Post rather than skewing it.
+    // stays time-aligned with Post rather than skewing it. NaN and Inf are
+    // written as silence too, so no view draws or sums one (#138); a finite
+    // runaway level is drawn as it is, and the views' readings skip it while
+    // pluginOutputInvalid().
+    auto clean = [] (float x) { return std::isfinite (x) ? x : 0.0f; };
     auto put = [&] (juce::AudioBuffer<float>& ring, int ch, const float* src, int valid)
     {
         float* d = ring.getWritePointer (ch);
         for (int i = 0; i < first; ++i)
-            d[start + i] = (src != nullptr && i < valid) ? src[i] : 0.0f;
+            d[start + i] = (src != nullptr && i < valid) ? clean (src[i]) : 0.0f;
         for (int i = 0; i < rest; ++i)
-            d[i] = (src != nullptr && (first + i) < valid) ? src[first + i] : 0.0f;
+            d[i] = (src != nullptr && (first + i) < valid) ? clean (src[first + i]) : 0.0f;
     };
 
     put (m_capRingPost, 0,     postDerived, n);

@@ -57,6 +57,8 @@ public:
         repaint();
     }
     void setPreConnectedForTest (bool c) { m_preConnected = c; repaint(); }
+    float avgGrForTest() const { return m_avgGr; }         // the 30 s average cut, dB
+    float waveScaleForTest() const { return m_waveScale; }
     // Post-vs-Pre latency, measured once by the editor's LagTracker. Until it
     // has settled, gain reduction isn't recorded: unaligned transients would
     // read as cuts.
