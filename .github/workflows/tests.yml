@@ -45,9 +45,9 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
 
-      # The release path, built the way a Windows release is (CMake, all three
-      # plugins) and packaged with its checks (version, class IDs). A source
-      # file the plugin targets miss fails here, not at release time.
+      # The release path, built the way a Windows release is (CMake, the
+      # plugin) and packaged with its checks (version, class IDs). A source
+      # file the plugin target misses fails here, not at release time.
       - name: Build and package the release plugins
         shell: powershell
         run: |

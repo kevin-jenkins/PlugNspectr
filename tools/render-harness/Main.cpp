@@ -1,11 +1,12 @@
 // ───────────────────────────────────────────────────────────────────────────
-// PlugNspectrPost headless render harness
+// Biltroy Scope headless render harness
 //
-// Instantiates the real plugin editor, feeds it synthetic audio through the
-// processor's test seam, ticks the editor's 60fps timer, and writes a sequence
-// of PNG frames — all without a DAW or a live PlugNspectrPre.
+// Drives Post's processor end to end with rendered audio through its test
+// seam, shows it in Scope's window (Scope's frame over the Post processor,
+// tools/tests/post_ui.h), ticks the window's timer, and writes PNG frames or
+// prints the numbers - all without a DAW or a live Pre.
 //
-// Usage:  PnsRenderHarness [scenario] [numFrames] [grDb]
+// Usage:  RenderHarness [scenario] [numFrames] [grDb]
 //   scenario: "dynamics" (default) — quiet mix-bus-level signal with swelling
 //             dynamics and a fixed gain reduction, to exercise the waveform + GR.
 //   grDb:     simulated gain reduction in dB (default 1.4). e.g. 0.5 to check the
@@ -14,7 +15,7 @@
 // ───────────────────────────────────────────────────────────────────────────
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "post_ui.h"      // tools/tests: Scope's frame over a Post processor
 #include "sweep_helpers.h"   // tools/tests: the sweep feed and band-limited shaper the suites use
 
 #include <cmath>
@@ -379,9 +380,9 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
     proc.setRateAndBufferSizeDetails (sr, 1024);
     proc.prepareToPlay (sr, 1024);
     proc.setTestPreActive (true);
-    std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
-    auto* editor = dynamic_cast<PlugNspectrPostEditor*> (base.get());
-    using T = PlugNspectrPostEditor;
+    auto ui = openPostUi (proc);
+    auto* editor = ui.get();
+    using T = PostTabs;
     editor->setSize (1280, 800);
     editor->selectTabForTest (tab == "dynamics"  ? T::TabDynamics
                             : tab == "waveform"  ? T::TabOscilloscope
@@ -389,7 +390,7 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
                             : tab == "harmonics" ? T::TabHarmonics
                             : tab == "null"      ? T::TabNull
                                                  : T::TabSpectrum);
-    if (fx == "tone") editor->setToneActiveForTest (true);
+    if (fx == "tone") editor->content().setToneActive (true);
 
     // ~50 ms of audio per step, then let the editor's 60 Hz timer run for as
     // long — roughly real time, so every view's smoothing behaves as in a DAW.
@@ -424,7 +425,7 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
 //==============================================================================
 namespace
 {
-bool waitForSweepResult (PlugNspectrPostEditor& e)
+bool waitForSweepResult (PostUi& e)
 {
     for (int i = 0; i < 100 && ! e.thdViewForTest().resultForTest().valid; ++i)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
@@ -436,11 +437,10 @@ int runDistortionRender (PlugNspectrPostProcessor& proc, const juce::File& out)
     proc.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
     proc.setTestPreActive (true);
-    std::unique_ptr<juce::AudioProcessorEditor> base (proc.createEditor());
-    auto* editor = dynamic_cast<PlugNspectrPostEditor*> (base.get());
-    if (editor == nullptr) { std::cerr << "Failed to create editor\n"; return 1; }
+    auto ui = openPostUi (proc);
+    auto* editor = ui.get();
     editor->setSize (1280, 800);
-    editor->selectTabForTest (PlugNspectrPostEditor::TabThd);
+    editor->selectTabForTest (PostTabs::TabThd);
     editor->thdViewForTest().clickMeasureForTest();
 
     auto feed = pnst::feedFor (pns::sweep::kDefaultLength);
@@ -513,16 +513,15 @@ int main (int argc, char* argv[])
         return 0;
     }
 
-    std::unique_ptr<juce::AudioProcessorEditor> editorBase (proc.createEditor());
-    auto* editor = dynamic_cast<PlugNspectrPostEditor*> (editorBase.get());
-    if (editor == nullptr) { std::cerr << "Failed to create editor\n"; return 1; }
+    auto ui = openPostUi (proc);
+    auto* editor = ui.get();
 
     // Transport-stop auto-defeat check (no rendering): arm a measure while the
     // transport is "playing", then stop it and confirm the stimulus auto-disarms.
     if (argc > 1 && juce::String (argv[1]) == "transport-test")
     {
         editor->setSize (1280, 800);
-        editor->selectTabForTest (PlugNspectrPostEditor::TabLinear);   // by name: tab indices move
+        editor->selectTabForTest (PostTabs::TabLinear);   // by name: tab indices move
         editor->armMeasureForTest();                                      // transport defaults to playing
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);   // settle (no edge yet)
         const bool armed = editor->isStimulusActiveForTest();
@@ -560,7 +559,7 @@ int main (int argc, char* argv[])
     const bool switchRender   = (argc > 1 && juce::String (argv[1]) == "dynamics-switch");
     const bool oscRender      = (argc > 1 && juce::String (argv[1]) == "osc-render");
 
-    using Tabs = PlugNspectrPostEditor;
+    using Tabs = PostTabs;
     editor->setSize (1280, 800);
     editor->selectTabForTest (stereoRender   ? Tabs::TabStereo
                             : spectrumRender ? Tabs::TabSpectrum
@@ -572,11 +571,9 @@ int main (int argc, char* argv[])
     if (linearMsRender) editor->setLinearCurvesForTest (2);
     if (linearEqRender) editor->setLinearFftSizeForTest (65536);
     if (linearRender) editor->armMeasureForTest();   // show the measuring border/banner
-    if (linearRender)   editor->setLinearCursorForTest (700);    // hairline ~3 kHz
-    if (transferRender) editor->setTransferCursorForTest (520);  // ~-15 dB input
-    if (envelopeRender) editor->setEnvelopeCursorForTest (560);  // ~mid attack
-    if (argc > 1 && juce::String (argv[1]) == "about-render") editor->showAboutForTest();
-    if (argc > 1 && juce::String (argv[1]) == "options-render") editor->openDynamicsOptionsForTest();
+    if (linearRender)   editor->content().linearView().setCursorForTest (700);    // hairline ~3 kHz
+    if (transferRender) editor->content().transferView().setCursorForTest (520);  // ~-15 dB input
+    if (envelopeRender) editor->content().envelopeView().setCursorForTest (560);  // ~mid attack
 
     juce::PNGImageFormat png;
     double phase = 0.0;
@@ -792,7 +789,7 @@ int main (int argc, char* argv[])
         }
     }
 
-    editorBase = nullptr;
+    ui = nullptr;
     std::cout << "Wrote " << written << " frames to " << outDir.getFullPathName() << "\n";
     return 0;
 }

@@ -9,6 +9,8 @@
 > A two-plugin signal-chain analyzer for Windows (VST3) and macOS (VST3 + AU).
 > Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
 
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The guide below describes 1.3.0; Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+
 <img src="docs/screenshots/spectrum-hero.png" width="900" alt="PlugNspectr Post — the Tone tab comparing a mix before and after an EQ" />
 
 ---
@@ -78,7 +80,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** grab the latest build from the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. `PlugNspectr-1.3.0-Windows-x64.zip` has both plugins. (Or [build from source](#building-from-source).)
+> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr Pre and Post; 1.3.0 (`PlugNspectr-1.3.0-Windows-x64.zip`) has both plugins, for Windows only. (Or [build from source](#building-from-source).)
 
 1. Unzip and copy **both** plugins to your plugin folder:
 
@@ -461,15 +463,15 @@ The right end of the dock holds the test-tone controls:
 
 ### Cross-platform build (CMake) — recommended
 
-The top-level `CMakeLists.txt` builds **both plugins** for the current OS — **VST3** everywhere, **AU** additionally on macOS, as a **universal** (arm64 + x86_64) binary on Mac. The editor is BinaryData-free, so CMake is the whole build:
+The top-level `CMakeLists.txt` builds **Biltroy Scope** for the current OS — **VST3** everywhere, **AU** additionally on macOS, as a **universal** (arm64 + x86_64) binary on Mac. CMake is the whole build:
 
 ```bash
 cmake -B build -DJUCE_DIR="/path/to/JUCE"
 cmake --build build --config Release
-# -> build/PlugNspectr{Pre,Post}_artefacts/Release/{VST3,AU}/...
+# -> build/BiltroyScope_artefacts/Release/{VST3,AU}/...
 ```
 
-The **macOS release** workflow (`.github/workflows/macos.yml`) runs on a version tag (`v1.4.0`) or by hand (`gh workflow run "macOS release" -f version=1.4.0`). It builds universal (arm64 + x86_64) VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS twin of `make-release.ps1`. The script checks each bundle's version, that it is universal, its VST3 class ID and its AU codes, and makes `PlugNspectr-<version>-macOS.zip` and `.pkg`. The workflow then installs the `.pkg` on the runner, checks that every plugin landed in `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates each installed AU with `auval -v` and each VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip and `.pkg` are the run's artifact, kept 90 days: attach them to the GitHub release. With the six `MACOS_*` Actions secrets (`MACOS_CERT_APP_P12`, `MACOS_CERT_INSTALLER_P12`, `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`; see `packaging/macos/import_signing.sh`), every bundle is signed with a Developer ID Application certificate (hardened runtime, timestamp), the `.pkg` is signed with a Developer ID Installer certificate, and the `.pkg` is notarized and stapled. Keep the secrets in the `macos-release` environment (Settings → Environments), with deployment rules for the branch `main` and the tag pattern `v*`. Don't keep repository-level copies: a dispatch from another branch runs that branch's copy of the workflow, which could read them. Only `main` and tags sign. Without the secrets the artifacts are unsigned and the run warns. Once the secrets are in, set the repository variable `MACOS_REQUIRE_SIGNING` to `1`, so a run without them fails. Release tags can't be moved or deleted, so bump `project(... VERSION ...)` in `CMakeLists.txt` and merge that before you push the tag; the workflow fails at once on a tag that doesn't match. The plugins support macOS 11 and later (`CMAKE_OSX_DEPLOYMENT_TARGET`), and the script checks every binary against it.
+The **macOS release** workflow (`.github/workflows/macos.yml`) runs on a version tag (`v1.4.0`) or by hand (`gh workflow run "macOS release" -f version=1.4.0`). It builds universal (arm64 + x86_64) VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS twin of `make-release.ps1`. The script checks each bundle's version, that it is universal, its VST3 class ID and its AU codes, and makes `BiltroyScope-<version>-macOS.zip` and `.pkg`. The workflow then installs the `.pkg` on the runner, checks that the plugin landed in `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates the installed AU with `auval -v` and the VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip and `.pkg` are the run's artifact, kept 90 days: attach them to the GitHub release. With the six `MACOS_*` Actions secrets (`MACOS_CERT_APP_P12`, `MACOS_CERT_INSTALLER_P12`, `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`; see `packaging/macos/import_signing.sh`), each bundle is signed with a Developer ID Application certificate (hardened runtime, timestamp), the `.pkg` is signed with a Developer ID Installer certificate, and the `.pkg` is notarized and stapled. Keep the secrets in the `macos-release` environment (Settings → Environments), with deployment rules for the branch `main` and the tag pattern `v*`. Don't keep repository-level copies: a dispatch from another branch runs that branch's copy of the workflow, which could read them. Only `main` and tags sign. Without the secrets the artifacts are unsigned and the run warns. Once the secrets are in, set the repository variable `MACOS_REQUIRE_SIGNING` to `1`, so a run without them fails. Release tags can't be moved or deleted, so bump `project(... VERSION ...)` in `CMakeLists.txt` and merge that before you push the tag; the workflow fails at once on a tag that doesn't match. The plugin supports macOS 11 and later (`CMAKE_OSX_DEPLOYMENT_TARGET`), and the script checks every binary against it.
 
 ### Windows release (CMake)
 
@@ -480,34 +482,11 @@ powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
 powershell -File packaging/make-release.ps1 -Version 1.3.0
 ```
 
-`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin targets miss fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
-
-### Development tooling (CMake)
-
-`tools/render-harness/` builds, via CMake against your JUCE install, extra targets beside the plugins:
-
-- **`RenderHarness`** — a headless console app that drives the real Post editor with synthetic audio and dumps PNG frames (used to generate this README's screenshots and to eyeball UI changes without a DAW).
-  The README's screenshots are made with its **`program-render`** mode, which plays a real recording through a small built-in "plugin" (compressor, saturator, EQ, widener, or a test tone through a saturator) and drives the real analysis and editor:
-
-  ```bash
-  RenderHarness program-render <tab> <audio.wav|.flac> <comp|sat|eq|wide|tone> <seconds> <start-seconds> <out.png>
-  ```
-
-  `<tab>` is `tone`, `dynamics`, `waveform`, `stereo`, `harmonics` or `null`. The Distortion tab has its own mode, which measures one sweep through a saturator:
-
-  ```bash
-  RenderHarness distortion-render <out.png>
-  ```
-- **`PnsPostStandalone`** — the full Post UI as a launchable `.exe` with its own audio device, for instant manual iteration.
-
-```bash
-cmake -S tools/render-harness -B tools/render-harness/build -DJUCE_DIR="C:/Program Files/JUCE"
-cmake --build tools/render-harness/build --config Release --target RenderHarness
-```
+`build-release.ps1` builds Biltroy Scope (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks the bundle's version and VST3 class ID and makes `BiltroyScope-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin target misses fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on the VST3, and its artifact is the zip.
 
 ### Tests
 
-`tools/tests/` holds [doctest](https://github.com/doctest/doctest) unit suites that validate the measurement DSP against closed-form references — **editor-free**, so they build straight from the processor sources:
+`tools/tests/` holds [doctest](https://github.com/doctest/doctest) unit suites that validate the measurement DSP against closed-form references, and Scope's window and views. `tools/render-harness/` is the CMake project that builds them beside the plugin, with **`RenderHarness`**: the end-to-end check that drives Post's processor with rendered audio and shows it in Scope's window, writing PNG frames or the measured numbers (modes in [tools/render-harness/README.md](tools/render-harness/README.md)). To run the suites:
 
 ```powershell
 powershell -File tools/tests/run-tests.ps1
@@ -521,7 +500,7 @@ A tracked **pre-push hook** runs the suites before every push; enable it once pe
 
 CI doesn't run per pull request. Every change is checked locally and reviewed, and CI checks merged changes in batches:
 
-1. The pre-push hook runs all five suites before every push.
+1. The pre-push hook runs both suites, and builds RenderHarness, before every push.
 2. Open the pull request, review it, and push the fixes.
 3. Merge it into `main` once the review is done and the local suites pass.
 4. After a batch of merges, run the full check on `main` once: `gh workflow run "Unit tests" --ref main` (Windows suites and release build) and `gh workflow run "macOS unit tests" --ref main` (Apple Silicon). A failure is fixed on `main` before the next batch.
@@ -532,9 +511,9 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 
 | Detail | Value |
 |---|---|
-| Shared segment | `PlugNspectrIPC6` (`PlugNspectrIPC` + `pns::kLayoutVersion`; 1.x used `PlugNspectrIPC` alone) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
+| Shared segment | `BiltroyScopeIPC` + `pns::kLayoutVersion` (PlugNspectr used `PlugNspectrIPC`, so 1.x and Scope pairs share a project) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
-| Pre / Post plugin IDs | `BNSP` / `BNSQ` (manufacturer `Bilt`) |
+| Plugin ID | `BScp` (manufacturer `Bilt`); PlugNspectr 1.x Pre / Post were `BNSP` / `BNSQ` |
 | Spectrum FFT | 2048-point, Hann window (order 11) |
 | EQ Curve FFT | 16,384-point by default, 32,768 or 65,536 selectable; 50 % overlap; 20 Hz to 20 kHz |
 | THD sweep FFT | 4096-point |

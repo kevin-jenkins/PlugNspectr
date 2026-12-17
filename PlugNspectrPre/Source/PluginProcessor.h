@@ -36,8 +36,9 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
-    bool                        hasEditor()    const override { return true; }
-    juce::AudioProcessorEditor* createEditor()       override;
+    // Biltroy Scope wraps this processor and shows it in its own window.
+    bool                        hasEditor()    const override { return false; }
+    juce::AudioProcessorEditor* createEditor()       override { return nullptr; }
 
     // Returns true if PlugNspectrPost has set a heartbeat within the last second.
     bool isPostConnected() const { return m_ipc.isPostAlive (1000u); }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# make-release-macos.sh - package a PlugNspectr macOS release: a zip and a .pkg.
+# make-release-macos.sh - package a Biltroy Scope macOS release: a zip and a .pkg.
 # The macOS twin of make-release.ps1.
 #
 # Builds are NOT run here. Build Release with the top-level CMake project first:
@@ -17,8 +17,8 @@
 #   - has AU codes (type, manufacturer, subtype) other than the pinned ones.
 #
 # Produces in out-dir (default: the current folder):
-#   PlugNspectr-<Version>-macOS.zip  VST3/ and AU/ folders, plus INSTALL.txt
-#   PlugNspectr-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components},
+#   BiltroyScope-<Version>-macOS.zip  VST3/ and AU/ folders, plus INSTALL.txt
+#   BiltroyScope-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components},
 #                                    for all users (system domain only)
 #
 # Signing: with SIGN_PLUGIN (a "Developer ID Application" identity) and SIGN_PKG
@@ -36,8 +36,8 @@ VERSION="$1"
 OUT_DIR="${2:-$PWD}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${3:-$REPO_ROOT/build}"
-NAME="PlugNspectr-$VERSION-macOS"
-PKG_ID="com.biltroyaudio.plugnspectr"
+NAME="BiltroyScope-$VERSION-macOS"
+PKG_ID="com.biltroyaudio.biltroyscope"
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -69,8 +69,6 @@ sign_bundle() {
 # saved projects lose their instances. The AU codes are what Logic keys saved
 # instances on: type aufx (effect), manufacturer Bilt, subtype the plugin code.
 PLUGINS=(
-  "PlugNspectrPre|PlugNspectrPre|565354424E5350706C75676E73706563|BNSP"
-  "PlugNspectrPost|PlugNspectrPost|565354424E5351706C75676E73706563|BNSQ"
   "BiltroyScope|Biltroy Scope|ABCDEF019182FAEB42696C7442536370|BScp"
 )
 AU_TYPE="aufx"
@@ -214,7 +212,7 @@ component_pkg "$STAGE/root/au"   "$PKG_ID.au"   /Library/Audio/Plug-Ins/Componen
 DIST="$STAGE/distribution.xml"
 productbuild --synthesize --package "$STAGE/pkgs/$PKG_ID.vst3.pkg" --package "$STAGE/pkgs/$PKG_ID.au.pkg" "$DIST"
 sed -i '' 's|<installer-gui-script minSpecVersion="[0-9]*">|&\
-    <title>PlugNspectr '"$VERSION"'</title>\
+    <title>Biltroy Scope '"$VERSION"'</title>\
     <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>|' "$DIST"
 grep -q 'enable_currentUserHome="false"' "$DIST" || die "could not restrict the installer to the system domain"
 # Native on both: without this, Installer on Apple Silicon can ask for Rosetta.

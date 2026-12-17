@@ -5,21 +5,16 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#include "post_ui.h"
 
 #include <memory>
 
 using P = PlugNspectrPostProcessor;
-using E = PlugNspectrPostEditor;
+using E = PostUi;
 
 namespace
 {
-std::unique_ptr<E> openEditor (P& p)
-{
-    std::unique_ptr<E> e (dynamic_cast<E*> (p.createEditor()));
-    REQUIRE (e != nullptr);
-    return e;
-}
+std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
 } // namespace
 
 TEST_CASE ("Null tab: active only while showing; Listen needs the delay locked")
@@ -85,23 +80,6 @@ TEST_CASE ("Null tab: the headline states an identical null in words and as the 
     CHECK (s.heroLabel == "Null depth");
     CHECK (s.heroValue == "-132");
     CHECK (s.heroUnit == "dB");
-}
-
-TEST_CASE ("Null tab: ten dock tabs still fit beside the tone controls at the minimum width")
-{
-    P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
-    auto e = openEditor (p);
-    e->setSize (960, 600);
-    for (int i = 1; i < E::TabCount; ++i)
-        CHECK (e->dockTabBoundsForTest (i).getX() >= e->dockTabBoundsForTest (i - 1).getRight());
-    CHECK (e->dockTabBoundsForTest (E::TabCount - 1).getRight() <= e->toneControlsLeftForTest());
-    // And the longest label fits its tab within the label's allowed squeeze
-    // (DockTab draws it fitted, inset 2 px each side).
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (PnsTheme::fontLabel(), "Compression", 0.0f, 0.0f);
-    const float w = ga.getBoundingBox (0, -1, true).getWidth();
-    CHECK (w * DockTab::kLabelMinScale <= (float) e->dockTabBoundsForTest (E::TabTransfer).getWidth() - 4.0f);
 }
 
 TEST_CASE ("Null tab: saved and restored by name")

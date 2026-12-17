@@ -5,9 +5,6 @@
 */
 
 #include "PluginProcessor.h"
-#ifndef PNS_HEADLESS_TESTS          // editor-free in the unit-test target
-#include "PluginEditor.h"
-#endif
 
 #include <cstring>
 #include <cmath>
@@ -1694,20 +1691,3 @@ bool PlugNspectrPostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, 
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
     return true;
 }
-
-//==============================================================================
-juce::AudioProcessorEditor* PlugNspectrPostProcessor::createEditor()
-{
-#ifndef PNS_HEADLESS_TESTS
-    return new PlugNspectrPostEditor (*this);
-#else
-    return nullptr;                 // unit-test target links no editor
-#endif
-}
-
-#ifndef PNS_NO_PLUGIN_ENTRY   // Biltroy Scope wraps this processor and has its own entry point
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new PlugNspectrPostProcessor();
-}
-#endif

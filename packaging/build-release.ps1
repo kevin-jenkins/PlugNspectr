@@ -5,7 +5,7 @@
 
     Then package with make-release.ps1 (same -BuildDir).
 
-    Builds PlugNspectr Pre and Post and Biltroy Scope (VST3, Release, x64)
+    Builds Biltroy Scope (VST3, Release, x64)
     from the top-level CMakeLists.txt: the same source lists CI compiles and
     the macOS release uses.
 
@@ -47,8 +47,6 @@ if ($JuceDir) {
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
 $bundles = @(
-    @{ Target = 'PlugNspectrPre';  Product = 'PlugNspectrPre' },
-    @{ Target = 'PlugNspectrPost'; Product = 'PlugNspectrPost' },
     @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope' }
 )
 # Remove the last build's bundles first, so a target that fails to build
@@ -58,7 +56,7 @@ foreach ($b in $bundles) {
     if (Test-Path $old) { Remove-Item $old -Recurse -Force }
 }
 
-$targets = @('PlugNspectrPre_VST3', 'PlugNspectrPost_VST3', 'BiltroyScope_VST3')
+$targets = @('BiltroyScope_VST3')
 & $cmake --build $BuildDir --config Release --parallel --target @targets
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
 

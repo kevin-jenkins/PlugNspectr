@@ -1,5 +1,6 @@
 #include "../PnsNames.h"
 #include "HarmonicsView.h"
+#include "ViewCommon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,17 +35,6 @@ juce::String harmonicName (int h)
 juce::String hzText (double f)
 {
     return f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz";
-}
-
-// The banner's figure for a THD: in % while that reads, in dB below the tone
-// once it would round to 0.000 %, and no deeper than -180 dB (a bit-exact
-// path reads 0).
-struct HeroThd { juce::String value, unit; };
-HeroThd heroThd (float pct)
-{
-    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
-    const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
-    return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
 }
 
 // A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
@@ -104,9 +94,7 @@ bool HarmonicsView::toneClear (const pns::analysis::Harmonics& h)
 
 void HarmonicsView::setPlotStyle (const pns::plot::PlotStyle& s)
 {
-    m_style = s;
-    if (s.toolbar) m_toolbarLook.setStyle (*s.toolbar);
-    for (auto& b : m_bandBtn) b.setLookAndFeel (s.toolbar ? &m_toolbarLook : nullptr);
+    m_style = s;   // the band's segments take the window's look: in Scope the frame's controls look
     repaint();
 }
 
@@ -141,7 +129,7 @@ void HarmonicsView::resized()
 {
     auto row = titleRow().toNearestInt();
     for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
-        m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW));
+        m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW).withSizeKeepingCentre (kBandW, kSegmentH));
 }
 
 void HarmonicsView::drawBandCaption (juce::Graphics& g) const

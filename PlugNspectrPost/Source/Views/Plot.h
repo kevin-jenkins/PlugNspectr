@@ -15,8 +15,6 @@
 
 #include <JuceHeader.h>
 #include "PlotAxis.h"
-#include "ToolbarLook.h"
-#include <optional>
 
 namespace pns::plot
 {
@@ -57,10 +55,6 @@ struct PlotStyle
     juce::Colour readout, readoutBorder, threshold;
     float        chipRadius = 8.0f;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
-
-    // A tab's own controls above its plot (segments, buttons). None: they
-    // keep the window's look (1.x's).
-    std::optional<ToolbarStyle> toolbar;
 
     static PlotStyle classic();
 };
@@ -125,12 +119,13 @@ public:
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 
     // The cursor: a hairline across the well, a dot per series, and the readout
-    // box beside it, which flips to the left when it would pass flipRight.
+    // box beside it, which flips to the left when it would pass flipRight and
+    // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
-    static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight);
+    static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
 
 private:
     const PlotStyle&       m_style;
