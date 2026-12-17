@@ -367,6 +367,40 @@ TEST_CASE ("Stereo in Scope: the goniometer's diagonals stay inside its rounded 
     }
 }
 
+TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the scale tags are the axis labels' colour (#104)")
+{
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu), tags (0xFF00FF00u);
+    style.grid = grid; style.tickLabel = tags;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    // The upper lane's well: from its plot-well pixels left of the right column.
+    int x0 = 1000, y0 = 600, x1 = 0, y1 = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 740; ++x)
+            if (img.getPixelAt (x, y) == juce::Colour (tk::colour::surface::plotWell))
+            { x0 = juce::jmin (x0, x); y0 = juce::jmin (y0, y); x1 = juce::jmax (x1, x); y1 = juce::jmax (y1, y); }
+    REQUIRE (x1 - x0 > 300);
+    y0 = 24;   // the lane's top: 6 + 2 above it, then its 16 px title row (the caution tint hides the well colour there)
+    // The outer gridlines sit 2 px inside the well's edge, where its 6 px
+    // corners are still curving: the corner pixels of those rows stay clear.
+    // (The well's bounding box starts one row above the first well-coloured
+    // row in the middle, and the corner columns are its outermost ones.)
+    for (int y : { y0 + 1, y0 + 2, y1 - 2, y1 - 1 })
+        for (int x : { x0, x1 })
+            CHECK (img.getPixelAt (x, y) != grid);
+    // The SIDE tag, top left inside the well (the axis labels are left of it).
+    int tag = 0;
+    for (int y = y0; y < y0 + 16; ++y)
+        for (int x = x0 + 4; x < x0 + 60; ++x)
+        {
+            const auto c = img.getPixelAt (x, y);
+            tag += (c.getGreen() > 0x80 && c.getRed() < 0x60 && c.getBlue() < 0x60) ? 1 : 0;
+        }
+    CHECK (tag > 10);
+}
+
 TEST_CASE ("Stereo in PlugNspectr Post: 1.x's colours (#104)")
 {
     StereoRig r;   // classic() by default

@@ -234,8 +234,12 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     {
         const float v  = vMin + (vMax - vMin) * (float) i / (float) steps;
         const float gy = valToY (v);
-        g.setColour (m_style.grid);
-        g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
+        {
+            juce::Graphics::ScopedSaveState inWell (g);
+            lane.clipToWell (g);   // the outer lines run into the rounded corners
+            g.setColour (m_style.grid);
+            g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
+        }
         g.setColour (m_style.tickLabel);
         g.drawText (juce::String (v, (std::abs (vMax - vMin) <= 2.5f) ? 1 : 0) + unit,
                     (int) area.getX(), juce::roundToInt (gy) - 6, (int) kML - 5, 12,
@@ -250,8 +254,9 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
 
     // Plain-language anchors, so the scale does not need the manual to decode.
+    // In the axis labels' colour: dim, but readable on the well.
     g.setFont (m_style.legendFont);
-    g.setColour (m_style.legendText.withAlpha (0.55f));
+    g.setColour (m_style.tickLabel);
     g.drawText (spec.hiTag, (int) plot.getX() + 6, (int) plot.getY() + 2,
                 140, 12, juce::Justification::centredLeft);
     g.drawText (spec.loTag, (int) plot.getX() + 6, (int) plot.getBottom() - 14,
@@ -259,7 +264,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     if (spec.cautionTag != nullptr && hasZero)
     {
         const float y0 = valToY (0.0f);
-        g.setColour (m_style.legendText.withAlpha (0.75f));
+        g.setColour (m_style.legendText);
         constexpr int kTagW = 170;   // wide enough for the longest tag, unclipped
         g.drawText (spec.cautionTag, (int) plot.getRight() - (kTagW + 6),
                     spec.cautionAbove ? (int) plot.getY() + 2 : (int) y0 + 3,
@@ -330,10 +335,10 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
 
     if (ptsPre.size() > 1)
     {
-        lane.strokeLine (g, pPre, m_style.pre.withMultipliedAlpha (m_style.preAlpha), 1.0f, false);
+        lane.strokePre (g, pPre);
     }
     if (haveBoth)
-        lane.strokeLine (g, pPost, m_style.post, 1.5f, m_style.glow);
+        lane.strokePost (g, pPost);
 
     // Cursor readout — frequency → value for both signals.
     if (haveBoth && m_cursor.x >= 0.0f)
