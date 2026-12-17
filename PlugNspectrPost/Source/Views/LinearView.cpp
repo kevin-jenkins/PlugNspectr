@@ -1153,6 +1153,9 @@ void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
     const double top = levelTopHz();
     int count = 0;
     while (count < (int) fr.size() && fr[(size_t) count] <= top) ++count;
+    // Inside the rounded well, corners too, a curve on an axis's end whole (#153).
+    juce::Graphics::ScopedSaveState inWell (g);
+    p.clipToWell (g);
     for (int i = 0; i < (int) m_family.curves.size(); ++i)
     {
         const auto& c = m_family.curves[(size_t) i];
@@ -1161,7 +1164,7 @@ void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
             [&] (int k) { return fr[(size_t) k]; },
             [&] (int k) { return (double) c.gainDb[(size_t) k]; },
             [&] (int k) { return c.ok[(size_t) k] != 0 ? 1.0 : 0.0; },
-            pns::plot::Reduce::Mean, 0.5);
+            pns::plot::Reduce::Mean, 0.5, 1.5f);
         p.strokeLine (g, path, levelColour (i), 1.5f, false);
     }
 }
@@ -1178,8 +1181,9 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
     std::vector<pns::plot::Plot::CursorDot> dots;
     for (int i = 0; i < (int) m_family.curves.size(); ++i)
         if (levelRead (i, k))
-            dots.push_back ({ p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi),
-                                                 (double) m_family.curves[(size_t) i].gainDb[k])), levelColour (i) });
+            dots.push_back ({ p.yInWell (p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi),
+                                                            (double) m_family.curves[(size_t) i].gainDb[k])),
+                                         pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside (#153)
     p.drawCursorLine (g, cx, dots);
     float w = 0.0f;
     for (const auto& row : rows)

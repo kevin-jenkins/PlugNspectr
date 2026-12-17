@@ -11,6 +11,8 @@
 #include "PluginProcessor.h"
 #include "post_ui.h"
 #include "ScopeUserSettings.h"
+#include "well_edges.h"
+#include "Theme/ScopePlotStyle.h"
 
 #include <cmath>
 #include <functional>
@@ -510,4 +512,64 @@ TEST_CASE ("EQ curve by level (#62): picking By level while the noise measures h
     runTimer (200);   // the view's tick doesn't take it for a sweep stopped elsewhere
     CHECK (eq (*e).isMeasureActive());
     CHECK (p->isSweepMeasuring());
+}
+
+TEST_CASE ("EQ curve by level (#62): a level's curve on the level axis's top or floor runs inside the well, whole (#153)")
+{
+    for (const bool top : { true, false })
+    {
+        CAPTURE (top);
+        // The family read straight from the engine: +18 dB (past the top) or -90 dB (past the floor).
+        auto p = prepared();
+        p->setDriveLevels ({ -40.0f, -30.0f, -20.0f });
+        p->setDriveFamilyOn (true);
+        p->setSweepMeasuring (true);
+        const double gain = top ? 8.0 : 3.0e-5;
+        for (int k = 0; k < 3; ++k)
+        {
+            auto feed = pnst::feedFor (0);
+            feed.amp = std::pow (10.0, p->withSweepCommand ({}).testToneLevelDb / 20.0);
+            feed.plugin = [gain] (double x) { return gain * x; };
+            feed.run (*p, feed.plan.cycleSamples + pnst::kBlk);
+            p->analyseSweepPendingForTest();
+        }
+        pns::DriveFamilyResult r;
+        p->getDriveFamily (r);
+        REQUIRE (r.validCount() == 3);
+
+        LinearView v (*p);
+        auto s = scope::theme::plotStyle();
+        s.levels.fill (juce::Colour (0xff10e020));   // a sentinel nothing else draws
+        v.setPlotStyle (s);
+        v.setSize (1100, 640);
+        v.setCurvesForTest (LinearView::CurvesLevels);
+        v.update();
+        const auto green = welledge::hue (juce::Colour (0xff10e020));
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        const auto well = v.magPlotRectForTest();
+        CHECK (welledge::outside (img, welledge::fromRect (well), s.wellRadius, green) == 0);   // nothing past it, corners too
+        // Whole: the stroke's rows inside the edge, under the legend's row.
+        const int x0 = (int) well.getX() + 24, w = (int) well.getWidth() / 3;
+        const int edge = top ? (int) well.getY() : (int) well.getBottom() - 1;
+        int rows = 0;
+        for (int k = 0; k < 4; ++k)
+        {
+            const int y = top ? edge + k : edge - k;
+            int n = 0;
+            for (int x = x0; x < x0 + w; ++x) n += green (img.getPixelAt (x, y)) ? 1 : 0;
+            rows += n > w / 2 ? 1 : 0;
+        }
+        CHECK (rows >= 1);
+        for (int k = 1; k <= 3; ++k)   // and none of it past the edge
+        {
+            const int y = top ? edge - k : edge + k;
+            int n = 0;
+            for (int x = x0; x < x0 + w; ++x) n += green (img.getPixelAt (x, y)) ? 1 : 0;
+            CHECK (n == 0);
+        }
+        // The cursor's dots on it, whole and inside.
+        v.setCursorForTest ((int) well.getCentreX());
+        const auto dots = v.createComponentSnapshot (v.getLocalBounds());
+        CHECK (welledge::outside (dots, welledge::fromRect (well), s.wellRadius, green) == 0);
+    }
 }
