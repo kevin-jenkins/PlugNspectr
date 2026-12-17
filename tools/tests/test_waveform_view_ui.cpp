@@ -249,6 +249,30 @@ TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own cloc
     CHECK (shownPeak() == doctest::Approx (0.7f));
 }
 
+#if ! JUCE_DEBUG   // the empty clock is a jassert in a debug build
+TEST_CASE ("Waveform (#103): given no clock, the view runs on the real one instead of failing in its timer")
+{
+    P p;
+    p.setRateAndBufferSizeDetails (kSr, 512);
+    p.prepareToPlay (kSr, 512);
+    V v (p, V::Clock {});
+    v.setSize (1264, 520);
+    v.setVisible (true);
+    v.setLagSamples (0, true);
+    const auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    CaptureChunk c;
+    c.pre .setSize (1, (int) kSr);
+    c.post.setSize (1, (int) kSr);
+    c.pre .copyFrom (0, 0, a.pre.data(),  (int) kSr);
+    c.post.copyFrom (0, 0, a.post.data(), (int) kSr);
+    c.n = (int) kSr;
+    c.elapsed = (uint64_t) kSr;
+    v.consumeCapture (c);
+    CHECK_NOTHROW (v.update());
+    CHECK (v.hasSnapshot());
+}
+#endif
+
 TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen or not, after any silence")
 {
     // Munger: freeze, stop, wait past the look-back, then zoom: the picture stayed.
