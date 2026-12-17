@@ -212,10 +212,11 @@ public:
 
     void getStereo (StereoResult& out) const;
     void resetStereo ();
-    // Test seams: the lock a reader takes, and the audio thread acting as if
-    // a reader held it (its publish skipped); the frames published so far.
+    // Test seams: the lock a reader takes; a hook the audio thread runs just
+    // before it publishes a frame (set it only while no audio runs); the
+    // frames published so far.
     const juce::CriticalSection& stereoLockForTest() const { return m_stereoLock; }
-    void setStereoBusyForTest (bool b) { m_stereoBusyForTest = b; }
+    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereoBeforePublishForTest = std::move (f); }
     int  stereoFramesPublishedForTest() const { const juce::ScopedLock sl (m_stereoLock); return m_stPostAccPub.frames; }
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
     void setStereoActive (bool b) { m_stereoActive.store (b); }
@@ -853,7 +854,7 @@ private:
     // before the generation now current.
     std::atomic<uint32_t>                m_stGen { 0 };
     uint32_t                             m_stGenSeen = 0;   // audio thread only
-    bool                                 m_stereoBusyForTest = false;   // test seam: as if a reader held the lock
+    std::function<void()>                m_stereoBeforePublishForTest;
 
     // Transforms one L/R pair into the accumulator (called when a frame fills).
     void accumulateStereoFrame (const std::array<float, kFftSize>& l,

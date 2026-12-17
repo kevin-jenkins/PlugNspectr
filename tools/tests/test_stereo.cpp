@@ -237,18 +237,41 @@ TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
     CHECK (proc.stereoFramesPublishedForTest() == 10);   // the next one brings all of them
 }
 
-// A reset while the audio thread is mid-frame: nothing summed before it is
-// published after it (#139).
-TEST_CASE ("Stereo: a reset forgets the frame under way, even if its publish is skipped")
+// A reset landing while the audio thread is finishing a frame (#139): the
+// sums it is about to publish began before the reset, so they aren't.
+TEST_CASE ("Stereo: sums begun before a reset are never published after it")
 {
     P proc;
     proc.prepareToPlay (pnst::kSR, 512);
     const auto l = sine (1000.0, 0.5, P::kFftSize), r = sine (1000.0, 0.25, P::kFftSize);
     for (int i = 0; i < 3; ++i) proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
-    proc.resetStereo();
-    CHECK (proc.stereoFramesPublishedForTest() == 0);
+    proc.setStereoBeforePublishForTest ([&] { proc.resetStereo(); });
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
+    proc.setStereoBeforePublishForTest ({});
+    CHECK (proc.stereoFramesPublishedForTest() == 0);   // the reset's, not the four frames before it
     proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
     CHECK (proc.stereoFramesPublishedForTest() == 1);   // counted from the reset
+}
+
+// A reset in the middle of a frame (#139): the next frame is all audio from
+// after it. Loud and wide before, silent after: the first frame published
+// after the reset holds no energy, so no bin reads valid.
+TEST_CASE ("Stereo: a reset forgets the half-filled frame")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    const int half = P::kFftSize / 2;
+    const auto l = sine (1000.0, 0.5, half), r = sine (1000.0, -0.5, half);
+    const std::vector<float> quiet ((size_t) P::kFftSize, 0.0f);
+    proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), half);
+    proc.resetStereo();
+    proc.injectStereoBlock (quiet.data(), quiet.data(), quiet.data(), quiet.data(), P::kFftSize);
+    REQUIRE (proc.stereoFramesPublishedForTest() == 1);
+    P::StereoResult res;
+    proc.getStereo (res);
+    int valid = 0;
+    for (bool v : res.valid) valid += v ? 1 : 0;
+    CHECK (valid == 0);
 }
 
 // An audio-thread writer, a UI reader and resets hammering the engine for

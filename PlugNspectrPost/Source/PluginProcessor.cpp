@@ -1619,8 +1619,9 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
     // Publish, if no reader holds the lock (the next frame does otherwise),
     // with the broadband triple from the same moment: correlation is
     // meaningless if ll/rr/lr are mixed. Sums begun before a reset aren't.
+    if (m_stereoBeforePublishForTest) m_stereoBeforePublishForTest();
     const juce::ScopedTryLock sl (m_stereoLock);
-    if (! sl.isLocked() || m_stereoBusyForTest || m_stGen.load (std::memory_order_relaxed) != m_stGenSeen) return;
+    if (! sl.isLocked() || m_stGen.load (std::memory_order_relaxed) != m_stGenSeen) return;
     accPub = acc;
     bbPub = bbLive;
 }
@@ -1630,6 +1631,7 @@ void PlugNspectrPostProcessor::restartStereoIfReset()
     const uint32_t gen = m_stGen.load (std::memory_order_acquire);
     if (gen == m_stGenSeen) return;
     m_stGenSeen = gen;
+    m_stPrePos = m_stPostPos = 0;   // the frames under way began before the reset
     m_stPreAcc = m_stPostAcc = StereoAccum {};
     m_stBbPreLive = m_stBbPostLive = StereoBroadband {};
 }
