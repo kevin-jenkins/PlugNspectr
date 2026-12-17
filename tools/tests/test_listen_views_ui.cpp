@@ -510,6 +510,74 @@ TEST_CASE ("Null in Scope: the grid stays inside the rounded well (#105)")
         CHECK (img.getPixelAt (c.x, c.y) != grid);   // the 20 Hz and 20 kHz lines stop short of the corners
 }
 
+TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cursor at the right edge are drawn inside the well (#105)")
+{
+    // At 1000 x 600 the well runs from x 52 to 980 (exclusive) and ends at y 572.
+    NullRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu), post (0xFFFF0000u), line (0xFF00FF00u);
+    style.grid = grid; style.post = post; style.cursorLine = line;
+    r.v->setPlotStyle (style);
+    r.fill();
+    {
+        // A perfect null: every bin far below the floor.
+        pns::NullEngine::Result res;
+        res.frames = 40; res.signalPresent = true; res.sampleRate = 48000.0; res.nullDepthDb = -200.0;
+        res.relativeDb.assign ((size_t) pns::NullEngine::kNumBins, -200.0f);
+        r.v->setResultForTest (res);
+    }
+    // The 20 kHz line is the well's last column, not its clipped edge.
+    {
+        const auto noCursorThere = r.snap();   // fill() put the cursor mid-plot
+        CHECK (noCursorThere.getPixelAt (979, 300) == grid);
+        CHECK (noCursorThere.getPixelAt (980, 300) != grid);
+    }
+    r.v->setCursorForTest (995);   // past the right edge: held on it
+    const auto img = r.snap();
+    auto isPost = [&] (int x, int y) { const auto c = img.getPixelAt (x, y); return c.getRed() > 0xC0 && c.getGreen() < 0x60 && c.getBlue() < 0x60; };
+
+    // The trace lies whole on the floor: its 2 px stroke fills the last two
+    // rows inside the well, and nothing of it reaches the edge row.
+    for (int x : { 100, 300, 500, 700, 900 })
+    {
+        CHECK (isPost (x, 570));
+        CHECK (isPost (x, 571));
+        CHECK_FALSE (isPost (x, 572));
+    }
+    // The cursor, held at the right edge, draws its line there (over the
+    // 20 kHz line) and its dot on the trace; its readout flips left, whole.
+    CHECK (img.getPixelAt (979, 400) == line);
+    // The dot (979, 571) sits in the well's rounded corner, which clips it as
+    // it clips the trace's end: what is inside shows.
+    int dot = 0;
+    for (int y = 566; y < 572; ++y)
+        for (int x = 974; x < 980; ++x)
+            dot += isPost (x, y) ? 1 : 0;
+    CHECK (dot >= 4);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 2000);
+}
+
+TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't overlap (#105)")
+{
+    // As Graphics::drawText lays them out (NullView::paint): the dB label
+    // right-aligned left of the well, the 20 Hz label starting at its edge.
+    for (const auto& style : { scope::theme::plotStyle(), pns::plot::PlotStyle::classic() })
+    {
+        auto box = [&] (const juce::String& text, juce::Rectangle<float> area, juce::Justification j)
+        {
+            juce::GlyphArrangement ga;
+            ga.addCurtailedLineOfText (style.tickFont, text, 0.0f, 0.0f, area.getWidth(), false);
+            ga.justifyGlyphs (0, ga.getNumGlyphs(), area.getX(), area.getY(), area.getWidth(), area.getHeight(), j);
+            return ga.getBoundingBox (0, -1, true);
+        };
+        const float px = 52.0f, bottom = 572.0f;
+        const auto db = box ("-150", { px - 44.0f, bottom - 6.0f, 40.0f, 12.0f }, juce::Justification::centredRight);
+        const auto hz = box ("20",   { px, bottom + 1.0f, 28.0f, 11.0f }, juce::Justification::centredLeft);
+        INFO ("-150 at " << db.toString() << ", 20 at " << hz.toString());
+        CHECK_FALSE (db.intersects (hz));
+    }
+}
+
 TEST_CASE ("Null in PlugNspectr Post: 1.x's colours (#105)")
 {
     NullRig r;   // classic() by default

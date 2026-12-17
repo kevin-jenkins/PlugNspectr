@@ -70,6 +70,10 @@ void NullView::paint (juce::Graphics& g)
                                 pns::plot::Axis::linear (kBottomDb, kTopDb));
     const float px = plot.getX(), py = plot.getY(), pw = plot.getWidth(), ph = plot.getHeight();
     auto Y = [&] (float db) { return py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
+    // The trace and its cursor dot: half the stroke inside the well, so a
+    // perfect null (at the floor) or a level past the top is drawn whole.
+    const float half = 0.5f * m_style.postStroke;
+    auto traceY = [&] (float db) { return juce::jlimit (py + half, py + ph - half, Y (db)); };
 
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music (#53).
@@ -99,11 +103,15 @@ void NullView::paint (juce::Graphics& g)
             juce::Graphics::ScopedSaveState inWell (g);
             well.clipToWell (g);
             g.setColour (m_style.grid);
-            g.drawVerticalLine (juce::roundToInt (gx), py, py + ph);
+            g.drawVerticalLine (well.lineCol (gx), py, py + ph);   // 20 kHz is the right edge
         }
         g.setColour (m_style.tickLabel);
+        // 20 Hz starts at the well's edge rather than centring on it, clear of
+        // the -150 dB label beside the same corner.
+        const bool first = f == kLoHz;
         g.drawText (f >= 1000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + "k" : juce::String ((int) f),
-                    juce::roundToInt (gx) - 14, juce::roundToInt (py + ph) + 1, 28, 11, juce::Justification::centred);
+                    juce::roundToInt (gx) - (first ? 0 : 14), juce::roundToInt (py + ph) + 1, 28, 11,
+                    first ? juce::Justification::centredLeft : juce::Justification::centred);
     }
 
     if (! showing())
@@ -126,7 +134,7 @@ void NullView::paint (juce::Graphics& g)
     {
         if (cnt == 0) return;
         const float db = (float) (10.0 * std::log10 (juce::jmax (sp / cnt, 1.0e-30)));
-        const float x = px + (float) col + 0.5f, y = Y (db);
+        const float x = px + (float) col + 0.5f, y = traceY (db);
         if (! started) { path.startNewSubPath (x, y); started = true; } else path.lineTo (x, y);
     };
     for (size_t k = 1; k < v.size(); ++k)
@@ -140,19 +148,21 @@ void NullView::paint (juce::Graphics& g)
         ++cnt;
     }
     emit();
-    juce::Graphics::ScopedSaveState inWell (g);
-    well.clipToWell (g);
-    well.strokePost (g, path);   // the style's Post width and glow
-
-    if (m_cursor.x >= 0.0f)
+    const bool showCursor = m_cursor.x >= 0.0f;
+    const float cx = (float) well.lineCol (juce::jlimit (px, px + pw, m_cursor.x));
+    const double f = xToFreq (cx, plot);
+    const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
     {
-        const double f = xToFreq (m_cursor.x, plot);
-        const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
+        juce::Graphics::ScopedSaveState inWell (g);
+        well.clipToWell (g);
+        well.strokePost (g, path);   // the style's Post width and glow
+        if (showCursor) well.drawCursorLine (g, cx, { { traceY (v[k]), m_style.post } });
+    }
+    if (showCursor)   // the box is its own panel over the plot, not clipped to the well
+    {
         juce::StringArray rows;
         rows.add (PnsTheme::fmtHz (f));
         rows.add (juce::String (v[k], 1) + " dB");
-        const float cx = juce::jlimit (px, px + pw, m_cursor.x);
-        well.drawCursorLine (g, cx, { { Y (v[k]), m_style.post } });
         well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
     }
 }

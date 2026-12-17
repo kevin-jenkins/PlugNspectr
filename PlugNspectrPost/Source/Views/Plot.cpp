@@ -120,6 +120,12 @@ int Plot::lineRow (float y) const
     return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
 }
 
+int Plot::lineCol (float x) const
+{
+    const int col = juce::roundToInt (x);
+    return m_style.squareEdge ? col : juce::jmin (col, (int) m_rect.getRight() - 1);
+}
+
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
     const float py = m_rect.getY(), bottom = m_rect.getBottom();

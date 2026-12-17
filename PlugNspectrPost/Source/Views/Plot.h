@@ -96,9 +96,11 @@ public:
     // For views that draw inside the well themselves. 1.x's square-edged card
     // lets lines sit on its edge; a rounded well keeps everything inside it:
     // clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
-    // lineRow moves a horizontal line on the bottom edge one row up.
+    // lineRow moves a horizontal line on the bottom edge one row up, and
+    // lineCol a vertical line on the right edge one column left.
     void clipToWell  (juce::Graphics&) const;
     int  lineRow     (float y) const;
+    int  lineCol     (float x) const;
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
     void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
