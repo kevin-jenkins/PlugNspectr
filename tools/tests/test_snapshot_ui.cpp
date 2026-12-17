@@ -391,6 +391,24 @@ TEST_CASE ("Snapshot (#58): every tab exports the numbers it draws, and they rea
     CHECK (t.columns.size() == 3);
     CHECK (close (t.columns[2].values[9], (double) (float) d.thdPct[9]));
 
+    // An IMD twin tone on the Harmonics tab: the IMD view's spectra, not the harmonics.
+    f.selectTabForTest (PostTabs::TabHarmonics);
+    c.setHarmonicsShape (pns::ToneSmpte);
+    REQUIRE (&c.activeView() == &c.imdView());
+    P::ImdResult im;
+    im.sampleRate = sr; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
+    im.specPreDb.assign ((size_t) im.fftSize / 2 + 1, -120.0f);
+    im.specPostDb.assign ((size_t) im.fftSize / 2 + 1, -100.0f);
+    c.imdView().setToneActive (true);
+    c.imdView().setResultForTest (im);
+    const auto it = f.exportTable();
+    CHECK (it.tab == f.tabForTest (PostTabs::TabHarmonics).getName());
+    REQUIRE (it.columns.size() == 2);
+    CHECK (it.columns[1].name == "Post (dBFS)");
+    CHECK (! it.empty());
+    roundTrips (it);
+    c.setHarmonicsShape (pns::ToneSine);
+
     // A mono track's Stereo tab draws a note, not curves: nothing to export.
     f.selectTabForTest (PostTabs::TabStereo);
     c.stereoView().setStereoSourceForTest (false);

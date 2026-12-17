@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsImd.h"
@@ -15,12 +16,15 @@
 // its right. The measurement is the processor's (getImd, PnsImd.h): the view
 // draws and forwards input only.
 //==============================================================================
-class ImdView : public juce::Component
+class ImdView : public juce::Component,
+                public pns::exporting::Source
 {
 public:
     explicit ImdView (PlugNspectrPostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
+    // #58: frequency around the products, then Pre and Post's spectra as drawn.
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
