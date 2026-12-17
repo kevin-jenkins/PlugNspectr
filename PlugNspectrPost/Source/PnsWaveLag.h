@@ -11,17 +11,17 @@
     range the tracker searches (0 to kMaxLagMs), once the wave has played long
     enough for both windows to hold it.
 
-    A plugin that flips the wave over is lined up flipped, where the wave
-    shows it (a saw); a square, triangle or sine flipped over is the same
-    wave half a cycle on, and is lined up the same way up. On a wave that repeats in a whole number of
-    samples, the delays a repeat apart match equally well, and each shows the
-    same picture of a steady wave: Post beside the Pre that made it. The
-    smallest is taken, so no Post is paired with Pre from before the wave
-    began. A square or triangle flipped over is the same wave half a cycle
-    on, so a plugin that flips one can't be told from one that delays it
-    half a cycle; and a filter that shifts the wave's phase is lined up by
-    the best match of its shape, not its delay alone. The tracker's own
-    answer, found from music, is used whenever it has one.
+    On a wave that repeats in a whole number of samples, the delays a repeat
+    apart match equally well (and all but equally where the cycle isn't a
+    whole number of samples), and each shows the same picture of a steady
+    wave: Post beside the Pre that made it. The smallest is taken, so for a
+    plugin that doesn't flip the wave no Post is paired with Pre from before
+    the wave began. A plugin that flips a saw is lined up flipped. A square,
+    triangle or sine flipped over is the same wave half a cycle on: a plugin
+    that flips one is lined up the same way up, half a cycle out, possibly
+    by more than its true delay. A filter that shifts the wave's phase is
+    lined up by the best match of its shape, not its delay alone. The
+    tracker's own answer, found from music, is used whenever it has one.
 
     Message thread. It allocates its buffers once, and does its FFTs every
     kLookSeconds for the first few looks, then every kSlowLookSeconds until
