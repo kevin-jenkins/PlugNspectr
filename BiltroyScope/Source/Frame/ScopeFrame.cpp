@@ -255,6 +255,9 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             if (auto* spec = knobSpec (j))
             {
                 spec->set (m_knobs[(size_t) j].getValue());
+                // A tab may keep the value to its rules (a ramp's start under
+                // its end): the arc shows what was kept, as the readout does.
+                m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
             }
         };

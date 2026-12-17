@@ -125,6 +125,7 @@ public:
     ControlsLookAndFeel&         controlsLookForTest()       { return m_controlsLaf; }
     const frame::Layout&         layoutForTest() const       { return m_layout; }
     FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
+    PostTabs::TestPanel&         testPanelForTest()          { return m_panel; }
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     juce::Button&                channelButtonForTest (int i);

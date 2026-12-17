@@ -1532,3 +1532,27 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     if (b->hasKeyboardFocus (false))
         CHECK (edge() == tk::colour::text::cursor);
 }
+
+TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value (#125)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    auto& panel = f.testPanelForTest();
+    REQUIRE (! panel.knobs.empty());
+    // The knob beside Measure: a tab that holds it at most 1000.
+    double kept = 500.0;
+    auto& spec = panel.knobs.back();
+    spec.range = juce::NormalisableRange<double> (20.0, 20000.0);
+    spec.get = [&kept] { return kept; };
+    spec.set = [&kept] (double v) { kept = juce::jmin (v, 1000.0); };
+    auto& knob = f.knobForTest (PostTabs::kMaxTestKnobs - 1);
+    knob.setNormalisableRange (spec.range);
+    knob.setValue (5000.0, juce::sendNotificationSync);
+    CHECK (kept == doctest::Approx (1000.0));
+    CHECK (knob.getValue() == doctest::Approx (kept));
+}
