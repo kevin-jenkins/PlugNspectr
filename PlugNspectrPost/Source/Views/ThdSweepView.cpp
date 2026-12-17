@@ -56,6 +56,14 @@ void fillUnderRuns (juce::Graphics& g, const pns::plot::Plot& p, const juce::Pat
 
 juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + " dB"; }
 
+// A level in % and dB below the tone; under 0.0005 % the percentage rounds
+// to nothing, so the dB alone.
+juce::String levelText (float pct)
+{
+    if (pct < 0.0005f) return dbText (pctToDb (pct));
+    return PnsTheme::fmtPct (pct) + " (" + dbText (pctToDb (pct)) + ")";
+}
+
 float textWidth (const juce::Font& f, const juce::String& t)
 {
     juce::GlyphArrangement ga;
@@ -317,13 +325,10 @@ juce::StringArray ThdSweepView::readoutRows (int i) const
     juce::StringArray rows;
     rows.add (hzText (m_dist.freqHz[(size_t) i]));
     const float thd = m_dist.thdPct[(size_t) i];
-    // Under 0.0005 % the percentage rounds to nothing: the dB alone.
-    const juce::String level = thd < 0.0005f ? dbText (pctToDb (thd))
-                                             : PnsTheme::fmtPct (thd) + " (" + dbText (pctToDb (thd)) + ")";
-    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : level));
+    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : levelText (thd)));
     for (int n = 2; n <= 3; ++n)
     {
-        if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
+        if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + levelText (m_dist.pct (n, i)));
         else if (m_dist.fl (n, i)) rows.add ("H" + juce::String (n) + " <fl");
     }
     return rows;

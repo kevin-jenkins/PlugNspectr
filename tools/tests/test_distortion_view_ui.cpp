@@ -350,8 +350,13 @@ TEST_CASE ("Distortion: the status line sits under the legend, the cursor's THD 
 
     auto d = sweepResult();
     d.thdPct[0] = 0.0003f;   // -110 dB
+    d.harmonicPct[0][0] = 0.0002f;
+    d.harmonicPct[1][0] = 0.02f;
     r.v->setResultForTest (d);
-    CHECK (r.v->readoutForTest (0)[1] == "THD -110 dB");
+    const auto rows = r.v->readoutForTest (0);
+    CHECK (rows[1] == "THD -110 dB");
+    CHECK (rows[2] == "H2 -114 dB");
+    CHECK (rows[3] == "H3 0.020% (-74 dB)");
 }
 
 TEST_CASE ("Distortion: the floor's legend key is as strong as its line (#110)")
