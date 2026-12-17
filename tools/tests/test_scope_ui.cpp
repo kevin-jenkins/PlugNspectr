@@ -8,6 +8,7 @@
 #include "Frame/ScopeAbout.h"
 #include "Frame/ScopeBrand.h"
 #include "Frame/ScopeControls.h"
+#include "Views/ViewOptions.h"
 #include "Theme/ScopeTheme.h"
 #include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
@@ -1389,4 +1390,133 @@ TEST_CASE ("Scope controls: Scope's tabs draw with the Scope look, not 1.x's (#1
     // Every view inside inherits it.
     for (auto* child : c.getChildren())
         CHECK (dynamic_cast<scope::ControlsLookAndFeel*> (&child->getLookAndFeel()) != nullptr);
+}
+
+namespace
+{
+// WCAG contrast between two opaque colours.
+double contrast (juce::Colour a, juce::Colour b)
+{
+    auto lum = [] (juce::Colour c)
+    {
+        auto ch = [] (float v) { return v <= 0.03928f ? v / 12.92 : std::pow ((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch (c.getFloatRed()) + 0.7152 * ch (c.getFloatGreen()) + 0.0722 * ch (c.getFloatBlue());
+    };
+    const double x = lum (a), y = lum (b);
+    return (juce::jmax (x, y) + 0.05) / (juce::jmin (x, y) + 0.05);
+}
+
+juce::TextButton* firstShownTextButton (juce::Component& c)
+{
+    for (auto* child : c.getChildren())
+    {
+        if (! child->isShowing()) continue;
+        if (auto* b = dynamic_cast<juce::TextButton*> (child))
+            if (b->getWidth() > 20 && b->isEnabled()) return b;
+        if (auto* b = firstShownTextButton (*child)) return b;
+    }
+    return nullptr;
+}
+}
+
+TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as on, not as hover (#125)")
+{
+    namespace tk = biltroy::theme;
+    using L = scope::ControlsLookAndFeel;
+    const auto off   = L::coloursFor (L::Kind::Plain, false, false, false, false, true);
+    const auto on    = L::coloursFor (L::Kind::Plain, true,  false, false, false, true);
+    const auto hover = L::coloursFor (L::Kind::Plain, false, true,  false, false, true);
+    const auto onFoc = L::coloursFor (L::Kind::Plain, true,  false, false, true,  true);
+    CHECK (on.edge.getARGB() == tk::colour::text::primary);
+    CHECK (contrast (on.edge, off.edge) >= 3.0);     // the outline tells on from off, not only the fill
+    CHECK (on.edge != hover.edge);
+    CHECK (onFoc.edge.getARGB() == tk::colour::text::cursor);
+    CHECK (contrast (on.text, on.fill) >= 4.5);
+    CHECK (contrast (off.text, off.fill) >= 4.5);
+
+    // 1.x's "armed" isn't amber in Scope: the frame says when audio is replaced (#95).
+    LafButtons k;
+    k.plain.setClickingTogglesState (true);
+    k.plain.getProperties().set ("armed", true);
+    k.plain.setToggleState (true, juce::dontSendNotification);
+    const auto px = snap (k.plain).getPixelAt (4, k.plain.getHeight() / 2);   // inside the outline, clear of the text
+    CHECK (px.getARGB() != tk::colour::accent::warning);
+    CHECK (px.getARGB() == tk::colour::selection::segment);
+}
+
+TEST_CASE ("Scope controls: a view's options pill fits its text in the Scope font (#125)")
+{
+    scope::ControlsLookAndFeel laf;
+    juce::Component parent;
+    parent.setSize (900, 400);
+    ViewOptions v;
+    v.addRow ("Smoothing", "", { "Off", "Light", "Medium", "Heavy" }, 2, [] (int) {});
+    v.addRow ("Average", "", { "Off", "On" }, 1, [] (int) {});
+    parent.addAndMakeVisible (v);
+    v.place (880, 10);
+    parent.setLookAndFeel (&laf);   // as the frame sets it, after the view is built
+    auto& pill = const_cast<juce::TextButton&> (v.pillForTest());
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (laf.getTextButtonFont (pill, pill.getHeight()), pill.getButtonText(), 0.0f, 0.0f);
+    const float textW = ga.getBoundingBox (0, -1, true).getWidth();
+    CAPTURE (pill.getButtonText());
+    CHECK (pill.getWidth() - 16 >= (int) std::ceil (textW));   // drawButtonText's 8 px each side
+    parent.setLookAndFeel (nullptr);
+    parent.removeAllChildren();
+}
+
+TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (#125)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+
+    // The Listen tab's view has its options pill: a plain button in the look.
+    f.tabForTest (PostTabIds::TabSpectrum).onClick();
+    auto* b = firstShownTextButton (f.contentForTest());
+    REQUIRE (b != nullptr);
+    CAPTURE (b->getButtonText());
+    b->grabKeyboardFocus();
+    if (! b->hasKeyboardFocus (false))
+    {
+       #if JUCE_WINDOWS
+        FAIL ("no keyboard focus on the desktop");
+       #else
+        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
+       #endif
+        return;
+    }
+    b->giveAwayKeyboardFocus();
+
+    auto* peer = e.getPeer();
+    REQUIRE (peer != nullptr);
+    const auto at = e.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
+    auto mouse = [&] (juce::ModifierKeys m)
+    {
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::mouse, at, m,
+                                juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                juce::Time::currentTimeMillis());
+    };
+    auto edge = [b] { return snap (*b).getPixelAt (b->getWidth() / 2, 0).getARGB(); };
+
+    mouse (juce::ModifierKeys());   // over it first, as a real pointer arrives
+    mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
+    REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
+    mouse (juce::ModifierKeys());
+    CHECK_FALSE (b->getToggleState());   // its outline is the focus question alone
+    CHECK_FALSE (f.controlsLookForTest().focusVisible());
+    CHECK (edge() != tk::colour::text::cursor);
+
+    // A key, as on its way to moving focus: the ring is back.
+    b->grabKeyboardFocus();
+    peer->handleKeyPress (juce::KeyPress (juce::KeyPress::rightKey));
+    CHECK (f.controlsLookForTest().focusVisible());
+    if (b->hasKeyboardFocus (false))
+        CHECK (edge() == tk::colour::text::cursor);
 }

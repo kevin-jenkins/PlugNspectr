@@ -122,6 +122,7 @@ public:
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }
+    ControlsLookAndFeel&         controlsLookForTest()       { return m_controlsLaf; }
     const frame::Layout&         layoutForTest() const       { return m_layout; }
     FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
@@ -151,6 +152,7 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look (#125)
+    FocusVisibility           m_focusCue { *this, m_controlsLaf };   // focus rings for the keyboard only
     PostTabs                  m_content;
     frame::Layout             m_layout;
 
