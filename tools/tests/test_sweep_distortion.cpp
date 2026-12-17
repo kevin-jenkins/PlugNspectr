@@ -300,14 +300,21 @@ TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it 
     a.start();
     CHECK (a.running());
     pushCycle (e, Shaper {});
-    for (int i = 0; i < 100 && a.generation() == 0u; ++i)
-        std::this_thread::sleep_for (std::chrono::milliseconds (50));
+    // A guard against a hang only: a busy machine can leave the thread
+    // waiting for seconds (#150).
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    while (a.generation() == 0u && juce::Time::getMillisecondCounterHiRes() < deadline)
+        std::this_thread::sleep_for (std::chrono::milliseconds (10));
     CHECK (a.generation() == 1u);
     a.stop();
     CHECK_FALSE (a.running());
     pushCycle (e, Shaper {});
     std::this_thread::sleep_for (std::chrono::milliseconds (300));
     CHECK (a.generation() == 1u);
+    // The capture was there, waiting: analysing it by hand moves the
+    // generation, so the check above saw a stopped analyser, not an empty one.
+    CHECK (a.analysePending());
+    CHECK (a.generation() == 2u);
 }
 
 TEST_CASE ("Sweep analyser: Post's processor analyses its captures once the editor starts it")
