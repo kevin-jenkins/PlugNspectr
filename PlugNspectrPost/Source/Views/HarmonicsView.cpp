@@ -66,6 +66,7 @@ juce::String fmtThd (double pct, bool valid)
 HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Harmonics)
 {
+    m_zoom.fixX();
     m_slots.capture   = [this] { return captureCurve(); };
     m_slots.onChanged = [this] { repaint(); };
     addAndMakeVisible (m_slots);
@@ -215,6 +216,16 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
     if (m_hovered != -1) { m_hovered = -1; repaint(); }
 }
 
+// Zoom on the level alone (#57): the harmonics stay where they are.
+void HarmonicsView::mouseDown (const juce::MouseEvent& e)        { m_zoom.down (e.position, plot()); }
+void HarmonicsView::mouseDrag (const juce::MouseEvent& e)        { if (m_zoom.drag (e.position)) repaint(); }
+void HarmonicsView::mouseUp   (const juce::MouseEvent& e)        { if (m_zoom.up (e.position, plot())) repaint(); }
+void HarmonicsView::mouseDoubleClick (const juce::MouseEvent& e) { if (m_zoom.doubleClick (e.position, plot())) repaint(); }
+void HarmonicsView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (m_zoom.wheel (e.position, w, plot())) repaint();
+}
+
 //──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::update()
 {
@@ -276,7 +287,7 @@ pns::plot::Plot HarmonicsView::plot() const
         if (postRead()) lowest = juce::jmin (lowest, floorRelDb (m_res.post));
         lo = juce::jlimit (kAxisFloorDb, kAxisTopFloorDb, std::floor ((lowest - 10.0f) / 20.0f) * 20.0f);
     }
-    return { m_style, geo, area, pns::plot::Axis::linear (0.5, kNumH + 0.5), pns::plot::Axis::linear (lo, 0.0) };
+    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.5, kNumH + 0.5)), m_zoom.y (pns::plot::Axis::linear (lo, 0.0)) };
 }
 
 std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
@@ -406,6 +417,7 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
     if (! postRead()) return;
     const float db = floorRelDb (m_res.post);
     if (db < (float) p.yAxis().lo) return;   // under the axis's bottom: the "<fl" labels say it
+    if (! p.yAxis().clamp && db > (float) p.yAxis().hi) return;   // zoomed (#57) under it: off the top
     const float fy = (float) p.lineRow (p.y (db));
     const auto r = p.rect();
     const float dash[] = { 4.0f, 4.0f };
@@ -509,10 +521,14 @@ void HarmonicsView::paint (juce::Graphics& g)
         g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
         if (! hasResult()) return;
     }
-    drawBars (g, p);
-    drawStored (g, p);
-    drawFloor (g, p);
-    drawBarLabels (g, p);
+    {
+        const pns::plot::Plot::WellClip clip (p, g);
+        drawBars (g, p);
+        drawStored (g, p);
+        drawFloor (g, p);
+        drawBarLabels (g, p);
+    }
+    m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawBadge (g, p);
     drawHover (g, p);

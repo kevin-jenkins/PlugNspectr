@@ -23,12 +23,21 @@ struct Axis
 {
     Scale  scale = Scale::Linear;
     double lo = 0.0, hi = 1.0;
+    // A value past an end goes to that end (the plot's own range, which holds
+    // all its data), or, on a zoomed axis, past it: the plot clips it to the
+    // well, so a line leaving the view keeps its slope (#57).
+    bool   clamp = true;
 
     static Axis linear (double lo, double hi) { return { Scale::Linear, lo, hi }; }
     static Axis log    (double lo, double hi) { return { Scale::Log,    lo, hi }; }
     static Axis frequency()                   { return log (20.0, 20000.0); }
 
     // A usable range: finite, not empty, and above zero on a log axis.
+    // How far past its ends an unclamped axis maps, in lengths of it: far
+    // enough to leave the well in any direction, near enough that a pixel
+    // stays in a renderer's fixed-point range.
+    static constexpr double kOffAxis = 1000.0;
+
     bool isValid() const
     {
         return std::isfinite (lo) && std::isfinite (hi) && lo != hi
@@ -41,10 +50,13 @@ struct Axis
         if (! isValid() || ! std::isfinite (v)) return 0.0;
         if (scale == Scale::Log)
         {
-            v = juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v);
-            return std::log10 (v / lo) / std::log10 (hi / lo);
+            v = clamp ? juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v)
+                      : juce::jmax (v, juce::jmin (lo, hi) * 1.0e-6);   // 0 and below: far off the low end
+            const double t = std::log10 (v / lo) / std::log10 (hi / lo);
+            return clamp ? t : juce::jlimit (-kOffAxis, 1.0 + kOffAxis, t);
         }
-        return juce::jlimit (0.0, 1.0, (v - lo) / (hi - lo));
+        const double t = (v - lo) / (hi - lo);
+        return clamp ? juce::jlimit (0.0, 1.0, t) : juce::jlimit (-kOffAxis, 1.0 + kOffAxis, t);
     }
     double fromUnit (double t) const
     {
@@ -80,7 +92,7 @@ inline juce::String frequencyLabel (double hz)
 inline juce::String valueLabel (double v, double step, bool signedPlus = false)
 {
     int dec = 0;
-    for (double s = std::abs (step); dec < 3 && std::abs (s - std::round (s)) > 1.0e-6; s *= 10.0) ++dec;
+    for (double s = std::abs (step); dec < 6 && std::abs (s - std::round (s)) > 1.0e-6; s *= 10.0) ++dec;
     if (std::abs (v) < 0.5 * std::pow (10.0, -dec)) v = 0.0;   // never "-0"
     auto s = dec == 0 ? juce::String (juce::roundToInt (v)) : juce::String (v, dec);
     return (signedPlus && v > 0.0) ? "+" + s : s;
@@ -136,6 +148,23 @@ inline std::vector<Tick> linearTicks (const Axis& a, int maxCount, bool signedPl
         out.push_back ({ v, valueLabel (v, step, signedPlus) });
     }
     return out;
+}
+
+// Ticks for a frequency axis at any span (a zoomed one, #57): the 1-2-5
+// ones, or, on a span too narrow to hold two of them, round values on a
+// linear step (a narrow log span is nearly linear), labelled to the step.
+inline std::vector<Tick> frequencyTicks (const Axis& a, float lengthPx, float minSpacingPx)
+{
+    auto t = logTicks (a, lengthPx, minSpacingPx);
+    if (t.size() >= 2 || ! a.isValid()) return t;
+    Axis lin = a;
+    lin.scale = Scale::Linear;
+    t = linearTicks (lin, juce::jmax (2, (int) (lengthPx / (2.0f * minSpacingPx))));
+    const double step = t.size() >= 2 ? t[1].value - t[0].value : std::abs (a.hi - a.lo);
+    for (auto& k : t)
+        k.label = std::abs (k.value) >= 1000.0 ? valueLabel (k.value / 1000.0, step / 1000.0) + "k"
+                                               : valueLabel (k.value, step);
+    return t;
 }
 
 // Ticks at given values (a view that keeps its own, well-known set).

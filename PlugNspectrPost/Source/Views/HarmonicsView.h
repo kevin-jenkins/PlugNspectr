@@ -8,6 +8,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ToneShapeSegments.h"
@@ -58,6 +59,12 @@ public:
     static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
     juce::StringArray readoutForTest (int h) const { return readoutRows (h); }
     void hoverForTest (int h) { m_hovered = h; repaint(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp   (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     ReferenceSlots& slotsForTest() { return m_slots; }
     void storeForTest() { m_slots.storeForTest(); repaint(); }
     bool hasStored() const { return m_slots.any(); }
@@ -91,6 +98,7 @@ private:
     float thdPost() const { return (float) m_res.post.thdPct; }
     bool  hasResult() const { return m_toneActive || m_harmonicsPaused; }
 
+    pns::plot::Zoom m_zoom;   // #57: the level only
     int m_hovered = -1;   // the harmonic under the mouse (0: the tone), -1 none
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.

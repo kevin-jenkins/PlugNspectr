@@ -6,6 +6,7 @@
 #include "../PluginProcessor.h"
 #include "../PnsImd.h"
 #include "Plot.h"
+#include "PlotZoom.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ToneShapeSegments.h"
 
@@ -42,6 +43,17 @@ public:
     juce::StringArray productRowsForTest() const;
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+
+    // Zoom (#57): drag, wheel, double-click to reset.
+    void mouseDown (const juce::MouseEvent& e) override        { m_zoom.down (e.position, plot()); }
+    void mouseDrag (const juce::MouseEvent& e) override        { if (m_zoom.drag (e.position)) repaint(); }
+    void mouseUp   (const juce::MouseEvent& e) override        { if (m_zoom.up (e.position, plot())) repaint(); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (m_zoom.doubleClick (e.position, plot())) repaint(); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (m_zoom.wheel (e.position, w, plot())) repaint();
+    }
 
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr const char* kPlotTitle = "Intermodulation";
@@ -77,6 +89,7 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    pns::plot::Zoom      m_zoom;
     ToneShapeSegments    m_shapeSeg;
     uint32_t m_shape = pns::ToneSmpte;
     bool     m_toneActive = false, m_paused = false;

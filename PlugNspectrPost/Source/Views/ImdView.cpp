@@ -43,6 +43,7 @@ void ImdView::setShape (uint32_t shape)
     m_shapeSeg.setShape (shape);
     if (shape == m_shape) return;
     m_shape  = shape;
+    m_zoom.reset();  // another standard's range
     m_res    = {};   // another standard's reading is no reading of this one
     m_paused = false;
     m_lastGen = 0xffffffffu;
@@ -115,7 +116,7 @@ pns::plot::Plot ImdView::plot() const
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    return { m_style, geo, area, freqAxis(), levelAxis() };
+    return { m_style, geo, area, m_zoom.x (freqAxis()), m_zoom.y (levelAxis()) };
 }
 
 // SMPTE: the high tone and its offsets in steps of the low tone. CCIF: kHz.
@@ -123,6 +124,8 @@ std::vector<pns::plot::Tick> ImdView::freqTicks (const pns::plot::Axis& a) const
 {
     std::vector<pns::plot::Tick> ticks;
     const auto& s = standard();
+    if (! a.clamp)   // zoomed (#57): round ones for the range shown, labelled to their step
+        return pns::plot::frequencyTicks (a, plot().rect().getWidth(), 36.0f);
     if (s.method == pns::imd::Method::Difference)
     {
         for (const auto& t : pns::plot::linearTicks (a, 8))
@@ -153,7 +156,8 @@ juce::Path ImdView::spectrumPath (const pns::plot::Plot& p, const std::vector<fl
     auto flush = [&]
     {
         if (col < 0) return;
-        const juce::Point<float> pt ((float) col, p.y (juce::jlimit ((float) p.yAxis().lo, 0.0f, peak)));
+        const auto& ya = p.yAxis();   // zoomed, unclamped: the well clips it
+        const juce::Point<float> pt ((float) col, p.y (ya.clamp ? juce::jlimit ((float) ya.lo, 0.0f, peak) : peak));
         if (started) path.lineTo (pt); else path.startNewSubPath (pt);
         started = true;
     };

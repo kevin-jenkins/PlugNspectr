@@ -39,12 +39,25 @@ struct HoverCursor
     }
     bool down (juce::Point<float> p, bool inPlot)
     {
+        m_pending = inPlot;
         if (! inPlot) return false;
+        m_before = { x, locked };
         x = p.x;
         locked = ! locked;
         return true;
     }
+    // The press turned into a zoom drag, or was the first of a double-click
+    // (#57): it wasn't a click, so the lock goes back to what it was. Only
+    // the last press, and only if it took.
+    void cancelDown()
+    {
+        if (! std::exchange (m_pending, false)) return;
+        x = m_before.first; locked = m_before.second;
+    }
     void lockAt (int px) { x = (float) px; locked = true; }
+
+    std::pair<float, bool> m_before { -1.0f, false };   // x and locked before the last down()
+    bool m_pending = false;                              // that down() took, and isn't undone
 };
 
 //==============================================================================

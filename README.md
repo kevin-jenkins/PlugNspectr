@@ -25,7 +25,7 @@
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
   - [Measurement Safety](#measurement-safety)
-  - [Cursor Readouts & Stored Curves](#cursor-readouts--stored-curves)
+  - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
@@ -210,9 +210,10 @@ The measurement tabs replace your audio with a test signal — dangerous on a ma
 
 Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
-### Cursor Readouts & Stored Curves
+### Cursor Readouts, Zoom & Stored Curves
 
 - **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + level/phase/delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
+- **Zoom:** drag a rectangle over a plot to zoom to it (a flat one zooms frequency or time alone), or turn the mouse wheel over the plot (both axes, about the pointer) or over an axis's labels (that axis alone). **Double-click** goes back to the full range. Zoom never goes past the plot's own range, readouts and locked cursors read true values while zoomed, and plots that sit side by side keep their shared axis together (EQ Curve's two panels, Compression's two plots, Stereo's two lanes). Harmonics zooms its level only, Stereo its frequency only. The Dynamics tab's live meters scale themselves and don't zoom.
 - **Keep a curve (A/B):** every TEST tab (EQ Curve, Compression, Attack/Rel, Distortion, Harmonics) has **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
 
 ### Saved With Your Project

@@ -205,7 +205,53 @@ void TransferView::mouseExit (const juce::MouseEvent&)
 
 void TransferView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+    m_zoom.down (e.position, [this] (int i) { return scopePlot (i); });
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+}
+
+void TransferView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
+    repaint();
+}
+
+void TransferView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (! m_zoom.up (e.position, [this] (int i) { return scopePlot (i); })) return;
+    keepCursor (before.first, before.second);
+    repaint();
+}
+
+void TransferView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (! m_zoom.wheel (e.position, w, [this] (int i) { return scopePlot (i); })) return;
+    keepCursor (before.first, before.second);
+    repaint();
+}
+
+void TransferView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (m_zoom.doubleClick (e.position, [this] (int i) { return scopePlot (i); }))
+        keepCursor (before.first, before.second);
+    repaint();
+}
+
+// A locked cursor stays on its input level across a zoom change: on the plot
+// its x is read from (cursorInputDb's choice), at that level's new x.
+void TransferView::keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore)
+{
+    if (! m_cursor.locked || m_cursor.x < 0.0f) return;
+    const float x = m_cursor.x;
+    auto dist = [x] (juce::Rectangle<float> r) { return x < r.getX() ? r.getX() - x : x > r.getRight() ? x - r.getRight() : 0.0f; };
+    const bool onGain = dist (gpBefore.rect()) < dist (lpBefore.rect());
+    if (onGain) m_lockedX.keep (m_cursor.x, true, gpBefore, gainPlot());
+    else        m_lockedX.keep (m_cursor.x, true, lpBefore, levelPlot());
 }
 
 void TransferView::resized()
@@ -344,7 +390,7 @@ pns::plot::Plot TransferView::levelPlot() const
 {
     const auto r = inRange();
     return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).level,
-             pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (r.lo, r.hi) };
+             m_zoom[0].x (pns::plot::Axis::linear (r.lo, r.hi)), m_zoom[0].y (pns::plot::Axis::linear (r.lo, r.hi)) };
 }
 
 pns::plot::Plot TransferView::gainPlot() const
@@ -352,7 +398,7 @@ pns::plot::Plot TransferView::gainPlot() const
     const auto r = inRange();
     const auto gr = gainRange();
     return { m_style, scopeGeometry(), scopeAreas (getLocalBounds()).gain,
-             pns::plot::Axis::linear (r.lo, r.hi), pns::plot::Axis::linear (gr.lo, gr.hi) };
+             m_zoom[1].x (pns::plot::Axis::linear (r.lo, r.hi)), m_zoom[1].y (pns::plot::Axis::linear (gr.lo, gr.hi)) };
 }
 
 juce::Rectangle<float> TransferView::levelPlotRectForTest() const { return levelPlot().rect(); }
@@ -414,11 +460,22 @@ void TransferView::paintScope (juce::Graphics& g)
     {
         std::vector<pns::plot::Tick> t;
         for (float v = std::ceil (r.lo / r.step - 0.001f) * r.step; v <= r.hi + 0.01f; v += r.step)
-            t.push_back ({ (double) v, dbText (v) });
+            t.push_back ({ (double) v, r.step < 1.0f ? pns::plot::valueLabel (v, r.step) : dbText (v) });   // a zoomed 0.5 dB step
         return t;
     };
-    const auto inTicks = ticksFor (in);
-    const auto grTicks = ticksFor (gainRange());
+    // Zoomed (#57), round steps for the range shown.
+    auto ticksOn = [&] (const pns::plot::Axis& a, const Range& r)
+    {
+        if (a.clamp) return ticksFor (r);
+        const float span = (float) std::abs (a.hi - a.lo);
+        const Range z { (float) juce::jmin (a.lo, a.hi), (float) juce::jmax (a.lo, a.hi),
+                        gridStep (span, { 0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 10.0f, 20.0f }) };
+        return ticksFor (z);
+    };
+    const auto inTicks = ticksOn (lp.xAxis(), in);
+    const auto lyTicks = ticksOn (lp.yAxis(), in);
+    const auto grTicks = ticksOn (gp.yAxis(), gainRange());
+    const auto gxTicks = ticksOn (gp.xAxis(), in);
 
     const auto series = shownSeries();
     const auto storedNow = stored();
@@ -437,7 +494,8 @@ void TransferView::paintScope (juce::Graphics& g)
             const float x = binDb (b);
             if (! valid[(size_t) b] || x < in.lo || x > in.hi) continue;
             const float v = gain ? out[(size_t) b] - x : out[(size_t) b];
-            const float px = p.x (x), py = p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset);
+            const float px = p.x (x), py = ya.clamp ? p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset)
+                                                    : p.y (v);   // zoomed (#57): past the ends, the well clips it
             if (! started) { path.startNewSubPath (px, py); started = true; }
             else             path.lineTo (px, py);
         }
@@ -452,8 +510,8 @@ void TransferView::paintScope (juce::Graphics& g)
     {
         p.drawTitle (g, title, tech);
         p.drawWell (g);
-        p.drawYGrid (g, gain ? grTicks : inTicks);
-        p.drawXGrid (g, inTicks);
+        p.drawYGrid (g, gain ? grTicks : lyTicks);
+        p.drawXGrid (g, gain ? gxTicks : inTicks);
 
         {
             // Curves keep half a stroke inside the well (pathOf), and its rounded
@@ -476,6 +534,7 @@ void TransferView::paintScope (juce::Graphics& g)
         }
         if (f.compresses)   // named once, where the curve leaves the top of the well clear
             p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
+        m_zoom.drawBand (g, gain ? 1 : 0, p);
     };
     const juce::String gainTitle = "Gain change", gainTech = "dB, out minus in";
     drawOne (lp, false, "Level in vs out", "dBFS");
