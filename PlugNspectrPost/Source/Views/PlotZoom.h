@@ -16,6 +16,7 @@
 #pragma once
 
 #include "Plot.h"
+#include <array>
 #include <optional>
 
 namespace pns::plot
@@ -169,5 +170,64 @@ private:
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
     bool m_pressed = false, m_band = false, m_started = false, m_fixX = false;
     juce::Point<float> m_from, m_to;
+};
+
+//==============================================================================
+// Plots on one x quantity (EQ's two panels, Compression's two plots): a
+// Zoom each, the x range shared, so a zoom on one moves the other with it.
+// plotOf (i) is plot i as the view draws it.
+template <size_t N>
+class ZoomGroup
+{
+public:
+    Zoom&       operator[] (size_t i)       { return m_z[i]; }
+    const Zoom& operator[] (size_t i) const { return m_z[i]; }
+    bool zoomed() const { for (const auto& z : m_z) if (z.zoomed()) return true; return false; }
+
+    template <typename PlotOf> bool down (juce::Point<float> p, PlotOf&& plotOf)
+    {
+        m_press = at (p, plotOf);
+        if (m_press >= 0) m_z[(size_t) m_press].down (p, plotOf (m_press));
+        return false;
+    }
+    bool drag (juce::Point<float> p)    { return m_press >= 0 && m_z[(size_t) m_press].drag (p); }
+    bool started() const noexcept       { return m_press >= 0 && m_z[(size_t) m_press].started(); }
+    template <typename PlotOf> bool up (juce::Point<float> p, PlotOf&& plotOf)
+    {
+        const int i = std::exchange (m_press, -1);
+        return i >= 0 && link (i, m_z[(size_t) i].up (p, plotOf (i)));
+    }
+    template <typename PlotOf> bool wheel (juce::Point<float> p, const juce::MouseWheelDetails& w, PlotOf&& plotOf)
+    {
+        const int i = at (p, plotOf);
+        return i >= 0 && link (i, m_z[(size_t) i].wheel (p, w, plotOf (i)));
+    }
+    // The x range on every plot, the level on this one.
+    template <typename PlotOf> bool doubleClick (juce::Point<float> p, PlotOf&& plotOf)
+    {
+        const int i = at (p, plotOf);
+        return i >= 0 && link (i, m_z[(size_t) i].doubleClick (p, plotOf (i)));
+    }
+    void drawBand (juce::Graphics& g, size_t i, const Plot& plot) const
+    {
+        if ((int) i == m_press) m_z[i].drawBand (g, plot);
+    }
+
+private:
+    template <typename PlotOf> int at (juce::Point<float> p, PlotOf&& plotOf) const
+    {
+        for (int i = 0; i < (int) N; ++i)
+            if (plotOf (i).area().contains (p)) return i;
+        return -1;
+    }
+    bool link (int from, bool changed)
+    {
+        if (changed)
+            for (auto& z : m_z) if (&z != &m_z[(size_t) from]) z.setX (m_z[(size_t) from].xRange());
+        return changed;
+    }
+
+    std::array<Zoom, N> m_z;
+    int m_press = -1;   // the plot a press started in
 };
 } // namespace pns::plot

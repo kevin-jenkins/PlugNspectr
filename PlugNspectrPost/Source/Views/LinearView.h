@@ -150,13 +150,9 @@ private:
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
-    // #57: a zoom per panel, the frequency range shared: a change on one is
-    // copied to the other (linkZoom), so the panels stay one above the other.
-    std::array<pns::plot::Zoom, 2> m_zoom;
-    int m_pressPanel = -1;   // the panel a drag started in
-    int  panelAt (juce::Point<float>) const;   // 0 level, 1 phase, -1 neither (its area: the well and its labels)
-    pns::plot::Plot panelPlotOf (int panel) const;
-    void linkZoom (int from) { m_zoom[(size_t) (1 - from)].setX (m_zoom[(size_t) from].xRange()); }
+    // #57: a zoom per panel, the frequency range shared.
+    pns::plot::ZoomGroup<2> m_zoom;
+    pns::plot::Plot panelPlotOf (int panel) const;   // 0 level, 1 phase
 
     // One measured curve with what the panels draw from it. Bins are those of
     // an m_n-point FFT.

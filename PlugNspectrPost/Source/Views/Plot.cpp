@@ -255,6 +255,8 @@ void Plot::drawZoomBand (juce::Graphics& g, juce::Rectangle<float> r) const
 
 void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label) const
 {
+    if (! m_x.clamp && (xValue < juce::jmin (m_x.lo, m_x.hi) || xValue > juce::jmax (m_x.lo, m_x.hi)))
+        return;   // zoomed away from it (#57)
     const float gx = x (xValue);
     g.setColour (m_style.markLine);
     dashedLine (g, { gx, m_rect.getY(), gx, m_rect.getBottom() }, kRefDash, 2);

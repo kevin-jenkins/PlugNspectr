@@ -720,4 +720,51 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
     // A compressor: never more gain, so 0 dB is the top, and below the
     // threshold the curve runs along it.
     check (comp (-20.0, 4.0), false);
+
+TEST_CASE ("Compression (#57): the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
+{
+    P p;
+    p.prepareToPlay (48000.0, 512);
+    TransferView v (p);
+    v.setPlotStyle (scope::theme::plotStyle());
+    v.setScopeLayout (true);
+    v.setSize (1100, 520);
+    P::TransferResult t {};
+    fill (t, E::AllWindows, -60.0, 0.0, gate (-45.0));
+    v.setTransferForTest (t);
+    auto mouse = [&v] (float x, float y, int clicks = 1)
+    {
+        const juce::Point<float> at (x, y);
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(),
+                                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                 juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                 juce::MouseInputSource::defaultTiltY, &v, &v, juce::Time::getCurrentTime(), at,
+                                 juce::Time::getCurrentTime(), clicks, false);
+    };
+    const auto level = v.levelPlotRectForTest(), gain = v.gainPlotRectForTest();
+    const auto full = v.inAxisForTest();
+
+    // A drag across the gain plot: the input range on both plots, the gain on that one.
+    v.mouseDown (mouse (gain.getX() + 100.0f, gain.getY() + 20.0f));
+    v.mouseDrag (mouse (gain.getX() + 300.0f, gain.getY() + 150.0f));
+    v.mouseUp   (mouse (gain.getX() + 300.0f, gain.getY() + 150.0f));
+    const auto in = v.inAxisForTest();
+    CHECK_FALSE (in.clamp);
+    CHECK (in.hi - in.lo < full.hi - full.lo);
+    CHECK (v.zoomForTest (0).xRange() == v.zoomForTest (1).xRange());
+    CHECK_FALSE (v.gainLevelAxisForTest().clamp);
+    CHECK (v.zoomForTest (0).xZoomed());
+
+    // A cursor at the gain plot's centre reads the zoomed axis's input there.
+    const int cx = (int) gain.getCentreX();
+    v.setCursorForTest (cx);
+    const double want = v.gainPlotRectForTest().getX() == gain.getX()
+                      ? in.fromPixel ((float) cx, gain.getX(), gain.getRight()) : 0.0;
+    CHECK (v.cursorInputDbForTest() == doctest::Approx (want).epsilon (1.0e-4));
+    (void) v.createComponentSnapshot (v.getLocalBounds());   // draws zoomed
+
+    // Double-click on the level plot: the input range back on both.
+    v.mouseDoubleClick (mouse (level.getCentreX(), level.getCentreY(), 2));
+    CHECK (v.inAxisForTest().clamp);
+    CHECK (v.inAxisForTest().lo == full.lo);
 }

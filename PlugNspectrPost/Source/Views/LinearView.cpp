@@ -302,13 +302,6 @@ pns::plot::Plot LinearView::panelPlotOf (int panel) const
     return panel == 0 ? panelPlot (pn.mag, kMagLo, kMagHi, 0) : panelPlot (pn.phase, kPhaseLo, kPhaseHi, 1);
 }
 
-int LinearView::panelAt (juce::Point<float> p) const
-{
-    for (int i = 0; i < 2; ++i)
-        if (panelPlotOf (i).area().contains (p)) return i;
-    return -1;
-}
-
 pns::plot::Axis LinearView::freqAxisForTest() const { return panelPlotOf (0).xAxis(); }
 pns::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAxis(); }
 
@@ -426,35 +419,31 @@ void LinearView::mouseExit (const juce::MouseEvent&)
 
 void LinearView::mouseDown (const juce::MouseEvent& e)
 {
-    m_pressPanel = panelAt (e.position);
-    if (m_pressPanel >= 0) m_zoom[(size_t) m_pressPanel].down (e.position, panelPlotOf (m_pressPanel));
+    m_zoom.down (e.position, [this] (int i) { return panelPlotOf (i); });
     if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (m_pressPanel < 0 || ! m_zoom[(size_t) m_pressPanel].drag (e.position)) return;
-    if (m_zoom[(size_t) m_pressPanel].started()) m_cursor.cancelDown();   // a drag, not a click
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
     repaint();
 }
 
 void LinearView::mouseUp (const juce::MouseEvent& e)
 {
-    const int i = std::exchange (m_pressPanel, -1);
-    if (i >= 0 && m_zoom[(size_t) i].up (e.position, panelPlotOf (i))) { linkZoom (i); repaint(); }
+    if (m_zoom.up (e.position, [this] (int i) { return panelPlotOf (i); })) repaint();
 }
 
 void LinearView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    const int i = panelAt (e.position);
-    if (i >= 0 && m_zoom[(size_t) i].wheel (e.position, w, panelPlotOf (i))) { linkZoom (i); repaint(); }
+    if (m_zoom.wheel (e.position, w, [this] (int i) { return panelPlotOf (i); })) repaint();
 }
 
 // Back to the full range: the frequency on both panels, the level on this one.
 void LinearView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    const int i = panelAt (e.position);
-    if (i >= 0 && m_zoom[(size_t) i].doubleClick (e.position, panelPlotOf (i))) { linkZoom (i); repaint(); }
+    if (m_zoom.doubleClick (e.position, [this] (int i) { return panelPlotOf (i); })) repaint();
 }
 
 void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
@@ -553,7 +542,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate), curveColour (i), 1.5f, m_style.glow);
         }
 
-    m_zoom[(size_t) panel].drawBand (g, p);
+    m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
 }
 
