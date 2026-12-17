@@ -71,7 +71,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     resetEnvelope();
     resetStereo();
     m_harm.prepare (sampleRate);
-    m_stPrePos = m_stPostPos = 0;
+    m_stereo.restartFrames();
     m_align.reset();
     // Listening starts over from Post: a re-prepare forgets the gain, so the
     // difference must fade in again once the new session fits.
@@ -847,11 +847,9 @@ void PlugNspectrPostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<fl
     if (m_stereoActive.load())
     {
         if (post0 != nullptr)
-            pushStereoSamples (post0, post1, in.numSmp, m_stPostL, m_stPostR,
-                               m_stPostPos, m_stPostAcc, m_stPostAccPub, m_stBbPostLive, m_stBbPost);
+            m_stereo.push (pns::StereoImage::Post, post0, post1, in.numSmp);
         if (pre0 != nullptr)
-            pushStereoSamples (pre0, pre1, in.preSmp, m_stPreL, m_stPreR,
-                               m_stPrePos, m_stPreAcc, m_stPreAccPub, m_stBbPreLive, m_stBbPre);
+            m_stereo.push (pns::StereoImage::Pre, pre0, pre1, in.preSmp);
     }
 }
 
@@ -1305,110 +1303,6 @@ PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t 
     return r;
 }
 
-//==============================================================================
-// Stereo engine. See StereoResult in the header for the maths; in short we FFT L
-// and R, then accumulate |L|², |R|² and Re{L·conj(R)} per bin. Width and
-// correlation both derive from those three exactly.
-void PlugNspectrPostProcessor::accumulateStereoFrame (
-    const std::array<float, kFftSize>& l,
-    const std::array<float, kFftSize>& r,
-    StereoAccum& acc, StereoAccum& accPub,
-    const StereoBroadband& bbLive, StereoBroadband& bbPub)
-{
-    auto forward = [this] (const std::array<float, kFftSize>& src,
-                           std::array<float, 2 * kFftSize>& work)
-    {
-        std::copy (src.begin(), src.end(), work.begin());
-        std::fill (work.begin() + kFftSize, work.end(), 0.0f);
-        m_window.multiplyWithWindowingTable (work.data(), kFftSize);
-        m_fft.performRealOnlyForwardTransform (work.data(), true);
-    };
-
-    if (! pns::allValid (l.data(), l.size()) || ! pns::allValid (r.data(), r.size())) return;   // #138
-    forward (l, m_stWorkA);
-    forward (r, m_stWorkB);
-    if (! allFinite (m_stWorkA.data(), m_stWorkA.size()) || ! allFinite (m_stWorkB.data(), m_stWorkB.size()))
-        return;
-
-    // Exponential forgetting so the display tracks the material instead of
-    // averaging the whole session. ~2 s at 2048-sample frames.
-    constexpr double kDecay = 0.90;
-
-    for (int k = 0; k < kNumSpecBins; ++k)
-    {
-        const double lr_ = m_stWorkA[k * 2], li = m_stWorkA[k * 2 + 1];
-        const double rr_ = m_stWorkB[k * 2], ri = m_stWorkB[k * 2 + 1];
-
-        const double sll   = lr_ * lr_ + li * li;
-        const double srr   = rr_ * rr_ + ri * ri;
-        const double slrRe = lr_ * rr_ + li * ri;      // Re{L·conj(R)}
-
-        acc.sll  [k] = acc.sll  [k] * kDecay + sll   * (1.0 - kDecay);
-        acc.srr  [k] = acc.srr  [k] * kDecay + srr   * (1.0 - kDecay);
-        acc.slrRe[k] = acc.slrRe[k] * kDecay + slrRe * (1.0 - kDecay);
-    }
-    ++acc.frames;
-    // Publish, if no reader holds the lock (the next frame does otherwise),
-    // with the broadband triple from the same moment: correlation is
-    // meaningless if ll/rr/lr are mixed. Sums begun before a reset aren't.
-    if (m_stereoBeforePublishForTest) m_stereoBeforePublishForTest();
-    const juce::ScopedTryLock sl (m_stereoLock);
-    if (! sl.isLocked() || m_stGen.load (std::memory_order_relaxed) != m_stGenSeen) return;
-    accPub = acc;
-    bbPub = bbLive;
-}
-
-void PlugNspectrPostProcessor::restartStereoIfReset()
-{
-    const uint32_t gen = m_stGen.load (std::memory_order_acquire);
-    if (gen == m_stGenSeen) return;
-    m_stGenSeen = gen;
-    m_stPrePos = m_stPostPos = 0;   // the frames under way began before the reset
-    m_stPreAcc = m_stPostAcc = StereoAccum {};
-    m_stBbPreLive = m_stBbPostLive = StereoBroadband {};
-}
-
-void PlugNspectrPostProcessor::pushStereoSamples (
-    const float* l, const float* r, int n,
-    std::array<float, kFftSize>& accumL,
-    std::array<float, kFftSize>& accumR,
-    int& pos, StereoAccum& acc, StereoAccum& accPub,
-    StereoBroadband& bbLive, StereoBroadband& bbPub)
-{
-    if (l == nullptr || r == nullptr) return;
-    restartStereoIfReset();
-
-    // Broadband sums, decayed per block, for the correlation / mono-loss readouts.
-    // Accumulated privately here; published under the lock on frame completion.
-    constexpr double kBbDecay = 0.95;
-    StereoBroadband& bb = bbLive;
-    double ll = 0.0, rr = 0.0, lr = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        ll += (double) l[i] * l[i];
-        rr += (double) r[i] * r[i];
-        lr += (double) l[i] * r[i];
-    }
-    const double inv = 1.0 / juce::jmax (1, n);
-    if (pns::allValid (l, (size_t) n) && pns::allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block (#138)
-    {
-        bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
-        bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
-        bb.lr = bb.lr * kBbDecay + (lr * inv) * (1.0 - kBbDecay);
-    }
-
-    for (int i = 0; i < n; ++i)
-    {
-        accumL[pos] = l[i];
-        accumR[pos] = r[i];
-        if (++pos >= kFftSize)
-        {
-            pos = 0;
-            accumulateStereoFrame (accumL, accumR, acc, accPub, bbLive, bbPub);
-        }
-    }
-}
-
 void PlugNspectrPostProcessor::injectStereoBlock (const float* preL, const float* preR,
                                                   const float* postL, const float* postR,
                                                   int n)
@@ -1416,101 +1310,19 @@ void PlugNspectrPostProcessor::injectStereoBlock (const float* preL, const float
     // The caller is explicitly supplying an L/R pair, so this counts as a stereo
     // source — real mono detection stays in processBlock (numCh/preCh).
     m_stereoSource.store (true);
-    pushStereoSamples (preL,  preR,  n, m_stPreL,  m_stPreR,  m_stPrePos,
-                       m_stPreAcc,  m_stPreAccPub,  m_stBbPreLive,  m_stBbPre);
-    pushStereoSamples (postL, postR, n, m_stPostL, m_stPostR, m_stPostPos,
-                       m_stPostAcc, m_stPostAccPub, m_stBbPostLive, m_stBbPost);
+    m_stereo.push (pns::StereoImage::Pre,  preL,  preR,  n);
+    m_stereo.push (pns::StereoImage::Post, postL, postR, n);
 }
 
 void PlugNspectrPostProcessor::getStereo (StereoResult& out) const
 {
-    // Snapshot under the lock, then do the logs/sqrts outside it. The audio
-    // thread needs this same lock to publish frames, so holding it across ~4k
-    // transcendental ops would make the audio thread wait on UI-thread maths.
-    StereoAccum     preAcc, postAcc;
-    StereoBroadband bbPre, bbPost;
-    {
-        juce::ScopedLock sl (m_stereoLock);
-        preAcc  = m_stPreAccPub;
-        postAcc = m_stPostAccPub;
-        bbPre   = m_stBbPre;
-        bbPost  = m_stBbPost;
-    }
-
-    // A bin is only trustworthy once there is real energy in it; below that the
-    // width ratio is noise divided by noise.
-    auto fill = [] (const StereoAccum& acc,
-                    std::array<float, kNumSpecBins>& width,
-                    std::array<float, kNumSpecBins>& corr,
-                    std::array<bool,  kNumSpecBins>* valid)
-    {
-        double peak = 0.0;
-        for (int k = 0; k < kNumSpecBins; ++k)
-            peak = juce::jmax (peak, acc.sll[k] + acc.srr[k]);
-        const double gate = peak * 1.0e-6;   // -60 dB below the loudest bin
-
-        for (int k = 0; k < kNumSpecBins; ++k)
-        {
-            const double sll = acc.sll[k], srr = acc.srr[k], slr = acc.slrRe[k];
-            const double mid  = juce::jmax (0.0, (sll + srr + 2.0 * slr) * 0.25);
-            const double side = juce::jmax (0.0, (sll + srr - 2.0 * slr) * 0.25);
-
-            width[k] = (mid > 0.0 && side > 0.0)
-                     ? (float) juce::jmax ((double) kStereoFloorDb, 10.0 * std::log10 (side / mid))
-                     : kStereoFloorDb;
-
-            const double den = std::sqrt (sll * srr);
-            corr[k] = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, slr / den) : 1.0f;
-
-            if (valid != nullptr)
-                (*valid)[k] = (sll + srr) > gate;
-        }
-    };
-
-    fill (preAcc,  out.widthPre,  out.corrPre,  &out.valid);
-    // Post shares the Pre validity mask: a bin is comparable only where both have
-    // energy, and Pre is the reference.
-    std::array<bool, kNumSpecBins> postValid {};
-    fill (postAcc, out.widthPost, out.corrPost, &postValid);
-    for (int k = 0; k < kNumSpecBins; ++k)
-        out.valid[k] = out.valid[k] && postValid[k];
-
-    // ── Broadband readouts ────────────────────────────────────────────────────
-    auto broadband = [] (const StereoBroadband& bb, float& widthDb, float& corr, float& monoLoss)
-    {
-        const double den = std::sqrt (bb.ll * bb.rr);
-        corr = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, bb.lr / den) : 1.0f;
-
-        const double mid  = juce::jmax (0.0, (bb.ll + bb.rr + 2.0 * bb.lr) * 0.25);
-        const double side = juce::jmax (0.0, (bb.ll + bb.rr - 2.0 * bb.lr) * 0.25);
-        widthDb = (mid > 0.0 && side > 0.0)
-                ? (float) juce::jmax ((double) kStereoFloorDb, 10.0 * std::log10 (side / mid))
-                : kStereoFloorDb;
-
-        // Level lost when summed to mono: mid RMS against the stereo RMS.
-        const double stereoPow = (bb.ll + bb.rr) * 0.5;
-        monoLoss = (stereoPow > 0.0 && mid > 0.0)
-                 ? (float) juce::jmax (-40.0, 10.0 * std::log10 (mid / stereoPow))
-                 : (stereoPow > 0.0 ? -40.0f : 0.0f);
-    };
-
-    broadband (bbPre,  out.bbWidthPre,  out.bbCorrPre,  out.monoLossPre);
-    broadband (bbPost, out.bbWidthPost, out.bbCorrPost, out.monoLossPost);
-
+    m_stereo.read (out);
     out.stereoSource = m_stereoSource.load();
 }
 
 void PlugNspectrPostProcessor::resetStereo()
 {
-    juce::ScopedLock sl (m_stereoLock);
-    m_stPreAccPub = StereoAccum {};
-    m_stPostAccPub = StereoAccum {};
-    m_stBbPre   = StereoBroadband {};
-    m_stBbPost  = StereoBroadband {};
-    // The live sums belong to the audio thread (updated without the lock), so
-    // ask it to clear them rather than racing its read-modify-write; until it
-    // does, nothing it publishes is kept.
-    m_stGen.fetch_add (1, std::memory_order_release);
+    m_stereo.reset();
 }
 
 //==============================================================================

@@ -29,6 +29,7 @@
 #include "PnsToneSpectrum.h"
 #include "PnsAlignRing.h"
 #include "PnsPostState.h"
+#include "PnsStereoImage.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -190,30 +191,11 @@ public:
     float getPostInputDb() const { return m_postInputDb.load(); }
 
     //==========================================================================
-    // Stereo image analysis — what the plugin does to the stereo field.
-    //
-    // Per bin we FFT L and R (not Mid/Side) and average three Welch-style terms:
-    //     Sll = E|L|²,  Srr = E|R|²,  SlrRe = Re{L·conj(R)}
-    // Both displayed curves fall out of those exactly, with no assumption that
-    // L and R are level-matched:
-    //     correlation = SlrRe / sqrt(Sll·Srr)              (bounded -1..+1)
-    //     |M|² = (Sll + Srr + 2·SlrRe)/4                   (mid power)
-    //     |S|² = (Sll + Srr - 2·SlrRe)/4                   (side power)
-    //     width(dB) = 10·log10(|S|²/|M|²)                  (floored for display)
-    // Width says how much side energy there is; correlation says whether it is
-    // genuine decorrelation or a phase trick that will collapse in mono. A plain
-    // side-level boost moves width but not correlation.
-    struct StereoResult
-    {
-        std::array<float, kNumSpecBins> widthPre {}, widthPost {};   // dB, floored
-        std::array<float, kNumSpecBins> corrPre  {}, corrPost  {};   // -1..+1
-        std::array<bool,  kNumSpecBins> valid    {};                 // enough energy to trust
-        float bbWidthPre = kStereoFloorDb, bbWidthPost = kStereoFloorDb;   // broadband dB
-        float bbCorrPre  = 1.0f,           bbCorrPost  = 1.0f;
-        float monoLossPre = 0.0f,          monoLossPost = 0.0f;      // dB lost summing to mono
-        bool  stereoSource = false;        // false => mono track, curves meaningless
-    };
-    static constexpr float kStereoFloorDb = -40.0f;   // display floor for width
+    // Stereo image analysis — what the plugin does to the stereo field
+    // (PnsStereoImage.h).
+    using StereoResult = pns::StereoImage::Result;
+    static constexpr float kStereoFloorDb = pns::StereoImage::kFloorDb;   // display floor for width
+    static_assert (kFftSize == pns::StereoImage::kSize, "the Stereo tab's bins are the Tone tab's");
     // Capture layout: 0 = derived analysis signal, 1 = raw L, 2 = raw R.
     static constexpr int   kCaptureChannels = pns::CaptureRing::kChannels;
     static constexpr int   kCapL = pns::CaptureRing::kL, kCapR = pns::CaptureRing::kR;
@@ -223,9 +205,9 @@ public:
     // Test seams: the lock a reader takes; a hook the audio thread runs just
     // before it publishes a frame (set it only while no audio runs); the
     // frames published so far.
-    const juce::CriticalSection& stereoLockForTest() const { return m_stereoLock; }
-    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereoBeforePublishForTest = std::move (f); }
-    int  stereoFramesPublishedForTest() const { const juce::ScopedLock sl (m_stereoLock); return m_stPostAccPub.frames; }
+    const juce::CriticalSection& stereoLockForTest() const { return m_stereo.lockForTest(); }
+    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereo.setBeforePublishForTest (std::move (f)); }
+    int  stereoFramesPublishedForTest() const { return m_stereo.framesPublishedForTest(); }
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
     void setStereoActive (bool b) { m_stereoActive.store (b); }
 
@@ -795,68 +777,17 @@ private:
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================
-    // FFT
-    juce::dsp::FFT                       m_fft    { kFftOrder };
-    juce::dsp::WindowingFunction<float>  m_window { (size_t) kFftSize,
-                                         juce::dsp::WindowingFunction<float>::hann };
-
     pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (PnsToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
 
     //==========================================================================
-    // Stereo engine — L/R frames → averaged power + cross terms (see StereoResult).
-    // Reuses m_fft/m_window (same 2048 frame as the spectrum) so the Stereo tab's
-    // X axis and update rate match the Spectrum tab. Gated by m_stereoActive.
+    // Stereo engine (PnsStereoImage.h). Gated by m_stereoActive: it costs
+    // four extra FFTs per frame.
+    pns::StereoImage                     m_stereo;
     std::atomic<bool>                    m_stereoActive { false };
     // False when the track is mono (L == R by construction) — the view says so
     // rather than drawing a floored width curve and a flat +1 correlation.
     std::atomic<bool>                    m_stereoSource { false };
-
-    // Pre and Post arrive in separate blocks of differing length, so each pair
-    // needs its own frame position (mirrors m_pre/m_postAccumPos above).
-    std::array<float, kFftSize>          m_stPreL {},  m_stPreR {};
-    std::array<float, kFftSize>          m_stPostL {}, m_stPostR {};
-    int                                  m_stPrePos = 0, m_stPostPos = 0;
-    // Two work buffers: L and R of one signal must be transformed and held
-    // together to form the cross term.
-    std::array<float, 2 * kFftSize>      m_stWorkA {}, m_stWorkB {};
-
-    struct StereoAccum
-    {
-        std::array<double, kNumSpecBins> sll {}, srr {}, slrRe {};
-        int frames = 0;
-    };
-    StereoAccum                          m_stPreAcc, m_stPostAcc;         // audio thread only
-    StereoAccum                          m_stPreAccPub, m_stPostAccPub;   // m_stereoLock: as last published
-
-    // Broadband (time-domain) sums for the correlation / mono-loss readouts.
-    struct StereoBroadband { double ll = 0.0, rr = 0.0, lr = 0.0; };
-    // Accumulated on the audio thread (private), then published as a consistent
-    // triple under m_stereoLock when a frame completes. Correlation needs all
-    // three to come from the same moment, so they cannot be separate atomics.
-    StereoBroadband                      m_stBbPreLive,  m_stBbPostLive;   // audio thread only
-    StereoBroadband                      m_stBbPre,      m_stBbPost;       // m_stereoLock
-    // The audio thread only try-locks it to publish (#139): a frame finished
-    // while a reader holds it is published with the next one instead.
-    mutable juce::CriticalSection        m_stereoLock;
-    // Moved by resetStereo (under the lock). The audio thread clears what it
-    // has accumulated when it sees a new one, and never publishes sums begun
-    // before the generation now current.
-    std::atomic<uint32_t>                m_stGen { 0 };
-    uint32_t                             m_stGenSeen = 0;   // audio thread only
-    std::function<void()>                m_stereoBeforePublishForTest;
-
-    // Transforms one L/R pair into the accumulator (called when a frame fills).
-    void accumulateStereoFrame (const std::array<float, kFftSize>& l,
-                                const std::array<float, kFftSize>& r,
-                                StereoAccum& acc, StereoAccum& accPub,
-                                const StereoBroadband& bbLive, StereoBroadband& bbPub);
-    void pushStereoSamples (const float* l, const float* r, int n,
-                            std::array<float, kFftSize>& accumL,
-                            std::array<float, kFftSize>& accumR,
-                            int& pos, StereoAccum& acc, StereoAccum& accPub,
-                            StereoBroadband& bbLive, StereoBroadband& bbPub);
-    void restartStereoIfReset();   // audio thread
 
     //==========================================================================
     // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
