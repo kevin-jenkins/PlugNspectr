@@ -240,9 +240,17 @@ public:
     SharedRegion (const SharedRegion&) = delete;
     SharedRegion& operator= (const SharedRegion&) = delete;
 
+   #ifdef PNS_TEST_PRIVATE_SEGMENTS
+    // Test builds: which test case is running. The test runner moves it on
+    // at each case's start (#150), so a case never meets the commands,
+    // heartbeats or audio an earlier one left in its segment.
+    static std::atomic<uint32_t>& testCase() { static std::atomic<uint32_t> n { 0 }; return n; }
+   #endif
+
     // The name a segment is opened under. Test builds (PNS_TEST_PRIVATE_SEGMENTS)
-    // add this process's id, so test runs in parallel (other worktrees'
-    // pre-push hooks) and a host running the plugins never share a segment.
+    // add this process's id and the test case, so test runs in parallel (other
+    // worktrees' pre-push hooks), a host running the plugins and the cases
+    // of one run never share a segment.
     static juce::String processName (const char* segmentName)
     {
        #ifdef PNS_TEST_PRIVATE_SEGMENTS
@@ -251,7 +259,8 @@ public:
         #else
         const auto pid = (juce::uint64) ::getpid();
         #endif
-        return juce::String (segmentName) + "-t" + juce::String (pid);
+        return juce::String (segmentName) + "-t" + juce::String (pid)
+             + "-c" + juce::String (testCase().load (std::memory_order_relaxed));
        #else
         return juce::String (segmentName);
        #endif
@@ -427,6 +436,12 @@ public:
     void close() { m_ok = false; m_region.close(); m_hdr = nullptr; }
     bool isOpen() const { return m_ok; }
 
+    // Test hook: heartbeats and their ages on a test's block clock (#150), as
+    // the host's would run, not the wall clock a busy machine stalls. Null:
+    // the wall clock.
+    void setClockForTest (const uint32_t* nowMs) { m_testNow = nowMs; }
+    const uint32_t* clockForTest() const noexcept { return m_testNow; }
+
     // Test hook — drive the seqlocks over caller-owned memory (no OS mapping),
     // so the concurrency unit test never touches the real named segment.
     void openForTest (SharedHeader* h)
@@ -552,7 +567,7 @@ public:
             const bool free = (owner == 0u) || age (h->preHeartbeat) >= timeoutMs;
             if (! free || ! h->preOwner.compare_exchange_strong (owner, id, std::memory_order_acq_rel))
             {
-                h->preConflict.store (juce::jmax (1u, juce::Time::getMillisecondCounter()),
+                h->preConflict.store (juce::jmax (1u, now()),
                                       std::memory_order_relaxed);
                 return false;
             }
@@ -577,8 +592,8 @@ public:
     }
 
     // ---- heartbeats / liveness ----
-    void preHeartbeat()  { if (m_ok) hdr()->preHeartbeat .store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed); }
-    void postHeartbeat() { if (m_ok) hdr()->postHeartbeat.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed); }
+    void preHeartbeat()  { if (m_ok) hdr()->preHeartbeat .store (now(), std::memory_order_relaxed); }
+    void postHeartbeat() { if (m_ok) hdr()->postHeartbeat.store (now(), std::memory_order_relaxed); }
 
     bool isPreAlive  (uint32_t timeoutMs) const { return m_ok && age (hdr()->preHeartbeat)  < timeoutMs; }
     bool isPostAlive (uint32_t timeoutMs) const { return m_ok && age (hdr()->postHeartbeat) < timeoutMs; }
@@ -610,10 +625,12 @@ private:
         std::atomic_thread_fence (std::memory_order_release);
         seq.store (s + 2, std::memory_order_relaxed);
     }
-    static uint32_t age (const std::atomic<uint32_t>& hb)
-    { return juce::Time::getMillisecondCounter() - hb.load (std::memory_order_relaxed); }
+    uint32_t now() const { return m_testNow != nullptr ? *m_testNow : juce::Time::getMillisecondCounter(); }
+    uint32_t age (const std::atomic<uint32_t>& hb) const
+    { return now() - hb.load (std::memory_order_relaxed); }
 
     SharedRegion  m_region;
+    const uint32_t* m_testNow = nullptr;   // setClockForTest
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees
@@ -630,7 +647,8 @@ private:
 // behind has old heartbeats, so it doesn't count. Off the audio thread.
 inline constexpr uint32_t kNewerVersionsProbed = 8;
 
-inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
+// nowMs: a test's clock (Transport::clockForTest); null, the wall clock.
+inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs, const uint32_t* nowMs = nullptr)
 {
     // The 1.x name, every older version, and a few newer ones (a newer
     // build installed beside this one).
@@ -646,7 +664,7 @@ inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
             continue;
         // The clock is read after the heartbeats, so a beat can't be newer
         // than `now` and wrap round to look ancient.
-        const uint32_t now = juce::Time::getMillisecondCounter();
+        const uint32_t now = nowMs != nullptr ? *nowMs : juce::Time::getMillisecondCounter();
         if (now - w[1] < timeoutMs || now - w[2] < timeoutMs)
             return true;
     }

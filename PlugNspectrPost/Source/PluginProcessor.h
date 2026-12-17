@@ -549,7 +549,7 @@ public:
     // memory: call it from the message thread, not the audio thread.
     bool isVersionClash() const
     {
-        return ! m_ipc.isOpen() || (! isPreActive() && pns::isOtherVersionAlive());
+        return ! m_ipc.isOpen() || (! isPreActive() && pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, m_ipc.clockForTest()));
     }
     // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
     // so there is no L/R pair to measure.
@@ -557,6 +557,7 @@ public:
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
+    void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam (#150)
     bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
 
     // Command channel — the editor routes test-stimulus commands to Pre through

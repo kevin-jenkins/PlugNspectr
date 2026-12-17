@@ -162,6 +162,16 @@ scope::Role BiltroyScopeProcessor::activeRole() const
     return m_detect.lockedRole();
 }
 
+void BiltroyScopeProcessor::setBlockClockForTest (uint32_t nowMs, uint64_t stamp)
+{
+    m_testNowMs = nowMs; m_testStamp = stamp;
+    if (! std::exchange (m_testClock, true))
+    {
+        m_pre ->setIpcClockForTest (&m_testNowMs);
+        m_post->setIpcClockForTest (&m_testNowMs);
+    }
+}
+
 scope::Role BiltroyScopeProcessor::onBlock()
 {
     uint32_t nowMs = juce::Time::getMillisecondCounter();

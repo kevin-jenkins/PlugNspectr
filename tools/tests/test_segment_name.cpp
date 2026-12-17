@@ -9,6 +9,10 @@
 //
 // Each test writes only to segments it created itself, under names a current
 // build never opens, so a DAW running PlugNspectr meanwhile is not disturbed.
+// Test builds name every segment for their process and test case (#150), so
+// no plugin running on the machine, nor a run killed earlier, shares one:
+// what each case finds is only what it planted. Heartbeats are on a clock of
+// the test's own, not the wall clock a busy machine stalls.
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
 #include "PluginProcessor.h"
@@ -39,31 +43,12 @@ juce::String olderVersionName()
 constexpr uint32_t kStagedMagic = 0x504E5321u;   // 'PNS!'
 static_assert ((kStagedMagic & 0xffu) < '0' + 1u, "the staged magic must not be a real version's");
 
-// On POSIX a name outlives its process, so a test run killed mid-case leaves
-// its staged segment behind. Clear it if nothing beats in it. Only for the
-// test's own staging names, which no build has shipped.
-void clearDeadLeftover (const juce::String& name)
-{
-   #if ! JUCE_WINDOWS
-    uint32_t w[3] = {};
-    const uint32_t now = juce::Time::getMillisecondCounter();
-    if (pns::SharedRegion::peek (name.toRawUTF8(), w, 3)
-        && now - w[1] >= pns::kHeartbeatTimeoutMs && now - w[2] >= pns::kHeartbeatTimeoutMs)
-        ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());
-   #else
-    juce::ignoreUnused (name);   // a mapping dies with its last handle
-   #endif
-}
-
 // A segment under `name`, stamped as another version's (`magic`, heartbeats),
-// held until destroyed. Writes only a segment it created, so a pair of
-// another version running right now is never touched (`planted` is false).
+// held until destroyed. Writes only a segment it created.
 struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
-        if (name == otherVersionName() || name == olderVersionName())
-            clearDeadLeftover (name);   // only the staging names
         if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
         auto* h = static_cast<pns::SharedHeader*> (region.data());
@@ -107,7 +92,7 @@ TEST_CASE ("Segment name: the name and the magic both come from the layout versi
 TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 {
     OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, 0u);
-    if (! old.planted) MESSAGE ("PlugNspectrIPC is held by a running 1.x pair; opening anyway");
+    REQUIRE (old.planted);
 
     // Opening writes nothing a live pair of this version would notice.
     pns::Transport pre, post;
@@ -119,55 +104,62 @@ TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 
 TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
 {
-    const bool before = pns::isOtherVersionAlive();
-    if (before) MESSAGE ("another version is running on this machine; skipping the absent case");
+    // The test's clock: a beat at kNow is live, one kHeartbeatTimeoutMs old is not.
+    const uint32_t kNow = 1000000u;
+    auto alive = [&] { return pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, &kNow); };
+    REQUIRE_FALSE (alive());
 
     SUBCASE ("a live heartbeat under another (newer) version's name is a clash")
     {
-        OtherVersionSegment other (otherVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
+        OtherVersionSegment other (otherVersionName(), kStagedMagic, kNow - 1u);
         REQUIRE (other.planted);
-        CHECK (pns::isOtherVersionAlive());
+        CHECK (alive());
     }
     SUBCASE ("an older version counts as well as a newer one")
     {
-        OtherVersionSegment older (olderVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
+        OtherVersionSegment older (olderVersionName(), kStagedMagic, kNow - 1u);
         REQUIRE (older.planted);
-        CHECK (pns::isOtherVersionAlive());
+        CHECK (alive());
     }
     SUBCASE ("a live PlugNspectr 1.x pair is not a clash: Scope has its own segment")
     {
         // 1.x pairs and Scope pairs share a project (ScopeProcessor.h), so
         // 1.x's unversioned name is not one of Scope's versions.
-        OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, juce::Time::getMillisecondCounter());
-        if (! old.planted) return;   // a real 1.x pair holds it: nothing to stage
+        OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, kNow - 1u);
+        REQUIRE (old.planted);
         REQUIRE (juce::String (pns::kSegmentName).startsWith ("BiltroyScope"));
-        if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
+        CHECK_FALSE (alive());
     }
     SUBCASE ("a leftover whose heartbeats stopped is not")
     {
-        OtherVersionSegment stale (otherVersionName(), kStagedMagic,
-                                   juce::Time::getMillisecondCounter() - 10u * pns::kHeartbeatTimeoutMs);
+        OtherVersionSegment stale (otherVersionName(), kStagedMagic, kNow - pns::kHeartbeatTimeoutMs);
         REQUIRE (stale.planted);
-        if (! before) CHECK_FALSE (pns::isOtherVersionAlive());
+        CHECK_FALSE (alive());
+        // The same leftover, read a timeout earlier, was live: the age decides.
+        const uint32_t earlier = kNow - pns::kHeartbeatTimeoutMs + 1u;
+        CHECK (pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, &earlier));
     }
 }
 
 TEST_CASE ("Segment name: Post reports a version clash only while another version runs")
 {
-    if (pns::isOtherVersionAlive()) { MESSAGE ("another version is running on this machine; skipped"); return; }
-
+    uint32_t now = 1000000u;
     PlugNspectrPostProcessor post;
+    post.setIpcClockForTest (&now);
     post.prepareToPlay (pnst::kSR, 512);
-    if (post.isPreActive()) { MESSAGE ("a Pre of this version is running; skipped"); return; }
+    REQUIRE_FALSE (post.isPreActive());
     REQUIRE_FALSE (post.isVersionClash());
     {
-        OtherVersionSegment other (otherVersionName(), kStagedMagic, juce::Time::getMillisecondCounter());
+        OtherVersionSegment other (otherVersionName(), kStagedMagic, now);
         REQUIRE (other.planted);
         CHECK (post.isVersionClash());
 
         post.setTestPreActive (true);   // a connected Pre: nothing to warn about
         CHECK_FALSE (post.isVersionClash());
         post.setTestPreActive (false);
+
+        now += pns::kHeartbeatTimeoutMs;   // its heartbeats stopped
+        CHECK_FALSE (post.isVersionClash());
     }
     CHECK_FALSE (post.isVersionClash());
     post.releaseResources();

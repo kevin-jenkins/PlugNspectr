@@ -344,3 +344,74 @@ TEST_CASE ("Scope (#127): releaseResources keeps both roles' IPC segments mapped
     CHECK (s.preProcessor().ipcOpenForTest());
     CHECK (s.postProcessor().ipcOpenForTest());
 }
+
+//==============================================================================
+// kevin-jenkins/biltroy-bench-backlog#150: test cases don't share live IPC
+// state, and liveness runs on the test's clock.
+
+// Each subcase runs the case again from the top, as doctest does, so the
+// second sees what the first left in its segment, were it still the same one.
+TEST_CASE ("Test isolation: a test case never meets the IPC state another left")
+{
+    static juce::String firstName;
+    SUBCASE ("one case leaves a Pre claimed, beating, and a tone commanded")
+    {
+        pns::Transport t;
+        REQUIRE (t.open());
+        REQUIRE (t.claimPre (7u, pns::kHeartbeatTimeoutMs));
+        t.preHeartbeat();
+        pns::PNS_CmdBlock c {};
+        c.testToneActive = 1u;
+        REQUIRE (t.writeCommand (c));
+        firstName = pns::SharedRegion::processName (pns::kSegmentName);
+        // Kept open past the case, as a processor a test leaks would be.
+        static pns::Transport leaked;
+        REQUIRE (leaked.open());
+    }
+    SUBCASE ("the next finds a segment of its own, as a host's first plugin would")
+    {
+        REQUIRE (firstName.isNotEmpty());
+        CHECK (pns::SharedRegion::processName (pns::kSegmentName) != firstName);
+        pns::Transport t;
+        REQUIRE (t.open());
+        CHECK (t.header()->preOwner.load() == 0u);
+        CHECK_FALSE (t.isPreAlive (pns::kHeartbeatTimeoutMs));
+        pns::PNS_CmdBlock c {};
+        REQUIRE (t.readCommand (c));
+        CHECK (c.testToneActive == 0u);
+        CHECK (t.claimPre (8u, pns::kHeartbeatTimeoutMs));
+    }
+}
+
+// Pre's heartbeat ages on the block clock the test sets, as Post sees it: a
+// stalled machine (wall clock running on) doesn't lose the link, and a
+// silent Pre (block clock running on) does.
+TEST_CASE ("Test isolation: the Pre link lives on the test's block clock, not the wall clock")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    a->setRoleSetting (Setting::Pre);
+    b->setRoleSetting (Setting::Post);
+    juce::MidiBuffer midi;
+    auto block = [&] (BiltroyScopeProcessor& p, uint32_t ms)
+    {
+        juce::AudioBuffer<float> buf (2, kBlk);
+        buf.clear();
+        p.setBlockClockForTest (ms, 0);
+        p.processBlock (buf, midi);
+    };
+    const uint32_t t0 = 5000u;
+    block (*a, t0);
+    block (*b, t0);
+    CHECK (b->postProcessor().isPreActive());
+
+    // Pre goes quiet; Post's blocks run on to just inside the timeout...
+    block (*b, t0 + pns::kHeartbeatTimeoutMs - 1u);
+    CHECK (b->postProcessor().isPreActive());
+    // ...and past it: the link is lost, whatever the wall clock did.
+    block (*b, t0 + pns::kHeartbeatTimeoutMs);
+    CHECK_FALSE (b->postProcessor().isPreActive());
+    // Pre beats again: back.
+    block (*a, t0 + pns::kHeartbeatTimeoutMs);
+    CHECK (b->postProcessor().isPreActive());
+}

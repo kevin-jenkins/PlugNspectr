@@ -11,6 +11,7 @@
 #include "Views/Plot.h"
 #include "Views/ViewOptions.h"
 #include "Theme/ScopeTheme.h"
+#include "test_window.h"
 #include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
 
@@ -847,8 +848,7 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
-    e.setVisible (true);
-    e.addToDesktop (0);
+    pnst::TestWindow w (e);
     auto& first = f.tabForTest (0);
     first.grabKeyboardFocus();
     // A mouse click never leaves a tab or Measure holding the focus, so the
@@ -856,16 +856,7 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     for (int i = 0; i < PostTabIds::TabCount; ++i)
         CHECK_FALSE (f.tabForTest (i).getMouseClickGrabsKeyboardFocus());
     CHECK_FALSE (f.measureButtonForTest().getMouseClickGrabsKeyboardFocus());
-    if (! first.hasKeyboardFocus (false))
-    {
-       #if JUCE_WINDOWS
-        FAIL ("no keyboard focus on the desktop");
-       #else
-        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
-       #endif
-        e.removeFromDesktop();
-        return;
-    }
+    REQUIRE (first.hasKeyboardFocus (false));
     CHECK (first.getWantsKeyboardFocus());
 
     // Focus shows: the focused tab draws differently from the same tab unfocused.
@@ -894,7 +885,6 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     last.grabKeyboardFocus();
     last.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
     CHECK (last.hasKeyboardFocus (false));
-    e.removeFromDesktop();
 }
 
 TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
@@ -1525,24 +1515,13 @@ TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it ba
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
     auto& about = f.aboutForTest();
-    e.setVisible (true);
-    e.addToDesktop (0);
-    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+    pnst::TestWindow w (e);
 
     auto focused = [] { return juce::Component::getCurrentlyFocusedComponent(); };
     auto pressKey = [&e] (juce::KeyPress k) { REQUIRE (e.getPeer() != nullptr); return e.getPeer()->handleKeyPress (k); };
 
-    // The desktop gives focus here at all? (Some CI desktops don't.)
     f.aboutButtonForTest().grabKeyboardFocus();
-    if (! f.aboutButtonForTest().hasKeyboardFocus (false))
-    {
-       #if JUCE_WINDOWS
-        FAIL ("no keyboard focus on the desktop");
-       #else
-        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
-       #endif
-        return;
-    }
+    REQUIRE (f.aboutButtonForTest().hasKeyboardFocus (false));
     f.aboutButtonForTest().giveAwayKeyboardFocus();
 
     // Opened by mouse: the close button holds the keyboard, not the card.
@@ -1906,9 +1885,7 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
-    e.setVisible (true);
-    e.addToDesktop (0);
-    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+    pnst::TestWindow w (e);
 
     // The Listen tab's view has its options pill: a plain button in the look.
     f.tabForTest (PostTabIds::TabSpectrum).onClick();
@@ -1916,30 +1893,11 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     REQUIRE (b != nullptr);
     CAPTURE (b->getButtonText());
     b->grabKeyboardFocus();
-    if (! b->hasKeyboardFocus (false))
-    {
-       #if JUCE_WINDOWS
-        FAIL ("no keyboard focus on the desktop");
-       #else
-        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
-       #endif
-        return;
-    }
+    REQUIRE (b->hasKeyboardFocus (false));
     b->giveAwayKeyboardFocus();
 
-    // JUCE asks the OS which window is at the click's screen point: this one
-    // must be on top there, whatever else is open on the desktop.
-    e.setAlwaysOnTop (true);
-    e.toFront (false);
-    auto* peer = e.getPeer();
-    REQUIRE (peer != nullptr);
-    const auto at = e.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
-    if (! e.contains (at.toInt()))   // another always-on-top window covers it (a test run in parallel)
-    {
-        MESSAGE ("another window covers the click point on this desktop: skipped");
-        return;
-    }
-    juce::int64 t = juce::Time::currentTimeMillis();
+    auto* peer = &w.peer();
+    const auto at = w.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
     auto mouse = [&] (juce::ModifierKeys m)
     {
         // A touch source of its own: the main mouse source follows the real
@@ -1962,8 +1920,8 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     b->grabKeyboardFocus();
     peer->handleKeyPress (juce::KeyPress (juce::KeyPress::rightKey));
     CHECK (f.controlsLookForTest().focusVisible());
-    if (b->hasKeyboardFocus (false))
-        CHECK (edge() == tk::colour::text::cursor);
+    REQUIRE (b->hasKeyboardFocus (false));
+    CHECK (edge() == tk::colour::text::cursor);
 }
 
 TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value (#125)")
