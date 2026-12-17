@@ -30,6 +30,9 @@
       "knobTrack": "=surface.hairline",
       "knobBody":  "=surface.control"
     },
+    "status": {
+      "linked":  "#5BD08A"
+    },
     "selection": {
       "segment": "#3B4650",
       "tab":     "#2C353D"
@@ -73,7 +76,9 @@
       "knobValue":     { "family": "ui", "size": 13, "weight": 600 },
       "measure":       { "family": "ui", "size": 14, "weight": 700 },
       "measureSignal": { "family": "ui", "size": 10, "weight": 600 },
-      "panelTitle":    { "family": "ui", "size": 22, "weight": 700 }
+      "panelTitle":    { "family": "ui", "size": 22, "weight": 700 },
+      "panelStatus":   { "family": "ui", "size": 16, "weight": 600 },
+      "panelValue":    { "family": "display", "size": 28, "weight": 400 }
     }
   },
 
@@ -123,6 +128,8 @@
 
   "contrast": [
     { "text": "text.primary",   "on": "surface.window",   "min": 4.5 },
+    { "text": "status.linked",  "on": "surface.window",   "min": 3.0 },
+    { "text": "text.cursor",    "on": "surface.window",   "min": 4.5 },
     { "text": "text.primary",   "on": "surface.bar",      "min": 4.5 },
     { "text": "text.primary",   "on": "surface.control",  "min": 4.5 },
     { "text": "text.primary",   "on": "surface.tooltip",  "min": 4.5 },
