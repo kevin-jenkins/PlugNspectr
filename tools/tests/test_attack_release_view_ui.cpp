@@ -383,6 +383,7 @@ TEST_CASE ("Attack/Rel in Scope: the 1000 ms gridline and a right-edge cursor si
     // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
     const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
     style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
     r.v->setPlotStyle (style);
     const auto plain = r.snap();
     const auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), plain.getBounds());

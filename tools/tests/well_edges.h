@@ -30,12 +30,13 @@ inline Box find (const juce::Image& img, juce::Colour fill, juce::Rectangle<int>
     return b;
 }
 
-// The same from a plot's rectangle (its right and bottom edges exclusive).
+// The same from a plot's rectangle (its right and bottom edges exclusive,
+// its last column and row where Plot::lineCol and lineRow put them).
 inline Box fromRect (juce::Rectangle<float> r)
 {
     Box b;
     b.x0 = juce::roundToInt (r.getX()); b.y0 = juce::roundToInt (r.getY());
-    b.x1 = juce::roundToInt (r.getRight()) - 1; b.y1 = juce::roundToInt (r.getBottom()) - 1;
+    b.x1 = (int) r.getRight() - 1; b.y1 = (int) r.getBottom() - 1;   // as Plot::lineCol / lineRow
     return b;
 }
 

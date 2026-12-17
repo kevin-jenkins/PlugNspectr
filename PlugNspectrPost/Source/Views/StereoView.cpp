@@ -312,7 +312,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         return p;
     };
 
-    juce::Graphics::ScopedSaveState clip (g);
+    g.saveState();   // the curves' clip, closed before the cursor
     g.reduceClipRegion (plot.toNearestInt());
     lane.clipToWell (g);
 
@@ -339,8 +339,11 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
     if (haveBoth)
         lane.strokePost (g, pPost);
+    lane.drawOutline (g);
+    g.restoreState();
 
-    // Cursor readout — frequency → value for both signals.
+    // Cursor readout: the line keeps to the well itself (drawCursorLine), and
+    // the dot and box are drawn whole over it. — frequency → value for both signals.
     if (haveBoth && m_cursor.x >= 0.0f)
     {
         const float cx = juce::jlimit (plot.getX(), plot.getRight(), m_cursor.x);
@@ -358,8 +361,6 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
             lane.drawCursorBox (g, cx, plot.getY() + 6.0f, 104.0f, rows, m_cursor.locked, plot.getRight());
         }
     }
-
-    lane.drawOutline (g);
 }
 
 void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) const

@@ -83,6 +83,10 @@ Plot::Plot (const PlotStyle& s, const PlotGeometry& geo, juce::Rectangle<float> 
 
 namespace
 {
+// v kept within [lo, hi], or left as it is when the well is too small to have
+// an inside (lo > hi).
+float within (float lo, float hi, float v) { return lo <= hi ? juce::jlimit (lo, hi, v) : v; }
+
 void dashedLine (juce::Graphics& g, juce::Line<float> l, const float* dashes, int n, float width = 1.0f)
 {
     juce::Path src, dashed;
@@ -140,7 +144,7 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
             const float gx = x (t.value);
             if (m_geo.dottedGrid)
             {
-                const float dx = m_style.squareEdge ? gx : juce::jlimit (px + 0.5f, right - 0.5f, gx);
+                const float dx = m_style.squareEdge ? gx : within (px + 0.5f, right - 0.5f, gx);
                 dashedLine (g, { dx, py, dx, bottom }, kGridDash, 2);
             }
             else g.drawVerticalLine (lineCol (gx), py, bottom);
@@ -178,7 +182,7 @@ void Plot::drawYGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
                 g.setColour (m_style.grid);
                 if (m_geo.dottedGrid)
                 {
-                    const float dy = m_style.squareEdge ? gy : juce::jlimit (py + 0.5f, bottom - 0.5f, gy);
+                    const float dy = m_style.squareEdge ? gy : within (py + 0.5f, bottom - 0.5f, gy);
                     dashedLine (g, { px, dy, right, dy }, kGridDash, 2);
                 }
                 else g.drawHorizontalLine (lineRow (gy), px, right);
@@ -381,7 +385,9 @@ void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<Cursor
         g.setColour (m_style.cursorLine);
         g.drawVerticalLine (lineCol (cx), m_rect.getY(), m_rect.getBottom());
     }
-    drawCursorDots (g, m_style.squareEdge ? cx : juce::jmin (cx, (float) lineCol (cx)), dots);
+    // The dots follow the line only where it was moved in off the edge.
+    const int col = lineCol (cx);
+    drawCursorDots (g, col < juce::roundToInt (cx) ? (float) col : cx, dots);
 }
 
 void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const

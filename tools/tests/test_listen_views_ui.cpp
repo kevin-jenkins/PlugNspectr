@@ -595,7 +595,7 @@ TEST_CASE ("Null in PlugNspectr Post: 1.x's colours (#105)")
     CHECK (img.getPixelAt (2, 2) == PnsTheme::kBgDark);
 }
 
-TEST_CASE ("Tone in Scope: the 20 kHz gridline sits on the well's last column, nothing of the grid outside it (#133)")
+TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edge sit on the well's last column, nothing of the grid outside it (#133)")
 {
     namespace we = welledge;
     ToneRig r;
@@ -603,6 +603,7 @@ TEST_CASE ("Tone in Scope: the 20 kHz gridline sits on the well's last column, n
     // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
     const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
     style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
     r.v->setPlotStyle (style);
     const auto plain = r.snap();
     const auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), plain.getBounds());
@@ -611,9 +612,18 @@ TEST_CASE ("Tone in Scope: the 20 kHz gridline sits on the well's last column, n
     INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
     CHECK (we::rowsIn (plain, b.x1, b, rad, we::hue (grid)) > h / 4);   // 20 kHz on the last column
     CHECK (we::outside (plain, b, style.wellRadius, we::hue (grid)) == 0);
+
+    // Tone's own hairline (in Post's colour), locked on the right edge.
+    r.v->setCursorForTest ((float) b.x1 + 1.0f);
+    const auto img = r.snap();
+    const auto postHue = we::hue (style.post);
+    CHECK (we::rowsIn (img, b.x1, b, rad, postHue) > h / 2);
+    int beyond = 0;
+    for (int y = b.y0; y <= b.y1; ++y) beyond += postHue (img.getPixelAt (b.x1 + 1, y)) ? 1 : 0;
+    CHECK (beyond < 30);   // only the readout's dots, drawn whole
 }
 
-TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column (#133)")
+TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column, its dot whole (#133)")
 {
     namespace we = welledge;
     StereoRig r;
@@ -621,6 +631,7 @@ TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column 
     // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
     const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
     style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
     r.v->setPlotStyle (style);
     const auto plain = r.snap();
     auto b = we::find (plain, juce::Colour (tk::colour::surface::plotWell), { 0, 0, 740, 300 });
@@ -632,4 +643,10 @@ TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column 
     const auto img = r.snap();
     CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
     CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
+    // Its dot is drawn whole, over the lane's edge, not cut by the curves' clip.
+    int dot = 0;
+    for (int y = b.y0; y <= b.y1; ++y)
+        for (int x = b.x1 + 1; x <= b.x1 + 2; ++x)
+            dot += we::hue (style.post) (img.getPixelAt (x, y)) ? 1 : 0;
+    CHECK (dot > 0);
 }

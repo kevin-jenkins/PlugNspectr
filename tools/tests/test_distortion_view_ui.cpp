@@ -457,6 +457,7 @@ TEST_CASE ("Distortion in Scope: the grid and a right-edge cursor sit inside the
     // Sentinels; Post (the cursor's dot, drawn whole over the edge) apart from the line's.
     const juce::Colour grid (0xFFFF00FFu), line (0xFF00FFFFu);
     style.grid = grid; style.cursorLine = line; style.post = juce::Colour (0xFF0000FFu);
+    style.pre = style.second = juce::Colour (0xFF808080u);   // Scope's Pre reads as cyan, its second as magenta
     r.v->setPlotStyle (style);
     const auto plain = r.snap();
     const auto b = we::fromRect (r.v->plotRectForTest());   // the curves' area hides part of the fill
