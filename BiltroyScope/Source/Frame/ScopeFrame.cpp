@@ -54,14 +54,6 @@ void styleKnob (juce::Slider& s)
     s.setColour (juce::Slider::thumbColourId,               colour (tk::colour::control::knobArc));
 }
 
-void styleButton (juce::TextButton& b)
-{
-    b.setColour (juce::TextButton::buttonColourId,   colour (tk::colour::surface::control));
-    b.setColour (juce::TextButton::buttonOnColourId, colour (tk::colour::selection::segment));
-    b.setColour (juce::TextButton::textColourOffId,  colour (tk::colour::text::secondary));
-    b.setColour (juce::TextButton::textColourOnId,   colour (tk::colour::text::primary));
-    b.setColour (juce::ComboBox::outlineColourId,    colour (tk::colour::surface::hairline));
-}
 } // namespace
 
 //==============================================================================
@@ -270,26 +262,9 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
     addAndMakeVisible (m_measureBtn);
 
-    {
-        using P = PlugNspectrPostProcessor;
-        juce::TextButton* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
-        const int modes[]        = { P::ChanLR, P::ChanL, P::ChanR, P::ChanSide };
-        for (int i = 0; i < 4; ++i)
-        {
-            styleButton (*segs[i]);
-            segs[i]->setClickingTogglesState (true);
-            segs[i]->setRadioGroupId (0x5C0E);
-            segs[i]->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft  : 0)
-                                      | (i < 3 ? juce::Button::ConnectedOnRight : 0));
-            const int mode = modes[i];
-            segs[i]->onClick = [this, mode] { m_proc.setChannelMode (mode); m_content.writeCmdBlock(); };
-            addAndMakeVisible (*segs[i]);
-        }
-        m_chLR .setTooltip ("Analyse left and right together");
-        m_chL  .setTooltip ("Analyse the left channel only");
-        m_chR  .setTooltip ("Analyse the right channel only");
-        m_chSide.setTooltip ("Analyse what differs between left and right (L - R)");
-    }
+    // The channel Post analyses, for every tab; the test signals follow it.
+    m_channel.onChoose = [this] (int mode) { m_proc.setChannelMode (mode); m_content.writeCmdBlock(); };
+    addAndMakeVisible (m_channel);
 
     m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
     m_about->onClosed = [this] (bool byKeyboard)
@@ -350,11 +325,6 @@ void ScopeFrame::showAboutForTest (bool on)
     else    m_about->close();
 }
 
-juce::Button& ScopeFrame::channelButtonForTest (int i)
-{
-    juce::Button* segs[] = { &m_chLR, &m_chL, &m_chR, &m_chSide };
-    return *segs[juce::jlimit (0, 3, i)];
-}
 
 
 //==============================================================================
@@ -379,6 +349,7 @@ void ScopeFrame::timerCallback()
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
     m_content.tick();
+    updateChannelEnable();
     // The warning follows what plays within a frame, whatever started or
     // stopped it (a view's own button, the transport, a project load).
     const bool replacing = replacingAudio();
@@ -415,22 +386,13 @@ void ScopeFrame::updateSetupWarning()
 
 void ScopeFrame::syncChannelButtons()
 {
-    using P = PlugNspectrPostProcessor;
-    const int mode = m_proc.getChannelMode();
-    m_chLR  .setToggleState (mode == P::ChanLR,   juce::dontSendNotification);
-    m_chL   .setToggleState (mode == P::ChanL,    juce::dontSendNotification);
-    m_chR   .setToggleState (mode == P::ChanR,    juce::dontSendNotification);
-    m_chSide.setToggleState (mode == P::ChanSide, juce::dontSendNotification);
+    m_channel.setMode (m_proc.getChannelMode());
 }
 
 void ScopeFrame::updateChannelEnable()
 {
-    const bool on = m_content.channelChoiceApplies();
-    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
-    {
-        b->setEnabled (on);
-        b->setAlpha (on ? 1.0f : 0.4f);
-    }
+    // Checked every tick too: EQ curve's curve mode changes inside its tab.
+    m_channel.setApplies (m_content.channelChoiceApplies());
 }
 
 void ScopeFrame::onTabChanged()
@@ -692,10 +654,7 @@ void ScopeFrame::resized()
         m_knobs[(size_t) j].setBounds (knobIn (L.knob[(size_t) j]));
     m_measureBtn.setBounds (L.measure);
 
-    auto ch = L.channels;
-    const int segW = ch.getWidth() / frame::kChannelCount;
-    for (auto* b : { &m_chLR, &m_chL, &m_chR, &m_chSide })
-        b->setBounds (ch.removeFromLeft (segW));
+    m_channel.setBounds (L.channels);
 
     m_infoBtn->setBounds (L.about);
     m_about->setBounds (getLocalBounds());
