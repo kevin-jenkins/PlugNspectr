@@ -348,6 +348,11 @@ void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<Cursor
 {
     g.setColour (m_style.cursorLine);
     g.drawVerticalLine (juce::roundToInt (cx), m_rect.getY(), m_rect.getBottom());
+    drawCursorDots (g, cx, dots);
+}
+
+void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
+{
     for (const auto& d : dots)
     {
         g.setColour (d.colour);

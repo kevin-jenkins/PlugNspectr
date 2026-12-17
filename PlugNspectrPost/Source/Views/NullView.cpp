@@ -72,8 +72,8 @@ void NullView::paint (juce::Graphics& g)
     auto Y = [&] (float db) { return py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
     // The trace and its cursor dot: half the stroke inside the well, so a
     // perfect null (at the floor) or a level past the top is drawn whole.
-    const float half = 0.5f * m_style.postStroke;
-    auto traceY = [&] (float db) { return juce::jlimit (py + half, py + ph - half, Y (db)); };
+    auto inside = [&] (float y, float r) { r = juce::jmin (r, 0.5f * ph); return juce::jlimit (py + r, py + ph - r, y); };
+    auto traceY = [&] (float db) { return inside (Y (db), 0.5f * m_style.postStroke); };
 
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music (#53).
@@ -148,23 +148,30 @@ void NullView::paint (juce::Graphics& g)
         ++cnt;
     }
     emit();
-    const bool showCursor = m_cursor.x >= 0.0f;
-    const float cx = (float) well.lineCol (juce::jlimit (px, px + pw, m_cursor.x));
-    const double f = xToFreq (cx, plot);
-    const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
     {
         juce::Graphics::ScopedSaveState inWell (g);
         well.clipToWell (g);
         well.strokePost (g, path);   // the style's Post width and glow
-        if (showCursor) well.drawCursorLine (g, cx, { { traceY (v[k]), m_style.post } });
     }
-    if (showCursor)   // the box is its own panel over the plot, not clipped to the well
+    if (m_cursor.x < 0.0f || v.size() < 2) return;
+
+    // The readout is at the mouse; the line is drawn where the well shows it
+    // (its last column at the right edge), clipped to the well. The dot and
+    // the box are drawn whole over it, the dot kept its radius inside.
+    const float mx = juce::jlimit (px, px + pw, m_cursor.x);
+    const double f = xToFreq (mx, plot);
+    const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
+    const float cx = (float) well.lineCol (mx);
     {
-        juce::StringArray rows;
-        rows.add (PnsTheme::fmtHz (f));
-        rows.add (juce::String (v[k], 1) + " dB");
-        well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
+        juce::Graphics::ScopedSaveState inWell (g);
+        well.clipToWell (g);
+        well.drawCursorLine (g, cx, {});
     }
+    well.drawCursorDots (g, cx, { { inside (Y (v[k]), 3.0f), m_style.post } });
+    juce::StringArray rows;
+    rows.add (PnsTheme::fmtHz (f));
+    rows.add (juce::String (v[k], 1) + " dB");
+    well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
 }
 
 PnsTheme::Summary NullView::summary() const

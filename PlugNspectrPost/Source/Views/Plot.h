@@ -127,6 +127,9 @@ public:
     // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
+    // The dots alone (drawCursorLine draws them too), for a view that clips
+    // the line to its well but keeps the dots whole.
+    void drawCursorDots (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
     static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
