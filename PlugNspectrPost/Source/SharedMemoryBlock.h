@@ -343,7 +343,8 @@ public:
            #ifdef PNS_TEST_PRIVATE_SEGMENTS
             unlinkAtExit (m_name);
            #endif
-            if (::ftruncate (fd, (off_t) bytes) != 0)
+            // A joiner may have sized it first (below); macOS sizes once.
+            if (::ftruncate (fd, (off_t) bytes) != 0 && ! sizedAtLeast (fd, bytes))
             { ::close (fd); ::shm_unlink (cname); return false; }
         }
         else
@@ -351,6 +352,15 @@ public:
             fd = ::shm_open (cname, O_RDWR, 0600);
             if (fd < 0) return false;
             m_created = false;
+            // A creator that died between naming the segment and sizing it
+            // left it empty, and a kept name outlives it (#141). Size it: an
+            // empty segment is unstamped, and the new bytes are zero. Never
+            // map past the end, which would crash the host on first touch.
+            if (! sizedAtLeast (fd, bytes))
+            {
+                (void) ::ftruncate (fd, (off_t) bytes);
+                if (! sizedAtLeast (fd, bytes)) { ::close (fd); return false; }
+            }
         }
         void* p = ::mmap (nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (p == MAP_FAILED)
@@ -385,6 +395,14 @@ public:
 
     void* data()    const { return m_ptr; }
     bool  created() const { return m_created; }
+
+   #if ! JUCE_WINDOWS
+    static bool sizedAtLeast (int fd, size_t bytes)
+    {
+        struct stat st {};
+        return ::fstat (fd, &st) == 0 && (size_t) st.st_size >= bytes;
+    }
+   #endif
 
     // Reads the first `n` words of an existing segment, read-only, without
     // creating it. False if no such segment exists.
@@ -439,34 +457,27 @@ private:
 // Opens a segment whose header starts with a magic (`Header::magic`), off the
 // audio thread. `region` is closed. Transport and Scope's role segment both
 // open this way (#141).
-//  - The instance that creates it zeroes it and stamps the magic last.
+//  - A new segment is zero-filled by the system. The instance that creates
+//    it stamps the magic; it never writes the rest, so a stamp a joiner
+//    made first stands, and so does what others wrote since.
 //  - Any other waits up to 200 ms for that stamp. If none comes, the creator
 //    died or stalled before stamping. Nobody can have used an unstamped
-//    segment, and it is zero-filled, so this instance stamps it. Otherwise
-//    a kept segment (macOS) would stay unstamped until a reboot.
+//    segment, so this instance stamps it. Otherwise a kept segment (macOS)
+//    would stay unstamped until a reboot.
 //  - A segment with another magic is closed at once, without the wait, and
 //    null returned, so the next call opens it afresh.
-// Residue: a creator stalled for 200 ms before its memset zeroes the segment
-// after a joiner stamped it, wiping what instances wrote meanwhile, once.
 template <typename Header>
 Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t magic)
 {
     jassert (region.data() == nullptr);
     if (! region.open (sizeof (Header), segmentName)) return nullptr;
     auto* h = static_cast<Header*> (region.data());
-    if (region.created())
-    {
-        std::memset ((void*) h, 0, sizeof (Header));
-        h->magic.store (magic, std::memory_order_release);           // publish last
-    }
-    else
-    {
+    if (! region.created())
         for (int i = 0; i < 200 && h->magic.load (std::memory_order_acquire) == 0u; ++i)
             juce::Thread::sleep (1);                                  // bounded, off audio thread
-        uint32_t none = 0u;                                           // still unstamped: stamp it
-        h->magic.compare_exchange_strong (none, magic, std::memory_order_acq_rel,
-                                                       std::memory_order_acquire);
-    }
+    uint32_t none = 0u;                                               // unstamped: stamp it
+    h->magic.compare_exchange_strong (none, magic, std::memory_order_acq_rel,
+                                                   std::memory_order_acquire);
     if (h->magic.load (std::memory_order_acquire) == magic) return h;
     region.close();
     return nullptr;
