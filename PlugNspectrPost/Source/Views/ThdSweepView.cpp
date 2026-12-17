@@ -56,6 +56,17 @@ void fillUnderRuns (juce::Graphics& g, const pns::plot::Plot& p, const juce::Pat
 
 juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + " dB"; }
 
+// The banner's figure for a THD: in % while that reads, in dB below the tone
+// once it would round to 0.000 %, and no deeper than -180 dB (a bit-exact
+// path reads 0).
+struct HeroThd { juce::String value, unit; };
+HeroThd heroThd (float pct)
+{
+    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
+    const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
+    return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
+}
+
 // A level in % and dB below the tone; under 0.0005 % the percentage rounds
 // to nothing, so the dB alone.
 juce::String levelText (float pct)
@@ -467,12 +478,11 @@ PnsTheme::Summary ThdSweepView::summary() const
         return { "Under the measurement floor at every frequency  -  cleaner than the noise lets it read" };
     if (n < 2)
         return { "Press Measure  -  Pre plays a sweep from 20 Hz up and every harmonic is read from it." };
-    if (hi < 0.0005f)   // the percentage would round to 0.000: in dB below the tone
-        return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst",
-                 juce::String (juce::roundToInt (pctToDb (hi))), "dB" };
     if (hi < 0.01f)
-        return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst",
-                 PnsTheme::fmtPct (hi).dropLastCharacters (1), "%" };
+    {
+        const auto hero = heroThd (hi);
+        return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst", hero.value, hero.unit };
+    }
     return { "Most distortion near " + PnsTheme::fmtHz (hiHz) + "  -  averages " + PnsTheme::fmtPct ((float) (sum / n))
              + " across the sweep", false, "Worst", PnsTheme::fmtPct (hi).dropLastCharacters (1), "%" };
 }

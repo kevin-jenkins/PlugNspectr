@@ -378,7 +378,11 @@ TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not
     const auto s = r.v->summary();
     CHECK (s.heroValue == "-110");
     CHECK (s.heroUnit == "dB");
-    d.thdPct.assign (d.thdPct.size(), 0.005f);
+    d.thdPct.assign (d.thdPct.size(), 0.0005f);   // the boundary: 0.001 % still reads
     r.v->setResultForTest (d);
     CHECK (r.v->summary().heroUnit == "%");
+    CHECK (r.v->summary().heroValue == "0.001");
+    d.thdPct.assign (d.thdPct.size(), 0.0f);      // a bit-exact path
+    r.v->setResultForTest (d);
+    CHECK (r.v->summary().heroValue == "<-180");
 }

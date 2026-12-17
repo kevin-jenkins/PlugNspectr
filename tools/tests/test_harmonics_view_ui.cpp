@@ -288,9 +288,23 @@ TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars an
     // THD+N too, though the engine read one: there is no tone to take it against.
     for (auto& t : res.thdnPostBand) { t.valid = true; t.db = 28.4; }
     for (auto& t : res.thdnPreBand)  { t.valid = true; t.db = -120.0; }
+    for (auto& m : res.thdnAtFloorBand) m = true;   // as the engine would mark Post near Pre's
     r.v->setResultForTest (res);
     CHECK (r.v->thdnLabel().post == "---");
-    CHECK (r.v->thdnLabel().pre != "---");   // the tone alone is still clear
+    CHECK (r.v->thdnLabel().mark.isEmpty());
+    CHECK (r.v->thdnLabel().pre == "-120.0 dB");   // the tone alone is still clear
+
+    // Pre's tone buried instead: its THD+N and the mark against it go.
+    auto preBuried = harmResult();
+    preBuried.pre.amp[0] = belowTone (1.0, -145.0);   // 5 dB over its -150 dBFS floor
+    for (auto& t : preBuried.thdnPreBand)  { t.valid = true; t.db = -3.0; }
+    for (auto& t : preBuried.thdnPostBand) { t.valid = true; t.db = -5.0; }
+    for (auto& m : preBuried.thdnAtFloorBand) m = true;
+    r.v->setResultForTest (preBuried);
+    CHECK (r.v->thdnLabel().pre == "---");
+    CHECK (r.v->thdnLabel().post == "-5.0 dB");
+    CHECK (r.v->thdnLabel().mark.isEmpty());
+    r.v->setResultForTest (res);                      // back to Post's tone buried
     CHECK (r.v->barLabelForTest (1).isEmpty());
     CHECK (r.v->floorLabelForTest().isEmpty());
     CHECK (r.v->readoutForTest (1)[1] == "Through your plugin  -44 dBFS");   // the level alone
@@ -359,4 +373,25 @@ TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws i
     // The band's segments in Scope's toolbar look: the chosen one is the segment colour.
     auto& seg = v.bandButtonForTest (v.shownBandForTest());
     CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6).getARGB() == tk::colour::selection::segment);
+}
+
+TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.000 % (#106)")
+{
+    HarmRig r;
+    auto res = harmResult();
+    res.post.amp[1] = belowTone (0.5, -110.0);
+    res.post.amp[2] = 0.0;
+    res.post.thdPct = 100.0 * res.post.amp[1] / 0.5;   // 0.0003 %
+    r.v->setResultForTest (res);
+    auto s = r.v->summary();
+    CHECK (s.text.startsWith ("Clean"));
+    CHECK (s.heroValue == "-110");
+    CHECK (s.heroUnit == "dB");
+    res.post.thdPct = 0.0;                               // bit-exact
+    r.v->setResultForTest (res);
+    CHECK (r.v->summary().heroValue == "<-180");
+    r.v->setResultForTest (harmResult());                // 1.26 %
+    s = r.v->summary();
+    CHECK (s.heroUnit == "%");
+    CHECK (s.heroValue == PnsTheme::fmtPct ((float) harmResult().post.thdPct).dropLastCharacters (1));
 }
