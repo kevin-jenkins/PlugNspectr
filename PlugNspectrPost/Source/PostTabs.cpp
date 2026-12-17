@@ -394,7 +394,7 @@ void PostTabs::updateViews()
     m_specView.update();
     if (m_activeTab == TabSpectrum) m_specView.repaint();
 
-    m_oscView.setLagSamples (m_lagTracker.lagSamples());
+    m_oscView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.aligning());
     m_oscView.setToneActive (m_toneActive);
     m_oscView.update();
     if (m_activeTab == TabOscilloscope) m_oscView.repaint();
