@@ -503,9 +503,10 @@ PnsTheme::Summary TransferView::summary() const
     if (! f.measured)
         return { "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses." };
 
-    // Under the line the output tracks: a gate or a noise floor, named (#121).
+    // Under the line the output tracks: a gate, an expander or a raised floor, named (#121).
     juce::String floor;
     if (f.floor == pns::TransferFit::Floor::Gate)  floor = "  -  gated below " + dbText (f.floorToDb) + " dB";
+    if (f.floor == pns::TransferFit::Floor::Expander) floor = "  -  expanding below " + dbText (f.floorToDb) + " dB";
     if (f.floor == pns::TransferFit::Floor::Raised) floor = "  -  noise floor or upward compression below " + dbText (f.floorToDb) + " dB";
 
     juce::String hyst;

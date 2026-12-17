@@ -320,8 +320,14 @@ TEST_CASE ("Transfer fit (#121): compression that never tracks its input, or tra
         CHECK (f.compresses);
         CHECK (f.ratio == doctest::Approx (r).epsilon (0.03));
     }
-    CHECK (knee (softKnee (-50.0, 2.0, 30.0)).compresses);   // a soft knee straddling the start
-    CHECK (knee (softKnee (-50.0, 4.0, 30.0)).compresses);
+    for (const double r : { 2.0, 4.0 })               // a soft knee straddling the start
+    {
+        CAPTURE (r);
+        const auto f = knee (softKnee (-50.0, r, 30.0));
+        CHECK (f.compresses);
+        CHECK (f.kneeDb < -50.0f);
+        CHECK (f.floor == pns::TransferFit::Floor::None);
+    }
 
     // A gate opening 2 dB under the threshold: both read.
     const auto g = knee ([] (double x) { return x < -40.0 ? -140.0 : comp (-38.0, 4.0) (x); });
@@ -397,4 +403,68 @@ TEST_CASE ("Transfer fit (#121): sparse, jittered bins don't invent a knee mid-c
         wrong += (f.compresses && f.kneeDb < -55.0f) ? 0 : 1;
     }
     CHECK (wrong == 0);
+}
+
+TEST_CASE ("Transfer fit (#121): a wide or smooth knee reads where it reduces 1 dB, with no floor")
+{
+    auto logSum = [] (double t, double r)   // an RMS/opto-style knee
+    { return [=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }; };
+    struct Case { std::function<double (double)> fn; double lo, hi; };
+    const Case cases[] = {
+        { softKnee (-20.0, 4.0, 20.0), -60.0, 0.0 },  { softKnee (-30.0, 4.0, 30.0), -60.0, 0.0 },
+        { softKnee (-30.0, 2.0, 40.0), -100.0, -3.0 }, { softKnee (-20.0, 10.0, 40.0), -60.0, 0.0 },
+        { softKnee (-40.0, 3.0, 60.0), -100.0, -3.0 }, { logSum (-30.0, 4.0), -60.0, 0.0 },
+        { logSum (-40.0, 3.0), -100.0, -3.0 },
+        { [] (double x) { return softKnee (-20.0, 4.0, 24.0) (x) + 6.0; }, -60.0, 0.0 },
+    };
+    for (const auto& k : cases)
+    {
+        double truth = k.hi;   // the curve's own 1 dB point, to 0.1 dB
+        for (double x = k.lo; x <= k.hi; x += 0.1)
+            if (x - (k.fn (x) - k.fn (k.lo) + k.lo) > 1.0) { truth = x; break; }
+        CAPTURE (truth);
+        E::Curves c {};
+        fill (c, E::AllWindows, k.lo, k.hi, k.fn);
+        const auto f = pns::fitTransfer (c, k.lo, k.hi);
+        CAPTURE (f.kneeDb);
+        CHECK (f.compresses);
+        CHECK (std::abs (f.kneeDb - truth) <= 1.5);
+        CHECK (f.floor == pns::TransferFit::Floor::None);
+    }
+}
+
+TEST_CASE ("Transfer fit (#121): a gate closed onto the plugin's own noise is a gate, wherever the noise crosses the line")
+{
+    for (const double gate : { -70.0, -75.0, -80.0, -85.0 })
+        for (const double noise : { -90.0, -95.0 })
+        {
+            CAPTURE (gate);
+            CAPTURE (noise);
+            E::Curves c {};
+            fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                  { const double y = x < gate ? -140.0 : x;
+                    return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, noise / 10.0)); });
+            const auto f = pns::fitTransfer (c, -100.0, -3.0);
+            CHECK (f.floor == pns::TransferFit::Floor::Gate);
+            CHECK (f.floorToDb == doctest::Approx (gate).epsilon (0.03));
+            CHECK_FALSE (f.compresses);
+        }
+    E::Curves r {};   // a range gate with nothing above it
+    fill (r, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -70.0 ? x - 20.0 : x; });
+    CHECK (pns::fitTransfer (r, -100.0, -3.0).floor == pns::TransferFit::Floor::Gate);
+}
+
+TEST_CASE ("Transfer fit (#121): a brickwall or soft limiter reads as limiting, under jitter too")
+{
+    int notLimiting = 0;
+    for (unsigned seed = 0; seed < 100; ++seed)
+    {
+        E::Curves c {};
+        fillJitter (c, -60.0, 0.0, comp (-10.0, 1e9), 0.3, seed);
+        notLimiting += pns::fitTransfer (c, -60.0, 0.0).limiting ? 0 : 1;
+    }
+    CHECK (notLimiting == 0);
+    E::Curves s {};
+    fill (s, E::AllWindows, -60.0, 0.0, softKnee (-10.0, 1e9, 6.0));
+    CHECK (pns::fitTransfer (s, -60.0, 0.0).limiting);
 }

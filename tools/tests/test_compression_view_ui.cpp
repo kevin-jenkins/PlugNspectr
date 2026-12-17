@@ -481,4 +481,9 @@ TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under 
     CAPTURE (text);
     CHECK (text.startsWith ("No compression across the measured range"));
     CHECK (text.contains ("  -  noise floor or upward compression below -8"));
+
+    P::TransferResult e {};   // a 1:2 expander below -50, then 4:1 at -20
+    fill (e, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -50.0 ? -50.0 + 2.0 * (x + 50.0) : comp (-20.0, 4.0) (x); });
+    s.v->setTransferForTest (e);
+    CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  expanding below -50 dB");
 }

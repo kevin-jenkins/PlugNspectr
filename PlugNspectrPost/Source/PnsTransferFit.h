@@ -73,6 +73,10 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr double kCompressSlope = 0.9;   // a compression segment rises slower than this (over 1.11:1)
     constexpr double kFloorDb = 1.0;      // a floor off the reference line by this, on average
     constexpr double kExpanderSlope = 1.25;   // falling away steeper than this: an expander, not a gate
+    constexpr double kUnityLo = 0.75;     // a floor this close to the input's slope ...
+    constexpr double kStepDb = 3.0;       // ... is one only this far under the line above (a gate's range)
+    constexpr double kLimitRatioSlope = 0.05;   // 20:1 and over reads as limiting
+    constexpr double kLimitRiseDb = 0.5;  // ... and so does an output rising less than this
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -114,14 +118,14 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     f.toDb   = inDb (last);
 
     // The valid bins' prefix sums: x, y, x², xy, y², and r = y - x, r².
-    std::array<double, E::kBins> xs {};
+    std::array<double, E::kBins> xs {}, ys {};
     std::array<double, E::kBins + 1> Sx {}, Sy {}, Sxx {}, Sxy {}, Syy {}, Sr {}, Srr {};
     int n = 0;
     for (int b = first; b <= last; ++b)
     {
         if (! valid[(size_t) b]) continue;
         const double x = inDb (b), y = out[(size_t) b], r = y - x;
-        xs[(size_t) n] = x;
+        xs[(size_t) n] = x; ys[(size_t) n] = y;
         Sx [(size_t) n + 1] = Sx [(size_t) n] + x;     Sy [(size_t) n + 1] = Sy [(size_t) n] + y;
         Sxx[(size_t) n + 1] = Sxx[(size_t) n] + x * x; Sxy[(size_t) n + 1] = Sxy[(size_t) n] + x * y;
         Syy[(size_t) n + 1] = Syy[(size_t) n] + y * y;
@@ -153,26 +157,61 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
 
     // Every split: floor [0, A), tracking [A, K), compression [K, n); a
     // segment is empty or at least kMinSegBins long, and a floor needs
-    // something above it.
+    // something above it. A curved knee could otherwise buy a floor or a
+    // tracking stretch that isn't there, so:
+    //   - a tracking stretch a free slope fits better (by a parameter's
+    //     cost) is not tracking;
+    //   - a floor near the input's slope, or steeper than the curve just
+    //     above it (more of a knee), is a floor only with a step down to it,
+    //     as a gate's range has; an expander is steeper than both.
     int bestA = 0, bestK = n;
     double bestCost = std::numeric_limits<double>::max();
     auto okLen = [&] (int len) { return len == 0 || len >= kMinSegBins; };
     for (int A = 0; A < n; ++A)
     {
         if (! okLen (A)) continue;
-        const double c1 = A > 0 ? freeLine (0, A).sse + 3.0 * kParamCostDb2 : 0.0;   // a, b, its breakpoint
+        const Line fl = A > 0 ? freeLine (0, A) : Line {};
+        const double c1 = A > 0 ? fl.sse + 3.0 * kParamCostDb2 : 0.0;   // a, b, its breakpoint
         for (int K = A; K <= n; ++K)
         {
             if (! okLen (K - A) || ! okLen (n - K)) continue;
             const bool t = K > A, k = K < n;
             if (! t && ! k) continue;
             double cost = c1;
-            if (t) cost += unitLine (A, K).sse + kParamCostDb2;
-            if (k) cost += freeLine (K, n).sse + 2.0 * kParamCostDb2 + (t ? kParamCostDb2 : 0.0);
+            Line tl, cl, tFree;
+            if (t)
+            {
+                tl = unitLine (A, K);
+                tFree = freeLine (A, K);
+                if (tl.sse - tFree.sse > kParamCostDb2) continue;
+                cost += tl.sse + kParamCostDb2;
+            }
+            if (k)
+            {
+                cl = freeLine (K, n);
+                cost += cl.sse + 2.0 * kParamCostDb2 + (t ? kParamCostDb2 : 0.0);
+            }
+            if (A > 0 && fl.b <= kExpanderSlope)
+            {
+                const double x = xs[(size_t) A];
+                const Line& next = t ? tl : cl;
+                const double nextB = t ? 1.0 : cl.b;
+                const double step = (next.a + nextB * x) - (fl.a + fl.b * x);
+                const double above = t ? tFree.b : cl.b;   // the slope just above, as measured
+                if ((fl.b >= kUnityLo || fl.b > above) && step < kStepDb) continue;
+            }
             if (cost < bestCost) { bestCost = cost; bestA = A; bestK = K; }
         }
     }
-    const int A = bestA, K = bestK;
+    int A = bestA, K = bestK;
+    if (A == 0 && K > A && K < n)
+    {
+        // Tracking, then a stretch parallel to it a step above: the lower one
+        // is a gate's range (the two cost the same either way round).
+        const Line tl = unitLine (A, K), cl = freeLine (K, n);
+        const double x = xs[(size_t) K];
+        if (cl.b >= 0.9 && cl.b <= 1.1 && (cl.a + cl.b * x) - (tl.a + x) >= kStepDb) { A = K; K = n; }
+    }
     const bool hasFloor = A > 0, hasTrack = K > A, hasComp = K < n;
     const double xLast = xs[(size_t) n - 1];
     const Line track = hasTrack ? unitLine (A, K) : Line {};
@@ -188,10 +227,17 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
             const double grLast = (xLast + track.a) - (comp.a + comp.b * xLast);
             if (comp.b <= kCompressSlope && grLast > kKneeDb)
             {
-                // Where the reduction reaches 1 dB, to the bin before it.
-                const double at1Db = (comp.a - track.a + kKneeDb) / (1.0 - comp.b);
-                const double bin = std::ceil ((at1Db - E::kMinDb) / E::kBinW - 1e-6) - 1.0;
-                kneeX = std::clamp (E::kMinDb + bin * E::kBinW, xs[(size_t) A], xLast);
+                // The bin before the curve's own reduction from the line
+                // passes 1 dB and stays past it (3 bins), so a soft knee
+                // reads where it acts, not where the lines meet.
+                kneeX = xs[(size_t) K];
+                for (int i = A; i + kMinSegBins <= n; ++i)
+                {
+                    bool past = true;
+                    for (int j = i; j < i + kMinSegBins; ++j)
+                        past = past && (xs[(size_t) j] + track.a) - ys[(size_t) j] > kKneeDb;
+                    if (past) { kneeX = std::max (xs[(size_t) i] - E::kBinW, xs[(size_t) A]); break; }
+                }
                 compresses = true;
             }
         }
@@ -205,26 +251,37 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
         {
             f.compresses = true;
             f.kneeDb     = (float) kneeX;
-            f.limiting   = comp.b * (xLast - kneeX) <= 0.1;
+            f.limiting   = comp.b <= kLimitRatioSlope || comp.b * (xLast - kneeX) <= kLimitRiseDb;
             f.ratio      = f.limiting ? 0.0f : (float) (1.0 / comp.b);
         }
     }
 
     if (hasFloor)
     {
-        // The floor's mean offset from the reference line: the tracking
-        // stretch, or (with none) the compression segment carried down.
+        // The curve under the reference line (the tracking stretch, or the
+        // compression segment carried down), 3 bins at a time: anywhere
+        // under it by 1 dB, a gate (an expander if steeper than the input);
+        // else anywhere over it, raised. A gate closed onto the plugin's own
+        // noise crosses the line, so its mean offset can be nothing.
         const Line floorLine = freeLine (0, A);
         const Line& ref = hasTrack ? track : comp;
         const double refB = hasTrack ? 1.0 : comp.b;
-        const double mx = sum (Sx, 0, A) / A;
-        const double off = (floorLine.a + floorLine.b * mx) - (ref.a + refB * mx);
-        if (std::abs (off) > kFloorDb)
+        double lowest = 0.0, highest = 0.0;
+        for (int i = 0; i + kMinSegBins <= A; ++i)
         {
-            f.floor = off > 0.0 ? TransferFit::Floor::Raised
-                    : floorLine.b > kExpanderSlope ? TransferFit::Floor::Expander : TransferFit::Floor::Gate;
-            f.floorToDb = (float) xs[(size_t) A];
+            double d = 0.0;
+            for (int j = i; j < i + kMinSegBins; ++j)
+                d += ys[(size_t) j] - (ref.a + refB * xs[(size_t) j]);
+            d /= kMinSegBins;
+            lowest = std::min (lowest, d);
+            highest = std::max (highest, d);
         }
+        if (lowest < -kFloorDb)
+            f.floor = floorLine.b > kExpanderSlope ? TransferFit::Floor::Expander : TransferFit::Floor::Gate;
+        else if (highest > kFloorDb)
+            f.floor = TransferFit::Floor::Raised;
+        if (f.floor != TransferFit::Floor::None)
+            f.floorToDb = (float) xs[(size_t) A];
     }
 
     return f;
