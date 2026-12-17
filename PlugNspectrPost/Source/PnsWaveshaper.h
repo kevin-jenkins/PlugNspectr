@@ -64,68 +64,76 @@ inline void pairSamples (const float* pre, const float* post, int n, int trim, s
     appendPairs (pre, post, n, trim, points);
 }
 
-// Each moment is checked before it is paired: the shift, within kMaxTrim of
-// the delay found, that best lines up its input and output. The delay found
-// is the LagTracker's from audio up to its last estimate; a plugin's latency
-// can change after that (oversampling or lookahead switched), and only the
-// moment itself says whether it still holds.
-inline constexpr double kMinLineUp = 0.5;   // the best shift's correlation, as a coefficient, to count
+// Each moment is lined up before it is paired. The delay found is the
+// LagTracker's, from audio up to its last estimate; a plugin's latency can
+// change after that (oversampling or lookahead switched), and the hold takes
+// seconds to follow. The curve's own test settles it: a plugin without
+// memory makes its output a function of its input, so at the right pairing
+// the points lie thin along one curve, rising or falling (a polarity flip),
+// folded (a rectifier) or offset (DC). The shift within kMaxTrim that pairs
+// the moment thinnest is the line-up, if the pairing there is thin and
+// clearly thinner than at the delay found. A plugin with memory (a filter,
+// a compressor, modulation) pairs thin nowhere: it is paired at the delay
+// found, and its loops are drawn as they are.
+inline constexpr int    kSpreadBins = 64;     // input bins, each fitted with a line
+inline constexpr double kThinSpread = 0.02;   // a thin pairing: residual RMS / output RMS
+inline constexpr double kClearlyThinner = 0.5;   // a shift's spread under this share of the found delay's
 
-struct Correlation
-{
-    // Per shift (index kMaxTrim + shift), over the samples both sides have:
-    // the sum of products, and each side's sum of squares. Summed over the
-    // channels added.
-    std::array<double, 2 * kMaxTrim + 1> products {}, preSquares {}, postSquares {};
-    double coefficient (int shift) const
-    {
-        const auto k = (size_t) (shift + kMaxTrim);
-        const double scale = std::sqrt (preSquares[k] * postSquares[k]);
-        return scale > 0.0 ? products[k] / scale : 0.0;
-    }
-};
-
-// Adds post[i] against pre[i - s] for every shift s in -kMaxTrim..kMaxTrim.
-inline void addCorrelation (const float* pre, const float* post, int n, Correlation& acc)
+// How far the outputs stray from a curve of the inputs, at a shift: the RMS
+// of what a straight-line fit within each input bin leaves, over the output's
+// RMS. 0 for an output that is any smooth function of the input.
+struct Spread { double residual = 0.0, n = 0.0, sum = 0.0, squares = 0.0; };
+inline void addSpread (const float* pre, const float* post, int n, int shift, Spread& acc)
 {
     if (pre == nullptr || post == nullptr || n <= 0) return;
-    for (int s = -kMaxTrim; s <= kMaxTrim; ++s)
+    const int first = std::max (0, shift), last = std::min (n, n + shift);
+    float reach = 0.0f;
+    for (int i = first; i < last; ++i) reach = std::max (reach, std::abs (pre[i - shift]));
+    if (! (reach > 0.0f)) return;
+    struct Bin { double n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0; };
+    std::array<Bin, kSpreadBins> bins {};
+    for (int i = first; i < last; ++i)
     {
-        const int first = std::max (0, s), last = std::min (n, n + s);
-        double pq = 0.0, pp = 0.0, qq = 0.0;
-        for (int i = first; i < last; ++i)
-        {
-            const double p = pre[i - s], q = post[i];
-            pq += p * q; pp += p * p; qq += q * q;
-        }
-        const auto k = (size_t) (s + kMaxTrim);
-        acc.products[k] += pq; acc.preSquares[k] += pp; acc.postSquares[k] += qq;
+        const double x = pre[i - shift], y = post[i];
+        const int b = std::clamp ((int) ((x / reach + 1.0) * 0.5 * kSpreadBins), 0, kSpreadBins - 1);
+        auto& k = bins[(size_t) b];
+        k.n += 1; k.x += x; k.y += y; k.xx += x * x; k.xy += x * y; k.yy += y * y;
+        acc.n += 1; acc.sum += y; acc.squares += y * y;
     }
+    for (const auto& k : bins)
+    {
+        if (k.n < 1) continue;
+        const double sxx = k.xx - k.x * k.x / k.n, sxy = k.xy - k.x * k.y / k.n, syy = k.yy - k.y * k.y / k.n;
+        acc.residual += std::max (0.0, sxx > 1.0e-12 ? syy - sxy * sxy / sxx : syy);
+    }
+}
+// Over the output's AC power: an offset is no curve of its own.
+inline double spreadOf (const Spread& s)
+{
+    const double power = s.n > 0.0 ? s.squares - s.sum * s.sum / s.n : 0.0;
+    return power > 1.0e-12 ? std::sqrt (s.residual / power) : 1.0;
 }
 
 struct Shift
 {
     int  samples = 0;
-    bool lined = false;   // a clear best within reach: not at its edge, not silence
+    bool thin = false;   // the moment pairs as a curve there: no memory to show
 };
 
-// The best shift by correlation coefficient: an output that is its input
-// delayed scores exactly 1 there, and a curve that rises with its input
-// peaks there too. A near-tie (a steady tone's every period) goes to the
-// one nearest the delay found. It lines the moment up only if it isn't at
-// the reach's edge (the delay moved beyond it) and correlates clearly:
-// noise-like audio paired far off peaks anywhere, weakly.
-inline Shift bestShift (const Correlation& acc)
+// The line-up: from the delay found (0), the shift that pairs thinnest, if
+// it is thin and clearly thinner. `spreadAt (s)` gives a shift's spread.
+template <typename SpreadAt>
+inline Shift bestShift (SpreadAt spreadAt)
 {
-    double top = 0.0;
-    for (int s = -kMaxTrim; s <= kMaxTrim; ++s) top = std::max (top, acc.coefficient (s));
-    if (! (top > 0.0)) return {};
-    Shift best { kMaxTrim + 1, false };
-    for (int s = -kMaxTrim; s <= kMaxTrim; ++s)
-        if (acc.coefficient (s) >= top - 1.0e-7 && std::abs (s) < std::abs (best.samples))
-            best.samples = s;
-    best.lined = std::abs (best.samples) < kMaxTrim && top >= kMinLineUp;
-    return best;
+    const double atFound = spreadAt (0);
+    if (atFound <= kThinSpread) return { 0, true };
+    Shift best { 0, false };
+    double least = atFound;
+    for (int s = -kMaxTrim + 1; s < kMaxTrim; ++s)   // not the reach's edges: a best there lies past it
+        if (s != 0)
+            if (const double v = spreadAt (s); v < least) { least = v; best.samples = s; }
+    if (least <= kThinSpread && least < atFound * kClearlyThinner) return { best.samples, true };
+    return { 0, false };
 }
 
 // Both axes' reach: the smallest power of two from kMinRange that holds every

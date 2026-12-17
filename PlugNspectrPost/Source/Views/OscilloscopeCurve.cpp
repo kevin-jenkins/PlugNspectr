@@ -53,8 +53,8 @@ void OscilloscopeView::addTrimSlider()
     m_trimSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, kTrimTextW, kSegmentH);
     m_trimSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     m_trimSlider.updateText();   // in the words above, from the start
-    m_trimSlider.setTooltip ("Pairs each output sample with the input this many samples further back, "
-                             "on top of the plugin's delay found: for a delay found a sample or two off");
+    m_trimSlider.setTooltip ("At 0, each moment is lined up on its own audio. Otherwise each output sample is paired "
+                             "with the input this many samples past your plugin's delay found");
     m_trimSlider.onValueChange = [this]
     {
         const int t = juce::roundToInt (m_trimSlider.getValue());
@@ -97,8 +97,9 @@ void OscilloscopeView::pairShown()
     {
         const bool sameAsLeft = std::equal (at (kPreL), at (kPreL) + n, at (kPreR))
                              && std::equal (at (kPostL), at (kPostL) + n, at (kPostR));
-        m_lineUp = lineUp (n, first, sameAsLeft);
-        const int shift = juce::jlimit (-kMaxTrim, kMaxTrim, m_lineUp.samples + m_trim);
+        // A trim set by hand is the pairing asked for: no line-up on top.
+        m_lineUp = m_trim == 0 ? lineUp (n, first, sameAsLeft) : Shift {};
+        const int shift = m_trim != 0 ? m_trim : m_lineUp.samples;
         appendPairs (at (kPreL), at (kPostL), n, shift, m_points);
         m_rightFrom = m_points.size();
         if (! sameAsLeft) appendPairs (at (kPreR), at (kPostR), n, shift, m_points);
@@ -111,11 +112,14 @@ void OscilloscopeView::pairShown()
 pns::waveshaper::Shift OscilloscopeView::lineUp (int n, int first, bool leftOnly) const
 {
     using namespace pns::waveshaper;
-    Correlation acc {};
     auto at = [&] (int c) { return m_heldRaw[(size_t) c].data() + first; };
-    addCorrelation (at (kPreL), at (kPostL), n, acc);
-    if (! leftOnly) addCorrelation (at (kPreR), at (kPostR), n, acc);
-    return bestShift (acc);
+    return bestShift ([&] (int s)
+    {
+        Spread acc;
+        addSpread (at (kPreL), at (kPostL), n, s, acc);
+        if (! leftOnly) addSpread (at (kPreR), at (kPostR), n, s, acc);
+        return spreadOf (acc);
+    });
 }
 
 // The view repaints at the editor's rate, the points change at most every
@@ -159,9 +163,14 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
 
 // With no confirmed delay a pair would set an output sample against the
 // wrong input and draw a loop that isn't there; a silenced output has no curve.
+// With a line-up off the delay found, how far: a moment that pairs thinner
+// there (a latency changed since, or a tone's phase through a filter).
 juce::String OscilloscopeView::curveTitleTech() const
 {
-    return titleTech() + ": out against in, sample by sample";
+    const int s = m_lineUp.samples;
+    const auto lined = s == 0 ? juce::String()
+                              : ", lined up " + juce::String (s > 0 ? "+" : "") + juce::String (s) + " samples past the delay found";
+    return titleTech() + ": out against in, sample by sample" + lined;
 }
 
 juce::String OscilloscopeView::curveMessage() const
@@ -169,7 +178,6 @@ juce::String OscilloscopeView::curveMessage() const
     if (curveReady()) return {};
     if (m_hasDisplay && outputSilent()) return PnsNames::kCurveSilent;
     if (m_hasDisplay && m_heldForCurve && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
-    if (m_hasDisplay && m_heldForCurve) return PnsNames::kCurveMoved;   // the moment doesn't line up near the delay
     if (m_ringAvail == 0) return PnsNames::kOscIdle;
     if (! m_locked) return PnsNames::kCurveWaiting;
     return m_hasDisplay ? PnsNames::kCurveFound : PnsNames::kOscIdle;   // held from before the lock, or quiet

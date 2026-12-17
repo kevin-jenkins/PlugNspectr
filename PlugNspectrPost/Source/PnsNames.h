@@ -26,7 +26,6 @@ namespace PnsNames
     // The Waveform curve (#68) before the plugin's delay is known.
     inline constexpr const char* kCurveWaiting = "Finding your plugin's delay first: each sample out is paired with the sample in that made it, so the curve waits until the two are lined up";
     inline constexpr const char* kCurveFound   = "Your plugin's delay is found: play some audio to draw its curve";
-    inline constexpr const char* kCurveMoved   = "This moment's input and output don't line up near your plugin's delay: the curve waits for one that does";
     inline constexpr const char* kCurveNoInput = "Nothing came into your plugin to pair its output with";
     inline constexpr const char* kCurveSilent  = "Your plugin's output is silent: there is no curve to draw";
     inline constexpr const char* kOscToneTip   = "";   // no test tone on a LISTEN tab

@@ -124,7 +124,6 @@ TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no c
     SUBCASE ("7 samples, at 8.25 s")  { later = kLatency + 7;  at = 8.25; }
     SUBCASE ("32 samples, at 8.0 s")  { later = kLatency + 32; at = 8.0; }
     SUBCASE ("32 samples, at 8.25 s") { later = kLatency + 32; at = 8.25; }
-    SUBCASE ("100 samples, at 8.25 s: past the line-up's reach") { later = kLatency + 100; at = 8.25; }
     CAPTURE (later);
     CAPTURE (at);
     const int kLater = later;

@@ -167,46 +167,52 @@ std::vector<float> late (const std::vector<float>& x, int d, float (*f) (float))
 float tanh3 (float x) { return std::tanh (3.0f * x); }
 } // namespace
 
-TEST_CASE ("Waveshaper line-up: a moment's own best shift, within reach, through a saturator")
+// The line-up over one channel, as the view runs it.
+Shift lineUpOf (const std::vector<float>& in, const std::vector<float>& out)
 {
-    const auto in = noise (960, 7u);
-    for (int d : { 0, 7, -12, 40, kMaxTrim - 1 })
+    return bestShift ([&] (int s)
     {
-        CAPTURE (d);
-        const auto out = late (in, d, tanh3);
-        Correlation acc;
-        addCorrelation (in.data(), out.data(), (int) in.size(), acc);
-        const auto s = bestShift (acc);
-        CHECK (s.lined);
-        CHECK (s.samples == d);
-    }
+        Spread acc;
+        addSpread (in.data(), out.data(), (int) in.size(), s, acc);
+        return spreadOf (acc);
+    });
 }
+float negTanh3 (float x) { return -std::tanh (3.0f * x); }
+float rectify (float x) { return std::abs (x); }
+float biased (float x) { return 2.0f + 0.1f * std::tanh (3.0f * x); }
 
-TEST_CASE ("Waveshaper line-up: a delay past the reach, or no relation at all, doesn't line up")
+TEST_CASE ("Waveshaper line-up: the shift a memoryless plugin pairs thinnest at, any way round")
 {
     const auto in = noise (960, 7u);
-    Correlation far;
-    const auto out = late (in, 3 * kMaxTrim, tanh3);
-    addCorrelation (in.data(), out.data(), (int) in.size(), far);
-    CHECK_FALSE (bestShift (far).lined);
-    Correlation other;
-    const auto unrelated = noise (960, 99u);
-    addCorrelation (in.data(), unrelated.data(), (int) in.size(), other);
-    CHECK_FALSE (bestShift (other).lined);
-    Correlation silent;
-    const std::vector<float> zeros (960, 0.0f);
-    addCorrelation (zeros.data(), in.data(), 960, silent);
-    CHECK_FALSE (bestShift (silent).lined);
+    for (auto* f : { tanh3, negTanh3, rectify, biased })
+        for (int d : { 0, 7, -12, 40, kMaxTrim - 1 })
+        {
+            CAPTURE (d);
+            const auto s = lineUpOf (in, late (in, d, f));
+            CHECK (s.thin);
+            CHECK (s.samples == d);
+        }
 }
 
-TEST_CASE ("Waveshaper line-up: a steady tone's equal peaks go to the one nearest the delay found")
+TEST_CASE ("Waveshaper line-up: a plugin with memory pairs thin nowhere, so it keeps the delay found")
 {
-    // 1 kHz at 48 kHz: a period of 48 samples, so shifts 0 and +-48 tie.
+    const auto in = noise (960, 7u);
+    std::vector<float> lowPassed (in.size());
+    float y = 0.0f;
+    for (size_t i = 0; i < in.size(); ++i) lowPassed[i] = y += 0.2f * (in[i] - y);   // a one-pole low-pass
+    const auto s = lineUpOf (in, lowPassed);
+    CHECK_FALSE (s.thin);
+    CHECK (s.samples == 0);   // its loop is drawn as it is
+    const auto far = lineUpOf (in, late (in, 3 * kMaxTrim, tanh3));   // a delay past the reach
+    CHECK_FALSE (far.thin);
+    CHECK (far.samples == 0);
+}
+
+TEST_CASE ("Waveshaper line-up: a steady tone through a saturator stays at the delay found")
+{
     std::vector<float> in (960);
     for (int i = 0; i < 960; ++i) in[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 1000.0 * i / 48000.0 + 0.3);
-    Correlation acc;
-    addCorrelation (in.data(), in.data(), 960, acc);
-    const auto s = bestShift (acc);
-    CHECK (s.lined);
+    const auto s = lineUpOf (in, late (in, 0, tanh3));
+    CHECK (s.thin);
     CHECK (s.samples == 0);
 }

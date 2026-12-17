@@ -779,7 +779,7 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         CHECK (r.v->lineUpForTest() == 10);
         CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) <= 0.01);
     }
-    SUBCASE ("found far off: no loop is drawn as the curve; it says so")
+    SUBCASE ("found past the line-up's reach: paired at the delay found, with no line-up claimed")
     {
         // Noise, not a tone: a tone repeats, and a period's shift pairs it just as well.
         ViewRig r;
@@ -791,9 +791,41 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         r.feed (b.pre, b.post);
         r.v->update();
         showCurve (*r.v);
-        CHECK_FALSE (r.v->curveReady());
-        CHECK (r.v->curveMessage() == PnsNames::kCurveMoved);
+        CHECK (r.v->lineUpForTest() == 0);
+        CHECK_FALSE (r.v->curveTitleTechForTest().contains ("lined up"));
     }
+    SUBCASE ("a plugin that flips polarity is lined up the same, and drawn falling")
+    {
+        ViewRig r;
+        Audio b = a;
+        for (auto& y : b.post) y = -y;
+        r.v->setLagSamples (kLag - 7, true);
+        r.feed (b.pre, b.post);
+        r.v->update();
+        showCurve (*r.v);
+        REQUIRE (r.v->curveReady());
+        CHECK (r.v->lineUpForTest() == 7);
+        CHECK (worstFrom (r.v->curvePoints(), [] (float x) { return -std::tanh (3.0f * x); }) / std::tanh (3.0 * 0.8) <= 0.01);
+        CHECK (r.v->curveTitleTechForTest().contains ("lined up +7 samples"));
+    }
+}
+
+TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, not lined up into a line")
+{
+    ViewRig r;
+    constexpr int kLag = 64;
+    Audio b { std::vector<float> ((size_t) kSr), std::vector<float> ((size_t) kSr, 0.0f) };
+    unsigned seed = 9u;
+    for (auto& x : b.pre) { seed = seed * 1664525u + 1013904223u; x = 0.6f * ((float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f); }
+    float y = 0.0f;
+    for (size_t i = (size_t) kLag; i < b.pre.size(); ++i) b.post[i] = y += 0.2f * (b.pre[i - (size_t) kLag] - y);
+    r.v->setLagSamples (kLag, true);
+    r.feed (b.pre, b.post);
+    r.v->update();
+    showCurve (*r.v);
+    REQUIRE (r.v->curveReady());
+    CHECK (r.v->lineUpForTest() == 0);
+    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.1);   // spread, as memory draws
 }
 
 TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight 45-degree line")
