@@ -1133,86 +1133,191 @@ TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is 
     CHECK (edgeOf (e) != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: the monogram is drawn from its SVG, in the theme's colours (#98, #100)")
-{
-    const auto& m = scope::brand::mark();
-    REQUIRE (m.isValid());
-    // The small-size mark: 20 units tall, the B and waveform with no margin.
-    CHECK (m.viewBox.getPosition() == juce::Point<float>());
-    CHECK (m.viewBox.getHeight() == 20.0f);
-    CHECK (m.viewBox.getWidth() == doctest::Approx (26.67f));
-    CHECK (m.viewBox.contains (m.letter.getBounds()));
-    CHECK (m.viewBox.contains (m.wave.getBounds()));
-    CHECK (m.letter.getBounds().getRight() < m.wave.getBounds().getX());   // the B, then the waveform
-    CHECK (m.widthFor (20.0f) == doctest::Approx (m.viewBox.getWidth()));
-
-    // At any size it's paths, not a picture: twice as tall, twice as wide.
-    CHECK (m.widthFor (40.0f) == doctest::Approx (2.0f * m.widthFor (20.0f)));
-
-    // Large, the fills are exactly the theme's: letter cream, waveform orange.
-    namespace tk = biltroy::theme;
-    constexpr float scale = 8.0f;
-    juce::Image img (juce::Image::ARGB, juce::roundToInt (m.viewBox.getWidth() * scale), 160, true);
-    {
-        juce::Graphics g (img);
-        scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
-    }
-    const auto at = [&] (float x, float y) { return img.getPixelAt (juce::roundToInt (x * scale), juce::roundToInt (y * scale)); };
-    CHECK (at (3.8f, 9.9f).getARGB()   == tk::colour::text::primary);   // the B's stem
-    CHECK (at (20.33f, 9.3f).getARGB() == tk::colour::accent::brand);   // the tallest bar
-    CHECK (at (16.5f, 1.2f).getAlpha() == 0);                           // nothing above the bars
-}
-
 namespace
 {
-// The mark drawn `height` px tall at 1x on the title bar's colour.
-juce::Image markOnBar (int height)
+namespace brand = scope::brand;
+
+// How far a pixel on the title bar's colour has moved toward `ink`, 0 to 1, by its red channel
+// (cream and orange are both far redder than the bar).
+float coverage (juce::Colour c, juce::uint32 ink)
 {
-    namespace tk = biltroy::theme;
-    const auto& m = scope::brand::mark();
+    const float bar = juce::Colour (biltroy::theme::colour::surface::bar).getFloatRed();
+    return juce::jlimit (0.0f, 1.0f, (c.getFloatRed() - bar) / (juce::Colour (ink).getFloatRed() - bar));
+}
+
+// Mark geometry, in the 20-unit frame both cuts share (theme/brand/README.md).
+constexpr float barPitch       = 2.8f;    // bar centre to bar centre
+constexpr float upperCounterY  = 5.2f;    // rows through the B's two counters
+constexpr float lowerCounterY  = 12.7f;
+constexpr float smallFrameW    = 26.67f;  // the frame: 26.67 x 20, 4:3
+
+// `m` drawn `height` px tall at 1x on the title bar's colour.
+juce::Image drawnOnBar (const brand::Mark& m, int height)
+{
     juce::Image img (juce::Image::ARGB, juce::roundToInt (std::ceil (m.widthFor ((float) height))), height, true);
     juce::Graphics g (img);
-    g.fillAll (juce::Colour (tk::colour::surface::bar));
-    scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::xLeft);
+    g.fillAll (juce::Colour (biltroy::theme::colour::surface::bar));
+    brand::drawMark (g, m, img.getBounds().toFloat(), juce::RectanglePlacement::xLeft);
     return img;
 }
 
-// Runs of pixels along row y, from x0 to x1, that pass `is`.
-template <typename Pred>
-int runsAlong (const juce::Image& img, int y, int x0, int x1, Pred is)
+// The cleanest pixel of each gap between bars, along the waveform's middle row: the
+// worst of those, as orange coverage. 0 is a gap of pure bar colour.
+float worstGap (const brand::Mark& m, int height)
 {
-    int runs = 0;
-    bool inRun = false;
-    for (int x = x0; x < x1; ++x)
+    const auto img = drawnOnBar (m, height);
+    const float s = (float) height / m.viewBox.getHeight();
+    const auto wave = m.wave.getBounds();
+    const int y = juce::roundToInt ((wave.getCentreY() - m.viewBox.getY()) * s);
+    float worst = 0.0f;
+    for (int gap = 0; gap < 4; ++gap)
     {
-        const bool hit = is (img.getPixelAt (x, y));
-        runs += (hit && ! inRun) ? 1 : 0;
-        inRun = hit;
+        const float cx = (wave.getCentreX() + ((float) gap - 1.5f) * barPitch * m.viewBox.getHeight() / 20.0f - m.viewBox.getX()) * s;
+        float cleanest = 1.0f;
+        for (int x = juce::roundToInt (cx) - 1; x <= juce::roundToInt (cx); ++x)
+            cleanest = juce::jmin (cleanest, coverage (img.getPixelAt (x, y), biltroy::theme::colour::accent::brand));
+        worst = juce::jmax (worst, cleanest);
     }
-    return runs;
+    return worst;
+}
+
+// Pixels of a counter's row, inside the B, that are mostly bar colour.
+int counterWidth (const brand::Mark& m, int height, float rowInFrame)
+{
+    const auto img = drawnOnBar (m, height);
+    const float s = (float) height / 20.0f;
+    const int y = juce::roundToInt (rowInFrame * s);
+    const int right = juce::roundToInt ((m.letter.getBounds().getRight() - m.viewBox.getX()) * (float) height / m.viewBox.getHeight());
+    int first = -1, last = -1, open = 0;
+    for (int x = 0; x <= right; ++x)
+        if (coverage (img.getPixelAt (x, y), biltroy::theme::colour::text::primary) >= 0.5f)
+            { first = first < 0 ? x : first; last = x; }
+    for (int x = first + 1; x < last; ++x)
+        open += coverage (img.getPixelAt (x, y), biltroy::theme::colour::text::primary) < 0.5f ? 1 : 0;
+    return open;
 }
 } // namespace
 
-TEST_CASE ("Scope UI: from 16 to 24 px the mark keeps five bars and the B's two counters (#100)")
+TEST_CASE ("Scope UI: the monogram is drawn from its SVGs, in the theme's colours (#98, #100)")
 {
-    const auto& m = scope::brand::mark();
-    REQUIRE (m.isValid());
-    const auto orange = [] (juce::Colour c) { return c.getRed() > c.getGreen() + 60 && c.getRed() > c.getBlue() + 60; };
-    const auto cream  = [] (juce::Colour c) { return c.getBrightness() > 0.6f && std::abs (c.getRed() - c.getBlue()) < 50; };
+    namespace tk = biltroy::theme;
+    const auto& small = brand::smallMark();
+    const auto& master = brand::masterMark();
+    REQUIRE (small.isValid());
+    REQUIRE (master.isValid());
 
+    // Both cuts share one 4:3 frame with no margin: the small one 20 units tall.
+    CHECK (small.viewBox == juce::Rectangle<float> (0.0f, 0.0f, smallFrameW, 20.0f));
+    CHECK (master.viewBox == juce::Rectangle<float> (1.5f, 1.0f, 200.0f, 150.0f));
+    CHECK (small.widthFor (20.0f) == doctest::Approx (master.widthFor (20.0f)).epsilon (0.001));
+    for (const auto* m : { &small, &master })
+    {
+        CHECK (m->viewBox.contains (m->letter.getBounds()));
+        CHECK (m->viewBox.contains (m->wave.getBounds()));
+        CHECK (m->letter.getBounds().getRight() < m->wave.getBounds().getX());   // the B, then the waveform
+    }
+
+    // At any size it's paths, not a picture: twice as tall, twice as wide.
+    CHECK (brand::mark().widthFor (40.0f) == doctest::Approx (2.0f * brand::mark().widthFor (20.0f)));
+
+    // Large, the fills are exactly the theme's: letter cream, waveform orange.
+    constexpr float scale = 8.0f;
+    juce::Image img (juce::Image::ARGB, juce::roundToInt (smallFrameW * scale), juce::roundToInt (20.0f * scale), true);
+    {
+        juce::Graphics g (img);
+        brand::drawMark (g, small, img.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    }
+    const auto at = [&] (float x, float y) { return img.getPixelAt (juce::roundToInt (x * scale), juce::roundToInt (y * scale)); };
+    const float tallestX = small.wave.getBounds().getCentreX();
+    CHECK (at (3.8f, 9.9f).getARGB()      == tk::colour::text::primary);   // the B's stem
+    CHECK (at (tallestX, 9.3f).getARGB()  == tk::colour::accent::brand);   // the tallest bar
+    CHECK (at (tallestX, small.wave.getBounds().getY() - 0.8f).getAlpha() == 0);   // nothing above it
+}
+
+TEST_CASE ("Scope UI: the small cut is the master, scaled, but for its counters and bar width (#100)")
+{
+    const auto& small = brand::smallMark();
+    const auto& master = brand::masterMark();
+    REQUIRE (small.isValid());
+    REQUIRE (master.isValid());
+    const auto toSmall = juce::AffineTransform::translation (-master.viewBox.getX(), -master.viewBox.getY())
+                            .scaled (small.viewBox.getHeight() / master.viewBox.getHeight());
+    const auto approxEq = [] (juce::Rectangle<float> a, juce::Rectangle<float> b, float tol)
+    {
+        return std::abs (a.getX() - b.getX()) < tol && std::abs (a.getY() - b.getY()) < tol
+            && std::abs (a.getRight() - b.getRight()) < tol && std::abs (a.getBottom() - b.getBottom()) < tol;
+    };
+    // The B's outline is the master's; the waveform spans the same heights, centred the same.
+    CHECK (approxEq (small.letter.getBounds(), master.letter.getBounds().transformedBy (toSmall), 0.02f));
+    const auto sw = small.wave.getBounds(), mw = master.wave.getBounds().transformedBy (toSmall);
+    CHECK (sw.getY()       == doctest::Approx (mw.getY()).epsilon (0.002));
+    CHECK (sw.getBottom()  == doctest::Approx (mw.getBottom()).epsilon (0.002));
+    CHECK (sw.getCentreX() == doctest::Approx (mw.getCentreX()).epsilon (0.002));
+    CHECK (sw.getWidth() < mw.getWidth());   // the bars are slimmer
+}
+
+TEST_CASE ("Scope UI: the small cut is drawn up to 32 physical px, the master above (#100)")
+{
+    CHECK (&brand::markFor (16.0f) == &brand::smallMark());
+    CHECK (&brand::markFor (20.0f) == &brand::smallMark());   // the title bar at 1x
+    CHECK (&brand::markFor (brand::smallMarkMaxPx) == &brand::smallMark());
+    CHECK (&brand::markFor (40.0f) == &brand::masterMark());  // the title bar at 2x
+    CHECK (&brand::markFor ((float) biltroy::theme::size::aboutMark) == &brand::masterMark());
+
+    // drawMark asks the context for its scale: 20 px at 2x is the master's bar width.
+    const auto drawnAt = [] (float scaleFactor)
+    {
+        juce::Image img (juce::Image::ARGB, 120, 60, true);
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::scale (scaleFactor));
+        brand::drawMark (g, { 0.0f, 0.0f, brand::mark().widthFor (20.0f), 20.0f }, juce::RectanglePlacement::xLeft);
+        return img;
+    };
+    const auto img = drawnAt (2.0f);
+    const auto& master = brand::masterMark();
+    const float s = 40.0f / master.viewBox.getHeight();
+    const auto wave = master.wave.getBounds();
+    // The master's first bar is 11 units wide: 2.93 px here, the small cut's would be 2.6.
+    const int y = juce::roundToInt ((wave.getCentreY() - master.viewBox.getY()) * s);
+    const int x0 = juce::roundToInt ((wave.getX() - master.viewBox.getX()) * s) - 1;
+    float ink = 0.0f;
+    for (int x = x0; x < x0 + 5; ++x)
+        ink += img.getPixelAt (x, y).getFloatAlpha();
+    CHECK (ink == doctest::Approx (11.0f * s).epsilon (0.03));
+}
+
+TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and the counters open, more than the master (#100)")
+{
+    const auto& small = brand::smallMark();
+    const auto& master = brand::masterMark();
+    REQUIRE (small.isValid());
+    REQUIRE (master.isValid());
+    float smallGaps = 0.0f, masterGaps = 0.0f;
+    int smallCounters = 0, masterCounters = 0;
     for (int h : { 16, 20, 24 })
     {
         CAPTURE (h);
-        const auto img = markOnBar (h);
-        const float s = (float) h / m.viewBox.getHeight();
-        const int waveX = juce::roundToInt (m.wave.getBounds().getX() * s) - 1;
-        CHECK (runsAlong (img, h / 2, waveX, img.getWidth(), orange) == 5);
-
-        // A row through each counter crosses cream, then the counter, then cream.
-        const int letterR = juce::roundToInt (m.letter.getBounds().getRight() * s) + 1;
-        CHECK (runsAlong (img, juce::roundToInt (5.0f * s), 0, letterR, cream) == 2);    // upper bowl
-        CHECK (runsAlong (img, juce::roundToInt (12.5f * s), 0, letterR, cream) == 2);   // lower bowl
+        const float sg = worstGap (small, h), mg = worstGap (master, h);
+        CAPTURE (sg);
+        CAPTURE (mg);
+        CHECK (sg <= mg);
+        smallGaps += sg;
+        masterGaps += mg;
+        for (float row : { upperCounterY, lowerCounterY })
+        {
+            CAPTURE (row);
+            const int sc = counterWidth (small, h, row), mc = counterWidth (master, h, row);
+            CAPTURE (sc);
+            CAPTURE (mc);
+            CHECK (sc >= 2);   // open: at least two pixels of bar colour inside the bowl
+            CHECK (sc >= mc);
+            smallCounters += sc;
+            masterCounters += mc;
+        }
     }
+    CHECK (smallGaps < masterGaps);
+    CHECK (smallCounters > masterCounters);
+    MESSAGE ("gaps small " << smallGaps << " master " << masterGaps << "; counters small " << smallCounters << " master " << masterCounters);
 }
 
 TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)")
