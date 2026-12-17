@@ -167,52 +167,59 @@ std::vector<float> late (const std::vector<float>& x, int d, float (*f) (float))
 float tanh3 (float x) { return std::tanh (3.0f * x); }
 } // namespace
 
-// The line-up over one channel, as the view runs it.
-Shift lineUpOf (const std::vector<float>& in, const std::vector<float>& out)
+// The trim that pairs one channel thinnest, from `trim`, as the view checks it.
+int thinnerOf (const std::vector<float>& in, const std::vector<float>& out, int trim = 0)
 {
-    return bestShift ([&] (int s)
+    float reach = 0.0f;
+    for (float x : in) reach = std::max (reach, std::abs (x));
+    return thinnerTrim ([&] (int s)
     {
         Spread acc;
-        addSpread (in.data(), out.data(), (int) in.size(), s, acc);
+        addSpread (in.data(), out.data(), (int) in.size(), s, reach, acc);
         return spreadOf (acc);
-    });
+    }, trim);
 }
 float negTanh3 (float x) { return -std::tanh (3.0f * x); }
 float rectify (float x) { return std::abs (x); }
 float biased (float x) { return 2.0f + 0.1f * std::tanh (3.0f * x); }
 
-TEST_CASE ("Waveshaper line-up: the shift a memoryless plugin pairs thinnest at, any way round")
+TEST_CASE ("Waveshaper check: the trim a memoryless plugin pairs thinnest at, any way round")
 {
     const auto in = noise (960, 7u);
     for (auto* f : { tanh3, negTanh3, rectify, biased })
         for (int d : { 0, 7, -12, 40, kMaxTrim - 1 })
         {
             CAPTURE (d);
-            const auto s = lineUpOf (in, late (in, d, f));
-            CHECK (s.thin);
-            CHECK (s.samples == d);
+            CHECK (thinnerOf (in, late (in, d, f)) == d);
+            CHECK (thinnerOf (in, late (in, d, f), d) == d);   // trimmed there: nothing thinner
         }
 }
 
-TEST_CASE ("Waveshaper line-up: a plugin with memory pairs thin nowhere, so it keeps the delay found")
+TEST_CASE ("Waveshaper check: a saturator behind a DC blocker still pairs clearly thinnest at its delay")
+{
+    const auto in = noise (960, 7u);
+    auto out = late (in, 7, tanh3);
+    float prevIn = 0.0f, y = 0.0f;
+    for (auto& v : out) { const float x = v; y = 0.999f * (y + x - prevIn); prevIn = x; v = y; }   // ~8 Hz high-pass
+    CHECK (thinnerOf (in, out) == 7);
+}
+
+TEST_CASE ("Waveshaper check: a plugin with memory, or a delay past the reach, suggests nothing")
 {
     const auto in = noise (960, 7u);
     std::vector<float> lowPassed (in.size());
     float y = 0.0f;
     for (size_t i = 0; i < in.size(); ++i) lowPassed[i] = y += 0.2f * (in[i] - y);   // a one-pole low-pass
-    const auto s = lineUpOf (in, lowPassed);
-    CHECK_FALSE (s.thin);
-    CHECK (s.samples == 0);   // its loop is drawn as it is
-    const auto far = lineUpOf (in, late (in, 3 * kMaxTrim, tanh3));   // a delay past the reach
-    CHECK_FALSE (far.thin);
-    CHECK (far.samples == 0);
+    CHECK (thinnerOf (in, lowPassed) == 0);
+    CHECK (thinnerOf (in, late (in, 3 * kMaxTrim, tanh3)) == 0);
 }
 
-TEST_CASE ("Waveshaper line-up: a steady tone through a saturator stays at the delay found")
+TEST_CASE ("Waveshaper check: a steady tone's equal pairings go to the trim in force")
 {
     std::vector<float> in (960);
     for (int i = 0; i < 960; ++i) in[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 1000.0 * i / 48000.0 + 0.3);
-    const auto s = lineUpOf (in, late (in, 0, tanh3));
-    CHECK (s.thin);
-    CHECK (s.samples == 0);
+    CHECK (thinnerOf (in, late (in, 0, tanh3)) == 0);
+    std::vector<float> out (960);   // the tone 40 samples late, all through (no silence at the start)
+    for (int i = 0; i < 960; ++i) out[(size_t) i] = tanh3 (0.5f * (float) std::sin (2.0 * kPi * 1000.0 * (i - 40) / 48000.0 + 0.3));
+    CHECK (thinnerOf (in, out) == -8);   // a period (48) from 40 pairs it the same: the nearer one
 }

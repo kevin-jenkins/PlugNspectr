@@ -30,6 +30,10 @@ void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::Pl
 void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
                   const juce::String& text);
 
+// A note along the top of the plot, over the curve.
+void drawNote (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
+               const juce::String& text);
+
 // The dot's centre for a point, as drawn.
 juce::Point<float> dotAt (const pns::plot::Plot& p, const Point& pt, float range);
 

@@ -114,7 +114,7 @@ TEST_CASE ("Waveform curve (#68): reopened, the kept delay isn't trusted until i
     CHECK (r.worst() / std::tanh (3.0 * 0.6) <= 0.01);
 }
 
-TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no curve is drawn by the old one")
+TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no curve drawn by the old one goes unflagged")
 {
     // Each under the hold's jump band, so the tracker takes seconds to follow;
     // a change just after an estimate and one just before it.
@@ -131,16 +131,20 @@ TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no c
     r.play (0.0, 8.0);
     REQUIRE (r.view().curveReady());
     // From each tick on: a curve drawn is the saturator's, never a loop paired by the old delay.
-    int drawn = 0, wrong = 0;
+    int drawn = 0, wrong = 0, flagged = 0;
     const int kTick = (int) (kSr / 60.0);
     for (double s = 8.0; s + 1.0 / 60.0 <= 24.0; s += 1.0 / 60.0)
     {
         r.play (s, s + (double) kTick / kSr);
         if (! r.view().curveReady()) continue;
         ++drawn;
-        if (r.worst() / std::tanh (3.0 * 0.6) > 0.01) ++wrong;
+        if (r.worst() / std::tanh (3.0 * 0.6) <= 0.01) continue;
+        // Paired by the old delay: the curve must say so, and name the trim that pairs it right.
+        if (r.view().curveNote().isEmpty() || r.view().thinnerTrimForTest() != kLater - kLatency) ++wrong;
+        else ++flagged;
     }
     CHECK (wrong == 0);
+    CHECK (flagged > 0);   // the change was seen
     // And it follows: the new delay locked, the curve is drawn again.
     CHECK (r.p.lagTracker().lagSamples() == kLater);
     CHECK (r.view().curveReady());

@@ -205,6 +205,7 @@ void OscilloscopeView::resetRing (double sr)
     m_points.clear();
     m_lockedSince = m_gapEnd = 0;
     m_heldForCurve = false;
+    m_checked = {};   // the count starts again: an old moment's index can recur
 }
 
 void OscilloscopeView::push (float pre, float post, const Raw& raw)
@@ -401,6 +402,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_hasDisplay = n > 1;
     m_heldRaw = { m_heldPre, m_heldPre, m_heldPost, m_heldPost };
     m_heldForCurve = true;   // a test's moment comes lined up
+    m_checked = {};
     m_heldLag = m_lag;
     if (m_hasDisplay) measureShown();
     repaint();

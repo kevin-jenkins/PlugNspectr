@@ -768,7 +768,7 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
 {
     constexpr int kLag = 300;
     const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
-    SUBCASE ("found 10 samples off (the plugin's delay changed since): the moment lines itself up")
+    SUBCASE ("found 10 samples off (the plugin's delay changed since): paired as found, and it says where it pairs thinner")
     {
         ViewRig r;
         r.v->setLagSamples (kLag - 10, true);
@@ -776,10 +776,15 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         r.v->update();
         showCurve (*r.v);
         REQUIRE (r.v->curveReady());
-        CHECK (r.v->lineUpForTest() == 10);
+        CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) > 0.01);   // the pairing isn't moved
+        CHECK (r.v->thinnerTrimForTest() == 10);
+        CHECK (r.v->curveNote().contains ("trim +10"));
+        // Trimmed there, the curve is the saturator's and the note goes.
+        r.v->trimSliderForTest().setValue (10.0, juce::sendNotificationSync);
         CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) <= 0.01);
+        CHECK (r.v->curveNote().isEmpty());
     }
-    SUBCASE ("found past the line-up's reach: paired at the delay found, with no line-up claimed")
+    SUBCASE ("found past the check's reach: paired as found, and nothing suggested")
     {
         // Noise, not a tone: a tone repeats, and a period's shift pairs it just as well.
         ViewRig r;
@@ -791,10 +796,10 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         r.feed (b.pre, b.post);
         r.v->update();
         showCurve (*r.v);
-        CHECK (r.v->lineUpForTest() == 0);
-        CHECK_FALSE (r.v->curveTitleTechForTest().contains ("lined up"));
+        CHECK (r.v->thinnerTrimForTest() == 0);
+        CHECK (r.v->curveNote().isEmpty());
     }
-    SUBCASE ("a plugin that flips polarity is lined up the same, and drawn falling")
+    SUBCASE ("a plugin that flips polarity is checked the same, and drawn falling")
     {
         ViewRig r;
         Audio b = a;
@@ -804,13 +809,13 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
         r.v->update();
         showCurve (*r.v);
         REQUIRE (r.v->curveReady());
-        CHECK (r.v->lineUpForTest() == 7);
+        CHECK (r.v->thinnerTrimForTest() == 7);
+        r.v->trimSliderForTest().setValue (7.0, juce::sendNotificationSync);
         CHECK (worstFrom (r.v->curvePoints(), [] (float x) { return -std::tanh (3.0f * x); }) / std::tanh (3.0 * 0.8) <= 0.01);
-        CHECK (r.v->curveTitleTechForTest().contains ("lined up +7 samples"));
     }
 }
 
-TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, not lined up into a line")
+TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, with nothing suggested")
 {
     ViewRig r;
     constexpr int kLag = 64;
@@ -824,7 +829,8 @@ TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, not lined 
     r.v->update();
     showCurve (*r.v);
     REQUIRE (r.v->curveReady());
-    CHECK (r.v->lineUpForTest() == 0);
+    CHECK (r.v->thinnerTrimForTest() == 0);
+    CHECK (r.v->curveNote().isEmpty());
     CHECK (worstFrom (r.v->curvePoints(), unity) > 0.1);   // spread, as memory draws
 }
 
@@ -956,7 +962,7 @@ TEST_CASE ("Waveform curve (#68): before any audio it asks for some, as over tim
     CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
 }
 
-TEST_CASE ("Waveform curve (#68): the trim moves the pairing off the line-up, and the window chosen sets the samples")
+TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window chosen sets the samples")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -966,11 +972,10 @@ TEST_CASE ("Waveform curve (#68): the trim moves the pairing off the line-up, an
     r.v->update();
     showCurve (*r.v);
     REQUIRE (r.v->curveReady());
-    CHECK (r.v->lineUpForTest() == 3);
+    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.01);
+    r.v->trimSliderForTest().setValue (3.0, juce::sendNotificationSync);   // as a click on its buttons does
+    CHECK (r.v->trim() == 3);
     CHECK (worstFrom (r.v->curvePoints(), unity) < 1.0e-5);
-    r.v->trimSliderForTest().setValue (2.0, juce::sendNotificationSync);   // as a click on its buttons does
-    CHECK (r.v->trim() == 2);
-    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.01);   // two samples off on purpose: the loop it makes
     // A shorter window: fewer samples paired.
     const auto longer = r.v->curvePoints().size();
     click (r.v->windowButtonForTest (0));
@@ -1152,7 +1157,7 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
         return juce::String();
     };
     CHECK (setting ("Plugin delay found (samples)") == "300");
-    CHECK (setting ("Lined up by (samples)") == "0");
+    CHECK (setting ("Pairs thinner at trim (samples)") == "0");
     CHECK (setting ("Trim (samples)") == "0");
     CHECK (setting ("Samples per point") == "1");
 }

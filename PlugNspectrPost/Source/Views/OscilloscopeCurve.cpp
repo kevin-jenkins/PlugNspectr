@@ -91,35 +91,38 @@ void OscilloscopeView::pairShown()
     using namespace pns::waveshaper;
     const int n = shownCount(), first = shownFirst();
     m_points.clear();
-    m_lineUp = {};
     auto at = [&] (int c) { return m_heldRaw[(size_t) c].data() + first; };
     if (m_display == Display::Curve && (int) m_heldRaw[kPostR].size() >= first + n)
     {
         const bool sameAsLeft = std::equal (at (kPreL), at (kPreL) + n, at (kPreR))
                              && std::equal (at (kPostL), at (kPostL) + n, at (kPostR));
-        // A trim set by hand is the pairing asked for: no line-up on top.
-        m_lineUp = m_trim == 0 ? lineUp (n, first, sameAsLeft) : Shift {};
-        const int shift = m_trim != 0 ? m_trim : m_lineUp.samples;
-        appendPairs (at (kPreL), at (kPostL), n, shift, m_points);
+        appendPairs (at (kPreL), at (kPostL), n, m_trim, m_points);
         m_rightFrom = m_points.size();
-        if (! sameAsLeft) appendPairs (at (kPreR), at (kPostR), n, shift, m_points);
+        if (! sameAsLeft) appendPairs (at (kPreR), at (kPostR), n, m_trim, m_points);
+        checkPairing (n, first, sameAsLeft);
     }
     m_curveRange = rangeFor (m_points);
     layoutDots();
 }
 
-// The shift that lines this moment up, both channels counted.
-pns::waveshaper::Shift OscilloscopeView::lineUp (int n, int first, bool leftOnly) const
+// The trim that pairs this moment thinnest, both channels counted. Once per
+// moment, window and trim: the refresh holds the same moment again and again.
+void OscilloscopeView::checkPairing (int n, int first, bool leftOnly)
 {
     using namespace pns::waveshaper;
+    const PairingKey key { m_heldAt, first, n, m_trim, m_heldLag };
+    if (key == m_checked) return;
+    m_checked = key;
     auto at = [&] (int c) { return m_heldRaw[(size_t) c].data() + first; };
-    return bestShift ([&] (int s)
+    auto reachOf = [&] (int c) { float r = 0.0f; for (int i = 0; i < n; ++i) r = std::max (r, std::abs (at (c)[i])); return r; };
+    const float reachL = reachOf (kPreL), reachR = leftOnly ? 0.0f : reachOf (kPreR);
+    m_thinnerTrim = thinnerTrim ([&] (int s)
     {
         Spread acc;
-        addSpread (at (kPreL), at (kPostL), n, s, acc);
-        if (! leftOnly) addSpread (at (kPreR), at (kPostR), n, s, acc);
+        addSpread (at (kPreL), at (kPostL), n, s, reachL, acc);
+        if (! leftOnly) addSpread (at (kPreR), at (kPostR), n, s, reachR, acc);
         return spreadOf (acc);
-    });
+    }, m_trim);
 }
 
 // The view repaints at the editor's rate, the points change at most every
@@ -155,6 +158,8 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
     if (curveReady())
     {
         pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
+        if (const auto note = curveNote(); note.isNotEmpty())
+            pns::waveshaper::drawNote (g, p, m_style, note);
         return;
     }
     p.drawWell (g);
@@ -167,10 +172,16 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
 // there (a latency changed since, or a tone's phase through a filter).
 juce::String OscilloscopeView::curveTitleTech() const
 {
-    const int s = m_lineUp.samples;
-    const auto lined = s == 0 ? juce::String()
-                              : ", lined up " + juce::String (s > 0 ? "+" : "") + juce::String (s) + " samples past the delay found";
-    return titleTech() + ": out against in, sample by sample" + lined;
+    return titleTech() + ": out against in, sample by sample";
+}
+
+// Another trim pairs the moment clearly thinner: said over the curve, with
+// both causes, since the moment alone can't tell them apart.
+juce::String OscilloscopeView::curveNote() const
+{
+    if (! curveReady() || m_thinnerTrim == m_trim) return {};
+    const int s = m_thinnerTrim;
+    return juce::String (PnsNames::kCurveThinnerAt) + (s > 0 ? "+" : "") + juce::String (s) + PnsNames::kCurveThinnerWhy;
 }
 
 juce::String OscilloscopeView::curveMessage() const
@@ -191,7 +202,7 @@ pns::exporting::Table OscilloscopeView::curveTable() const
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
                    { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
                    { "Plugin delay found (samples)", juce::String (m_heldLag) },
-                   { "Lined up by (samples)", juce::String (m_lineUp.samples) },
+                   { "Pairs thinner at trim (samples)", juce::String (m_thinnerTrim) },
                    { "Trim (samples)", juce::String (m_trim) },
                    { "Samples per point", juce::String (pns::waveshaper::strideFor (shownCount())) } };
     t.xName = "Into your plugin";

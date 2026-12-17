@@ -80,4 +80,14 @@ void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::
     g.setColour (style.legendText);
     g.drawFittedText (text, p.rect().toNearestInt().reduced (12), juce::Justification::centred, 3);
 }
+void drawNote (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
+               const juce::String& text)
+{
+    auto box = p.rect().reduced (10.0f, 8.0f).removeFromTop (style.legendFont.getHeight() * 2.6f);
+    g.setColour (style.background.withAlpha (0.85f));
+    g.fillRoundedRectangle (box, 4.0f);
+    g.setFont (style.legendFont);
+    g.setColour (style.legendText);
+    g.drawFittedText (text, box.toNearestInt().reduced (6, 2), juce::Justification::centred, 2);
+}
 } // namespace pns::waveshaper
