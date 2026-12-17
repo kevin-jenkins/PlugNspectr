@@ -43,6 +43,45 @@ TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
         repaint();
     };
     addAndMakeVisible (m_freezeBtn);
+
+    // The ramp's way back and speed (Scope only): two segments each.
+    const char* way[]   { "Up only", "Up and down" };
+    const char* speed[] { "Slow ramp", "Fast ramp" };
+    for (int i = 0; i < 2; ++i)
+    {
+        auto setup = [this, i] (juce::TextButton& b, const char* text, int group)
+        {
+            b.setButtonText (text);
+            b.setClickingTogglesState (false);
+            b.setRadioGroupId (group, juce::dontSendNotification);
+            b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            addChildComponent (b);
+        };
+        setup (m_wayBtn[(size_t) i], way[i], 0x7261);
+        setup (m_speedBtn[(size_t) i], speed[i], 0x7262);
+        m_wayBtn[(size_t) i].onClick   = [this, i] { auto r = m_ramp; r.back = i == 1; setRamp (r); };
+        m_speedBtn[(size_t) i].onClick = [this, i] { auto r = m_ramp; r.seconds = i == 0 ? kSlowRampSeconds : kFastRampSeconds; setRamp (r); };
+    }
+    syncRampButtons();
+}
+
+void TransferView::syncRampButtons()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        m_wayBtn[(size_t) i].setToggleState (m_ramp.back == (i == 1), juce::dontSendNotification);
+        const double s = i == 0 ? kSlowRampSeconds : kFastRampSeconds;
+        m_speedBtn[(size_t) i].setToggleState (m_ramp.seconds == s, juce::dontSendNotification);
+    }
+}
+
+void TransferView::setScopeLayout (bool on)
+{
+    m_scope = on;
+    for (auto* b : { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] })
+        b->setVisible (on);
+    resized();
+    repaint();
 }
 
 void TransferView::doFreeze()
@@ -79,6 +118,7 @@ void TransferView::setRamp (const Ramp& asked)
     const Ramp r = sanitize (asked);
     if (r == m_ramp) return;
     m_ramp = r;
+    syncRampButtons();
     if (onRampChanged) onRampChanged();
     repaint();
 }
@@ -107,10 +147,26 @@ void TransferView::mouseDown (const juce::MouseEvent& e)
 
 void TransferView::resized()
 {
-    m_measureBtn.setBounds (getWidth() - 90, PnsTheme::kPaddingSmall,
-                            78, PnsTheme::kButtonHeight);
-    m_freezeBtn .setBounds (getWidth() - 90 - 84, PnsTheme::kPaddingSmall,
-                            78, PnsTheme::kButtonHeight);
+    const int y = PnsTheme::kPaddingSmall, h = PnsTheme::kButtonHeight;
+    if (! m_scope)
+    {
+        m_measureBtn.setBounds (getWidth() - 90, y, 78, h);
+        m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
+        return;
+    }
+    // Right to left: Measure (unless the dock has it), Freeze, the speed, the way back.
+    int x = getWidth() - 12;
+    if (m_measureBtn.isVisible()) { m_measureBtn.setBounds (x - 78, y, 78, h); x -= 84; }
+    m_freezeBtn.setBounds (x - 78, y, 78, h);
+    x -= 78 + 16;
+    auto segments = [&] (std::array<juce::TextButton, 2>& b, int w0, int w1)
+    {
+        b[1].setBounds (x - w1, y, w1, h);
+        b[0].setBounds (x - w1 - w0, y, w0, h);
+        x -= w0 + w1 + 12;
+    };
+    segments (m_speedBtn, 84, 84);
+    segments (m_wayBtn, 72, 100);
 }
 
 void TransferView::update()

@@ -239,7 +239,22 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     {
         case TabHarmonics: return { "Sine",        { toneKnob(), levelKnob() } };
         case TabLinear:    return { "Pink noise",  {} };
-        case TabTransfer:  return { "Level ramp",  {} };
+        case TabTransfer:
+        {
+            // The ramp's start level and tone (#69); the way back and speed are in the tab's toolbar.
+            auto& tv = m_transferView;
+            auto withRamp = [&tv] (auto change) { auto r = tv.ramp(); change (r); tv.setRamp (r); };
+            juce::NormalisableRange<double> from (TransferView::kRampMinDb, -10.0, 1.0);
+            juce::NormalisableRange<double> tone (TransferView::kRampMinHz, TransferView::kRampMaxHz, 1.0);
+            tone.setSkewForCentre (1000.0);
+            return { "Level ramp",
+                     { TestKnob { "FROM", from, [&tv] { return tv.ramp().startDb; },
+                                  [withRamp] (double v) { withRamp ([v] (TransferView::Ramp& r) { r.startDb = v; }); },
+                                  [] (double db) { return juce::String (juce::roundToInt (db)) + " dB"; } },
+                       TestKnob { "TONE", tone, [&tv] { return tv.ramp().toneHz; },
+                                  [withRamp] (double v) { withRamp ([v] (TransferView::Ramp& r) { r.toneHz = v; }); },
+                                  toneKnob().text } } };
+        }
         case TabEnvelope:  return { "Tone bursts", {} };
         case TabThd:       return { "Sine sweep",  { levelKnob() } };
         default:           return {};

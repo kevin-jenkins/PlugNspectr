@@ -8,6 +8,8 @@
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopePlotStyle.h"
+#include "Theme/ScopeTheme.h"
+#include "Frame/FrameLayout.h"
 #include "Views/TransferView.h"
 
 #include <cstring>
@@ -462,4 +464,100 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
     const auto items = s.v->legendForTest();
     REQUIRE (items.size() == 2);
     CHECK (items[1].name == "Stored");
+}
+
+//==============================================================================
+// The ramp's controls (#69): FROM and TONE in the dock, the way back and the
+// speed in the tab's toolbar. The defaults are today's ramp.
+TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the ramp")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    auto& tabs = r.e->frameForTest()->contentForTest();
+    auto panel = tabs.testPanel (PostTabs::TabTransfer);
+    CHECK (panel.signal == "Level ramp");
+    REQUIRE (panel.knobs.size() == 2);
+    CHECK (panel.knobs[0].label == "FROM");
+    CHECK (panel.knobs[1].label == "TONE");
+    CHECK (panel.knobs[0].get() == -60.0);
+    CHECK (panel.knobs[1].get() == 1000.0);
+    CHECK (panel.knobs[0].range.start == -100.0);
+    CHECK (panel.knobs[0].range.end == -10.0);
+    CHECK (panel.knobs[1].range.convertFrom0to1 (0.5) == doctest::Approx (1000.0));
+    CHECK (panel.knobs[0].text (-80.0) == "-80 dB");
+    CHECK (panel.knobs[1].text (2000.0) == "2.0 kHz");
+
+    tv.setMeasureForTest (true);
+    panel.knobs[0].set (-80.0);
+    panel.knobs[1].set (2000.0);
+    CHECK (tv.ramp().startDb == -80.0);
+    CHECK (tv.ramp().toneHz == 2000.0);
+    const auto c = r.p.postProcessor().lastCommandForTest();   // straight to Pre while measuring
+    CHECK (c.rampStartDb == -80.0);
+    CHECK (c.rampToneHz == 2000.0);
+    tv.setMeasureForTest (false);
+}
+
+TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the defaults are today's ramp")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    CHECK (tv.rampControlsShownForTest());
+    CHECK (tv.ramp() == TransferView::Ramp {});
+    CHECK (tv.wayForTest() == 0);     // up only
+    CHECK (tv.speedForTest() == 1);   // fast: 6 s
+
+    tv.clickWayForTest (1);
+    CHECK (tv.ramp().back);
+    tv.clickSpeedForTest (0);
+    CHECK (tv.ramp().seconds == TransferView::kSlowRampSeconds);
+    CHECK (tv.wayForTest() == 1);
+    CHECK (tv.speedForTest() == 0);
+
+    tv.setRamp ({ -60.0, 0.0, 1000.0, 12.0, false });   // a saved length neither names
+    CHECK (tv.speedForTest() == -1);
+    CHECK (tv.wayForTest() == 0);
+}
+
+TEST_CASE ("Compression (#69): 1.x shows no ramp controls")
+{
+    P p;
+    p.prepareToPlay (48000.0, 512);
+    TransferView v (p);
+    v.setSize (900, 500);
+    CHECK_FALSE (v.rampControlsShownForTest());
+    v.setScopeLayout (true);
+    CHECK (v.rampControlsShownForTest());
+}
+
+TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
+{
+    ScopeRig r;
+    auto& tv = r.open();
+    for (const auto& b : tv.rampButtonsForTest())
+    {
+        CAPTURE (b->getButtonText());
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b->getLookAndFeel().getTextButtonFont (*b, b->getHeight()), b->getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() + 8.0f <= (float) b->getWidth());
+    }
+}
+
+TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")
+{
+    namespace tk = biltroy::theme;
+    ScopeRig r;
+    r.open();
+    auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
+    const auto f = scope::theme::font (tk::font::knobValue);
+    const float room = (float) (scope::frame::kKnobColumnW - tk::size::knob - tk::size::gapSmall);
+    for (const auto& k : panel.knobs)
+        for (double t = 0.0; t <= 1.0; t += 0.05)
+        {
+            const auto text = k.text (k.range.convertFrom0to1 (t));
+            CAPTURE (text);
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (f, text, 0.0f, 0.0f);
+            CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= room);
+        }
 }
