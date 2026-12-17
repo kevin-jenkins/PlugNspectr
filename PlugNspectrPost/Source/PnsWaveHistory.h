@@ -1,0 +1,160 @@
+/*
+  ==============================================================================
+    PnsWaveHistory.h
+    The Dynamics tab's audio history: the last kLen samples of Pre and Post,
+    and the per-column min/max envelope the waveform is drawn from.
+
+    Every reader indexes the ring by absolute sample (a % kLen), so the
+    writer does too. Audio lost to a stall is blanked at its true position
+    rather than the survivors packed in early; otherwise the write position
+    and the absolute clock drift apart for good and every later read mixes
+    eras.
+
+    Columns are anchored to absolute positions: column bin k always covers
+    the same audio [k*binSamples, (k+1)*binSamples), so a chunk keeps a
+    stable height instead of breathing as the window scrolls. Smooth scroll
+    comes from scrollFrac, the newest bin's fill.
+
+    Message thread only.
+  ==============================================================================
+*/
+
+#pragma once
+#include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
+#include <array>
+#include <vector>
+
+namespace pns
+{
+
+// Per-column waveform envelope, in amplitude. Newest column on the right.
+struct WaveEnvelope
+{
+    static constexpr int kCols = 120;
+    std::array<float, kCols> preTop {}, preBot {}, postTop {}, postBot {};
+    int   colsValid  = 0;      // columns with data (0 = none yet)
+    float scrollFrac = 0.0f;   // 0..1 fill of the newest bin
+
+    void clear()
+    {
+        preTop.fill (0.0f);  preBot.fill (0.0f);
+        postTop.fill (0.0f); postBot.fill (0.0f);
+        colsValid  = 0;
+        scrollFrac = 0.0f;
+    }
+};
+
+class WaveHistory
+{
+public:
+    static constexpr int kLen = 576000;   // about 12 s at 48 kHz
+
+    // n new samples of Pre and Post (null: silence), `elapsed` samples since
+    // the last push (n, plus any lost to a stall). A runaway level from the
+    // plugin is kept as silence, so it neither draws nor sets the scale (#138).
+    void push (const float* pre, const float* post, int n, uint64_t elapsed)
+    {
+        if (n <= 0) return;
+        const juce::int64 lost = juce::jmax ((juce::int64) 0, (juce::int64) elapsed - n);
+        for (juce::int64 g = 0, ng = juce::jmin (lost, (juce::int64) kLen); g < ng; ++g)
+        {
+            const auto idx = (size_t) ((m_total + lost - ng + g) % kLen);
+            m_pre[idx] = m_post[idx] = 0.0f;
+        }
+        m_total += lost;
+
+        const int skip = juce::jmax (0, n - kLen);   // only the newest ring-full survives
+        auto keep = [] (float x) { return InvalidOutputWatch::invalid (x) ? 0.0f : x; };
+        for (int i = skip; i < n; ++i)
+        {
+            const auto idx = (size_t) ((m_total + i) % kLen);
+            m_post[idx] = post ? keep (post[i]) : 0.0f;
+            m_pre [idx] = pre  ? keep (pre[i])  : 0.0f;
+        }
+        m_total  += n;
+        m_stored  = (int) juce::jmin ((juce::int64) kLen, (juce::int64) m_stored + lost + n);
+    }
+
+    void clear()
+    {
+        m_pre.fill (0.0f);
+        m_post.fill (0.0f);
+        m_stored = 0;
+        m_total  = 0;
+    }
+
+    juce::int64 total() const noexcept { return m_total; }
+    int stored() const noexcept { return m_stored; }
+
+    // The envelope of the last displaySamples, Pre read `lag` samples back,
+    // into env. Returns the loudest sample over it, Pre or Post.
+    float envelope (int displaySamples, int lag, WaveEnvelope& env) const
+    {
+        constexpr int kCols = WaveEnvelope::kCols;
+        const int         binSamples  = juce::jmax (1, displaySamples / kCols);
+        const juce::int64 total       = m_total;
+        const juce::int64 oldestAvail = total - juce::jmin ((juce::int64) m_stored, (juce::int64) kLen);
+        const juce::int64 curBin      = total / binSamples;   // rightmost (partial) bin
+
+        env.scrollFrac = (float) ((double) (total % binSamples) / (double) binSamples);
+
+        float winPeak = 0.0f;
+        bool  anyData = false;
+        for (int col = 0; col < kCols; ++col)
+        {
+            const juce::int64 binIndex = curBin - (juce::int64) (kCols - 1) + col;
+            float preMin = 0.0f, preMax = 0.0f, postMin = 0.0f, postMax = 0.0f;
+            if (binIndex >= 0)
+            {
+                const juce::int64 a0 = juce::jmax (binIndex * (juce::int64) binSamples, oldestAvail);
+                const juce::int64 a1 = juce::jmin ((binIndex + 1) * (juce::int64) binSamples, total);
+                // A contiguous range: one modulo to seed the ring index, then
+                // increment-with-wrap in the hot loop.
+                int idx    = (int) (a0 % kLen);
+                int preIdx = (int) (((a0 - lag) % kLen + kLen) % kLen);
+                for (juce::int64 a = a0; a < a1; ++a)
+                {
+                    const float ps = m_pre [(size_t) preIdx];
+                    const float qs = m_post[(size_t) idx];
+                    if (++preIdx == kLen) preIdx = 0;
+                    if (ps < preMin)  preMin  = ps;
+                    if (ps > preMax)  preMax  = ps;
+                    if (qs < postMin) postMin = qs;
+                    if (qs > postMax) postMax = qs;
+                    if (++idx == kLen) idx = 0;
+                }
+                if (a1 > a0) anyData = true;
+            }
+            winPeak = juce::jmax (winPeak, preMax, -preMin);
+            winPeak = juce::jmax (winPeak, postMax, -postMin);
+            env.preTop [(size_t) col] = preMax;  env.preBot [(size_t) col] = preMin;
+            env.postTop[(size_t) col] = postMax; env.postBot[(size_t) col] = postMin;
+        }
+        if (anyData) env.colsValid = kCols;
+        return winPeak;
+    }
+
+    // The newest len samples of Post, and of Pre read `lag` back, when the
+    // ring holds them all.
+    bool alignedCopy (int len, int lag, std::vector<float>& pre, std::vector<float>& post) const
+    {
+        if (len <= 0 || (juce::int64) m_stored < (juce::int64) len + lag) return false;
+        pre .resize ((size_t) len);
+        post.resize ((size_t) len);
+        const juce::int64 start = m_total - len;
+        for (int i = 0; i < len; ++i)
+        {
+            post[(size_t) i] = m_post[(size_t) ((start + i) % kLen)];
+            pre [(size_t) i] = m_pre [(size_t) ((start + i - lag) % kLen)];
+        }
+        return true;
+    }
+
+private:
+    std::array<float, kLen> m_pre {}, m_post {};
+    int         m_stored = 0;
+    juce::int64 m_total  = 0;   // monotonic; anchors the absolute bins
+};
+
+} // namespace pns
