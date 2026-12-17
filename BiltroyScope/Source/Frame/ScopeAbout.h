@@ -58,8 +58,10 @@ public:
     // Where About's links go. Defined here once.
     static constexpr const char* kManualUrl  = "https://www.biltroyaudio.com/scope/manual";
     static constexpr const char* kWebsiteUrl = "https://www.biltroyaudio.com";
+    static constexpr const char* kSupportUrl = "mailto:support@biltroyaudio.com";
 
     static constexpr int kCardW = 400, kCardH = 400;
+    static constexpr int kLinkMargin = 32, kLinkGap = 12, kLinkPad = 16;   // link text keeps kLinkPad each side
 
     ScopeAbout()
     {
@@ -82,7 +84,8 @@ public:
     static std::vector<Link> links()
     {
         return { { "Manual",           juce::URL (kManualUrl) },
-                 { "biltroyaudio.com", juce::URL (kWebsiteUrl) } };
+                 { "biltroyaudio.com", juce::URL (kWebsiteUrl) },
+                 { "Support",          juce::URL (kSupportUrl) } };
     }
 
     // The year this build was made ("Mmm dd yyyy" in __DATE__), so the
@@ -165,13 +168,24 @@ public:
         const auto card = cardBounds();
         m_close.setBounds (card.getRight() - 36, card.getY() + 8, 28, 28);
 
-        constexpr int bw = 140, bh = 32, gap = 12;
-        const int n = m_linkBtns.size();
-        int x = card.getCentreX() - (n * bw + (n - 1) * gap) / 2;
+        // Each link as wide as its label, the row centred in the card.
+        constexpr int bh = 32;
+        juce::Array<int> widths;
+        int total = 0;
         for (auto* b : m_linkBtns)
         {
-            b->setBounds (x, card.getBottom() - 92, bw, bh);
-            x += bw + gap;
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (theme::font (::biltroy::theme::font::control), b->getName(), 0.0f, 0.0f);
+            const int w = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kLinkPad;
+            widths.add (w);
+            total += w;
+        }
+        total += juce::jmax (0, m_linkBtns.size() - 1) * kLinkGap;
+        int x = card.getCentreX() - total / 2;
+        for (int i = 0; i < m_linkBtns.size(); ++i)
+        {
+            m_linkBtns[i]->setBounds (x, card.getBottom() - 92, widths[i], bh);
+            x += widths[i] + kLinkGap;
         }
     }
 

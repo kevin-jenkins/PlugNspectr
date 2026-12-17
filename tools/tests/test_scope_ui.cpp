@@ -1050,11 +1050,26 @@ TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its li
     CHECK (about.info().format.isNotEmpty());
     CHECK (about.info().os.isNotEmpty());
 
-    REQUIRE (about.linkCountForTest() == 2);
+    REQUIRE (about.linkCountForTest() == 3);
     CHECK (about.linkButtonForTest (0).getName() == "Manual");
     CHECK (about.linkButtonForTest (1).getName() == "biltroyaudio.com");
-    for (const auto& l : scope::ScopeAbout::links())
-        CHECK (l.url.toString (false).startsWith ("https://"));
+    CHECK (about.linkButtonForTest (2).getName() == "Support");
+    // All three fit the card, side by side, each label inside its button.
+    {
+        const auto card = about.cardBounds();
+        for (int i = 0; i < about.linkCountForTest(); ++i)
+        {
+            CAPTURE (i);
+            const auto& b = about.linkButtonForTest (i);
+            CHECK (card.reduced (scope::ScopeAbout::kLinkMargin, 0).contains (b.getBounds()));
+            if (i > 0) CHECK (b.getX() >= about.linkButtonForTest (i - 1).getRight());
+            CHECK (textWidth (scope::theme::font (biltroy::theme::font::control), b.getName())
+                   <= b.getWidth() - 2 * scope::ScopeAbout::kLinkPad);
+        }
+    }
+    for (int i = 0; i < 2; ++i)
+        CHECK (scope::ScopeAbout::links()[(size_t) i].url.toString (false).startsWith ("https://"));
+    CHECK (scope::ScopeAbout::links()[2].url.toString (false) == "mailto:support@biltroyaudio.com");
     CHECK (scope::ScopeAbout::links()[0].url.toString (false) == "https://www.biltroyaudio.com/scope/manual");
     CHECK (scope::ScopeAbout::links()[1].url.toString (false) == "https://www.biltroyaudio.com");
 
@@ -1118,4 +1133,5 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
         REQUIRE (++seen <= 8);
     }
     CHECK (seen == 1 + about.linkCountForTest());
+    CHECK (seen == 4);   // close, Manual, biltroyaudio.com, Support
 }
