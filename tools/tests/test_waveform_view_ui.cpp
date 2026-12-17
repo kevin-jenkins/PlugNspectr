@@ -452,13 +452,19 @@ TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's l
     CHECK (v.levelButtonForTest (0).getRight() == v.levelButtonForTest (1).getX());
     CHECK (v.freezeButtonForTest().getHeight() == tk::size::controlHeight);
 
-    // Freeze sits where Distortion's does, and the plot starts at the same height.
+    // Freeze sits where Distortion's Store button does, and the plot starts at the same height.
     auto& c = r.e->frameForTest()->contentForTest();
     r.e->frameForTest()->tabForTest (PostTabIds::TabThd).onClick();
-    const auto distFreeze = c.thdView().freezeButtonForTest().getBounds();
+    // In the content's coordinates: Distortion's is its Store button, inside its slots control.
+    auto inContent = [&c] (juce::Component& b) { return c.getLocalArea (&b, b.getLocalBounds()); };
+    const auto distFreeze = inContent (c.thdView().freezeButtonForTest());
     const float distTop = c.thdView().plotRectForTest().getY();
     r.e->frameForTest()->tabForTest (PostTabIds::TabOscilloscope).onClick();
-    CHECK (v.freezeButtonForTest().getBounds() == distFreeze);
+    // Same place at the row's right end; Distortion's says "+ Store curve", so it's wider.
+    const auto waveFreeze = inContent (v.freezeButtonForTest());
+    CHECK (waveFreeze.getRight() == distFreeze.getRight());
+    CHECK (waveFreeze.getY() == distFreeze.getY());
+    CHECK (waveFreeze.getHeight() == distFreeze.getHeight());
     CHECK (v.plotAreaForTest().getY() == distTop);
 }
 
