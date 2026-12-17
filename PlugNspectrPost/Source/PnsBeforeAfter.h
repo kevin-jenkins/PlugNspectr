@@ -9,16 +9,17 @@
       output and of Pre, aligned to it, over the same 3 s. The match is Post
       minus Pre, in dB. It is updated every 100 ms while both are above
       BS.1770's absolute gate, and otherwise held (a pause, a plugin's
-      tail, a stale Pre block). It is only measured on real Pre: a block with stale aligned
-      Pre is left out of both meters, so they stay in step.
+      tail, a stale Pre block), or dropped when Post leaves it (see
+      measure()). It is only measured on real Pre: a block with stale
+      aligned Pre is left out of both meters, so they stay in step.
     - The monitor: Post's output becomes the aligned Pre ("Before") or Post
       ("After"), crossfaded over kFadeMs. With the match on, the louder of
       the two is turned down by the match (never up: nothing new can clip),
       smoothed over kGainMs. Until there is a match, Before is silent rather
       than unmatched, which could be far louder than what was playing.
-      Stale Pre plays silence, faded out a fade ahead
-      of it, as the null's listen does. Inactive, the output is Post,
-      untouched, once the fades have run out.
+      Stale Pre plays silence, faded out a fade ahead of it, as the null's
+      listen does. Inactive, the output is Post, untouched, once the fades
+      have run out.
 
     No JUCE, no locks, no allocation after prepare(). The owner publishes
     matchDb() for the readout and decides when the monitor may run (never
@@ -95,16 +96,19 @@ public:
     // While Pre plays on, a Post whose whole window is under the gate, or
     // more than kMaxMatchDb from Pre, is no longer the sound the match was
     // made on (a trim pulled right down, a mute): the match is dropped, and
-    // Before goes silent until there is a new one. A sudden drop is caught
-    // in 100 ms, before the window shows it: Post's newest segment more than
-    // kDropDb under what the match says for Pre's, on kDropSegments of Pre's
-    // loud segments in a row (its newest 100 ms at or over its 3 s window:
-    // the music's main content, about half of steady music). A trim pulled
-    // down is low on those too; a gate, an expander or a denoiser is open on
-    // them, and only takes the quiet parts (gaps, bleed between hits) far
-    // under. The quiet segments leave the count as it is. Only that direction: Post louder makes Before quieter,
-    // never louder, and a tail is Post louder. A dropped match still sets
-    // After's gain, so After doesn't jump while Before waits.
+    // Before goes silent until there is a new one, made on a window wholly
+    // after the drop. A sudden drop is caught in a few hundred ms, before
+    // the window shows it: Post's newest segment more than kDropDb under
+    // what the match says for Pre's, on kDropSegments of Pre's loud segments
+    // in a row (its newest 100 ms at or over its 3 s window: the music's
+    // main content, about half of steady music). A trim pulled down is low
+    // on those too; a gate, an expander or a denoiser is open on them, and
+    // only takes the quiet parts (gaps, bleed between hits) far under. The
+    // quiet segments leave the count as it is; two in a row keep a limiter
+    // flattening one hit from dropping it. Only that direction: Post louder
+    // makes Before quieter, never louder, and a tail is Post louder. A
+    // dropped match still sets After's gain, so After doesn't jump while
+    // Before waits.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
                   bool preReal, bool monoOut = false)
     {
@@ -130,7 +134,7 @@ public:
             return;
         }
         m_preRef = std::max (pre, m_preRef - beforeafter::kRelaxDbPerSegment);
-        if (! playing (pre, m_pre.lastSegmentLufs()) || pre < m_preRef - beforeafter::kStoppingDb)
+        if (! playing (pre, preNew) || pre < m_preRef - beforeafter::kStoppingDb)
             return;   // held: silence, the music stopping, or only Pre's noise floor
         if (post < loudness::kSilentLufs || std::abs (post - pre) > beforeafter::kMaxMatchDb)
         {
