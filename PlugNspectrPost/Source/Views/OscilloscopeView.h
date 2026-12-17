@@ -5,12 +5,14 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsLoudestMoment.h"
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "PlotZoom.h"
 #include "WaveshaperPlot.h"
 
+#include <functional>
 #include <vector>
 
 //==============================================================================
@@ -24,7 +26,10 @@ class OscilloscopeView : public juce::Component,
                          public pns::exporting::Source
 {
 public:
-    explicit OscilloscopeView (PlugNspectrPostProcessor& p);
+    // The clock, in ms, paces the look-back's scan; tests pass their own.
+    using Clock = std::function<double()>;
+    explicit OscilloscopeView (PlugNspectrPostProcessor& p,
+                               Clock clock = &juce::Time::getMillisecondCounterHiRes);
     void paint   (juce::Graphics& g) override;
     // #58: The shown moment: time, then the samples into and out of the plugin.
     pns::exporting::Table exportTable() const override;
@@ -41,7 +46,7 @@ public:
     // The curve has points to draw: a moment held after the plugin's delay was
     // confirmed, with no gap in it, and an output to draw.
     bool    curveReady() const
-    { return m_hasDisplay && m_heldForCurve && ! outputSilent() && m_points.size() > 1; }
+    { return m_moment.hasMoment() && m_moment.heldForCurve() && ! outputSilent() && m_points.size() > 1; }
     // The trim that pairs the moment on show thinnest (the trim in force if
     // none clearly does), and what the curve says about it (empty: nothing).
     int     thinnerTrimForTest() const noexcept { return m_thinnerTrim; }
@@ -61,26 +66,13 @@ public:
     void loadState (const juce::ValueTree& v);
 
     // Post-vs-Pre latency (from the LagTracker): Pre is read this many samples
-    // earlier so both traces show the same moment. Until the lag is known
-    // (`aligned`: locked, or a kept one being confirmed), no new picture is
-    // taken: an unaligned Pre reads as a change of shape. The curve (#68)
-    // needs it `locked`, and only pairs audio heard since: a kept delay can be
-    // a swapped plugin's, and audio from before a relock had the old one.
-    // The delay found, look again at the next tick rather than wait a refresh.
+    // earlier so both traces show the same moment (LoudestMoment::setLag says
+    // what `aligned` and `locked` allow). A new delay confirmed clears the
+    // trim: it corrected the old one.
     void setLagSamples (int lag, bool aligned) { setLagSamples (lag, aligned, aligned); }
     void setLagSamples (int lag, bool aligned, bool locked)
     {
-        if (aligned && ! m_aligned) m_lastScanMs = 0.0;
-        m_lag = juce::jmax (0, lag);
-        m_aligned = aligned;
-        if (locked && (! m_locked || m_lag != m_lockedLag))
-        {
-            if (m_lag != m_lockedLag && m_trim != 0) setTrim (0);   // it corrected the old delay
-            m_lockedSince = m_totalWritten;
-            m_lockedLag = m_lag;
-            m_lastScanMs = 0.0;
-        }
-        m_locked = locked;
+        if (m_moment.setLag (lag, aligned, locked) && m_trim != 0) setTrim (0);
     }
     void consumeCapture (const CaptureChunk& cap);   // every tick, whichever tab shows
     void setToneActive (bool on) { m_toneOn = on; }   // steers the headline's advice
@@ -90,11 +82,6 @@ public:
     static constexpr int    kNumWindows = 3;
     static constexpr int    kWindowsMs[kNumWindows] { 5, 20, 100 };
     static constexpr int    kDefaultWindow = 1;
-    static constexpr double kLookBackSeconds = 2.0;   // the loudest moment is looked for this far back
-    static constexpr double kMaxLagSeconds = 0.25;    // the LagTracker's longest delay
-    static constexpr double kRefreshMs = 250.0;       // how often the look-back is scanned
-    static constexpr float  kSilentPeak = 0.002f;     // a peak at or under this (about -54 dBFS) is silence
-    static constexpr float  kLoudInputPeak = 0.02f;   // an input this loud (-34 dBFS) silenced is worth showing
 
     // The toolbar, as the TEST tabs' row (TransferView's sizes).
     static constexpr int   kControlH = 32, kSegmentH = 28;
@@ -104,12 +91,12 @@ public:
     static constexpr int   kDisplayW = 96;        // each of Over time | Out vs in
     static constexpr int   kTrimTextW = 72;       // the trim's "Trim +32"
 
-    int  windowMs() const noexcept      { return kWindowsMs[m_window]; }
+    int  windowMs() const noexcept      { return m_moment.windowMs(); }
     bool matchesLevels() const noexcept { return m_matchLevels; }
     bool isFrozen() const noexcept      { return m_frozen; }
-    bool hasSnapshot() const noexcept   { return m_hasDisplay; }
+    bool hasSnapshot() const noexcept   { return m_moment.hasMoment(); }
     // The picture is older than the look-back: the audio since has been quiet.
-    bool isHeldFromEarlier() const;
+    bool isHeldFromEarlier() const { return m_moment.isHeldFromEarlier (m_frozen); }
 
     // Test seams
     juce::TextButton& windowButtonForTest (int i) { return m_windowBtn[(size_t) i]; }
@@ -122,7 +109,7 @@ public:
     { return pns::waveshaper::dotAt (curvePlot(), pt, m_curveRange); }
     float curveRangeForTest() const noexcept { return m_curveRange; }
     juce::String curveTitleTechForTest() const { return curveTitleTech(); }
-    void rescanNowForTest() noexcept { m_lastScanMs = 0.0; }   // audio faster than real time: skip the refresh wait
+    void rescanNowForTest() noexcept { m_moment.rescanNow(); }   // audio faster than real time: skip the refresh wait
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::String titleTechForTest() const { return titleTech(); }
     juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
@@ -153,49 +140,20 @@ public:
     std::function<void()> onEdited;   // the window or levels changed by a click (#137)
 private:
     pns::plot::Zoom m_zoom;
-    // The ring: the look-back, plus the longest window, plus the longest lag,
-    // at the host's rate. A new rate starts it again.
-    std::vector<float> m_ringPre, m_ringPost;
-    // The raw channels too, for the curve: Pre L, Pre R, Post L, Post R.
-    enum RawChannel { kPreL, kPreR, kPostL, kPostR, kRawChannels };
-    using Raw = std::array<float, kRawChannels>;
-    std::array<std::vector<float>, kRawChannels> m_ringRaw;
-    int      m_ringLen   = 0;
-    double   m_ringRate  = 0.0;
-    int      m_ringWrite = 0;
-    int      m_ringAvail = 0;
-    uint64_t m_totalWritten = 0;
-    void resetRing (double sr);
-    void push (float pre, float post, const Raw& raw);
-    uint64_t oldest() const { return m_totalWritten - (uint64_t) m_ringAvail; }
-    int  ringPos (uint64_t idx) const;   // idx in [oldest(), m_totalWritten)
-
-    // The held moment: the longest window round the peak, so every window is
-    // a slice of the same moment and a new one never needs the ring.
-    std::vector<float> m_heldPre, m_heldPost;
-    std::array<std::vector<float>, kRawChannels> m_heldRaw;
-    uint64_t m_heldAt = 0;        // the peak's index in the ring's count
-    bool     m_hasDisplay = false;
-    int  shownCount() const;      // the window's samples within the held moment
-    int  shownFirst() const { return ((int) m_heldPost.size() - shownCount()) / 2; }
-    void measureShown();          // the shapes of the window on show
+    // The loudest moment, its ring and the delay it is lined up by.
+    using Ch = pns::MomentRing::Channel;
+    pns::LoudestMoment m_moment { kWindowsMs[kNumWindows - 1], kWindowsMs[kDefaultWindow] };
+    Clock m_clock;
+    int  shownCount() const { return m_moment.shownCount(); }   // the window within the held moment
+    int  shownFirst() const { return m_moment.shownFirst(); }
 
     int    m_window = kDefaultWindow;
     bool   m_frozen = false;
-    double m_lastScanMs = 0.0;
-    int    m_lag = 0;
-    bool   m_aligned = false;
     bool   m_toneOn = false;
 
     // The curve (#68): the held moment's window as sample pairs, at the trim.
     Display m_display = Display::Time;
     int     m_trim = 0;
-    bool     m_locked = false;        // the LagTracker's delay is confirmed
-    int      m_lockedLag = 0;         // the delay it confirmed
-    uint64_t m_lockedSince = 0;       // the ring's count when it did
-    uint64_t m_gapEnd = 0;            // the ring's count just past the last stall's silence
-    bool     m_heldForCurve = false;  // the held moment: locked, all of it heard since, no gap
-    int      m_heldLag = 0;           // the delay the held moment was paired by
     // The moment's own check: the trim that pairs it thinnest, found once per
     // moment, window, trim and delay.
     struct PairingKey
@@ -209,7 +167,6 @@ private:
     void checkPairing (int n, int first, bool leftOnly);
     bool hasThinnerTrim() const noexcept { return curveReady() && m_thinnerTrim != m_trim; }
     juce::Rectangle<float> noteBox (const pns::plot::Plot& p) const;
-    uint64_t curveFrom() const noexcept { return std::max (m_lockedSince, m_gapEnd); }
     std::vector<pns::waveshaper::Point> m_points;   // left's pairs, then right's
     size_t   m_rightFrom = 0;         // the first of right's (m_points.size(): none)
     float    m_curveRange = 1.0f;
@@ -233,9 +190,6 @@ private:
     // difference is left to see. Off shows the real levels.
     bool m_matchLevels = true;
 
-    // Shape of the window on show, behind the headline's verdict (PnsAnalysis.h).
-    pns::analysis::Shape m_shapePre, m_shapePost;
-
     std::array<juce::TextButton, kNumWindows> m_windowBtn;
     std::array<juce::TextButton, 2>           m_levelBtn;   // Level-matched, As played
     juce::TextButton                          m_freezeBtn { "Freeze" };
@@ -244,18 +198,7 @@ private:
     void setMatchLevels (bool on);
     void setFrozen (bool on);
     void syncButtons();
-    void hold (uint64_t peakAt, int count);
-    struct Peak { uint64_t at = 0; float level = -1.0f; };
-    // The loudest sample of a ring over Post's indices lo..hi, read `offset`
-    // earlier (Pre: the plugin's delay).
-    Peak loudest (const std::vector<float>& ring, uint64_t lo, uint64_t hi, int offset) const;
-    bool outputSilent() const;   // the moment on show: a loud Pre, Post under the silence level
-    // The plugin's output on every channel, not just the one analysed, has
-    // been silent for the look-back: the processor's last-block level, held
-    // at each tick it was loud.
-    bool rawOutputSilent (double nowMs) const { return nowMs - m_rawLoudMs > kLookBackSeconds * 1000.0; }
-    void noteRawOutput (double nowMs);
-    double m_rawLoudMs = -1.0e9;   // when the raw output was last heard
+    bool outputSilent() const { return m_moment.outputSilent(); }   // a loud Pre, Post silent
     juce::String titleTech() const;
 
     // paint()'s stages.
