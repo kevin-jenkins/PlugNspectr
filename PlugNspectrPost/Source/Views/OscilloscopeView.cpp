@@ -375,155 +375,190 @@ void OscilloscopeView::paint (juce::Graphics& g)
     const auto p = plot();
     if (! p.isValid()) return;
 
-    const float range = shownRange(), gain = postGain();
-    const auto  pr = p.rect();
+    const float range = shownRange();
     const juce::String title = "Waveform";
     const juce::String tech  = titleTech();
     p.drawTitle (g, title, tech);
     p.drawWell (g);
+    drawGrid (g, p, range);
 
-    // Ticks at the well's edges get their labels but no line: a line there
-    // would square off the rounded corners, or fall just outside the well.
-    std::vector<pns::plot::Tick> yLines, yEdges, xLines, xEdges;
-    for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
-        (std::abs (v) == range ? yEdges : yLines).push_back ({ (double) v, amplitudeText (v) });
-    const int ms = windowMs();
-    for (int i = 0; i <= 5; ++i)
+    if ((m_hasDisplay ? shownCount() : 0) > 1)
     {
-        const double t = ms * i / 5.0;
-        (i == 0 || i == 5 ? xEdges : xLines).push_back ({ t, juce::String (t, t == std::floor (t) ? 0 : 1) + " ms" });
-    }
-    if (! p.yAxis().clamp)   // zoomed (#57): round steps for the range shown, none on an edge
-    {
-        yLines.clear(); yEdges.clear();
-        // Labelled to the step (3 decimals would repeat at the narrowest
-        // zoom), in amplitudeText's style: its minus, no trailing zeros.
-        const auto t = pns::plot::linearTicks (p.yAxis(), 6);
-        const double step = t.size() >= 2 ? t[1].value - t[0].value : 1.0;
-        for (const auto& k : t)
-        {
-            auto s = pns::plot::valueLabel (std::abs (k.value), step);
-            if (s.containsChar ('.')) s = s.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
-            yLines.push_back ({ k.value, (k.value < 0.0 && s != "0" ? kMinus : juce::String()) + s });
-        }
-    }
-    if (! p.xAxis().clamp)
-    {
-        xLines.clear(); xEdges.clear();
-        for (const auto& t : pns::plot::linearTicks (p.xAxis(), 6)) xLines.push_back ({ t.value, t.label + " ms" });
-    }
-    p.drawYGrid (g, yLines);
-    p.drawXGrid (g, xLines);
-    auto labelsOnly = m_style;
-    labelsOnly.grid = juce::Colours::transparentBlack;
-    const pns::plot::Plot edges (labelsOnly, geometry(), p.area(), p.xAxis(), p.yAxis());
-    edges.drawYGrid (g, yEdges);
-    edges.drawXGrid (g, xEdges);
-
-    std::vector<pns::plot::LegendItem> legend;
-    const int n = m_hasDisplay ? shownCount() : 0, first = m_hasDisplay ? shownFirst() : 0;
-    if (n > 1)
-    {
-        {
-            juce::Graphics::ScopedSaveState clip (g);
-            p.clipToWell (g);
-
-            // The output's peak, at its height as drawn: the ceiling it reached.
-            const float ceilY = juce::jmin (m_shapePost.peak * gain, range);
-            // One path per line (a dashed stroke joins a path's sub-paths),
-            // each on a pixel row's centre so it draws crisp.
-            for (const float s : { 1.0f, -1.0f })
-            {
-                const float y = std::floor (p.y (s * ceilY)) + 0.5f;
-                juce::Path ceiling;
-                ceiling.startNewSubPath (pr.getX(), y);
-                ceiling.lineTo (pr.getRight(), y);
-                p.strokeReference (g, ceiling, m_style.ceiling);
-            }
-
-            // Each sample where it falls; with more samples than pixels, each
-            // column's lowest and highest in the order they come, so a one-
-            // sample click is drawn and nothing aliases.
-            const int cols = juce::jmax (2, (int) pr.getWidth());
-            // Zoomed in time (#57): the samples in view, and one past each end.
-            const bool zx = ! p.xAxis().clamp;
-            const double perMs = (double) (n - 1) / (double) ms;
-            const int i0 = zx ? juce::jlimit (0, n - 1, (int) std::floor (juce::jmin (p.xAxis().lo, p.xAxis().hi) * perMs)) : 0;
-            const int i1 = zx ? juce::jlimit (0, n - 1, (int) std::ceil  (juce::jmax (p.xAxis().lo, p.xAxis().hi) * perMs)) : n - 1;
-            const int m  = i1 - i0 + 1;
-            // On the well's top or bottom (full scale, or a zoom's edge) a trace
-            // keeps half its stroke inside (#153); past a zoomed edge it runs on
-            // and the well clips it. Never past ±range: not an Inf sample either.
-            const float inset = juce::jmax (m_style.preStroke, m_style.postStroke);
-            const float ylo = (float) juce::jmin (p.yAxis().lo, p.yAxis().hi), yhi = (float) juce::jmax (p.yAxis().lo, p.yAxis().hi);
-            auto trace = [&] (const std::vector<float>& held, float k)
-            {
-                const float* buf = held.data() + first;
-                juce::Path path;
-                bool started = false;   // (a lone start point still reads as an empty path)
-                auto add = [&] (int i)
-                {
-                    const float x = zx ? p.x ((double) i / perMs)
-                                       : pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
-                    const float a = juce::jlimit (-range, range, buf[i] * k);
-                    const float y = a >= ylo && a <= yhi ? p.yInWell (p.y (a), inset) : p.y (a);
-                    if (! started) { path.startNewSubPath (x, y); started = true; }
-                    else             path.lineTo (x, y);
-                };
-                if (m <= cols)
-                {
-                    for (int i = i0; i <= i1; ++i) add (i);
-                    return path;
-                }
-                for (int c = 0; c < cols; ++c)
-                {
-                    const int a = i0 + (int) ((int64_t) c * m / cols), b = i0 + (int) ((int64_t) (c + 1) * m / cols);
-                    int lo = a, hi = a;
-                    for (int i = a + 1; i < b; ++i)
-                    {
-                        if (buf[i] < buf[lo]) lo = i;
-                        if (buf[i] > buf[hi]) hi = i;
-                    }
-                    add (std::min (lo, hi));
-                    if (lo != hi) add (std::max (lo, hi));
-                }
-                return path;
-            };
-            p.strokePre  (g, trace (m_heldPre, 1.0f));
-            p.strokePost (g, trace (m_heldPost, gain));
-        }
+        drawTraces (g, p, range);
         m_zoom.drawBand (g, p);
-
-        const float peakDb = juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f);
-        legend.push_back ({ "Into your plugin", m_style.pre });
-        // Level-matched, the line is drawn where Post is (scaled), so it says so.
-        const bool scaled = std::abs (gain - 1.0f) > 0.01f;
-        legend.push_back ({ "Output peak " + juce::String (peakDb, 1).replace ("-", kMinus) + " dBFS"
-                                + (scaled ? ", level-matched" : ""), m_style.ceiling, true });
-        legend.push_back ({ scaled ? "Out of your plugin (level-matched)" : "Out of your plugin", m_style.post });
+        drawHeaderLegend (g, p, legendItems(), title, tech);
     }
     else
     {
         g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
         g.setColour (m_style.legendText);
-        g.drawText (PnsNames::kOscIdle, pr.toNearestInt(), juce::Justification::centred);
+        g.drawText (PnsNames::kOscIdle, p.rect().toNearestInt(), juce::Justification::centred);
     }
+}
 
-    if (! legend.empty())
+// Amplitude ticks: ±range, its halves and 0, the edges labelled but unlined (a
+// line there would square off the well's rounded corners). Zoomed (#57),
+// round steps for the range shown, none on an edge, labelled to the step
+// (3 decimals would repeat at the narrowest zoom) in amplitudeText's style.
+OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot& p, float range)
+{
+    Ticks t;
+    if (p.yAxis().clamp)
     {
-        auto textW = [] (const juce::Font& font, const juce::String& t)
-        {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (font, t, 0.0f, 0.0f);
-            return ga.getBoundingBox (0, -1, true).getWidth();
-        };
-        // drawTitle's layout: 2 px in, the plain name, 8 px, the technical term.
-        const float titleRight = p.area().getX() + 2.0f + textW (m_style.titleFont, title.toUpperCase())
-                               + 8.0f + textW (m_style.titleTechFont, tech);
-        const juce::Rectangle<float> header (pr.getX(), p.area().getY(), pr.getWidth(), 14.0f);
-        if (p.legendWidth (legend) + 16.0f <= header.getRight() - titleRight) p.drawLegend (g, legend, header);
-        else                                                                  p.drawLegend (g, legend);
+        for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
+            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, amplitudeText (v) });
+        return t;
     }
+    const auto k = pns::plot::linearTicks (p.yAxis(), 6);
+    const double step = k.size() >= 2 ? k[1].value - k[0].value : 1.0;
+    for (const auto& tick : k)
+    {
+        auto s = pns::plot::valueLabel (std::abs (tick.value), step);
+        if (s.containsChar ('.')) s = s.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+        t.lines.push_back ({ tick.value, (tick.value < 0.0 && s != "0" ? kMinus : juce::String()) + s });
+    }
+    return t;
+}
+
+// Time ticks: fifths of the window, the ends unlined; zoomed, round steps.
+OscilloscopeView::Ticks OscilloscopeView::timeTicks (const pns::plot::Plot& p) const
+{
+    Ticks t;
+    if (! p.xAxis().clamp)
+    {
+        for (const auto& tick : pns::plot::linearTicks (p.xAxis(), 6)) t.lines.push_back ({ tick.value, tick.label + " ms" });
+        return t;
+    }
+    const int ms = windowMs();
+    for (int i = 0; i <= 5; ++i)
+    {
+        const double v = ms * i / 5.0;
+        (i == 0 || i == 5 ? t.edges : t.lines).push_back ({ v, juce::String (v, v == std::floor (v) ? 0 : 1) + " ms" });
+    }
+    return t;
+}
+
+void OscilloscopeView::drawGrid (juce::Graphics& g, const pns::plot::Plot& p, float range) const
+{
+    const auto y = amplitudeTicks (p, range), x = timeTicks (p);
+    p.drawYGrid (g, y.lines);
+    p.drawXGrid (g, x.lines);
+    auto labelsOnly = m_style;
+    labelsOnly.grid = juce::Colours::transparentBlack;
+    const pns::plot::Plot edges (labelsOnly, geometry(), p.area(), p.xAxis(), p.yAxis());
+    edges.drawYGrid (g, y.edges);
+    edges.drawXGrid (g, x.edges);
+}
+
+// In the well: the output's peak lines, then Pre's trace and Post's.
+void OscilloscopeView::drawTraces (juce::Graphics& g, const pns::plot::Plot& p, float range) const
+{
+    juce::Graphics::ScopedSaveState clip (g);
+    p.clipToWell (g);
+    const float gain = postGain();
+    drawCeiling (g, p, juce::jmin (m_shapePost.peak * gain, range));
+    p.strokePre  (g, tracePath (p, m_heldPre, 1.0f, range));
+    p.strokePost (g, tracePath (p, m_heldPost, gain, range));
+}
+
+// The output's peak, at its height as drawn: the ceiling it reached. One path
+// per line (a dashed stroke joins a path's sub-paths), each on a pixel row's
+// centre so it draws crisp.
+void OscilloscopeView::drawCeiling (juce::Graphics& g, const pns::plot::Plot& p, float ceilY) const
+{
+    const auto pr = p.rect();
+    for (const float s : { 1.0f, -1.0f })
+    {
+        const float y = std::floor (p.y (s * ceilY)) + 0.5f;
+        juce::Path ceiling;
+        ceiling.startNewSubPath (pr.getX(), y);
+        ceiling.lineTo (pr.getRight(), y);
+        p.strokeReference (g, ceiling, m_style.ceiling);
+    }
+}
+
+// One side's window on show, scaled by k. Each sample where it falls; with
+// more samples than pixels, each column's lowest and highest in the order they
+// come, so a one-sample click is drawn and nothing aliases. Zoomed in time
+// (#57): the samples in view, and one past each end. On the well's top or
+// bottom (full scale, or a zoom's edge) a trace keeps half its stroke inside
+// (#153); past a zoomed edge it runs on and the well clips it. Never past
+// ±range: not an Inf sample either.
+juce::Path OscilloscopeView::tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const
+{
+    const int n = shownCount();
+    const float* buf = held.data() + shownFirst();
+    const auto pr = p.rect();
+    const int cols = juce::jmax (2, (int) pr.getWidth());
+    const bool zx = ! p.xAxis().clamp;
+    const double perMs = (double) (n - 1) / (double) windowMs();
+    const int i0 = zx ? juce::jlimit (0, n - 1, (int) std::floor (juce::jmin (p.xAxis().lo, p.xAxis().hi) * perMs)) : 0;
+    const int i1 = zx ? juce::jlimit (0, n - 1, (int) std::ceil  (juce::jmax (p.xAxis().lo, p.xAxis().hi) * perMs)) : n - 1;
+    const int m  = i1 - i0 + 1;
+    const float inset = juce::jmax (m_style.preStroke, m_style.postStroke);
+    const float ylo = (float) juce::jmin (p.yAxis().lo, p.yAxis().hi), yhi = (float) juce::jmax (p.yAxis().lo, p.yAxis().hi);
+
+    juce::Path path;
+    bool started = false;   // (a lone start point still reads as an empty path)
+    auto add = [&] (int i)
+    {
+        const float x = zx ? p.x ((double) i / perMs)
+                           : pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
+        const float a = juce::jlimit (-range, range, buf[i] * k);
+        const float y = a >= ylo && a <= yhi ? p.yInWell (p.y (a), inset) : p.y (a);
+        if (! started) { path.startNewSubPath (x, y); started = true; }
+        else             path.lineTo (x, y);
+    };
+    if (m <= cols)
+    {
+        for (int i = i0; i <= i1; ++i) add (i);
+        return path;
+    }
+    for (int c = 0; c < cols; ++c)
+    {
+        const int a = i0 + (int) ((int64_t) c * m / cols), b = i0 + (int) ((int64_t) (c + 1) * m / cols);
+        int lo = a, hi = a;
+        for (int i = a + 1; i < b; ++i)
+        {
+            if (buf[i] < buf[lo]) lo = i;
+            if (buf[i] > buf[hi]) hi = i;
+        }
+        add (std::min (lo, hi));
+        if (lo != hi) add (std::max (lo, hi));
+    }
+    return path;
+}
+
+// Level-matched, the peak line is drawn where Post is (scaled), so it says so.
+std::vector<pns::plot::LegendItem> OscilloscopeView::legendItems() const
+{
+    const float gain = postGain();
+    const float peakDb = juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f);
+    const bool scaled = std::abs (gain - 1.0f) > 0.01f;
+    return { { "Into your plugin", m_style.pre },
+             { "Output peak " + juce::String (peakDb, 1).replace ("-", kMinus) + " dBFS"
+                   + (scaled ? ", level-matched" : ""), m_style.ceiling, true },
+             { scaled ? "Out of your plugin (level-matched)" : "Out of your plugin", m_style.post } };
+}
+
+// In the title's row when it fits right of the title (drawTitle's layout:
+// 2 px in, the plain name, 8 px, the technical term), else where the plot puts it.
+void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plot& p,
+                                         const std::vector<pns::plot::LegendItem>& legend,
+                                         const juce::String& title, const juce::String& tech) const
+{
+    auto textW = [] (const juce::Font& font, const juce::String& t)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (font, t, 0.0f, 0.0f);
+        return ga.getBoundingBox (0, -1, true).getWidth();
+    };
+    const auto pr = p.rect();
+    const float titleRight = p.area().getX() + 2.0f + textW (m_style.titleFont, title.toUpperCase())
+                           + 8.0f + textW (m_style.titleTechFont, tech);
+    const juce::Rectangle<float> header (pr.getX(), p.area().getY(), pr.getWidth(), 14.0f);
+    if (p.legendWidth (legend) + 16.0f <= header.getRight() - titleRight) p.drawLegend (g, legend, header);
+    else                                                                  p.drawLegend (g, legend);
 }
 
 PnsTheme::Summary OscilloscopeView::summary() const

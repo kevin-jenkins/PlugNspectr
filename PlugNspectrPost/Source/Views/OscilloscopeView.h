@@ -162,6 +162,18 @@ private:
     double m_rawLoudMs = -1.0e9;   // when the raw output was last heard
     juce::String titleTech() const;
 
+    // paint()'s stages.
+    struct Ticks { std::vector<pns::plot::Tick> lines, edges; };   // edges: labelled, no line
+    static Ticks amplitudeTicks (const pns::plot::Plot& p, float range);
+    Ticks timeTicks (const pns::plot::Plot& p) const;
+    void drawGrid (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
+    void drawTraces (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
+    void drawCeiling (juce::Graphics& g, const pns::plot::Plot& p, float ceilY) const;
+    juce::Path tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const;
+    std::vector<pns::plot::LegendItem> legendItems() const;
+    void drawHeaderLegend (juce::Graphics& g, const pns::plot::Plot& p, const std::vector<pns::plot::LegendItem>& legend,
+                           const juce::String& title, const juce::String& tech) const;
+
     float postGain() const;      // Post's display gain: matched to Pre's RMS, or 1
     float shownRange() const;    // the vertical range: 1, 0.5, 0.25 or 0.125
     juce::Rectangle<float> titleRow() const;
