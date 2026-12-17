@@ -252,7 +252,9 @@ TEST_CASE ("Attack/Rel: past the axis the dot stays on the line drawn, the reado
     e.grDb[51] = 4.0f;
     r.v->setResultForTest (e);
     REQUIRE (r.v->gainAxisForTest().hi == doctest::Approx (2.0));
-    CHECK (r.v->dotGrForTest (202.0f) == doctest::Approx (1.0f));
+    const auto dot = r.v->dotGrForTest (202.0f);
+    REQUIRE (dot.has_value());
+    CHECK (*dot == doctest::Approx (1.0f));
     CHECK (r.v->readoutForTest (202.0f)[1] == "GR -3.00 dB");
 }
 

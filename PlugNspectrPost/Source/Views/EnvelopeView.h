@@ -56,7 +56,7 @@ public:
     juce::StringArray readoutForTest (float ms) const { return readoutRows (ms); }
     std::vector<pns::plot::Tick> gainTicksForTest() const { return gainTicks(); }
     juce::Path curveForTest() const { return curve (plot()); }
-    float dotGrForTest (float ms) const { return grAt (ms, true).value_or (-1.0e9f); }
+    std::optional<float> dotGrForTest (float ms) const { return grAt (ms, true); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String attackLabelForTest() const { return attackLabel(); }
     juce::String messageForTest() const { return wellMessage(); }
