@@ -220,6 +220,7 @@ TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same he
     // At Scope's smallest window the Harmonics readouts' panel still fits whole.
     r.e->setSize (biltroy::theme::size::windowMinW, biltroy::theme::size::windowMinH);
     r.frame().tabForTest (PostTabIds::TabHarmonics).onClick();
+    CHECK (c.harmonicsView().getHeight() < 400);   // it did shrink
     CHECK (c.harmonicsView().panelForTest().getHeight() == HarmonicsView::kPanelH);
     CHECK (c.harmonicsView().panelForTest().getBottom() <= c.harmonicsView().getHeight());
 }
