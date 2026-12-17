@@ -35,7 +35,9 @@ public:
     static constexpr float  kMaxValid    = 1e5f;   // +100 dBFS: past any real gain, a plugin blowing up
     static constexpr uint32_t kAheadMs   = 1000;   // a stamp this far past a reader's clock is a race, not old
 
+    static constexpr double kMaxValidDb  = 100.0;  // kMaxValid as a level
     static bool invalid (float x) noexcept { return ! (std::abs (x) <= kMaxValid); }   // NaN too
+    static bool invalidDb (double db) noexcept { return ! (db <= kMaxValidDb); }       // NaN too
 
     void prepare (double sampleRate)
     {
@@ -93,4 +95,13 @@ private:
     std::atomic<bool>     m_recent { false };
     std::atomic<uint32_t> m_lastBadMs { 0 };
 };
+// Every sample of a frame valid: the engines leave out a frame that isn't,
+// so a runaway plugin's level never enters an average they then take
+// minutes to forget (#138).
+inline bool allValid (const float* x, size_t n) noexcept
+{
+    for (size_t i = 0; i < n; ++i)
+        if (InvalidOutputWatch::invalid (x[i])) return false;
+    return true;
+}
 } // namespace pns

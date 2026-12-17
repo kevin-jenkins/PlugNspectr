@@ -29,6 +29,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -132,7 +133,7 @@ private:
     void store (Curve c, double inDb, double outDb)
     {
         constexpr double kDecay = 0.9;
-        if (! std::isfinite (inDb) || ! std::isfinite (outDb)) return;   // NaN from the plugin: no point
+        if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) return;   // NaN or runaway from the plugin: no point (#138)
         if (inDb < kMinDb || inDb > 0.0) return;
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 

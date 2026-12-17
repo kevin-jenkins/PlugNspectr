@@ -32,6 +32,7 @@
 #include <JuceHeader.h>
 #include "PnsAnalysis.h"
 #include "PnsThdn.h"
+#include "PnsInvalidOutput.h"
 
 #include <array>
 #include <atomic>
@@ -406,7 +407,7 @@ private:
         for (int i = 0; i < n; ++i)
         {
             ch.frame[(size_t) ch.pos] = x[i];
-            if (! std::isfinite (x[i])) ch.dirty = true;   // a NaN or Inf from the plugin: drop its frame (#138)
+            if (InvalidOutputWatch::invalid (x[i])) ch.dirty = true;   // NaN, Inf or runaway from the plugin: drop its frame (#138)
             if (++ch.pos < N) continue;
             ch.pos = 0;
             // Drop the first frames after a (re)start: they hold the tone's

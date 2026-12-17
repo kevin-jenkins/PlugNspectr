@@ -243,7 +243,7 @@ TEST_CASE ("Null: a change in the plugin shows within the averaging length")
 // are left out, so the average and the listening gain carry on once it passes.
 TEST_CASE ("Null: one non-finite Post sample doesn't poison the average")
 {
-    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1.0e20f })   // and a runaway level
     {
         INFO ("bad sample " << bad);
         pns::NullEngine e; e.prepare (kSr);

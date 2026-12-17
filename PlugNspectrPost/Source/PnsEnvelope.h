@@ -24,6 +24,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -117,7 +118,7 @@ public:
 
             const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
             const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-            if (! std::isfinite (inDb) || ! std::isfinite (outDb)) continue;
+            if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) continue;   // NaN or runaway (#138)
             if (inDb < -70.0) continue;                 // no stimulus present
             const double gr = inDb - outDb;             // gain reduction (dB, +)
 

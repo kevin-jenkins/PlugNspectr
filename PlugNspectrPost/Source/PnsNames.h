@@ -16,7 +16,7 @@ namespace PnsNames
     inline constexpr const char* kSearching    = "Searching for the first Scope...";
     inline constexpr const char* kVersionClash = "Can't reach the other Biltroy Scope: a different version is loaded somewhere. Update both, then restart the host.";
     inline constexpr const char* kTwoPres      = "Two Biltroy Scopes are sending. Only the first one is used: remove the other.";
-    inline constexpr const char* kPluginOutputInvalid = "Your plugin is outputting invalid samples (NaN or Inf). Readings are held at the last good measurement.";
+    inline constexpr const char* kPluginOutputInvalid = "Your plugin is outputting invalid samples (NaN, Inf or a runaway level). Readings are held at the last good measurement.";
     inline constexpr const char* kNoPreSignal  = "No Pre signal - insert a Biltroy Scope before this plugin";
     // Where the test-signal controls are: Scope's dock, bottom right, on TEST tabs only.
     inline constexpr const char* kPressMeasure = "Press Measure (bottom right)";

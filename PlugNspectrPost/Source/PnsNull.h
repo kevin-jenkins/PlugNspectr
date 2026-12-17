@@ -46,6 +46,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -352,6 +353,9 @@ private:
 
     void analyseFrame()
     {
+        // NaN, Inf or a runaway level from the plugin: the frame is left out
+        // of the listening gain and the average alike (#138).
+        if (! allValid (m_pre.data(), (size_t) kFftSize) || ! allValid (m_post.data(), (size_t) kFftSize)) return;
         double msPre = 0.0, msPost = 0.0;
         for (int i = 0; i < kFftSize; ++i)
         {

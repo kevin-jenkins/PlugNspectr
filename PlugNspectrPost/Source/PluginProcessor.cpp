@@ -315,6 +315,7 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
 {
     if (gen != m_measGen.load()) return;   // reset or resized since: stale
+    if (! pns::allValid (pre, (size_t) m_eqN) || ! pns::allValid (post, (size_t) m_eqN)) return;   // #138
     countEqFrame();
     // Exponential forgetting — converges in a few seconds while still
     // tracking parameter changes on the plugin under analysis.
@@ -510,6 +511,8 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
 void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, uint32_t gen)
 {
     if (gen != m_mimoGen.load()) return;   // reset or resized since: stale
+    for (int c = 0; c < 4; ++c)
+        if (! pns::allValid (frame[c], (size_t) m_eqN)) return;   // #138
     countEqFrame();
     constexpr double kDecay = 0.9;         // as processMeasurementFrame
     const int N = m_eqN, bins = eqBins();
@@ -1614,6 +1617,7 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
         m_fft.performRealOnlyForwardTransform (work.data(), true);
     };
 
+    if (! pns::allValid (l.data(), l.size()) || ! pns::allValid (r.data(), r.size())) return;   // #138
     forward (l, m_stWorkA);
     forward (r, m_stWorkB);
     if (! allFinite (m_stWorkA.data(), m_stWorkA.size()) || ! allFinite (m_stWorkB.data(), m_stWorkB.size()))
@@ -1665,7 +1669,7 @@ void PlugNspectrPostProcessor::pushStereoSamples (
         lr += (double) l[i] * r[i];
     }
     const double inv = 1.0 / juce::jmax (1, n);
-    if (std::isfinite (ll) && std::isfinite (rr) && std::isfinite (lr))   // a NaN or Inf: skip the block (#138)
+    if (pns::allValid (l, (size_t) n) && pns::allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block (#138)
     {
         bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
         bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
