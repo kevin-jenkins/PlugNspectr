@@ -34,9 +34,10 @@ namespace pns::analysis
     // the note is the slow decay it sounds like (#116). A slow decay matches
     // almost as well kCoarseApartMs either side, so the sharp-peak test then
     // gives no answer for a window holding only the note, where the mix's
-    // hits still peak sharply. Where the smoothed envelopes match nothing at
-    // all (a fast limiter flattens the energy), the peak envelopes, under
-    // the same tests, get the say.
+    // hits still peak sharply. The peak envelopes still propose a bin too
+    // (they follow onsets, which the smoothed energy's centre doesn't), and
+    // the fine pass's two answers are settled by the waveform; where the
+    // smoothed envelopes match nothing (a fast limiter), the peaks alone answer.
     // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
     // kFineSpanBins envelope bins of the coarse answer, by magnitude so a
     // polarity-inverting plugin still lines up. PHAT-weighted (each bin's
@@ -138,7 +139,9 @@ namespace pns::analysis
         // is right for steady rhythms, though a tremolo of 10 Hz or more on
         // a held note can pick a repeat, as the peak envelopes did.
         // `W` > 0: the smoothed envelope of that many samples; 0: the peaks.
-        inline Coarse coarseMatch (const float* pre, const float* post, int n, int B, int W, int& bins)
+        // `sharp` false skips the sharp-peak test: a saturated hit's peaks are
+        // flat-topped, and the smoothed pass has already refused held notes.
+        inline Coarse coarseMatch (const float* pre, const float* post, int n, int B, int W, int& bins, bool sharp = true)
         {
             constexpr int N = kLagWindowMs, L = kMaxLagMs;
             std::vector<float> ePre, ePost;
@@ -186,7 +189,7 @@ namespace pns::analysis
             float beside = -1.0f;   // the match kCoarseApartMs to either side
             if (best - kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (best - kCoarseApartMs)]);
             if (best + kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (best + kCoarseApartMs)]);
-            if (bestR - beside < kCoarseMargin) return Coarse::Ambiguous;   // a broad match: a held note alone
+            if (sharp && bestR - beside < kCoarseMargin) return Coarse::Ambiguous;   // a broad match: a held note alone
             bins = best;
             return Coarse::Found;
         }
@@ -285,6 +288,24 @@ namespace pns::analysis
         }
 
         // The fine pass around a coarse answer of `coarse` samples (B a bin).
+        // |Plain correlation| of Post's last kFineMs with Pre `lag` samples
+        // earlier, normalised by both segments' energies: 1 for a pure delay.
+        inline double waveformMatch (const float* pre, const float* post, int n, double sampleRate, int lag)
+        {
+            const int W = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
+            if (lag < 0 || W + lag > n) return 0.0;
+            const float* q = post + (n - W);
+            const float* p = pre  + (n - W - lag);
+            double c = 0.0, ep = 0.0, eq = 0.0;
+            for (int i = 0; i < W; ++i)
+            {
+                c  += (double) p[i] * q[i];
+                ep += (double) p[i] * p[i];
+                eq += (double) q[i] * q[i];
+            }
+            return ep > 0.0 && eq > 0.0 ? std::abs (c) / std::sqrt (ep * eq) : 0.0;
+        }
+
         inline int fineLag (const float* pre, const float* post, int n, double sampleRate, int coarse, int B)
         {
             const int W  = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
@@ -308,17 +329,30 @@ namespace pns::analysis
         if (sampleRate <= 0.0 || n < requiredLagSamples (sampleRate)) return -1;
         const int B = std::max (1, (int) std::lround (sampleRate / 1000.0));
 
-        // The smoothed envelopes decide. Where they match nothing (a limiter
-        // fast enough to flatten the energy), the peaks may still show the
-        // onsets it lets through. A held note's smoothed envelope does match,
-        // broadly, so it never reaches the peaks, whose ripple misled.
-        int coarse = -1;
-        const auto smoothed = lag::coarseMatch (pre, post, n, B, lag::envelopeSamples (sampleRate), coarse);
+        // Two coarse answers. The smoothed envelopes refuse a held note (a
+        // broad match) and aren't fooled by its ripple, but their best bin
+        // follows the energy's centre, which saturation, a doubler or a chorus
+        // moves later than the fine pass can reach. The peak envelopes follow
+        // onsets, which no plugin moves, but ripple on a held note. Unless
+        // the smoothed pass refused, each proposes a coarse bin, the fine pass
+        // runs from each, and the waveform decides: the answer that matches
+        // Post's waveform better. Where the smoothed envelopes match nothing
+        // at all (a fast limiter flattens the energy), the peaks alone answer,
+        // under the sharp-peak test.
+        int smoothedBin = -1, peakBin = -1;
+        const auto smoothed = lag::coarseMatch (pre, post, n, B, lag::envelopeSamples (sampleRate), smoothedBin);
         if (smoothed == lag::Coarse::Ambiguous) return -1;
-        if (smoothed == lag::Coarse::NoMatch
-            && lag::coarseMatch (pre, post, n, B, 0, coarse) != lag::Coarse::Found)
-            return -1;
-        return lag::fineLag (pre, post, n, sampleRate, coarse * B, B);
+        const bool fallback = smoothed == lag::Coarse::NoMatch;
+        const auto peaks = lag::coarseMatch (pre, post, n, B, 0, peakBin, fallback);
+        if (fallback)
+            return peaks == lag::Coarse::Found ? lag::fineLag (pre, post, n, sampleRate, peakBin * B, B) : -1;
+
+        const int fromSmoothed = lag::fineLag (pre, post, n, sampleRate, smoothedBin * B, B);
+        if (peaks != lag::Coarse::Found || peakBin == smoothedBin) return fromSmoothed;
+        const int fromPeaks = lag::fineLag (pre, post, n, sampleRate, peakBin * B, B);
+        if (fromSmoothed < 0 || fromPeaks < 0) return std::max (fromSmoothed, fromPeaks);
+        return lag::waveformMatch (pre, post, n, sampleRate, fromPeaks)
+                   > lag::waveformMatch (pre, post, n, sampleRate, fromSmoothed) ? fromPeaks : fromSmoothed;
     }
 
     //==========================================================================

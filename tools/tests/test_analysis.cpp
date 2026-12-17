@@ -421,6 +421,34 @@ TEST_CASE ("Analysis: one element repeating every 16th still gives the delay (#1
     }
 }
 
+TEST_CASE ("Analysis: drums through saturation, a doubler or a chorus still give the delay (#116)")
+{
+    // Each moves the centre of a hit's energy later, which a smoothed
+    // envelope follows past the fine pass's reach; the hit's onset doesn't move.
+    const int n = (int) (40.0 * kSR);
+    const auto x = hits (n);
+    std::vector<float> sat ((size_t) n), dbl ((size_t) n), chorus ((size_t) n);
+    const int d12 = (int) (0.012 * kSR);
+    for (int i = 0; i < n; ++i)
+    {
+        sat[(size_t) i] = (float) (std::tanh (10.0 * x[(size_t) i]) / 10.0);
+        dbl[(size_t) i] = x[(size_t) i] + (i >= d12 ? 0.8f * x[(size_t) (i - d12)] : 0.0f);
+        const double d = (15.0 + 5.0 * std::sin (2.0 * kPi * 0.8 * i / kSR)) * 1.0e-3 * kSR;
+        const double p = i - d;
+        const int    k = (int) std::floor (p);
+        const double f = p - k;
+        const double wet = k >= 0 ? x[(size_t) k] * (1.0 - f) + x[(size_t) k + 1] * f : 0.0;
+        chorus[(size_t) i] = (float) (0.7 * x[(size_t) i] + 0.7 * wet);
+    }
+    for (const auto* post : { &sat, &dbl, &chorus })
+    {
+        const auto run = estimateOverTime (x, delayed (*post, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 2);
+    }
+}
+
 TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay (#116)")
 {
     // Smoothed energy can't see through a limiter that releases in tens of
