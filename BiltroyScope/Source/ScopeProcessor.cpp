@@ -10,7 +10,6 @@
 #include "ScopeEditor.h"
 #endif
 
-#include <cstring>
 
 namespace
 {
@@ -109,23 +108,10 @@ bool BiltroyScopeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     // The role segment, off the audio thread. The first instance creates it.
-    if (! m_roleAttachedForTest && m_roleRegion.data() == nullptr
-        && m_roleRegion.open (sizeof (scope::RoleShared), scope::kRoleSegmentName))
-    {
-        auto* shared = static_cast<scope::RoleShared*> (m_roleRegion.data());
-        if (m_roleRegion.created())
-        {
-            std::memset ((void*) shared, 0, sizeof (scope::RoleShared));
-            shared->magic.store (scope::kRoleMagic, std::memory_order_release);
-        }
-        else
-        {
-            for (int i = 0; i < 200 && shared->magic.load (std::memory_order_acquire) != scope::kRoleMagic; ++i)
-                juce::Thread::sleep (1);
-        }
-        if (shared->magic.load (std::memory_order_acquire) == scope::kRoleMagic)
+    // One with a bad magic is closed, and the next prepareToPlay tries again.
+    if (! m_roleAttachedForTest && m_roleRegion.data() == nullptr)
+        if (auto* shared = pns::openStamped<scope::RoleShared> (m_roleRegion, scope::kRoleSegmentName, scope::kRoleMagic))
             m_detect.attach (shared);
-    }
 
     // Both roles stay ready, so a role found (or set) later starts at once.
     const int ins = getTotalNumInputChannels(), outs = getTotalNumOutputChannels();

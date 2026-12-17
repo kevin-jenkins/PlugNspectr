@@ -119,6 +119,7 @@ public:
 
     // Before the first block (and only then). Null: detection off.
     void attach (RoleShared* shared) { m_shared = shared; }
+    bool attached() const noexcept   { return m_shared != nullptr; }
 
     // Audio thread: once per block the host processes, including blocks it
     // processes bypassed. `stamp`: cycleStamp() for this block; `check`:

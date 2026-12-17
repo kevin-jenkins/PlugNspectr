@@ -440,3 +440,27 @@ TEST_CASE ("Test isolation: the Pre link lives on the test's block clock, not th
     block (*a, t0 + pns::kHeartbeatTimeoutMs);
     CHECK (b->postProcessor().isPreActive());
 }
+
+TEST_CASE ("Scope: a role segment whose magic never came is closed and tried again on the next prepareToPlay (#141)")
+{
+    // Another instance made the role segment and never stamped it.
+    pns::SharedRegion planted;
+    REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
+    REQUIRE (planted.created());
+    auto* shared = static_cast<scope::RoleShared*> (planted.data());
+
+    BiltroyScopeProcessor p;
+    p.prepareToPlay (kSr, kBlk);
+    CHECK_FALSE (p.roleSegmentOpenForTest());
+
+    shared->magic.store (scope::kRoleMagic);
+    p.prepareToPlay (kSr, kBlk);
+    CHECK (p.roleSegmentOpenForTest());
+
+    // Detection now runs on the shared segment: the instance holds a slot.
+    p.setBlockClockForTest (100000, 1);
+    juce::AudioBuffer<float> b (2, kBlk);
+    juce::MidiBuffer m;
+    p.processBlock (b, m);
+    CHECK ((shared->slots[0].id.load() != 0u || shared->slots[1].id.load() != 0u));
+}

@@ -436,6 +436,33 @@ private:
 };
 
 //==============================================================================
+// Opens a segment whose header starts with a magic (`Header::magic`), off the
+// audio thread. The instance that creates it zeroes it and stamps the magic
+// last; any other waits up to 200 ms for that stamp. A missing or wrong magic
+// closes the region and returns null, so the next call opens it afresh (#141).
+// Transport and Scope's role segment both open this way. `region` is closed.
+template <typename Header>
+Header* openStamped (SharedRegion& region, const char* segmentName, uint32_t magic)
+{
+    jassert (region.data() == nullptr);
+    if (! region.open (sizeof (Header), segmentName)) return nullptr;
+    auto* h = static_cast<Header*> (region.data());
+    if (region.created())
+    {
+        std::memset ((void*) h, 0, sizeof (Header));
+        h->magic.store (magic, std::memory_order_release);           // publish last
+    }
+    else
+    {
+        for (int i = 0; i < 200 && h->magic.load (std::memory_order_acquire) != magic; ++i)
+            juce::Thread::sleep (1);                                  // bounded, off audio thread
+    }
+    if (h->magic.load (std::memory_order_acquire) == magic) return h;
+    region.close();
+    return nullptr;
+}
+
+//==============================================================================
 // Transport — platform-neutral seqlock IPC over a SharedRegion.
 class Transport
 {
@@ -445,20 +472,8 @@ public:
     bool open()
     {
         if (m_ok) return true;
-        if (! m_region.open (sizeof (SharedHeader))) return false;
-        m_hdr = reinterpret_cast<SharedHeader*> (m_region.data());
-        auto* h = hdr();
-        if (m_region.created())
-        {
-            std::memset (h, 0, sizeof (SharedHeader));
-            h->magic.store (kMagic, std::memory_order_release);     // publish last
-        }
-        else
-        {
-            for (int i = 0; i < 200 && h->magic.load (std::memory_order_acquire) != kMagic; ++i)
-                juce::Thread::sleep (1);                             // bounded, off audio thread
-        }
-        m_ok = (h->magic.load (std::memory_order_acquire) == kMagic);
+        m_hdr = openStamped<SharedHeader> (m_region, kSegmentName, kMagic);
+        m_ok = (m_hdr != nullptr);
         return m_ok;
     }
 
