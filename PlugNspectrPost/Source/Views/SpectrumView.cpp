@@ -80,13 +80,37 @@ void SpectrumView::mouseDown (const juce::MouseEvent& e)
     const float mx = (float) e.x;
     const float my = (float) e.y;
 
+    m_zoom.down (e.position, plot());
     if (mx >= px && mx <= px + pw && my >= py && my <= py + ph)
     {
+        m_lockBefore = { m_mouseLocked, m_mouseX };
         m_mouseLocked = !m_mouseLocked;
         m_mouseX      = mx;
         m_mouseInPlot = true;
         repaint();
     }
+}
+
+void SpectrumView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! m_zoom.drag (e.position)) return;
+    if (m_zoom.started()) std::tie (m_mouseLocked, m_mouseX) = m_lockBefore;   // a drag, not a click
+    repaint();
+}
+
+void SpectrumView::mouseUp (const juce::MouseEvent& e)
+{
+    if (m_zoom.up (e.position, plot())) repaint();
+}
+
+void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (m_zoom.wheel (e.position, w, plot())) repaint();
+}
+
+void SpectrumView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (m_zoom.doubleClick (e.position, plot())) repaint();
 }
 
 void SpectrumView::resized()
@@ -446,13 +470,20 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Background, well and dotted grid (the shared plot component) ─────
     g.fillAll (m_style.background);
     plot.drawWell (g);
-    plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
+    // Zoomed (#57), round ticks for the range shown.
+    if (plot.xAxis().clamp)
+        plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
+    else
+        plot.drawXGrid (g, pns::plot::logTicks (plot.xAxis(), pw, 36.0f));
+    if (plot.yAxis().clamp)
     {
         std::vector<pns::plot::Tick> dbTicks;
         for (double db : { +12.0, +6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0, -72.0, -90.0 })
             dbTicks.push_back ({ db, pns::plot::valueLabel (db, 6.0, true) });
         plot.drawYGrid (g, dbTicks);
     }
+    else
+        plot.drawYGrid (g, pns::plot::linearTicks (plot.yAxis(), 8));
 
     // ── Spectra ───────────────────────────────────────────────────────────
     const double sr = m_proc.getSampleRate();
@@ -567,6 +598,7 @@ void SpectrumView::paint (juce::Graphics& g)
         drawAvgLine (postPts, m_style.postAverage);
     }
 
+    m_zoom.drawBand (g, plot);
     g.restoreState();   // end plot-area clip
 
     // ── Fluctuation peak markers — only after warmup ─────────────────────
@@ -602,6 +634,7 @@ void SpectrumView::paint (juce::Graphics& g)
                     { sum += m_avgPost[j]; ++cnt; }
             const float smoothed = (cnt > 0) ? sum / (float) cnt : m_avgPost[cBin];
             const float dotY = dbToY (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothed)));
+            if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
 
             juce::String lbl = (displayFreq >= 1000.0f)
                 ? juce::String (displayFreq / 1000.0f, 1) + " kHz"
@@ -731,7 +764,7 @@ void SpectrumView::paint (juce::Graphics& g)
         // Intersection dots on each curve
         auto drawDot = [&] (float dotDb, juce::Colour colour)
         {
-            const float cy = dbToY (juce::jlimit (kMinDb, kMaxDb, dotDb));
+            const float cy = juce::jlimit (py, py + ph, dbToY (juce::jlimit (kMinDb, kMaxDb, dotDb)));
             g.setColour (colour.withAlpha (0.30f));
             g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
             g.setColour (colour);

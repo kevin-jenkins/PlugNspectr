@@ -8,6 +8,8 @@
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "PlotZoom.h"
+#include <tuple>
 
 //==============================================================================
 // Spectrum analyzer view
@@ -119,8 +121,10 @@ private:
     pns::plot::Plot plot() const
     {
         return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
-                 pns::plot::Axis::log (kMinFreq, kMaxFreq), pns::plot::Axis::linear (kMinDb, kMaxDb) };
+                 m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
+    pns::plot::Zoom m_zoom;   // #57
+    std::pair<bool, float> m_lockBefore { false, 0.0f };   // the lock before a press: a drag puts it back
 
     ViewOptions      m_options;   // smoothing, long-term average, start over
 
@@ -132,6 +136,12 @@ private:
     void mouseMove  (const juce::MouseEvent&) override;
     void mouseExit  (const juce::MouseEvent&) override;
     void mouseDown  (const juce::MouseEvent&) override;
+    void mouseDrag  (const juce::MouseEvent&) override;
+    void mouseUp    (const juce::MouseEvent&) override;
+    void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
 
     // ── Fluctuation markers ────────────────────────────────────────────────
     static constexpr int   kMarkerUpdateFrames = 150;           // 5 s update cadence at 30 fps

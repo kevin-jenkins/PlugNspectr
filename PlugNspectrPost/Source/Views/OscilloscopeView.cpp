@@ -153,7 +153,7 @@ pns::plot::Plot OscilloscopeView::plot() const
     a.removeFromBottom (8.0f);
     const float r = shownRange();
     return { m_style, geometry(), a,
-             pns::plot::Axis::linear (0.0, (double) windowMs()), pns::plot::Axis::linear (-r, r) };
+             m_zoom.x (pns::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (pns::plot::Axis::linear (-r, r)) };
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -344,6 +344,16 @@ void OscilloscopeView::paint (juce::Graphics& g)
         const double t = ms * i / 5.0;
         (i == 0 || i == 5 ? xEdges : xLines).push_back ({ t, juce::String (t, t == std::floor (t) ? 0 : 1) + " ms" });
     }
+    if (! p.yAxis().clamp)   // zoomed (#57): round steps for the range shown, none on an edge
+    {
+        yLines.clear(); yEdges.clear();
+        for (const auto& t : pns::plot::linearTicks (p.yAxis(), 6)) yLines.push_back ({ t.value, amplitudeText ((float) t.value) });
+    }
+    if (! p.xAxis().clamp)
+    {
+        xLines.clear(); xEdges.clear();
+        for (const auto& t : pns::plot::linearTicks (p.xAxis(), 6)) xLines.push_back ({ t.value, t.label + " ms" });
+    }
     p.drawYGrid (g, yLines);
     p.drawXGrid (g, xLines);
     auto labelsOnly = m_style;
@@ -377,6 +387,12 @@ void OscilloscopeView::paint (juce::Graphics& g)
             // column's lowest and highest in the order they come, so a one-
             // sample click is drawn and nothing aliases.
             const int cols = juce::jmax (2, (int) pr.getWidth());
+            // Zoomed in time (#57): the samples in view, and one past each end.
+            const bool zx = ! p.xAxis().clamp;
+            const double perMs = (double) (n - 1) / (double) ms;
+            const int i0 = zx ? juce::jlimit (0, n - 1, (int) std::floor (juce::jmin (p.xAxis().lo, p.xAxis().hi) * perMs)) : 0;
+            const int i1 = zx ? juce::jlimit (0, n - 1, (int) std::ceil  (juce::jmax (p.xAxis().lo, p.xAxis().hi) * perMs)) : n - 1;
+            const int m  = i1 - i0 + 1;
             auto trace = [&] (const std::vector<float>& held, float k)
             {
                 const float* buf = held.data() + first;
@@ -384,19 +400,20 @@ void OscilloscopeView::paint (juce::Graphics& g)
                 bool started = false;   // (a lone start point still reads as an empty path)
                 auto add = [&] (int i)
                 {
-                    const float x = pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
+                    const float x = zx ? p.x ((double) i / perMs)
+                                       : pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
                     const float y = p.y (juce::jlimit (-range, range, buf[i] * k));
                     if (! started) { path.startNewSubPath (x, y); started = true; }
                     else             path.lineTo (x, y);
                 };
-                if (n <= cols)
+                if (m <= cols)
                 {
-                    for (int i = 0; i < n; ++i) add (i);
+                    for (int i = i0; i <= i1; ++i) add (i);
                     return path;
                 }
                 for (int c = 0; c < cols; ++c)
                 {
-                    const int a = (int) ((int64_t) c * n / cols), b = (int) ((int64_t) (c + 1) * n / cols);
+                    const int a = i0 + (int) ((int64_t) c * m / cols), b = i0 + (int) ((int64_t) (c + 1) * m / cols);
                     int lo = a, hi = a;
                     for (int i = a + 1; i < b; ++i)
                     {
@@ -411,6 +428,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
             p.strokePre  (g, trace (m_heldPre, 1.0f));
             p.strokePost (g, trace (m_heldPost, gain));
         }
+        m_zoom.drawBand (g, p);
 
         const float peakDb = juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f);
         legend.push_back ({ "Into your plugin", m_style.pre });
