@@ -25,41 +25,8 @@ void StereoView::resized()
 void StereoView::reset()
 {
     m_proc.resetStereo();
-    m_gxPost.fill (0.0f); m_gyPost.fill (0.0f);
-    m_gxPre .fill (0.0f); m_gyPre .fill (0.0f);
-    m_gonioPos = m_gonioFill = 0;
+    m_gonio.clear();
     repaint();
-}
-
-// Average a per-bin curve over a fractional-octave window, skipping bins with no
-// energy. Prefix sums keep it O(bins) rather than O(bins x window) — at 10 kHz
-// the window is over a hundred bins wide, so the naive form would be ~60k
-// operations per curve per frame, x4 curves at 30 fps.
-void StereoView::smoothOctave (const std::array<float, kBins>& in,
-                               std::array<float, kBins>& out)
-{
-    m_cumV[0] = 0.0;
-    m_cumN[0] = 0.0;
-    for (int k = 0; k < kBins; ++k)
-    {
-        const bool v = m_st.valid[(size_t) k];
-        m_cumV[(size_t) k + 1] = m_cumV[(size_t) k] + (v ? (double) in[(size_t) k] : 0.0);
-        m_cumN[(size_t) k + 1] = m_cumN[(size_t) k] + (v ? 1.0 : 0.0);
-    }
-
-    // Window is a constant *ratio* of the centre frequency, so it is narrow in
-    // the lows (few bins per octave) and wide in the highs — which is exactly
-    // where the noise is.
-    const double halfRatio = std::pow (2.0, kSmoothOctaves * 0.5);
-    for (int k = 0; k < kBins; ++k)
-    {
-        const int lo = juce::jlimit (0, kBins, (int) std::floor (k / halfRatio));
-        const int hi = juce::jlimit (0, kBins, (int) std::ceil  (k * halfRatio) + 1);
-        const double n = m_cumN[(size_t) hi] - m_cumN[(size_t) lo];
-        out[(size_t) k] = (n > 0.0)
-                        ? (float) ((m_cumV[(size_t) hi] - m_cumV[(size_t) lo]) / n)
-                        : in[(size_t) k];
-    }
 }
 
 void StereoView::consumeCapture (const CaptureChunk& cap)
@@ -92,60 +59,15 @@ void StereoView::update()
 {
     m_proc.getStereo (m_st);
 
-    smoothOctave (m_st.widthPre,  m_dWidthPre);
-    smoothOctave (m_st.widthPost, m_dWidthPost);
-    smoothOctave (m_st.corrPre,   m_dCorrPre);
-    smoothOctave (m_st.corrPost,  m_dCorrPost);
+    m_smooth.apply (m_st.widthPre,  m_st.valid, m_dWidthPre);
+    m_smooth.apply (m_st.widthPost, m_st.valid, m_dWidthPost);
+    m_smooth.apply (m_st.corrPre,   m_st.valid, m_dCorrPre);
+    m_smooth.apply (m_st.corrPost,  m_st.valid, m_dCorrPost);
 
-    // Goniometer trail — pull raw L/R (capture channels 1/2) and rotate 45° so a
-    // mono signal draws a vertical line.
-    {
-        const int n = m_pendingN;
-        m_pendingN = 0;
-        if (n > 0)
-        {
-            const float* pl = m_pending.getReadPointer (0);
-            const float* pr = m_pending.getReadPointer (1);
-            const float* ql = m_pending.getReadPointer (2);
-            const float* qr = m_pending.getReadPointer (3);
-
-            constexpr float kR = 0.70710678f;   // 1/√2
-            float peak = 0.0f;
-            // Decimate: a few hundred points per block is plenty for the cloud.
-            const int step = juce::jmax (1, n / 512);
-            for (int i = 0; i < n; i += step)
-            {
-                const float l = pl[i], r = pr[i];
-                m_gxPost[(size_t) m_gonioPos] = (l - r) * kR;
-                m_gyPost[(size_t) m_gonioPos] = (l + r) * kR;
-                if (ql != nullptr)
-                {
-                    m_gxPre[(size_t) m_gonioPos] = (ql[i] - qr[i]) * kR;
-                    m_gyPre[(size_t) m_gonioPos] = (ql[i] + qr[i]) * kR;
-                }
-                peak = juce::jmax (peak, std::abs (l), std::abs (r));
-                m_gonioPos = (m_gonioPos + 1) % kGonioPoints;
-                m_gonioFill = juce::jmin (m_gonioFill + 1, kGonioPoints);
-            }
-
-            // Smoothed auto-gain so quiet material still fills the square.
-            if (peak > 1.0e-4f)
-            {
-                // Meter ballistics: hold a peak envelope that captures a
-                // transient instantly and decays slowly (~3 s), then track it.
-                // Scaling off the raw per-chunk peak made the scale oscillate —
-                // the trace overflowed the square on an onset and then collapsed
-                // to a dot moments later, because the instantaneous peak swings
-                // wildly between chunks. A decaying envelope is smooth, so the
-                // scale can follow it quickly without jitter and recovers on its
-                // own instead of staying stuck small.
-                m_gonioPeak = juce::jmax (peak, m_gonioPeak * 0.995f);
-                const float target = juce::jlimit (0.5f, 12.0f,
-                                                   0.9f / juce::jmax (m_gonioPeak, 1.0e-4f));
-                m_gonioScale += (target - m_gonioScale) * 0.20f;
-            }
-        }
-    }
+    // The goniometer takes everything queued since the last update as one chunk.
+    m_gonio.push (m_pending.getReadPointer (0), m_pending.getReadPointer (1),
+                  m_pending.getReadPointer (2), m_pending.getReadPointer (3), m_pendingN);
+    m_pendingN = 0;
 }
 
 float StereoView::freqToX (double hz, juce::Rectangle<float> plot) const
@@ -404,7 +326,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     g.drawText ("L", (int) sq.getX() + 2, (int) cy - 6, 12, 11, juce::Justification::centredLeft);
     g.drawText ("R", (int) sq.getRight() - 14, (int) cy - 6, 12, 11, juce::Justification::centredRight);
 
-    if (m_gonioFill < 2) return;
+    if (m_gonio.fill < 2) return;
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (sq.toNearestInt());
@@ -415,7 +337,7 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     // more clearly overlaid than two interleaved point clouds.
     //
     // This MUST walk the ring in time order, not array order. Once the buffer has
-    // filled, the oldest sample sits at m_gonioPos — iterating 0..fill would join
+    // filled, the oldest sample sits at pos — iterating 0..fill would join
     // the newest point to the oldest and draw a bogus segment straight across the
     // plot at the wrap. (Harmless for dots, which is why the old code got away
     // with it.) One path stroked once is also far cheaper than per-sample fills.
@@ -423,9 +345,9 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
                           const std::array<float, kGonioPoints>& ys,
                           juce::Colour c, float thickness)
     {
-        const int count = m_gonioFill;
+        const int count = m_gonio.fill;
         if (count < 2) return;
-        const int start = (count == kGonioPoints) ? m_gonioPos : 0;   // oldest sample
+        const int start = m_gonio.oldest();
 
         juce::Path p;
         for (int k = 0; k < count; ++k)
@@ -436,8 +358,8 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
             // segment along it and the trace appears to smear off the graph.
             // Overshoot instead and let the clip region cut it, so a loud
             // transient leaves the square cleanly.
-            const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonioScale) * half;
-            const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonioScale) * half;
+            const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonio.scale) * half;
+            const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonio.scale) * half;
             if (k == 0) p.startNewSubPath (px, py);
             else        p.lineTo (px, py);
         }
@@ -453,8 +375,8 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     // amount of alpha fixes occlusion. Drawing the reference over the result
     // keeps it readable while Post still reads as the dominant shape, since it
     // is the wider and heavier stroke.
-    plotTrail (m_gxPost, m_gyPost, m_style.post.withAlpha (0.80f), 1.3f);
-    plotTrail (m_gxPre,  m_gyPre,  m_style.pre .withAlpha (0.85f), 1.0f);
+    plotTrail (m_gonio.xPost, m_gonio.yPost, m_style.post.withAlpha (0.80f), 1.3f);
+    plotTrail (m_gonio.xPre,  m_gonio.yPre,  m_style.pre .withAlpha (0.85f), 1.0f);
 
 }
 

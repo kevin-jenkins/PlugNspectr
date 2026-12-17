@@ -5,6 +5,8 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsGonioTrail.h"
+#include "../PnsOctaveSmooth.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
@@ -58,10 +60,10 @@ public:
         for (int i = 0; i < kGonioPoints; ++i)
         {
             const float a = (float) i * 0.05f;
-            m_gxPre [(size_t) i] = 0.05f * std::sin (a * 3.0f); m_gyPre [(size_t) i] = 0.4f * std::sin (a);
-            m_gxPost[(size_t) i] = 0.25f * std::sin (a * 2.0f); m_gyPost[(size_t) i] = 0.35f * std::cos (a);
+            m_gonio.xPre [(size_t) i] = 0.05f * std::sin (a * 3.0f); m_gonio.yPre [(size_t) i] = 0.4f * std::sin (a);
+            m_gonio.xPost[(size_t) i] = 0.25f * std::sin (a * 2.0f); m_gonio.yPost[(size_t) i] = 0.35f * std::cos (a);
         }
-        m_gonioFill = kGonioPoints; m_gonioPos = 0; m_gonioScale = 1.0f;
+        m_gonio.fill = kGonioPoints; m_gonio.pos = 0; m_gonio.scale = 1.0f;
         repaint();
     }
     void setStereoSourceForTest (bool stereo) { m_st.stereoSource = stereo; repaint(); }
@@ -80,23 +82,16 @@ private:
     static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
     static constexpr float kLoHz = 20.0f, kHiHz = 20000.0f;
 
-    // Goniometer trail — a ring of rotated L/R points (X = (L-R)/√2, Y = (L+R)/√2,
-    // so mono draws a vertical line, the convention engineers expect).
-    // ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
+    // Goniometer trail (PnsGonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
     // Lissajous, and a long trail turns dense material into a solid scribble.
     // Classic goniometers show a comparable window.
     static constexpr int kGonioPoints = 1024;
-    std::array<float, kGonioPoints> m_gxPost {}, m_gyPost {};
-    std::array<float, kGonioPoints> m_gxPre  {}, m_gyPre  {};
-    int      m_gonioPos  = 0;
-    int      m_gonioFill = 0;
+    pns::GonioTrail<kGonioPoints> m_gonio;
     // Raw L/R queued by consumeCapture() since the last update(): post L, post R,
     // pre L, pre R. update() processes it as one chunk, so the decimation and
     // the auto-gain behave as when update() drained the ring itself.
     juce::AudioBuffer<float> m_pending { 4, 0 };
     int                      m_pendingN = 0;
-    float    m_gonioScale = 2.0f;   // smoothed auto-gain so quiet material still reads
-    float    m_gonioPeak  = 0.0f;   // decaying peak envelope the gain tracks
 
     HoverCursor m_cursor;
     // #57: the lanes zoom in frequency, together; their value scales are
@@ -115,8 +110,7 @@ private:
     static constexpr double kSmoothOctaves = 1.0 / 6.0;
     std::array<float, kBins> m_dWidthPre {}, m_dWidthPost {};
     std::array<float, kBins> m_dCorrPre  {}, m_dCorrPost  {};
-    std::array<double, kBins + 1> m_cumV {}, m_cumN {};   // prefix sums, O(bins)
-    void smoothOctave (const std::array<float, kBins>& in, std::array<float, kBins>& out);
+    pns::OctaveSmoother<kBins> m_smooth { kSmoothOctaves };
 
     float freqToX (double hz, juce::Rectangle<float> plot) const;
     // Everything that differs between the two lanes, so drawLane stays one
