@@ -265,7 +265,8 @@ public:
     // one each time a capture is filed) in place of getSweepLevelDb, each
     // capture is filed under the level it was played at, and the THD result
     // keeps what the user's own level gave. Turning it on starts the curves
-    // over. The levels and on/off are saved with the project.
+    // over. The levels are saved with the project; on/off is not, and a
+    // project always loads with it off. A channel change starts it over.
     void     setDriveFamilyOn (bool b)                                   { m_sweepAnalyser.setDriveFamilyOn (b); }
     bool     isDriveFamilyOn () const                                    { return m_sweepAnalyser.driveFamilyOn(); }
     bool     setDriveLevels (const std::vector<float>& levelsDb)         { return m_sweepAnalyser.setDriveLevels (levelsDb); }

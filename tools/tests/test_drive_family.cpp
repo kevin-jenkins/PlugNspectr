@@ -221,6 +221,20 @@ TEST_CASE ("Drive family (#62): a capture taken before the curves start over isn
     CHECK (familyOf (*p).validCount() == 1);
 }
 
+TEST_CASE ("Drive family (#62): a channel change starts the curves over, so one family never mixes two channels")
+{
+    auto p = familyPost();
+    playNext (*p, dry);
+    playNext (*p, dry);
+    REQUIRE (familyOf (*p).validCount() == 2);
+    const auto gen = p->driveFamilyGeneration();
+    p->setChannelMode (P::ChanL);
+    CHECK (familyOf (*p).validCount() == 0);
+    CHECK (p->driveFamilyGeneration() != gen);
+    CHECK (p->isDriveFamilyOn());
+    CHECK (p->withSweepCommand ({}).testToneLevelDb == -30.0f);
+}
+
 TEST_CASE ("Drive family (#62): a new sweep length starts the curves over")
 {
     auto p = familyPost();
@@ -233,7 +247,7 @@ TEST_CASE ("Drive family (#62): a new sweep length starts the curves over")
     CHECK (r.curves[2].valid);
 }
 
-TEST_CASE ("Drive family (#62): the levels and on/off are saved with the project")
+TEST_CASE ("Drive family (#62): the levels are saved with the project; a project always loads with the family off")
 {
     juce::MemoryBlock saved;
     {
@@ -242,10 +256,25 @@ TEST_CASE ("Drive family (#62): the levels and on/off are saved with the project
         p->setDriveFamilyOn (true);
         p->getStateInformation (saved);
     }
+    // Loaded into an instance that is running a family: it stops, so no
+    // sweep is left playing with no view asking for it.
     auto q = std::make_unique<P>();
+    q->setDriveFamilyOn (true);
     q->setStateInformation (saved.getData(), (int) saved.getSize());
     CHECK (q->getDriveLevels() == std::vector<float> { -36.0f, -24.0f, -12.0f, -3.0f });
-    CHECK (q->isDriveFamilyOn());
+    CHECK_FALSE (q->isDriveFamilyOn());
+
+    // One saved by a build that stored the run: still off.
+    {
+        auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+        REQUIRE (xml != nullptr);
+        xml->setAttribute ("driveFamily", true);
+        juce::MemoryBlock running;
+        juce::AudioProcessor::copyXmlToBinary (*xml, running);
+        auto r = std::make_unique<P>();
+        r->setStateInformation (running.getData(), (int) running.getSize());
+        CHECK_FALSE (r->isDriveFamilyOn());
+    }
 
     // One saved before them: the defaults, off (not what the instance had).
     juce::MemoryBlock old;
