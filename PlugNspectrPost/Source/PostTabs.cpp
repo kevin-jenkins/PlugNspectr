@@ -422,7 +422,7 @@ const char* PostTabs::tabQuestion (int tab)
         case TabLinear:       return "Which frequencies does it change?";
         case TabTransfer:     return "How hard does it squash loud sounds?";
         case TabEnvelope:     return "How fast does it grab and let go?";
-        case TabThd:          return "Is it clean at every pitch?";
+        case TabThd:          return "Where does it distort?";
         default:              return "";
     }
 }

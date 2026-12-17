@@ -63,6 +63,9 @@ PlotStyle PlotStyle::classic()
     s.chipRadius  = 8.0f;
     s.highlight   = juce::Colours::white;
     s.scrim       = PnsTheme::kBgDark;
+    s.readout       = PnsTheme::kBgWidget.withAlpha (0.85f);   // Stereo's readout table
+    s.readoutBorder = PnsTheme::kBorderSubtle;
+    s.threshold     = PnsTheme::kBorderActive;
     s.valueFont   = PnsTheme::fontSized (16.0f, true);
     s.messageFont = PnsTheme::fontPrimary();
     return s;
