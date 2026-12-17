@@ -1,15 +1,20 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include <optional>
+#include <array>
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
+#include "Plot.h"
 
 //==============================================================================
-// Harmonics view — THD analysis using an internal test tone, on the processor's
-// measurement-grade Harmonics FFT (coherent averaging, 7-term Blackman-Harris).
+// Harmonics view: what a pure test tone comes out with, on the processor's
+// measurement-grade Harmonics FFT (coherent averaging, 7-term Blackman-
+// Harris). One bar per harmonic in dB below the tone, the tone alone beside
+// what came through the plugin, on the shared plot component in the style it
+// is given (backlog #106); the readouts at its right; the THD+N band as a
+// segmented control above it. The view draws and forwards input only.
 //==============================================================================
 class HarmonicsView : public juce::Component
 {
@@ -20,34 +25,50 @@ public:
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    void setPlotStyle (const pns::plot::PlotStyle& s);
 
     // Called by the editor when the user changes the dock's tone controls
     void setToneFreq   (double freq);
     void setToneActive (bool active);
 
     // Test seams.
-    juce::ComboBox& thdnBandBoxForTest()  { return m_bandBox; }
+    juce::TextButton& bandButtonForTest (int band) { return m_bandBtn[(size_t) band]; }
+    int  shownBandForTest() const { return shownBand(); }
+    void selectBandForTest (int band);
     struct ThdnLabel { juce::String pre, post, mark; };   // what the THD+N rows draw
     ThdnLabel       thdnLabel() const;
-    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; }
+    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; repaint(); }
+    juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    juce::Rectangle<int>   panelForTest() const { return panelBounds(); }
+    pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
+    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    juce::String barLabelForTest (int h) const { return barLabel (h); }
+    juce::String floorLabelForTest() const { return floorLabel(); }
+    juce::String wellMessageForTest() const { return wellMessage(); }
+    juce::String thdPostTextForTest() const;   // the panel's THD Post row
+    static juce::String bandLabel (int band);   // a segment's text (the saved key stays the engine's)
+    juce::StringArray readoutForTest (int h) const { return readoutRows (h); }
+    void hoverForTest (int h) { m_hovered = h; repaint(); }
 
-    static constexpr int kReadoutW = 176;   // the readout column, right of the spectrum
-    static constexpr int kPanelH   = 278;   // its panel: THD, THD+N, harmonics, floor
-    static constexpr int kBandBoxGap = 6, kBandBoxH = 20;   // the band box, under the panel
+    static constexpr int kReadoutW = 176;   // the readout column, right of the plot
+    static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
     // then the value, right-aligned from where the mark ends.
     static constexpr int kLabelW = 30, kValueX = 28, kMarkX = 30, kMarkW = 50;
     static constexpr int kMarkedValueX = kMarkX + kMarkW;
+    static constexpr int kPanelPad = 8;   // the panel's gap to the view's edge, and its rows' inset
+    static constexpr int kMarkedValueW = kReadoutW - 3 * kPanelPad - kMarkedValueX;   // what is left for that value
+    static juce::Font readoutValueFont (const pns::plot::PlotStyle& s) { return s.legendFont.boldened(); }
+    static constexpr const char* kPlotTitle = "Harmonics";
+    static constexpr const char* kPlotTech  = "dB below the tone";
 
 private:
+    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
+
     // ── Test-tone state (set by the editor's dock) ─────────────────────────────
     bool   m_toneActive     = false;
     bool   m_harmonicsPaused = false;   // true after tone deactivated — freezes last frame
     double m_toneFreq       = 1000.0;
-
-    // ── Harmonic analysis ─────────────────────────────────────────────────
-    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
-    static constexpr float kMinDb = -200.0f, kMaxDb = 0.0f;       // graph range, dBFS
 
     PlugNspectrPostProcessor::HarmResult m_res;   // latest averaged measurement
     uint32_t m_lastGen = 0xffffffffu;             // processor generation it came from
@@ -55,36 +76,47 @@ private:
 
     float thdPre()  const { return (float) m_res.pre.thdPct;  }
     float thdPost() const { return (float) m_res.post.thdPct; }
+    bool  hasResult() const { return m_toneActive || m_harmonicsPaused; }
 
-    // Hover state for harmonic dot tooltips
-    int m_hoveredHarmonic = -1;   // 0-based index into H2-H8 (stored as H index 1-7)
+    int m_hovered = -1;   // the harmonic under the mouse (0: the tone), -1 none
 
-    // THD+N band (backlog #64), under the readouts.
-    juce::ComboBox m_bandBox;
-    int  shownBand() const { return juce::jmax (0, m_bandBox.getSelectedId() - 1); }
+    // ── Layout: the title row (title, THD+N band), the plot, the readouts.
+    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
+    static constexpr int   kRowH = 28, kBandW = 64, kBandCaptionW = 84;
+    juce::Rectangle<float> titleRow() const;
+    juce::Rectangle<int>   panelBounds() const;
+    // The bars: one column per harmonic, the tone first; the level in dB below
+    // the tone, down past the lower of the two floors.
+    pns::plot::Plot plot() const;
+    int shownBand() const;
+
+    // ── Levels, as drawn: dB below each side's own tone.
+    static float relDb (const pns::analysis::Harmonics& h, int k);
+    float floorRelDb (const pns::analysis::Harmonics& h) const;
+    // A side is drawn against its tone only where the tone stands clear of its
+    // floor (kToneClearDb): a plugin that mutes or buries it has nothing to
+    // measure the harmonics against, and the view says so.
+    static bool toneClear (const pns::analysis::Harmonics& h);
+    bool  preRead()  const { return m_res.preFrames > 0 && toneClear (m_res.pre); }
+    bool  postRead() const { return m_res.frames > 0 && toneClear (m_res.post); }
+    juce::String wellMessage() const;   // over the well: what to do, or why there are no bars
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
 
     // ── Drawing helpers ───────────────────────────────────────────────────
-    void drawSpectrumArea (juce::Graphics&, juce::Rectangle<float> area);
-    // The spectrum plot: margins round it, and its frame and axes.
-    static constexpr float kSpecML = 52.0f, kSpecMR = 8.0f, kSpecMT = 28.0f, kSpecMB = 22.0f;
-    struct SpecPlot
-    {
-        double sr = 0.0;
-        float  px = 0, py = 0, pw = 0, ph = 0;
-        float  fund = 0, xMin = 0, xMax = 0, logMin = 0, logMax = 0;
-        float  x (float hz) const;   // log frequency
-        float  y (float db) const;   // dBFS, kMinDb..kMaxDb
-    };
-    std::optional<SpecPlot> specPlot (juce::Rectangle<float> area) const;
-    void       drawSpectrumGrid (juce::Graphics&, const SpecPlot&, float areaX) const;
-    juce::Path spectrumPath     (const SpecPlot&, const std::vector<float>& spec) const;
-    void       drawSpectra      (juce::Graphics&, const SpecPlot&) const;
-    void       drawHarmonicDots (juce::Graphics&, const SpecPlot&);
-    void       drawHarmonicTip  (juce::Graphics&, const SpecPlot&) const;
-    void drawReadouts     (juce::Graphics&, juce::Rectangle<float> area);
+    std::vector<pns::plot::LegendItem> legend() const;
+    void drawBars      (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawBarLabels (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawFloor     (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawBadge     (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawHover     (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawBandCaption (juce::Graphics&) const;
+    juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
+    juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
+    juce::StringArray readoutRows (int h) const;   // the hover readout
+    juce::Rectangle<float> barRect (const pns::plot::Plot&, int h, bool post, float db) const;
+    void drawReadouts     (juce::Graphics&, const pns::plot::Plot&) const;
     // The readout sections, top to bottom; each takes the row it starts on
     // and returns the next.
     struct Column { int lx, rx; };
@@ -92,10 +124,18 @@ private:
     int  drawThdnRows     (juce::Graphics&, Column, int y) const;
     int  drawHarmonicRows (juce::Graphics&, Column, int y) const;
     void drawFloorRow     (juce::Graphics&, Column, int y) const;
-    static int  drawDivider    (juce::Graphics&, Column, int y);
-    static int  drawPairRow    (juce::Graphics&, Column, int y, const juce::String& label,
-                                const juce::String& pre, const juce::String& post);
+    int  drawDivider      (juce::Graphics&, Column, int y) const;
+    int  drawPairRow      (juce::Graphics&, Column, int y, const juce::String& label,
+                           const juce::String& pre, const juce::String& post) const;
+    void drawSectionTitle (juce::Graphics&, Column, int y, const juce::String&) const;
+    void drawReadoutRow   (juce::Graphics&, Column, int y, const juce::String& label,
+                           const juce::String& value, juce::Colour, int valueX = kValueX) const;
 
     PlugNspectrPostProcessor& m_proc;
+    pns::plot::PlotStyle   m_style = pns::plot::PlotStyle::classic();
+    pns::plot::ToolbarLook m_toolbarLook;   // before the buttons: it outlives them
+    // THD+N band (backlog #64): the noise and distortion counted are those inside it.
+    std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonicsView)
 };

@@ -243,6 +243,8 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_listen_views_ui.cpp"
     "${TESTS_DIR}/test_compression_view_ui.cpp"
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
+    "${TESTS_DIR}/test_harmonics_view_ui.cpp"
+    "${TESTS_DIR}/test_attack_release_view_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
@@ -255,6 +257,8 @@ target_sources(PnsTestsScopeUi PRIVATE
 target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
 target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
 biltroy_theme_tokens(PnsTestsScopeUi)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../BiltroyScope/Resources/BiltroyScopeArt.cmake")
+biltroy_scope_art(PnsTestsScopeUi)
 target_link_libraries(PnsTestsScopeUi PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
