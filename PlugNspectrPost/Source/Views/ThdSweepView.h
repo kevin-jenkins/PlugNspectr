@@ -132,7 +132,6 @@ private:
     std::vector<float> m_frozenHz, m_frozenThd;   // the THD curve, where it was read
     bool m_frozenLegacy = false;                  // converted from 1.3.0's stepped sweep
 
-    pns::plot::ToolbarLook m_toolbarLook;   // before the buttons: it outlives them
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };
     std::array<juce::TextButton, pns::sweep::kNumLengths> m_lengthBtn;

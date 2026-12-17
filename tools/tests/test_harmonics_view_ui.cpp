@@ -11,6 +11,7 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
+#include "Frame/ScopeControls.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
 
@@ -118,7 +119,6 @@ TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend
     // back to a 1.x constant for any of them would leave its count at zero.
     HarmRig r;
     auto style = scope::theme::plotStyle();
-    style.toolbar.reset();   // the band's segments aren't the plot's: counted on their own below
     const juce::Colour window (0xFF006000u), well (0xFF000060u), pre (0xFFFF00FFu), post (0xFF00FFFFu),
                        legend (0xFFFF0000u), floorLine (0xFFFFFF00u), panel (0xFF600000u);
     style.background = window; style.well = well; style.wellBorder = well;
@@ -145,30 +145,34 @@ TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend
     }
 }
 
-TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title, in the toolbar style (#106)")
+TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title, in Scope's controls look (#106, #125)")
 {
     HarmRig r;
-    auto style = scope::theme::plotStyle();
-    REQUIRE (style.toolbar.has_value());
-    const juce::Colour fill (0xFF0000FFu), chosen (0xFFFF00FFu);
-    style.toolbar->fill = fill; style.toolbar->selected = chosen;
-    r.v->setPlotStyle (style);
     r.v->selectBandForTest (1);
-
-    const auto img = r.snap();
     auto& seg = r.v->bandButtonForTest (1);
     CHECK (seg.isConnectedOnLeft());
     CHECK (seg.isConnectedOnRight());
     CHECK (r.v->bandButtonForTest (2).getRight() <= r.v->getWidth());
     CHECK (r.v->bandButtonForTest (2).getRight() >= r.v->getWidth() - 10);
     CHECK ((float) seg.getBottom() <= r.v->plotRectForTest().getY());
-    CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6) == chosen);
-    const auto& other = r.v->bandButtonForTest (0);
-    CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fill);
 
-    // A style without a toolbar look leaves them to the window's (1.x's) look.
-    r.v->setPlotStyle (pns::plot::PlotStyle::classic());
-    CHECK (countExact (r.snap(), chosen) == 0);
+    // In Scope the frame's look draws them: the chosen one lifted.
+    using Look = scope::ControlsLookAndFeel;
+    ScopeRig s;
+    auto& f = s.frame();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    auto& v = f.contentForTest().harmonicsView();
+    v.setToneActive (true);
+    v.setResultForTest (harmResult());
+    v.selectBandForTest (1);
+    REQUIRE (v.bandButtonForTest (1).isVisible());
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    auto fillOf = [] (bool on) { return Look::coloursFor (Look::Kind::Segment, on, false, false, false, true).fill; };
+    auto& chosen = v.bandButtonForTest (1);
+    CHECK (Look::kindOf (chosen) == Look::Kind::Segment);
+    CHECK (img.getPixelAt (chosen.getBounds().getCentreX(), chosen.getY() + 6) == fillOf (true));
+    const auto& other = v.bandButtonForTest (0);
+    CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (false));
 }
 
 TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's (#106)")

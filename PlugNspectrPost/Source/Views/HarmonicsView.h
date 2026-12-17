@@ -133,7 +133,6 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     pns::plot::PlotStyle   m_style = pns::plot::PlotStyle::classic();
-    pns::plot::ToolbarLook m_toolbarLook;   // before the buttons: it outlives them
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
 
