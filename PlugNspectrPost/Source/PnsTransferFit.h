@@ -10,14 +10,16 @@
         segment above. Each segment costs squared error, so jitter can't buy
         one the curve doesn't have;
       • where compression starts (the knee): the input level, to the bin
-        before it, where the compression segment falls 1 dB under the
-        tracking line; its ratio, or that the output stops rising (limiting).
+        before it, where the curve falls 1 dB under the tracking line and
+        stays there; the compression segment's ratio, or limiting (20:1 and
+        over).
         With no tracking stretch, a compression segment that rises slower
         than its input compresses from where it starts;
       • below the tracking stretch, a floor: a gate (the output falls away
         from the line), an expander (falls away, steeper than it), or raised
-        (above it: a noise floor, or upward compression, which parallel
-        compression is too: the curve alone can't tell them apart);
+        (above it: a noise floor, or upward compression). Parallel
+        compression reads as a gentle ratio: the curve alone can't tell it
+        from one;
       • where the curve on the ramp's way down (Falling) differs from the way
         up (Rising) by more than 1 dB. A gate or expander with two thresholds
         shows it, and so does a release slower than the ramp: the curves
@@ -72,11 +74,12 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr double kParamCostDb2 = 1.0; // squared error (dB^2) each parameter or breakpoint must save
     constexpr double kCompressSlope = 0.9;   // a compression segment rises slower than this (over 1.11:1)
     constexpr double kFloorDb = 1.0;      // a floor off the reference line by this, on average
-    constexpr double kExpanderSlope = 1.25;   // falling away steeper than this: an expander, not a gate
-    constexpr double kUnityLo = 0.75;     // a floor this close to the input's slope ...
-    constexpr double kStepDb = 3.0;       // ... is one only this far under the line above (a gate's range)
+    constexpr double kExpanderSlope = 1.05;   // a floor steeper than the input: an expander
+    constexpr double kTrackSlopeLo = 0.9, kTrackSlopeHi = 1.1;   // a stretch measured this steep tracks
+    constexpr double kRangeStepDb = 3.0;  // a step down to a floor this deep: a gate's range
+    constexpr double kParallelStepDb = 1.0;   // ... or this deep, where the floor runs parallel to the line
+    constexpr double kParallelSlope = 0.1;    // ... to within this slope
     constexpr double kLimitRatioSlope = 0.05;   // 20:1 and over reads as limiting
-    constexpr double kLimitRiseDb = 0.5;  // ... and so does an output rising less than this
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -159,11 +162,12 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     // segment is empty or at least kMinSegBins long, and a floor needs
     // something above it. A curved knee could otherwise buy a floor or a
     // tracking stretch that isn't there, so:
-    //   - a tracking stretch a free slope fits better (by a parameter's
-    //     cost) is not tracking;
-    //   - a floor near the input's slope, or steeper than the curve just
-    //     above it (more of a knee), is a floor only with a step down to it,
-    //     as a gate's range has; an expander is steeper than both.
+    //   - a stretch measured well off the input's slope, that a free slope
+    //     fits better by a parameter's cost, is not tracking;
+    //   - a floor is flatter than the curve just above it (a noise floor,
+    //     upward compression, a closed gate), or steeper than the input (an
+    //     expander), or a step down from the line (a gate's range: 3 dB, or
+    //     1 dB running parallel to it). Anything else is more of the knee.
     int bestA = 0, bestK = n;
     double bestCost = std::numeric_limits<double>::max();
     auto okLen = [&] (int len) { return len == 0 || len >= kMinSegBins; };
@@ -183,7 +187,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
             {
                 tl = unitLine (A, K);
                 tFree = freeLine (A, K);
-                if (tl.sse - tFree.sse > kParamCostDb2) continue;
+                if ((tFree.b < kTrackSlopeLo || tFree.b > kTrackSlopeHi) && tl.sse - tFree.sse > kParamCostDb2) continue;
                 cost += tl.sse + kParamCostDb2;
             }
             if (k)
@@ -191,14 +195,16 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                 cl = freeLine (K, n);
                 cost += cl.sse + 2.0 * kParamCostDb2 + (t ? kParamCostDb2 : 0.0);
             }
-            if (A > 0 && fl.b <= kExpanderSlope)
+            if (A > 0)
             {
                 const double x = xs[(size_t) A];
                 const Line& next = t ? tl : cl;
                 const double nextB = t ? 1.0 : cl.b;
                 const double step = (next.a + nextB * x) - (fl.a + fl.b * x);
                 const double above = t ? tFree.b : cl.b;   // the slope just above, as measured
-                if ((fl.b >= kUnityLo || fl.b > above) && step < kStepDb) continue;
+                const bool floorLike = fl.b < above || fl.b > kExpanderSlope || step >= kRangeStepDb
+                                    || (step >= kParallelStepDb && std::abs (fl.b - above) <= kParallelSlope);
+                if (! floorLike) continue;
             }
             if (cost < bestCost) { bestCost = cost; bestA = A; bestK = K; }
         }
@@ -206,11 +212,16 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     int A = bestA, K = bestK;
     if (A == 0 && K > A && K < n)
     {
-        // Tracking, then a stretch parallel to it a step above: the lower one
-        // is a gate's range (the two cost the same either way round).
+        // Tracking, then a step up to what follows: the lower stretch is a
+        // gate's range, and what follows tracks (if parallel) or compresses.
+        // A tracking line costs less than a floor, so the search can't see it.
         const Line tl = unitLine (A, K), cl = freeLine (K, n);
         const double x = xs[(size_t) K];
-        if (cl.b >= 0.9 && cl.b <= 1.1 && (cl.a + cl.b * x) - (tl.a + x) >= kStepDb) { A = K; K = n; }
+        if ((cl.a + cl.b * x) - (tl.a + x) >= kRangeStepDb)
+        {
+            A = K;
+            if (cl.b >= kTrackSlopeLo && cl.b <= kTrackSlopeHi) K = n;
+        }
     }
     const bool hasFloor = A > 0, hasTrack = K > A, hasComp = K < n;
     const double xLast = xs[(size_t) n - 1];
@@ -251,7 +262,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
         {
             f.compresses = true;
             f.kneeDb     = (float) kneeX;
-            f.limiting   = comp.b <= kLimitRatioSlope || comp.b * (xLast - kneeX) <= kLimitRiseDb;
+            f.limiting   = comp.b <= kLimitRatioSlope;
             f.ratio      = f.limiting ? 0.0f : (float) (1.0 / comp.b);
         }
     }

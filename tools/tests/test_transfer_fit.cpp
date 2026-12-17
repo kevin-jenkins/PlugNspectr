@@ -428,7 +428,7 @@ TEST_CASE ("Transfer fit (#121): a wide or smooth knee reads where it reduces 1 
         const auto f = pns::fitTransfer (c, k.lo, k.hi);
         CAPTURE (f.kneeDb);
         CHECK (f.compresses);
-        CHECK (std::abs (f.kneeDb - truth) <= 1.5);
+        CHECK (std::abs (f.kneeDb - truth) <= 1.5 + 1e-3);   // a bin and a half; truth is to 0.1 dB
         CHECK (f.floor == pns::TransferFit::Floor::None);
     }
 }
@@ -467,4 +467,82 @@ TEST_CASE ("Transfer fit (#121): a brickwall or soft limiter reads as limiting, 
     E::Curves s {};
     fill (s, E::AllWindows, -60.0, 0.0, softKnee (-10.0, 1e9, 6.0));
     CHECK (pns::fitTransfer (s, -60.0, 0.0).limiting);
+}
+
+TEST_CASE ("Transfer fit (#121): a noise floor just under the ramp's start leaves the compressor above it alone")
+{
+    for (const double nf : { -100.0, -102.0, -104.0, -105.0, -106.0, -108.0, -110.0 })
+    {
+        CAPTURE (nf);
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, overNoise (nf, true));
+        const auto f = pns::fitTransfer (c, -100.0, -3.0);
+        CHECK (f.kneeDb == doctest::Approx (-19.0));
+        CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.02));
+        CHECK (f.floor != pns::TransferFit::Floor::Gate);
+    }
+}
+
+TEST_CASE ("Transfer fit (#121): gentle expanders and upward compression are floors, under the right compressor")
+{
+    auto fit = [] (const std::function<double (double)>& fn)
+    {
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, fn);
+        return pns::fitTransfer (c, -100.0, -3.0);
+    };
+    for (const double e : { 1.1, 1.2, 1.25, 1.5 })
+    {
+        CAPTURE (e);
+        auto ex = [e] (double x) { return x < -50.0 ? -50.0 + e * (x + 50.0) : x; };
+        const auto f = fit ([=] (double x) { return comp (-20.0, 4.0) (ex (x)); });
+        CHECK (f.floor == pns::TransferFit::Floor::Expander);
+        CHECK (f.kneeDb == doctest::Approx (-19.0));
+        CHECK (fit (ex).floor == pns::TransferFit::Floor::Expander);
+    }
+    for (const double r : { 1.1, 1.2, 1.33 })
+    {
+        CAPTURE (r);
+        const auto f = fit ([=] (double x) { return comp (-20.0, 4.0) (x < -40.0 ? -40.0 + (x + 40.0) / r : x); });
+        CHECK (f.floor == pns::TransferFit::Floor::Raised);
+        CHECK (f.kneeDb == doctest::Approx (-19.0));
+    }
+}
+
+TEST_CASE ("Transfer fit (#121): a small-range gate, or one right under the threshold, leaves the knee where it is")
+{
+    for (const double r : { 1.5, 2.0, 2.5 })
+    {
+        CAPTURE (r);
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, [=] (double x) { return x < -60.0 ? x - r : comp (-20.0, 4.0) (x); });
+        const auto f = pns::fitTransfer (c, -100.0, -3.0);
+        CHECK (f.kneeDb == doctest::Approx (-19.0));
+        CHECK (f.floor == pns::TransferFit::Floor::Gate);
+    }
+    for (const double r : { 3.0, 10.0 })
+    {
+        CAPTURE (r);
+        E::Curves c {};
+        fill (c, E::AllWindows, -100.0, -3.0, [=] (double x) { return x < -30.0 ? x - r : comp (-30.0, 4.0) (x); });
+        const auto f = pns::fitTransfer (c, -100.0, -3.0);
+        CHECK (f.floor == pns::TransferFit::Floor::Gate);
+        CHECK (f.floorToDb == doctest::Approx (-30.0));
+        CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.02));
+    }
+}
+
+TEST_CASE ("Transfer fit (#121): a threshold near the ramp's top reads its ratio, not limiting")
+{
+    for (const double r : { 4.0, 6.0, 10.0 })
+        for (const double t : { -5.0, -6.0, -9.0 })
+        {
+            CAPTURE (r);
+            CAPTURE (t);
+            E::Curves c {};
+            fill (c, E::AllWindows, -100.0, -3.0, comp (t, r));
+            const auto f = pns::fitTransfer (c, -100.0, -3.0);
+            CHECK (f.compresses);
+            CHECK_FALSE (f.limiting);
+        }
 }
