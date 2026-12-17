@@ -504,7 +504,7 @@ TEST_CASE ("Zoom (#57): a lock zoomed out of view waits at the edge and comes ba
     // Zoom to the left part, without the locked frequency, then the right edge of it.
     r.dragOver ({ well.getX() + 50.0f, well.getY() + 10.0f, 0.3f * well.getWidth(), 0.0f });
     REQUIRE (r.v->zoomForTest().xZoomed());
-    CHECK (r.v->cursorForTest().x == doctest::Approx (well.getRight()));
+    CHECK (std::abs (r.v->cursorForTest().x - well.getRight()) < 0.5f);   // inside it, by a third of a pixel
     CHECK (r.v->cursorForTest().locked);
     // Back to the full range: the lock is where it was.
     r.v->mouseDown (mouseAt (*r.v, well.getCentreX(), well.getCentreY(), 1));

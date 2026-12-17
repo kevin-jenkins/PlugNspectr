@@ -193,10 +193,16 @@ public:
         if (! locked || x < 0.0f || ! before.isValid() || ! after.isValid()) { m_valid = false; return; }
         if (! m_valid || x != m_px) { m_value = before.xValueAt (x); m_valid = true; }
         const auto r = after.rect();
-        x = m_px = juce::jlimit (r.getX(), r.getRight(), after.x (m_value));
+        const float to = after.x (m_value);
+        // Waiting at an edge, a third of a pixel in: a pixel the mouse can't
+        // report at the usual display scales (100 to 200 %), so a lock
+        // the user makes on the edge is read afresh, not taken for this one.
+        x = m_px = to < r.getX()     ? r.getX() + kEdgeIn
+                 : to > r.getRight() ? r.getRight() - kEdgeIn : to;
     }
 
 private:
+    static constexpr float kEdgeIn = 1.0f / 3.0f + 0.01f;
     double m_value = 0.0;
     float  m_px = -1.0f;      // where it last put the cursor
     bool   m_valid = false;

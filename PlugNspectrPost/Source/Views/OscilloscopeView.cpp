@@ -347,7 +347,16 @@ void OscilloscopeView::paint (juce::Graphics& g)
     if (! p.yAxis().clamp)   // zoomed (#57): round steps for the range shown, none on an edge
     {
         yLines.clear(); yEdges.clear();
-        for (const auto& t : pns::plot::linearTicks (p.yAxis(), 6)) yLines.push_back (t);   // labelled to the step: 3 decimals would repeat
+        // Labelled to the step (3 decimals would repeat at the narrowest
+        // zoom), in amplitudeText's style: its minus, no trailing zeros.
+        const auto t = pns::plot::linearTicks (p.yAxis(), 6);
+        const double step = t.size() >= 2 ? t[1].value - t[0].value : 1.0;
+        for (const auto& k : t)
+        {
+            auto s = pns::plot::valueLabel (std::abs (k.value), step);
+            if (s.containsChar ('.')) s = s.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            yLines.push_back ({ k.value, (k.value < 0.0 && s != "0" ? kMinus : juce::String()) + s });
+        }
     }
     if (! p.xAxis().clamp)
     {
