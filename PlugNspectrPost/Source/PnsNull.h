@@ -215,26 +215,8 @@ public:
     // Any thread.
     void getResult (Result& out) const
     {
-        Snapshot sn;
-        sn.pxx.resize ((size_t) kNumBins); sn.pyy.resize ((size_t) kNumBins); sn.rxy.resize ((size_t) kNumBins);
-        out.residualDb.assign ((size_t) kNumBins, (float) kFloorDb);
-        out.relativeDb.assign ((size_t) kNumBins, (float) kFloorDb);
-        {
-            const juce::SpinLock::ScopedLockType sl (m_lock);
-            std::copy (m_pxx.begin(), m_pxx.end(), sn.pxx.begin());
-            std::copy (m_pyy.begin(), m_pyy.end(), sn.pyy.begin());
-            std::copy (m_rxy.begin(), m_rxy.end(), sn.rxy.begin());
-            sn.frames = m_frames; sn.sr = m_sr; sn.lag = m_lag;
-        }
-        if (m_resetPending.load()) sn.frames = 0;   // what is there is from before the reset
-        out.frames     = sn.frames;
-        out.sampleRate = sn.sr;
-        out.alignLag   = sn.lag;
-        out.gain = 1.0; out.gainDb = 0.0; out.polarityInverted = false;
-        out.nullDepthDb = 0.0; out.signalPresent = false;
-        out.residualDbfs = out.postDbfs = kFloorDb;
-        out.bandDepthDb = { 0.0, 0.0, 0.0 };
-        out.bandValid   = { false, false, false };
+        const Snapshot sn = snapshot();
+        clearReadings (sn, out);
         if (sn.frames == 0) return;
 
         const auto [k0, k1] = bandBins (sn.sr);
@@ -244,11 +226,64 @@ public:
         out.signalPresent = preBand > 0.0 && postBand > 0.0;
         if (! out.signalPresent) return;   // nothing to fit: no gain, no null to report
 
+        readGain (sn, k0, k1, out);
+        readResidual (sn, k0, k1, postBand, out);
+    }
+
+private:
+    struct Snapshot
+    {
+        std::vector<double> pxx, pyy, rxy;
+        int frames = 0, lag = 0;
+        double sr = 48000.0;
+    };
+
+    // The averages and what they belong to, copied under the lock; none
+    // (frames 0) while a reset is pending, as what is there is from before it.
+    Snapshot snapshot() const
+    {
+        Snapshot sn;
+        sn.pxx.resize ((size_t) kNumBins); sn.pyy.resize ((size_t) kNumBins); sn.rxy.resize ((size_t) kNumBins);
+        {
+            const juce::SpinLock::ScopedLockType sl (m_lock);
+            std::copy (m_pxx.begin(), m_pxx.end(), sn.pxx.begin());
+            std::copy (m_pyy.begin(), m_pyy.end(), sn.pyy.begin());
+            std::copy (m_rxy.begin(), m_rxy.end(), sn.rxy.begin());
+            sn.frames = m_frames; sn.sr = m_sr; sn.lag = m_lag;
+        }
+        if (m_resetPending.load()) sn.frames = 0;
+        return sn;
+    }
+
+    // A result with nothing read yet: the snapshot's frames, rate and lag.
+    static void clearReadings (const Snapshot& sn, Result& out)
+    {
+        out.residualDb.assign ((size_t) kNumBins, (float) kFloorDb);
+        out.relativeDb.assign ((size_t) kNumBins, (float) kFloorDb);
+        out.frames     = sn.frames;
+        out.sampleRate = sn.sr;
+        out.alignLag   = sn.lag;
+        out.gain = 1.0; out.gainDb = 0.0; out.polarityInverted = false;
+        out.nullDepthDb = 0.0; out.signalPresent = false;
+        out.residualDbfs = out.postDbfs = kFloorDb;
+        out.bandDepthDb = { 0.0, 0.0, 0.0 };
+        out.bandValid   = { false, false, false };
+    }
+
+    // The level match: the gain fitted over the band, its dB and polarity.
+    static void readGain (const Snapshot& sn, int k0, int k1, Result& out)
+    {
         const double g = fittedGain (sn.pxx, sn.rxy, k0, k1);
         out.gain   = g;
         out.gainDb = g != 0.0 ? 20.0 * std::log10 (std::abs (g)) : kFloorDb;
         out.polarityInverted = g < 0.0;
+    }
 
+    // What is left after the level match (out.gain): per bin (against a
+    // full-scale sine, and against Pre), per band, and over the band.
+    void readResidual (const Snapshot& sn, int k0, int k1, double postBand, Result& out) const
+    {
+        const double g = out.gain;
         double resBand = 0.0;
         std::array<double, 3> resB { 0.0, 0.0, 0.0 }, postB { 0.0, 0.0, 0.0 };
         const double binHz = sn.sr / kFftSize;
@@ -276,14 +311,6 @@ public:
         out.residualDbfs = toDb (resBand * toMeanSquare() / 0.5);
         out.nullDepthDb  = toDb (resBand / postBand);
     }
-
-private:
-    struct Snapshot
-    {
-        std::vector<double> pxx, pyy, rxy;
-        int frames = 0, lag = 0;
-        double sr = 48000.0;
-    };
 
     static bool allFinite (const std::vector<float>& v)
     {
@@ -403,61 +430,5 @@ private:
     std::atomic<bool>   m_forgetGain { true };   // set by reset(): the next clear also drops the gain
     std::atomic<bool>   m_fitted { false };      // a gain fitted since the last reset
 };
-
-//==============================================================================
-// The null view's headline, in words (backlog #53). `depthDb` is what it
-// quotes; identical Pre and Post (a null below kIdenticalDb) say so.
-struct NullHeadline
-{
-    juce::String text;
-    bool   hasDepth = false;
-    double depthDb  = 0.0;
-};
-
-static constexpr double kNullIdenticalDb = -90.0;
-static constexpr double kNullTransparentDb = -60.0;
-static constexpr double kNullSubtleDb = -20.0;
-
-inline NullHeadline nullHeadline (const NullEngine::Result& r)
-{
-    NullHeadline h;
-    if (r.frames == 0 || ! r.signalPresent)
-    {
-        h.text = "Play some audio  -  this shows what the plugin changes: Post minus Pre, matched in delay and level";
-        return h;
-    }
-    h.hasDepth = true;
-    h.depthDb  = r.nullDepthDb;
-    const juce::String num = juce::String (juce::roundToInt (r.nullDepthDb)) + " dB";
-
-    juce::StringArray matched;
-    if (std::abs (r.gainDb) >= 0.05)
-        matched.add (juce::String (r.gainDb, 1) + " dB level match");
-    if (r.polarityInverted)
-        matched.add ("a polarity flip");
-    const juce::String after = matched.isEmpty() ? juce::String()
-                                                 : ", after a " + matched.joinIntoString (" and ");
-
-    if (r.nullDepthDb <= kNullIdenticalDb)
-    {
-        h.text = "Nulls to " + num + "  -  Post is identical to Pre" + after;
-        return h;
-    }
-    // Where the plugin changes the sound most: the shallowest band.
-    int worst = -1;
-    for (int b = 0; b < 3; ++b)
-        if (r.bandValid[(size_t) b] && (worst < 0 || r.bandDepthDb[(size_t) b] > r.bandDepthDb[(size_t) worst]))
-            worst = b;
-    const juce::String where = worst >= 0 ? juce::String ("; most in the ") + NullEngine::kBandNames[worst]
-                                            + " (" + juce::String (juce::roundToInt (r.bandDepthDb[(size_t) worst])) + " dB)"
-                                          : juce::String();
-    if (r.nullDepthDb <= kNullTransparentDb)
-        h.text = "Nulls to " + num + "  -  practically no change" + after;
-    else if (r.nullDepthDb <= kNullSubtleDb)
-        h.text = "Nulls to " + num + "  -  a small change" + after + where;
-    else
-        h.text = "Nulls only to " + num + "  -  the plugin clearly changes the sound" + after + where;
-    return h;
-}
 
 } // namespace pns
