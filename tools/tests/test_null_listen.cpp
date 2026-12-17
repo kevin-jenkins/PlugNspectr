@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "PnsNull.h"
 
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -535,4 +536,26 @@ TEST_CASE ("Null listen edges: host bypass and back fades in again")
     // back must fade, not jump.
     REQUIRE (std::abs (c.post[to] - out[to + 2000]) > 0.0f);   // it does go back to the difference
     CHECK (maxStep (out, to - 1, c.n - 512) < c.stepBound);
+}
+
+// A NaN or Inf from the plugin while listening (#138): nothing non-finite is
+// played to the host, and the cap still holds afterwards. One Inf used to
+// leave the cap's envelope at Inf for good, so a later polarity flip played
+// at twice Post.
+TEST_CASE ("Null listen edges: a non-finite Post sample plays nothing non-finite, and the cap still holds")
+{
+    EqCase c;
+    auto post = c.post;
+    float postPeak = 0.0f;
+    for (float v : post) postPeak = juce::jmax (postPeak, std::abs (v));
+    const size_t flipAt = 96000;
+    for (size_t i = flipAt; i < c.n; ++i) post[i] = -post[i];
+    post[24000] = std::numeric_limits<float>::infinity();
+    post[36000] = std::numeric_limits<float>::quiet_NaN();
+    auto p = listeningProcessor();
+    const auto out = runListen (*p, c.pre, post, [] (size_t) { return true; });
+    size_t bad = 0;
+    for (float v : out) if (! std::isfinite (v)) ++bad;
+    CHECK (bad == 0);
+    CHECK (maxAbs (out, flipAt, c.n - 512) <= postPeak * 1.0001f);
 }

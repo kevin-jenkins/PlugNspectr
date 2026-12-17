@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <limits>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -171,4 +172,28 @@ TEST_CASE ("Stereo: band-limited widener — width rises only above the corner")
     CHECK (wLow  < -20.0f);               // low band is mono
     CHECK (wHigh > -3.0f);                // high band is wide
     CHECK (wHigh > wLow + 15.0f);         // and clearly separated
+}
+
+// A NaN or Inf from the plugin (#138): the stereo averages, per band and
+// broadband, leave it out instead of staying NaN for good. Post is
+// anti-phase, so a poisoned average shows: the readouts fall back to +1.
+TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    const auto l = sine (1000.0, 0.5, pnst::kBlk);
+    const auto inv = sine (1000.0, -0.5, pnst::kBlk);
+    for (int b = 0; b < 40; ++b)
+    {
+        auto postL = l;
+        if (b == 10) postL[5] = std::numeric_limits<float>::quiet_NaN();
+        if (b == 20) postL[5] = std::numeric_limits<float>::infinity();
+        proc.injectStereoBlock (l.data(), l.data(), postL.data(), inv.data(), pnst::kBlk);
+    }
+    P::StereoResult r;
+    proc.getStereo (r);
+    const int b = binOf (1000.0);
+    INFO ("corr=" << r.corrPost[(size_t) b] << " bbCorr=" << r.bbCorrPost);
+    CHECK (r.corrPost[(size_t) b] < -0.99f);
+    CHECK (r.bbCorrPost < -0.99f);
 }
