@@ -191,7 +191,7 @@ void PostTabs::writeCmdBlock()
     c.rampToneHz        = ramp.toneHz;
     c.rampSeconds       = ramp.seconds;
     c.rampBack          = ramp.back ? 1u : 0u;
-    m_proc.setSweepLevelDb (m_toneLevel);
+    m_proc.setSweepLevelDb ((float) m_toneLevel);
     m_proc.postCommand (m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
 
     // Keep the Linear accumulation gate in lock-step with its noise stimulus so

@@ -19,11 +19,11 @@
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
 #include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"   // PnsLookAndFeel, for the tabs' own controls
 
-class InfoButton;
-class AboutOverlay;
-
 namespace scope
 {
+class AboutButton;
+class ScopeAbout;
+
 // A dock tab: the selected one sits on a lift with a short bar along its top.
 // An icon over its name; arrow keys move between tabs, Enter or Space selects.
 class FrameTab : public juce::Button
@@ -126,7 +126,8 @@ public:
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     juce::Button&                channelButtonForTest (int i);
-    juce::Component&             aboutButtonForTest();
+    AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
+    ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
     // How often a tick found the warning changed and repainted for it.
     int                          replacingChangesForTest() const { return m_replacingChanges; }
@@ -158,8 +159,8 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     juce::TextButton          m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
-    std::unique_ptr<InfoButton>   m_infoBtn;
-    std::unique_ptr<AboutOverlay> m_about;
+    std::unique_ptr<AboutButton> m_infoBtn;
+    std::unique_ptr<ScopeAbout>  m_about;
 
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
