@@ -55,12 +55,13 @@ public:
         }
         repaint();
     }
-    // Test seam: every curve flat at one magnitude (one past the axis's end
-    // clamps to it).
+    // Test seams: the markers shown, and Post's long-term and display
+    // averages summed over the bins.
     int   markerCountForTest() const { return (int) m_markers.markers().size(); }
-    // Summed over the bins: the long-term and the display average of Post.
     float avgPostSumForTest() const  { return std::accumulate (m_curves.avgPost.begin(), m_curves.avgPost.end(), 0.0f); }
     float postSumForTest() const     { return std::accumulate (m_curves.post.begin(), m_curves.post.end(), 0.0f); }
+    // Test seam: every curve flat at one magnitude (one past the axis's end
+    // clamps to it).
     void fillFlatForTest (float mag)
     {
         m_curves.pre.fill (mag); m_curves.post.fill (mag); m_curves.avgPre.fill (mag); m_curves.avgPost.fill (mag);
