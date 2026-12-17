@@ -467,6 +467,9 @@ PnsTheme::Summary ThdSweepView::summary() const
         return { "Under the measurement floor at every frequency  -  cleaner than the noise lets it read" };
     if (n < 2)
         return { "Press Measure  -  Pre plays a sweep from 20 Hz up and every harmonic is read from it." };
+    if (hi < 0.0005f)   // the percentage would round to 0.000: in dB below the tone
+        return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst",
+                 juce::String (juce::roundToInt (pctToDb (hi))), "dB" };
     if (hi < 0.01f)
         return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst",
                  PnsTheme::fmtPct (hi).dropLastCharacters (1), "%" };

@@ -367,3 +367,18 @@ TEST_CASE ("Distortion: the floor's legend key is as strong as its line (#110)")
     r.v->setPlotStyle (style);
     CHECK (r.v->legendForTest().front().colour == style.pre.withMultipliedAlpha (0.5f));
 }
+
+TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not 0.000 % (#110)")
+{
+    DistRig r;
+    auto d = sweepResult();
+    for (auto& v : d.thdPct) v = 0.0003f;   // -110 dB everywhere
+    for (auto& v : d.thdFloorPct) v = 0.0f;
+    r.v->setResultForTest (d);
+    const auto s = r.v->summary();
+    CHECK (s.heroValue == "-110");
+    CHECK (s.heroUnit == "dB");
+    d.thdPct.assign (d.thdPct.size(), 0.005f);
+    r.v->setResultForTest (d);
+    CHECK (r.v->summary().heroUnit == "%");
+}

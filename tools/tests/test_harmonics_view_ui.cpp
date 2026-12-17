@@ -285,6 +285,12 @@ TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars an
     CHECK (r.v->wellMessageForTest().contains ("isn't coming through your plugin"));
     CHECK (r.v->summary().text.startsWith ("Can't measure"));   // not "Clean"
     CHECK (r.v->thdPostTextForTest() == "---");
+    // THD+N too, though the engine read one: there is no tone to take it against.
+    for (auto& t : res.thdnPostBand) { t.valid = true; t.db = 28.4; }
+    for (auto& t : res.thdnPreBand)  { t.valid = true; t.db = -120.0; }
+    r.v->setResultForTest (res);
+    CHECK (r.v->thdnLabel().post == "---");
+    CHECK (r.v->thdnLabel().pre != "---");   // the tone alone is still clear
     CHECK (r.v->barLabelForTest (1).isEmpty());
     CHECK (r.v->floorLabelForTest().isEmpty());
     CHECK (r.v->readoutForTest (1)[1] == "Through your plugin  -44 dBFS");   // the level alone

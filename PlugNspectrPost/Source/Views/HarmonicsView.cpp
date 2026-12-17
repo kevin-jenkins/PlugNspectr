@@ -441,8 +441,13 @@ juce::String HarmonicsView::wellMessage() const
 HarmonicsView::ThdnLabel HarmonicsView::thdnLabel() const
 {
     const auto b = (size_t) shownBand();
-    return { fmtThdn (m_res.thdnPreBand[b]), fmtThdn (m_res.thdnPostBand[b]),
-             m_res.thdnAtFloorBand[b] ? juce::String ("at floor") : juce::String() };
+    // A side with frames but no tone clear of its floor has nothing to take
+    // THD+N against, as THD and the well say.
+    const bool preNone  = m_res.preFrames > 0 && ! preRead();
+    const bool postNone = m_res.frames > 0 && ! postRead();
+    return { preNone ? juce::String ("---") : fmtThdn (m_res.thdnPreBand[b]),
+             postNone ? juce::String ("---") : fmtThdn (m_res.thdnPostBand[b]),
+             m_res.thdnAtFloorBand[b] && ! postNone ? juce::String ("at floor") : juce::String() };
 }
 
 void HarmonicsView::drawSectionTitle (juce::Graphics& g, Column col, int y, const juce::String& title) const
@@ -562,7 +567,7 @@ PnsTheme::Summary HarmonicsView::summary() const
     if (! postRead())
         return { "Can't measure  -  the tone isn't coming through your plugin clearly" };
 
-    const float added = thdPost() - thdPre();
+    const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const juce::String hero = PnsTheme::fmtPct (thdPost()).dropLastCharacters (1);
     if (thdPost() < 0.01f || added < 0.005f)
         return { "Clean  -  no measurable harmonics added", false, "Distortion", hero, "%" };
