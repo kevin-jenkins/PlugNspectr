@@ -590,3 +590,66 @@ TEST_CASE ("Transfer fit (#121): a gate's range or an expander over the plugin's
                 }
     }
 }
+
+TEST_CASE ("Transfer fit (#121): wide and opto knees read where they reduce 1 dB under +-0.3 dB jitter too")
+{
+    auto logSum = [] (double t, double r)
+    { return std::function<double (double)> ([=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }); };
+    struct Case { const char* name; std::function<double (double)> fn; int allowedOff; };
+    const Case cases[] = {
+        { "soft 4:1 at -20, 24 dB wide", softKnee (-20.0, 4.0, 24.0), 0 },
+        { "soft 3:1 at -25, 18 dB wide", softKnee (-25.0, 3.0, 18.0), 0 },
+        { "opto 2:1 at -20",             logSum (-20.0, 2.0), 0 },
+        { "opto 4:1 at -30",             logSum (-30.0, 4.0), 6 },   // 1.x's window starts 30 dB under: main misses as many
+    };
+    for (const auto& k : cases)
+        for (const double lo : { -60.0, -100.0 })
+        {
+            const double hi = lo < -60.5 ? -3.0 : 0.0;
+            double truth = hi;
+            for (double x = lo; x <= hi; x += 0.1)
+                if (x - k.fn (x) > 1.0) { truth = x; break; }
+            int off = 0;
+            for (unsigned seed = 0; seed < 40; ++seed)
+            {
+                E::Curves c {};
+                fillJitter (c, lo, hi, k.fn, 0.3, seed);
+                const auto f = pns::fitTransfer (c, lo, hi);
+                off += (f.compresses && std::abs (f.kneeDb - truth) <= 2.0 + 1e-3) ? 0 : 1;
+            }
+            CAPTURE (k.name);
+            CAPTURE (lo);
+            CHECK (off <= (lo < -60.5 ? 0 : k.allowedOff));
+        }
+}
+
+TEST_CASE ("Transfer fit (#121): a soft-knee expander before a compressor keeps its own threshold")
+{
+    auto softExp = [] (double t, double r, double w)
+    {
+        return [=] (double x)
+        {
+            if (x >= t + w / 2) return x;
+            if (x <= t - w / 2) return t + (x - t) * r;
+            const double d = t + w / 2 - x;
+            return x - (r - 1.0) * d * d / (2.0 * w);
+        };
+    };
+    for (const double r : { 2.0, 3.0, 4.0 })
+        for (const double w : { 6.0, 12.0 })
+            for (const double nf : { 0.0, -100.0 })
+            {
+                CAPTURE (r);
+                CAPTURE (w);
+                CAPTURE (nf);
+                E::Curves c {};
+                fill (c, E::AllWindows, -100.0, -3.0, [=] (double x)
+                      { const double y = comp (-20.0, 4.0) (softExp (-30.0, r, w) (x));
+                        return nf == 0.0 ? std::max (-140.0, y) : 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); });
+                const auto f = pns::fitTransfer (c, -100.0, -3.0);
+                CHECK (f.floor == pns::TransferFit::Floor::Expander);
+                CHECK (f.floorToDb >= -34.0f);
+                CHECK (f.floorToDb <= -24.0f);   // within the knee's own width of -30
+                CHECK (f.kneeDb == doctest::Approx (-19.0).epsilon (0.08));
+            }
+}

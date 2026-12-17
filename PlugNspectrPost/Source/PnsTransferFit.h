@@ -81,6 +81,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr double kParallelSlope = 0.1;    // ... to within this slope
     constexpr double kLimitRatioSlope = 0.05;   // 20:1 and over reads as limiting
     constexpr int    kMaxRefits = 4;      // fits again above a floor, for a floor under it
+    constexpr double kConvexSlope = 0.93; // a floor flatter than this (upward 1.07:1 and over), under a steeper curve
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -171,8 +172,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     //     1 dB running parallel to it). Anything else is more of the knee.
     // One fit of the three segments over the valid bins [i0, n): its
     // readings, and where its floor ends (i0 if it has none).
-    struct Segments { TransferFit g; int floorEnd = 0; };
-    auto segments = [&] (int i0)
+    struct Segments { TransferFit g; int floorEnd = 0; bool tracks = false; };
+    auto segments = [&] (int i0, bool floors)
     {
         Segments out;
         out.floorEnd = i0;
@@ -182,7 +183,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
         auto okLen = [&] (int len) { return len == 0 || len >= kMinSegBins; };
         for (int A = i0; A < n; ++A)
         {
-            if (! okLen (A - i0)) continue;
+            if (! okLen (A - i0) || (! floors && A > i0)) continue;
             const Line fl = A > i0 ? freeLine (i0, A) : Line {};
             const double c1 = A > i0 ? fl.sse + 3.0 * kParamCostDb2 : 0.0;   // a, b, its breakpoint
             for (int K = A; K <= n; ++K)
@@ -211,7 +212,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                     const double nextB = t ? 1.0 : cl.b;
                     const double step = (next.a + nextB * x) - (fl.a + fl.b * x);
                     const double above = t ? tFree.b : cl.b;   // the slope just above, as measured
-                    const bool floorLike = fl.b < above || fl.b > kExpanderSlope || step >= kRangeStepDb
+                    const bool floorLike = fl.b < std::min (above, kConvexSlope) || fl.b > kExpanderSlope || step >= kRangeStepDb
                                         || (step >= kParallelStepDb && std::abs (fl.b - above) <= kParallelSlope);
                     if (! floorLike) continue;
                 }
@@ -304,6 +305,7 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                 g.floorToDb = (float) xs[(size_t) A];
         }
         out.floorEnd = A;
+        out.tracks = hasTrack;
         return out;
     };
 
@@ -313,14 +315,19 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     // kMaxRefits times, and read the gate or expander that turns up there.
     // A raised floor found that way is only the noise's tail: go on past it,
     // and stop at a fit with no floor.
-    Segments s = segments (0), best = s;
+    Segments s = segments (0, true);
+    if (s.floorEnd > 0 && s.g.floor == TransferFit::Floor::None)
+        s = segments (0, false);   // a floor that departs from nothing is more of the curve: it mustn't move the line
+    Segments best = s;
     for (int pass = 0; pass < kMaxRefits; ++pass)
     {
         if (s.floorEnd <= 0 || n - s.floorEnd < kMinSegBins) break;
         const int from = s.floorEnd;
-        s = segments (from);
+        s = segments (from, true);
         if (s.g.floor == TransferFit::Floor::None) break;
-        if (s.g.floor == TransferFit::Floor::Gate || s.g.floor == TransferFit::Floor::Expander) best = s;
+        // A gate or expander, under a stretch that tracks: measured against
+        // a compression line carried down, a tracking stretch can look like one.
+        if (s.tracks && (s.g.floor == TransferFit::Floor::Gate || s.g.floor == TransferFit::Floor::Expander)) best = s;
         if (s.floorEnd <= from) break;
     }
     f.compresses = best.g.compresses;
