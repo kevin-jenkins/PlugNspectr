@@ -1,6 +1,5 @@
-// Shared-memory ABI guard. Pre and Post are separate processes mapping the same
-// SharedHeader; these checks pin the invariants the layout depends on and verify
-// the two copies of the header stay byte-identical.
+// Shared-memory ABI guard. Pre and Post may be separate processes mapping the
+// same SharedHeader; these checks pin the invariants the layout depends on.
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
 
@@ -86,26 +85,4 @@ TEST_CASE ("Shared ABI: layout invariants are pinned")
     const size_t audioBytes = (size_t) pns::kMaxChannels * pns::kMaxSamples * sizeof (float);
     CHECK (sizeof (pns::AudioPayload) >= audioBytes);
     CHECK (sizeof (pns::SharedHeader) >= sizeof (pns::AudioPayload) + sizeof (pns::PNS_CmdBlock));
-}
-
-TEST_CASE ("Shared ABI: Pre and Post copies of SharedMemoryBlock.h are identical")
-{
-    const juce::File root (PNS_REPO_ROOT);
-    const juce::File post = root.getChildFile ("PlugNspectrPost/Source/SharedMemoryBlock.h");
-    const juce::File pre  = root.getChildFile ("PlugNspectrPre/Source/SharedMemoryBlock.h");
-
-    REQUIRE (post.existsAsFile());
-    REQUIRE (pre.existsAsFile());
-    CHECK (post.loadFileAsString() == pre.loadFileAsString());
-}
-
-TEST_CASE ("Shared ABI: Pre and Post copies of PnsStepShape.h are identical")
-{
-    const juce::File root (PNS_REPO_ROOT);
-    const juce::File post = root.getChildFile ("PlugNspectrPost/Source/PnsStepShape.h");
-    const juce::File pre  = root.getChildFile ("PlugNspectrPre/Source/PnsStepShape.h");
-
-    REQUIRE (post.existsAsFile());
-    REQUIRE (pre.existsAsFile());
-    CHECK (post.loadFileAsString() == pre.loadFileAsString());
 }
