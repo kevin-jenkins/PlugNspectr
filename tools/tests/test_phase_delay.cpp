@@ -114,6 +114,15 @@ TEST_CASE ("phaseAndGroupDelay: a negative leftover (more named than measured) r
     CHECK (o.groupMs[50] == doctest::Approx (-1000.0 * 4.0 / kSr).epsilon (1.0e-4));
 }
 
+TEST_CASE ("group delay: under two bins there is no slope to read")
+{
+    std::vector<float> out { 9.0f, 9.0f };
+    pns::phase::groupDelayMs ({ 1.0 }, kDf, out);
+    CHECK (out == std::vector<float> { 0.0f });
+    pns::phase::groupDelayMs ({}, kDf, out);
+    CHECK (out.empty());
+}
+
 TEST_CASE ("phase unwrap: a jump over pi is taken back, either way")
 {
     using pns::phase::unwrap;

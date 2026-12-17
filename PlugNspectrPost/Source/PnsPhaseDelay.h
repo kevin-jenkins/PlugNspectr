@@ -11,18 +11,19 @@
     3. groupDelayMs: minus the slope of the unwrapped phase, a central
        difference (one-sided at the two ends), in ms.
 
-    Scratch vectors are allocated per call. No JUCE.
+    Scratch vectors are allocated per call.
   ==============================================================================
 */
 
 #pragma once
+#include <JuceHeader.h>
 #include <cmath>
 #include <vector>
 
 namespace pns::phase
 {
 
-inline constexpr double kPi = 3.14159265358979323846;
+inline constexpr double kPi = juce::MathConstants<double>::pi;
 
 inline double wrap (double a)
 {
@@ -58,10 +59,12 @@ inline std::vector<double> unwrap (const std::vector<double>& wrapped)
     return uw;
 }
 
-// Minus the phase's slope per bin, in ms, bins df Hz apart. At least 2 bins.
+// Minus the phase's slope per bin, in ms, bins df Hz apart. Under 2 bins
+// there is no slope: 0.
 inline void groupDelayMs (const std::vector<double>& uw, double df, std::vector<float>& out)
 {
     const int kBins = (int) uw.size();
+    if (kBins < 2) { out.assign (uw.size(), 0.0f); return; }
     out.resize (uw.size());
     for (int k = 0; k < kBins; ++k)
     {
