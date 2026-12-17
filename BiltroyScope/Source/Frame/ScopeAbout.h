@@ -55,6 +55,10 @@ public:
     struct Info { juce::String version, format, os; };
     struct Link { juce::String label; juce::URL url; };
 
+    // Where About's links go. Defined here once.
+    static constexpr const char* kManualUrl  = "https://www.biltroyaudio.com/scope/manual";
+    static constexpr const char* kWebsiteUrl = "https://www.biltroyaudio.com";
+
     static constexpr int kCardW = 400, kCardH = 400;
 
     ScopeAbout()
@@ -77,8 +81,16 @@ public:
     // The links About offers, in order.
     static std::vector<Link> links()
     {
-        return { { "Manual",           juce::URL ("https://github.com/kevin-jenkins/PlugNspectr/blob/main/README.md") },
-                 { "biltroyaudio.com", juce::URL ("https://www.biltroyaudio.com") } };
+        return { { "Manual",           juce::URL (kManualUrl) },
+                 { "biltroyaudio.com", juce::URL (kWebsiteUrl) } };
+    }
+
+    // The year this build was made ("Mmm dd yyyy" in __DATE__), so the
+    // copyright line never goes stale.
+    static juce::String buildYear() { return juce::String (__DATE__).getLastCharacters (4); }
+    static juce::String copyrightLine()
+    {
+        return juce::String::fromUTF8 ("\xc2\xa9 ") + buildYear() + " Biltroy Audio";
     }
 
     void setInfo (Info i) { m_info = std::move (i); repaint(); }
@@ -141,7 +153,7 @@ public:
 
         g.setColour (colour (tk::colour::text::secondary));
         g.setFont (font (tk::font::legend));
-        g.drawText (juce::String::fromUTF8 ("\xc2\xa9 2026 Biltroy Audio"),
+        g.drawText (copyrightLine(),
                     cardBounds().reduced (32, 20).removeFromBottom (16), juce::Justification::centred, false);
     }
 

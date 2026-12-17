@@ -1055,6 +1055,14 @@ TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its li
     CHECK (about.linkButtonForTest (1).getName() == "biltroyaudio.com");
     for (const auto& l : scope::ScopeAbout::links())
         CHECK (l.url.toString (false).startsWith ("https://"));
+    CHECK (scope::ScopeAbout::links()[0].url.toString (false) == "https://www.biltroyaudio.com/scope/manual");
+    CHECK (scope::ScopeAbout::links()[1].url.toString (false) == "https://www.biltroyaudio.com");
+
+    // The copyright year is the build's, not a year typed into the source.
+    const auto year = juce::String (__DATE__).getLastCharacters (4);
+    CHECK (year.getIntValue() >= 2026);
+    CHECK (scope::ScopeAbout::buildYear() == year);
+    CHECK (scope::ScopeAbout::copyrightLine() == juce::String::fromUTF8 ("\xc2\xa9 ") + year + " Biltroy Audio");
 
     // The close button, Escape and a click outside the card each close it.
     about.closeButtonForTest().onClick();
