@@ -13,11 +13,9 @@
 
 //==============================================================================
 PlugNspectrPreProcessor::PlugNspectrPreProcessor()
-#ifndef JucePlugin_PreferredChannelConfigurations
     : AudioProcessor (BusesProperties()
                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
-#endif
 {
 }
 
@@ -68,18 +66,6 @@ void PlugNspectrPreProcessor::measureInput (const juce::AudioBuffer<float>& buff
     if ((float) rms > m_inputLevel.load (std::memory_order_relaxed))
         m_inputLevel.store ((float) rms, std::memory_order_relaxed);
 }
-
-#ifndef JucePlugin_PreferredChannelConfigurations
-bool PlugNspectrPreProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
-{
-    // Accept mono or stereo; input layout must match output layout.
-    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
-     && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-        return false;
-
-    return layouts.getMainOutputChannelSet() == layouts.getMainInputChannelSet();
-}
-#endif
 
 //==============================================================================
 void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,

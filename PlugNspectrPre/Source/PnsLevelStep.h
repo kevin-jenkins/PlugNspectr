@@ -17,7 +17,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 #include <cstdint>
-#include "PnsStepShape.h"
+#include "../../PlugNspectrPost/Source/PnsStepShape.h"   // one copy for both roles
 
 namespace pns
 {

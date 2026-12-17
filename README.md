@@ -113,7 +113,7 @@ Two complementary kinds of analysis:
 
 ## How It Works
 
-PlugNspectr uses a single **named shared-memory segment** (`PlugNspectrIPC6`, ending in its layout version) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+PlugNspectr uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
 - **PlugNspectrPre** captures each audio block in its `processBlock()` and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, Pre replaces the signal with the requested stimulus so it passes through the plugin under analysis.
 - **PlugNspectrPost** reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
@@ -540,7 +540,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 │         ▼                                       │processBlock() │   │
 │  ┌──────────────────────────┐  audio  ─────────└──────┬────────┘   │
 │  │  Shared segment           │─────────────────────────┘            │
-│  │  "PlugNspectrIPC6"        │◀── commands (Post → Pre: stimulus)   │
+│  │  "BiltroyScopeIPC7"       │◀── commands (Post → Pre: stimulus)   │
 │  │  (Win mmap / POSIX shm)   │     lock-free seqlocks + heartbeats   │
 │  └──────────────────────────┘                                      │
 └───────────────────────────────────────────────┬───────────────────┘

@@ -299,6 +299,178 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
     }
 }
 
+namespace
+{
+// 4 s notes (six harmonics, decaying) alternating with 1 s of the mix, for a
+// minute; optionally with a tremolo of `tremHz`.
+std::vector<float> heldNotes (double f0, double tremHz = 0.0)
+{
+    auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    double ph = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = std::fmod ((double) i / kSR, 5.0);
+        if (t < 1.0) continue;   // the mix
+        ph += 2.0 * kPi * f0 / kSR;
+        double s = 0.0;
+        for (int h = 1; h <= 6; ++h) s += std::sin (h * ph) / h;
+        const double trem = tremHz > 0.0 ? 0.75 + 0.25 * std::sin (2.0 * kPi * tremHz * (double) i / kSR) : 1.0;
+        x[i] = (float) (0.25 * trem * std::exp (-(t - 1.0) / 1.5) * s);
+    }
+    return x;
+}
+
+// A feed-forward compressor: peak follower with the given attack and
+// release, gain above `threshold` at `ratio`.
+std::vector<float> compress (const std::vector<float>& x, double attackMs, double releaseMs, double threshold, double ratio)
+{
+    std::vector<float> y (x.size());
+    const double a = std::exp (-1.0 / (attackMs * 1.0e-3 * kSR)), r = std::exp (-1.0 / (releaseMs * 1.0e-3 * kSR));
+    double env = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double v = std::abs (x[i]);
+        env = v > env ? a * env + (1.0 - a) * v : r * env + (1.0 - r) * v;
+        const double g = env > threshold ? std::pow (env / threshold, 1.0 / ratio - 1.0) : 1.0;
+        y[i] = (float) (x[i] * g);
+    }
+    return y;
+}
+
+// The run's estimates more than 2 samples off `truth`.
+int wrongEstimates (const LagRun& run, int truth)
+{
+    int wrong = 0;
+    for (auto [e, count] : run.estimates)
+        if (std::abs (e - truth) > 2) wrong += count;
+    return wrong;
+}
+}
+
+TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't move the held delay (#116)")
+{
+    // A held note fills the coarse pass's 1.5 s window. Its peaks, read in
+    // 1 ms bins, beat against the bins into a ripple that matched at many
+    // lags: estimates hundreds of milliseconds off, and the held delay moving
+    // (restarting the null) up to 23 times a minute, at most pitches.
+    for (double f0 : { 261.63, 440.0, 523.25, 587.33, 880.0, 1318.5 })
+        for (bool throughEq : { false, true })
+        {
+            CAPTURE (f0);
+            CAPTURE (throughEq);
+            const auto x    = heldNotes (f0);
+            const auto post = throughEq ? pnst::eq (x, kSR) : x;
+            const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
+            CAPTURE (run.heldChanges);
+            CHECK (std::abs (run.held - kTrueDelay) <= 2);
+            CHECK (run.heldChanges <= 1);
+            CHECK (wrongEstimates (run, kTrueDelay) <= 5);   // dozens a minute with peak envelopes
+        }
+}
+
+TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple (#116)")
+{
+    // A 6.7 Hz tremolo is a real envelope that repeats; a 49 Hz sub's
+    // half-cycles repeat every 10 ms. Both locked whole periods off. (From
+    // about 10 Hz a tremolo's repeats match as well as the true lag, and one
+    // can still win, as with peak envelopes.)
+    {
+        INFO ("tremolo");
+        const auto x   = heldNotes (440.0, 6.7);
+        const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges <= 1);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 5);
+    }
+    {
+        INFO ("sub");
+        auto x = pnst::programme ((int) (60.0 * kSR), 9, kSR);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = (float) (0.5 * std::sin (2.0 * kPi * 49.0 * (double) i / kSR)) + 0.3f * x[i];
+        const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges <= 1);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 5);
+    }
+}
+
+TEST_CASE ("Analysis: one element repeating every 16th still gives the delay (#116)")
+{
+    // A soloed gated pad, arpeggio or click track repeats exactly within the
+    // coarse search: each repeat matches nearly as well as the true lag,
+    // which still matches best and must be taken.
+    const int n = (int) (60.0 * kSR);
+    const double step = 0.125;   // 16ths at 120 bpm
+    std::vector<float> pad ((size_t) n), arp ((size_t) n), click ((size_t) n, 0.0f);
+    const double notes[] = { 220.0, 277.18, 329.63, 440.0 };
+    for (int i = 0; i < n; ++i)
+    {
+        const double t  = std::fmod ((double) i / kSR, step);
+        const double on = t < step / 2.0 ? std::min (1.0, std::min (t, step / 2.0 - t) / 0.005) : 0.0;
+        double chord = 0.0;
+        for (int k = 0; k < 3; ++k) chord += std::sin (2.0 * kPi * notes[k] * i / kSR);
+        pad[(size_t) i] = (float) (0.15 * on * chord);
+        arp[(size_t) i] = (float) (0.3 * std::exp (-t * 20.0) * std::sin (2.0 * kPi * notes[(i / (int) (step * kSR)) % 4] * i / kSR));
+        if (t < 0.01) click[(size_t) i] = (float) (0.5 * std::sin (2.0 * kPi * 1000.0 * i / kSR));
+    }
+    for (const auto* x : { &pad, &arp, &click })
+    {
+        const auto run = estimateOverTime (*x, delayed (*x, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+    }
+}
+
+TEST_CASE ("Analysis: drums through saturation, a doubler or a chorus still give the delay (#116)")
+{
+    // Each moves the centre of a hit's energy later, which a smoothed
+    // envelope follows past the fine pass's reach; the hit's onset doesn't move.
+    const int n = (int) (40.0 * kSR);
+    const auto x = hits (n);
+    std::vector<float> sat ((size_t) n), dbl ((size_t) n), chorus ((size_t) n);
+    const int d12 = (int) (0.012 * kSR);
+    for (int i = 0; i < n; ++i)
+    {
+        sat[(size_t) i] = (float) (std::tanh (10.0 * x[(size_t) i]) / 10.0);
+        dbl[(size_t) i] = x[(size_t) i] + (i >= d12 ? 0.8f * x[(size_t) (i - d12)] : 0.0f);
+        const double d = (15.0 + 5.0 * std::sin (2.0 * kPi * 0.8 * i / kSR)) * 1.0e-3 * kSR;
+        const double p = i - d;
+        const int    k = (int) std::floor (p);
+        const double f = p - k;
+        const double wet = k >= 0 ? x[(size_t) k] * (1.0 - f) + x[(size_t) k + 1] * f : 0.0;
+        chorus[(size_t) i] = (float) (0.7 * x[(size_t) i] + 0.7 * wet);
+    }
+    for (const auto* post : { &sat, &dbl, &chorus })
+    {
+        const auto run = estimateOverTime (x, delayed (*post, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 2);
+    }
+}
+
+TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay (#116)")
+{
+    // Smoothed energy can't see through a limiter that releases in tens of
+    // milliseconds, and its spread is smaller than the peaks' at any level:
+    // the peaks still find these.
+    const auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    SUBCASE ("limiter, 0.2 ms attack, 50 ms release, 30:1")
+    {
+        const auto run = estimateOverTime (x, delayed (compress (x, 0.2, 50.0, 0.03, 30.0), kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+    }
+    SUBCASE ("the mix 56 dB down")
+    {
+        auto quiet = x;
+        for (auto& v : quiet) v *= (float) std::pow (10.0, -56.0 / 20.0);
+        const auto run = estimateOverTime (quiet, delayed (quiet, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges == 0);
+    }
+}
+
 TEST_CASE ("Analysis: Post's own noise on a low cut doesn't split the delay estimates")
 {
     // A plugin that adds hiss and cuts the lows: the noise fills the band an

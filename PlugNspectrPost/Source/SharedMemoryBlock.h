@@ -1,9 +1,9 @@
 /*
   ==============================================================================
     SharedMemoryBlock.h
-    PlugNspectr cross-platform inter-plugin IPC.
+    Biltroy Scope's cross-platform IPC between its Pre and Post roles.
 
-    One named shared segment ("PlugNspectrIPC" + layout version, e.g. "PlugNspectrIPC6") carries both directions:
+    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC7") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -12,14 +12,14 @@
     region — the only platform-specific code is map/unmap (SharedRegion), so the
     Transport logic is byte-for-byte identical on Windows and macOS.
 
-    This header is duplicated verbatim in PlugNspectrPre/ and PlugNspectrPost/ and
-    kept identical by the ABI unit test — both plugins must agree on the layout.
+    Pre and Post both include this one copy; the ABI unit test pins the layout,
+    which every Scope build of the same layout version must share.
   ==============================================================================
 */
 
 #pragma once
-// A classic guard as well: Biltroy Scope compiles Pre and Post into one
-// binary, and one translation unit includes both (identical) copies.
+// A classic guard as well: one translation unit (Scope's processor) reaches
+// this header by two include spellings, and #pragma once goes by the path.
 #ifndef PNS_SHARED_MEMORY_BLOCK_H
 #define PNS_SHARED_MEMORY_BLOCK_H
 
@@ -63,16 +63,11 @@ inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
 // digit, which nothing relies on; it only has to differ per version.
 static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
 inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersion);
-// Bare; the wrapper adds the platform prefix. Biltroy Scope has its own
-// name, so a Scope pair and a legacy PlugNspectr pair never share one. The
-// 1.x releases used the base name alone, unversioned ("PlugNspectrIPC").
+// Bare; the wrapper adds the platform prefix. Scope's own name, so a Scope
+// pair never shares a segment with a PlugNspectr 1.x pair ("PlugNspectrIPC").
 #define PNS_STRINGIFY_(x) #x
 #define PNS_STRINGIFY(x) PNS_STRINGIFY_(x)
-#ifdef PNS_SCOPE_BUILD
- #define PNS_SEGMENT_BASE "BiltroyScopeIPC"
-#else
- #define PNS_SEGMENT_BASE "PlugNspectrIPC"
-#endif
+#define PNS_SEGMENT_BASE "BiltroyScopeIPC"
 inline constexpr char     kSegmentBase[] = PNS_SEGMENT_BASE;
 inline constexpr char     kSegmentName[] = PNS_SEGMENT_BASE PNS_STRINGIFY (PNS_LAYOUT_VERSION);
 
@@ -251,8 +246,8 @@ public:
 
    #if defined (PNS_TEST_PRIVATE_SEGMENTS) && ! JUCE_WINDOWS
     // A test process's names are its own, so nothing can use them once it
-    // ends: each one it created is unlinked at exit, even where
-    // PNS_SHM_KEEP_NAME keeps it while the process runs. (Windows frees a
+    // ends: each one it created is unlinked at exit, though close() keeps
+    // it while the process runs. (Windows frees a
     // mapping with its last handle.)
     static void unlinkAtExit (const juce::String& name)
     {
@@ -323,10 +318,7 @@ public:
        #else
         ::munmap (m_ptr, m_bytes);
         if (m_fd >= 0) ::close (m_fd);
-       #ifndef PNS_SHM_KEEP_NAME
-        if (m_created) ::shm_unlink (m_name.toRawUTF8());   // only the creator unlinks
-       #endif
-        // Biltroy Scope keeps the name: each Scope opens it twice over (its
+        // The name is never unlinked here: each Scope opens it twice over (its
         // Pre and its Post side) and instances come and go in any order, so
         // the creator going away would leave the others on an unlinked
         // segment a new instance can't find. Contents are only ever a
