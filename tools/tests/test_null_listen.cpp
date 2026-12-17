@@ -15,7 +15,6 @@
 
 namespace
 {
-constexpr double kSr = 48000.0;
 using P = PlugNspectrPostProcessor;
 
 std::vector<float> noise (int n, unsigned seed, float amp = 0.25f)
@@ -51,7 +50,7 @@ std::vector<float> trebleBoost (const std::vector<float>& x, float k)
 std::vector<float> programme (int n, unsigned seed)
 {
     auto x = noise (n, seed, 0.5f);
-    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) kSr);
+    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) pnst::kSR);
     float y = 0.0f;
     for (auto& v : x) { y = a * y + (1.0f - a) * v; v = y; }
     return x;
@@ -59,7 +58,7 @@ std::vector<float> programme (int n, unsigned seed)
 
 pns::NullEngine::Result resultOf (const std::vector<float>& x, const std::vector<float>& y)
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     feed (e, x, y);
     pns::NullEngine::Result r; e.getResult (r);
     return r;
@@ -103,7 +102,7 @@ float maxAbs (const std::vector<float>& v, size_t from, size_t to)
 std::vector<float> sine (size_t n, double hz, float amp)
 {
     std::vector<float> v (n);
-    for (size_t i = 0; i < n; ++i) v[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / kSr);
+    for (size_t i = 0; i < n; ++i) v[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / pnst::kSR);
     return v;
 }
 } // namespace
@@ -164,7 +163,7 @@ TEST_CASE ("Null headline: no audio asks for some")
 
 TEST_CASE ("Null: a new session forgets the gain and isn't live until its first fit; a reset keeps both")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 25);
     std::vector<float> y (x.size());
     for (size_t i = 0; i < x.size(); ++i) y[i] = 0.25f * x[i];
@@ -197,7 +196,7 @@ TEST_CASE ("Null: a new session forgets the gain and isn't live until its first 
 TEST_CASE ("Null listen through the processor: off leaves Post alone")
 {
     P p;
-    p.prepareToPlay (kSr, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     p.setTestPreActive (true);
     p.setNullActive (true);
     const auto x = noise (48000, 26), y = trebleBoost (x, 0.3f);
@@ -213,10 +212,10 @@ TEST_CASE ("Null listen through the processor: fades in and out without a click,
     const auto x = sine (n, 100.0, 0.5f);
     std::vector<float> y (n);
     for (size_t i = 0; i < n; ++i) y[i] = 0.5f * x[i];
-    const float sineStep = (float) (juce::MathConstants<double>::twoPi * 100.0 / kSr * 0.25);
+    const float sineStep = (float) (juce::MathConstants<double>::twoPi * 100.0 / pnst::kSR * 0.25);
 
     P p;
-    p.prepareToPlay (kSr, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     p.setTestPreActive (true);
     p.setNullActive (true);
     // Listen from the very first block (before any fit), off again at 1.5 s.
@@ -228,7 +227,7 @@ TEST_CASE ("Null listen through the processor: fades in and out without a click,
     CHECK (maxStep (out, 0, out.size() - 512) < 2.0f * sineStep);
     // Before the first fit (one 8192-sample frame), once Post has faded out:
     // silence, not Post and not post - 1.0 * pre.
-    const size_t fade = (size_t) (P::kListenFadeMs * 1e-3 * kSr) + 1;
+    const size_t fade = (size_t) (P::kListenFadeMs * 1e-3 * pnst::kSR) + 1;
     CHECK (maxAbs (out, fade, 8192) == 0.0f);
     // While listening with a fit, the -6 dB plugin nulls.
     CHECK (maxAbs (out, n / 2, offAt) < 1e-5f);
@@ -240,7 +239,7 @@ TEST_CASE ("Null listen through the processor: fades in and out without a click,
 
 TEST_CASE ("Null: where Pre isn't real, the difference is silence, not Post")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 27);
     feed (e, x, x);
     REQUIRE (e.hasFit());
@@ -266,7 +265,7 @@ TEST_CASE ("Null: where Pre isn't real, the difference is silence, not Post")
 TEST_CASE ("Null listen through the processor: only while the null is active")
 {
     P p;
-    p.prepareToPlay (kSr, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     p.setTestPreActive (true);
     p.setNullActive (false);
     const auto x = noise (48000, 28);
@@ -291,14 +290,14 @@ struct EqCase
         pre.resize (n); post.resize (n);
         for (size_t i = 0; i < n; ++i)
         {
-            const double t = (double) i / kSr;
+            const double t = (double) i / pnst::kSR;
             pre[i] = (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 100.0 * t)
                             + 0.3 * std::sin (juce::MathConstants<double>::twoPi * 150.0 * t));
         }
         for (size_t i = 0; i < n; ++i)
         {
             const size_t j = i >= (size_t) latency ? i - (size_t) latency : 0;
-            const double t = (double) j / kSr;
+            const double t = (double) j / pnst::kSR;
             post[i] = i >= (size_t) latency
                     ? (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 100.0 * t)
                              + 0.6 * std::sin (juce::MathConstants<double>::twoPi * 150.0 * t))
@@ -313,7 +312,7 @@ struct EqCase
 std::unique_ptr<P> listeningProcessor()
 {
     auto p = std::make_unique<P>();
-    p->prepareToPlay (kSr, 512);
+    p->prepareToPlay (pnst::kSR, 512);
     p->setTestPreActive (true);
     p->setNullActive (true);
     return p;
@@ -462,7 +461,7 @@ TEST_CASE ("Null listen edges: a re-prepare while listening starts over from Pos
                                     [&] (size_t s)
                                     {
                                         if (s == prep - 512) p->missPreBlockForTest();
-                                        if (s == prep)       p->prepareToPlay (kSr, 512);
+                                        if (s == prep)       p->prepareToPlay (pnst::kSR, 512);
                                     });
         REQUIRE (std::abs (c.post[prep] - (c.post[prep] - c.pre[prep])) > 0.1f);
         CHECK (std::abs (out[prep] - c.post[prep]) < 0.01f);

@@ -10,7 +10,6 @@
 
 namespace
 {
-constexpr double kSr = 48000.0;
 
 std::vector<float> noise (int n, unsigned seed, float amp = 0.25f)
 {
@@ -68,13 +67,13 @@ std::vector<float> scaled (const std::vector<float>& x, float g)
 
 float binDb (const std::vector<float>& v, double hz)
 {
-    return v[(size_t) std::lround (hz * pns::NullEngine::kFftSize / kSr)];
+    return v[(size_t) std::lround (hz * pns::NullEngine::kFftSize / pnst::kSR)];
 }
 } // namespace
 
 TEST_CASE ("Null: identical Pre and Post null below -90 dB")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000 * 2, 1);
     std::vector<float> diff;
     feed (e, x, x, 0, &diff);
@@ -93,7 +92,7 @@ TEST_CASE ("Null: identical Pre and Post null below -90 dB")
 
 TEST_CASE ("Null: a pure gain change is matched and still nulls")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000 * 2, 2);
     std::vector<float> y (x.size());
     for (size_t i = 0; i < x.size(); ++i) y[i] = 0.5f * x[i];   // -6.02 dB
@@ -111,7 +110,7 @@ TEST_CASE ("Null: a pure gain change is matched and still nulls")
 
 TEST_CASE ("Null: a polarity flip is matched, and reported")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 7);
     std::vector<float> y (x.size());
     for (size_t i = 0; i < x.size(); ++i) y[i] = -x[i];
@@ -124,8 +123,8 @@ TEST_CASE ("Null: a polarity flip is matched, and reported")
 
 TEST_CASE ("Null: a known EQ gives its curve, |H - g|")
 {
-    pns::NullEngine e; e.prepare (kSr);
-    const Bell bell (1000.0, 1.0, 6.0, kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
+    const Bell bell (1000.0, 1.0, 6.0, pnst::kSR);
     const auto x = noise (48000 * 8, 3);
     const auto y = bell.run (x);
     feed (e, x, y);
@@ -137,7 +136,7 @@ TEST_CASE ("Null: a known EQ gives its curve, |H - g|")
     CHECK (r.gain < 1.2);
     for (double hz : { 500.0, 700.0, 1000.0, 1400.0, 2000.0 })
     {
-        const double want = 20.0 * std::log10 (std::abs (bell.at (hz, kSr) - r.gain));
+        const double want = 20.0 * std::log10 (std::abs (bell.at (hz, pnst::kSR) - r.gain));
         INFO ("at " << hz << " Hz");
         CHECK (std::abs (binDb (r.relativeDb, hz) - want) < 0.5);
     }
@@ -147,7 +146,7 @@ TEST_CASE ("Null: a known EQ gives its curve, |H - g|")
 
 TEST_CASE ("Null: a change of alignment lag restarts the average")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 4);
     feed (e, x, x, 0);
     pns::NullEngine::Result r; e.getResult (r);
@@ -156,7 +155,7 @@ TEST_CASE ("Null: a change of alignment lag restarts the average")
     feed (e, x, x, 12);
     e.getResult (r);
     CHECK (r.alignLag == 12);
-    pns::NullEngine fresh; fresh.prepare (kSr);
+    pns::NullEngine fresh; fresh.prepare (pnst::kSR);
     feed (fresh, x, x, 12);
     pns::NullEngine::Result f; fresh.getResult (f);
     CHECK (r.frames == f.frames);    // only frames taken at the new lag
@@ -170,7 +169,7 @@ TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB
     for (float g : { 0.7f, 0.01f, 100.0f, 1.0e-6f })
     {
         CAPTURE (g);
-        pns::NullEngine e; e.prepare (kSr);
+        pns::NullEngine e; e.prepare (pnst::kSR);
         const auto x = noise (48000 * 2, 8);
         const auto y = scaled (x, g);   // float rounding: not an exact null
         feed (e, x, y);
@@ -183,7 +182,7 @@ TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB
 
 TEST_CASE ("Null: a Post all but silent next to Pre still counts, as all residual")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 8);
     const auto y = scaled (x, 1.0e-39f);   // past what float can scale back up to Pre's level
     feed (e, x, y);
@@ -198,14 +197,14 @@ TEST_CASE ("Null: a block of missing Pre doesn't cap the null")
     auto pre = x;
     std::fill (pre.begin() + (long) gap, pre.begin() + (long) gap + 512, 0.0f);   // Pre missed it
 
-    pns::NullEngine marked; marked.prepare (kSr);
+    pns::NullEngine marked; marked.prepare (pnst::kSR);
     feed (marked, pre, x, 0, nullptr, gap);
     pns::NullEngine::Result r; marked.getResult (r);
     REQUIRE (r.frames > 20);
     CHECK (r.nullDepthDb < -90.0);
 
     // The same gap not marked invalid does cap the null: the test is not vacuous.
-    pns::NullEngine unmarked; unmarked.prepare (kSr);
+    pns::NullEngine unmarked; unmarked.prepare (pnst::kSR);
     feed (unmarked, pre, x);
     unmarked.getResult (r);
     CHECK (r.nullDepthDb > -60.0);
@@ -213,7 +212,7 @@ TEST_CASE ("Null: a block of missing Pre doesn't cap the null")
 
 TEST_CASE ("Null: silence leaves the average and its levels alone")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000 * 2, 10);
     const auto y = scaled (x, 0.5f);
     feed (e, x, y);
@@ -229,7 +228,7 @@ TEST_CASE ("Null: silence leaves the average and its levels alone")
 
 TEST_CASE ("Null: a Post tail after stop (Pre silent) doesn't wash out the null")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000 * 2, 15);
     feed (e, x, x);
     pns::NullEngine::Result before; e.getResult (before);
@@ -245,7 +244,7 @@ TEST_CASE ("Null: a Post tail after stop (Pre silent) doesn't wash out the null"
 
 TEST_CASE ("Null: a change in the plugin shows within the averaging length")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     // 20 s at gain 0.5, then 25 s at 0.25: about 290 hops, 4.5 averaging lengths,
     // which leaves (1 - 1/64)^290, about 1 %, of the old gain in the fit.
     const auto x = noise (48000 * 45, 11);
@@ -263,7 +262,7 @@ TEST_CASE ("Null: one non-finite Post sample doesn't poison the average")
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1.0e20f })   // and a runaway level
     {
         INFO ("bad sample " << bad);
-        pns::NullEngine e; e.prepare (kSr);
+        pns::NullEngine e; e.prepare (pnst::kSR);
         const auto x = noise (48000 * 4, 21);
         auto y = scaled (x, 0.5f);
         y[(size_t) 48000] = bad;
@@ -286,7 +285,7 @@ TEST_CASE ("Null: a finite Post level too large for the FFT doesn't poison the e
     // double), but a frame of it overflows the float FFT's bins to Inf. The
     // frames that only touch the run are finite, if absurd, and take their
     // time to average out: what must hold is that nothing goes NaN for good.
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000 * 4, 23);
     auto y = scaled (x, 0.5f);
     std::fill_n (y.begin() + 48000, 4096, 1.0e36f);
@@ -305,7 +304,7 @@ TEST_CASE ("Null: the listening gain re-fits after a non-finite Post sample")
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
     {
         INFO ("bad sample " << bad);
-        pns::NullEngine e; e.prepare (kSr);
+        pns::NullEngine e; e.prepare (pnst::kSR);
         // Gain 0.5 with one bad sample, then the plugin changes to 0.25 at 2 s.
         // The live difference (what Listen plays to the host) must stay finite
         // and follow: by 4 s the fast fit (4 frames) has all but forgotten 0.5.
@@ -331,7 +330,7 @@ TEST_CASE ("Null: the listening gain re-fits after a non-finite Post sample")
 
 TEST_CASE ("Null: a pending reset reads as empty")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 12);
     feed (e, x, x);
     pns::NullEngine::Result r; e.getResult (r);
@@ -344,7 +343,7 @@ TEST_CASE ("Null: a pending reset reads as empty")
 
 TEST_CASE ("Null: reset clears the average; no frames reads as no result")
 {
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = noise (48000, 5);
     feed (e, x, x);
     e.reset();
@@ -367,7 +366,7 @@ TEST_CASE ("Null through the processor: uses the existing alignment lag")
     auto run = [&] (int alignLag)
     {
         PlugNspectrPostProcessor p;
-        p.prepareToPlay (kSr, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         p.setTestPreActive (true);
         p.setAlignLag (alignLag);
         p.setNullActive (true);
@@ -399,7 +398,7 @@ TEST_CASE ("Null through the processor: a channel switch doesn't let the old cha
     const auto l = noise (48000 * 4, 13), rch = noise (48000 * 4, 14);
     const size_t n = l.size();
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (kSr, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     p.setTestPreActive (true);
     p.setAlignLag (lag);
     p.setNullActive (true);
@@ -447,7 +446,7 @@ std::vector<float> steppedNoise (int n, unsigned seed, int stepSamples)
 // falls, as a mix bus compressor's does. meanCutDb: its average cut over
 // the audio, before make-up.
 std::vector<float> compress (const std::vector<float>& x, double thresholdDb, double ratio, double& meanCutDb,
-                             double makeupDb = 0.0, double releaseMs = 0.0, double sr = kSr)
+                             double makeupDb = 0.0, double releaseMs = 0.0, double sr = pnst::kSR)
 {
     std::vector<float> y (x.size());
     const double k = std::exp (-1.0 / (0.010 * sr));
@@ -470,7 +469,7 @@ std::vector<float> compress (const std::vector<float>& x, double thresholdDb, do
 // A second-order high-pass (RBJ), for a static cut in the lows.
 std::vector<float> highPass (const std::vector<float>& x, double f0)
 {
-    const double w = 2.0 * juce::MathConstants<double>::pi * f0 / kSr, al = std::sin (w) / (2.0 * 0.7071), c = std::cos (w);
+    const double w = 2.0 * juce::MathConstants<double>::pi * f0 / pnst::kSR, al = std::sin (w) / (2.0 * 0.7071), c = std::cos (w);
     const double a0 = 1.0 + al, b0 = (1.0 + c) / 2.0 / a0, b1 = -(1.0 + c) / a0, b2 = b0, a1 = -2.0 * c / a0, a2 = (1.0 - al) / a0;
     std::vector<float> y (x.size());
     double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -486,13 +485,13 @@ std::vector<float> highPass (const std::vector<float>& x, double f0)
 // of the power, as in a mix.
 std::vector<float> bassHeavy (int n, unsigned seed)
 {
-    return Bell (80.0, 0.5, 15.0, kSr).run (steppedNoise (n, seed, 12000));
+    return Bell (80.0, 0.5, 15.0, pnst::kSR).run (steppedNoise (n, seed, 12000));
 }
 
 // A dense, steady mix: a pad that never stops under a hit on every beat
 // (120 bpm), as a loop is. Its level moves only within each beat, so a
 // compressor on it moves the level less than on music with phrases.
-std::vector<float> denseLoop (int n, unsigned seed, double sr = kSr)
+std::vector<float> denseLoop (int n, unsigned seed, double sr = pnst::kSR)
 {
     auto pad = Bell (200.0, 0.5, 9.0, sr).run (noise (n, seed, 0.12f));
     const auto hits = noise (n, seed + 1, 1.0f);
@@ -504,7 +503,7 @@ std::vector<float> denseLoop (int n, unsigned seed, double sr = kSr)
 
 // A feedback delay, 30 % wet, 50 ms: its tail spills from loud phrases into
 // quiet ones.
-std::vector<float> delayed (const std::vector<float>& x, float feedback, double sr = kSr)
+std::vector<float> delayed (const std::vector<float>& x, float feedback, double sr = pnst::kSR)
 {
     std::vector<float> wet (x.size(), 0.0f), y (x.size());
     const size_t d = (size_t) (0.050 * sr);
@@ -516,7 +515,7 @@ std::vector<float> delayed (const std::vector<float>& x, float feedback, double 
     return y;
 }
 
-pns::NullEngine::Result measure (const std::vector<float>& pre, const std::vector<float>& post, double sr = kSr)
+pns::NullEngine::Result measure (const std::vector<float>& pre, const std::vector<float>& post, double sr = pnst::kSR)
 {
     pns::NullEngine e; e.prepare (sr);
     feed (e, pre, post);
@@ -537,7 +536,7 @@ struct Shown
 Shown shownOver (const std::vector<float>& pre, const std::vector<float>& post)
 {
     using E = pns::NullEngine;
-    E e; e.prepare (kSr);
+    E e; e.prepare (pnst::kSR);
     Shown out;
     bool shown = false;
     constexpr int chunk = 4608;   // 9 blocks of 512: ~0.1 s
@@ -600,11 +599,11 @@ TEST_CASE ("Null depth: a gate that shuts now and then reads Compressing")
     // each cycle depart by the cap; the rest by nothing.
     using D = pns::NullEngine::Depth;
     auto x = noise (kLen, 71, 1.0f);
-    const int cycle = (int) (1.45 * kSr), quiet = (int) (0.25 * kSr);
+    const int cycle = (int) (1.45 * pnst::kSR), quiet = (int) (0.25 * pnst::kSR);
     for (int i = 0; i < kLen; ++i) x[(size_t) i] *= (i % cycle) >= cycle - quiet ? 0.25f : 0.5f;
-    x = Bell (80.0, 0.5, 15.0, kSr).run (x);
+    x = Bell (80.0, 0.5, 15.0, pnst::kSR).run (x);
     std::vector<float> y (x.size());
-    const double det = std::exp (-1.0 / (0.010 * kSr)), open = std::exp (-1.0 / (0.001 * kSr)), shut = std::exp (-1.0 / (0.050 * kSr));
+    const double det = std::exp (-1.0 / (0.010 * pnst::kSR)), open = std::exp (-1.0 / (0.001 * pnst::kSR)), shut = std::exp (-1.0 / (0.050 * pnst::kSR));
     double power = 0.0;
     for (const float v : x) power += (double) v * v;
     const double threshold = 0.5 * power / (double) x.size();   // about 3 dB under the phrases, 3 dB over the quiet
@@ -664,7 +663,7 @@ TEST_CASE ("Null depth: a 3 dB EQ bell reads Deep")
 {
     using D = pns::NullEngine::Depth;
     const auto x = bassHeavy (kLen, 42);
-    const auto r = measure (x, Bell (1000.0, 2.0, 3.0, kSr).run (x));
+    const auto r = measure (x, Bell (1000.0, 2.0, 3.0, pnst::kSR).run (x));
     REQUIRE (r.signalPresent);
     CHECK (r.nullDepthDb <= -pns::NullEngine::kShallowNullDb);
     CHECK (r.depth == D::Deep);
@@ -676,8 +675,8 @@ TEST_CASE ("Null depth: heavy static EQ and trims read Shallow, boost or cut")
     // what the plugin's fixed response predicts.
     using D = pns::NullEngine::Depth;
     const auto x = bassHeavy (kLen, 43);
-    for (const auto& [name, y] : { std::pair { std::string ("+12 dB bell"), Bell (2000.0, 0.7, 12.0, kSr).run (x) },
-                                   std::pair { std::string ("-12 dB low bell, trimmed 6 dB"), scaled (Bell (150.0, 0.5, -12.0, kSr).run (x), 0.5f) },
+    for (const auto& [name, y] : { std::pair { std::string ("+12 dB bell"), Bell (2000.0, 0.7, 12.0, pnst::kSR).run (x) },
+                                   std::pair { std::string ("-12 dB low bell, trimmed 6 dB"), scaled (Bell (150.0, 0.5, -12.0, pnst::kSR).run (x), 0.5f) },
                                    std::pair { std::string ("150 Hz high-pass"), highPass (x, 150.0) } })
     {
         CAPTURE (name);
@@ -837,7 +836,7 @@ TEST_CASE ("Null depth: a case is entered at its edge and held until the reading
 TEST_CASE ("Null depth: Start over forgets the moving level")
 {
     using D = pns::NullEngine::Depth;
-    pns::NullEngine e; e.prepare (kSr);
+    pns::NullEngine e; e.prepare (pnst::kSR);
     const auto x = bassHeavy (kLen, 45);
     double meanCut = 0.0;
     feed (e, x, compress (x, -26.0, 3.5, meanCut));

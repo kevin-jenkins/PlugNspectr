@@ -17,7 +17,6 @@ namespace
 {
 using P = PlugNspectrPostProcessor;
 using E = PostUi;
-constexpr double kSr = 48000.0;
 constexpr int kLatency = 128;
 float saturate (float x) { return std::tanh (3.0f * x); }
 
@@ -31,21 +30,21 @@ struct Rig
     // oversampling switched mid-play), over `seconds` of audio.
     explicit Rig (int later = kLatency, double changeAt = 1.0e9, double seconds = 12.0)
     {
-        p.setRateAndBufferSizeDetails (kSr, pnst::kBlk);
-        p.prepareToPlay (kSr, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
+        p.prepareToPlay (pnst::kSR, pnst::kBlk);
         p.setTestPreActive (true);
         p.lagTracker().setWaitForEstimateForTest (true);   // as real time gives each estimate its time
         open();
         // Two channels of different music (a mix, not dual mono), each through the saturator, late.
-        const int n = (int) (seconds * kSr);
-        preL = pnst::programme (n, 11u, kSr);
-        preR = pnst::programme (n, 29u, kSr);
+        const int n = (int) (seconds * pnst::kSR);
+        preL = pnst::programme (n, 11u, pnst::kSR);
+        preR = pnst::programme (n, 29u, pnst::kSR);
         for (auto* v : { &preL, &preR }) for (auto& s : *v) s *= 0.6f;
         postL.assign ((size_t) n, 0.0f);
         postR.assign ((size_t) n, 0.0f);
         for (int i = 0; i < n; ++i)
         {
-            const int d = i < (int) (changeAt * kSr) ? kLatency : later;
+            const int d = i < (int) (changeAt * pnst::kSR) ? kLatency : later;
             if (i < d) continue;
             postL[(size_t) i] = saturate (preL[(size_t) (i - d)]);
             postR[(size_t) i] = saturate (preR[(size_t) (i - d)]);
@@ -64,8 +63,8 @@ struct Rig
     // One 60 Hz editor tick per 1/60 s of audio, as in a host playing in real time.
     void play (double fromS, double toS)
     {
-        const int kTick = (int) (kSr / 60.0);
-        for (size_t i = (size_t) (fromS * kSr); i + (size_t) kTick <= (size_t) (toS * kSr); i += (size_t) kTick)
+        const int kTick = (int) (pnst::kSR / 60.0);
+        for (size_t i = (size_t) (fromS * pnst::kSR); i + (size_t) kTick <= (size_t) (toS * pnst::kSR); i += (size_t) kTick)
         {
             juce::AudioBuffer<float> a (2, kTick), b (2, kTick);
             a.copyFrom (0, 0, preL.data() + i, kTick);   a.copyFrom (1, 0, preR.data() + i, kTick);
@@ -132,10 +131,10 @@ TEST_CASE ("Waveform curve: when the plugin's delay changes mid-play, no curve d
     REQUIRE (r.view().curveReady());
     // From each tick on: a curve drawn is the saturator's, never a loop paired by the old delay.
     int drawn = 0, wrong = 0, flagged = 0;
-    const int kTick = (int) (kSr / 60.0);
+    const int kTick = (int) (pnst::kSR / 60.0);
     for (double s = 8.0; s + 1.0 / 60.0 <= 24.0; s += 1.0 / 60.0)
     {
-        r.play (s, s + (double) kTick / kSr);
+        r.play (s, s + (double) kTick / pnst::kSR);
         if (! r.view().curveReady()) continue;
         ++drawn;
         if (r.worst() / std::tanh (3.0 * 0.6) <= 0.01) continue;

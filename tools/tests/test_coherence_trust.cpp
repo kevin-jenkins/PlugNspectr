@@ -3,6 +3,7 @@
 // at all before enough frames.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsCoherenceTrust.h"
 
 #include <cmath>
@@ -13,7 +14,7 @@ using namespace pns::coherence;
 namespace
 {
 // 48 kHz and a 480-point FFT: bin k is 100*k Hz.
-constexpr JudgeBand kBand { 48000.0, 480, 20000.0 };
+constexpr JudgeBand kBand { pnst::kSR, 480, 20000.0 };
 } // namespace
 
 TEST_CASE ("coherence trust: no bin is trusted before kMinTrustFrames frames")
@@ -58,13 +59,13 @@ TEST_CASE ("coherence trust: the verdict judges a curve from one bin at kJudgeCo
     coh[200] = kJudgeCoh;
     CHECK (judged (mag, coh, kBand));                      // 20 kHz, the top itself
     CHECK_FALSE (judged (mag, coh, { 0.0, 480, 20000.0 }));
-    CHECK_FALSE (judged (mag, coh, { 48000.0, 0, 20000.0 }));
+    CHECK_FALSE (judged (mag, coh, { pnst::kSR, 0, 20000.0 }));
 }
 
 TEST_CASE ("coherence trust: under kJudgeLoHz the verdict does not look")
 {
     // 4800-point FFT: bin k is 10*k Hz, so bin 2 is 20 Hz and bin 3 is 30 Hz.
-    const JudgeBand fine { 48000.0, 4800, 20000.0 };
+    const JudgeBand fine { pnst::kSR, 4800, 20000.0 };
     std::vector<float> mag (100, 0.0f), coh (100, 0.0f);
     coh[2] = 1.0f;
     CHECK_FALSE (judged (mag, coh, fine));
@@ -89,7 +90,7 @@ TEST_CASE ("coherence trust: extremes are the biggest boost and cut over the bin
 TEST_CASE ("coherence trust: extremes and judged read the same bins, at the band's edges too")
 {
     // 4800-point FFT: bin 3 is 30 Hz exactly. kJudgeCoh exactly counts.
-    const JudgeBand fine { 48000.0, 4800, 20000.0 };
+    const JudgeBand fine { pnst::kSR, 4800, 20000.0 };
     std::vector<float> mag (100, 0.0f), coh (100, 0.0f);
     mag[3] = 4.0f; coh[3] = kJudgeCoh;
     CHECK (judged (mag, coh, fine));
@@ -105,7 +106,7 @@ TEST_CASE ("coherence trust: extremes and judged read the same bins, at the band
 TEST_CASE ("coherence trust: with no usable band, extremes find nothing, as judged")
 {
     std::vector<float> mag (10, 3.0f), coh (10, 1.0f);
-    for (const JudgeBand& b : { JudgeBand { 0.0, 480, 20000.0 }, JudgeBand { 48000.0, 0, 20000.0 } })
+    for (const JudgeBand& b : { JudgeBand { 0.0, 480, 20000.0 }, JudgeBand { pnst::kSR, 0, 20000.0 } })
     {
         CHECK_FALSE (judged (mag, coh, b));
         const auto e = extremes (mag, coh, b);

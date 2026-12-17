@@ -9,6 +9,7 @@
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
+#include "helpers.h"
 
 namespace
 {
@@ -31,10 +32,10 @@ struct LinearRig
     std::unique_ptr<LinearView> v;
     LinearRig()
     {
-        p.prepareToPlay (48000.0, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<LinearView> (p);
         v->setSize (1000, 600);
-        v->fillForTest (48000.0, 32768);
+        v->fillForTest (pnst::kSR, 32768);
     }
 };
 } // namespace
@@ -144,7 +145,7 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
 TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto given = scope::theme::plotStyle();   // sentinels: what a given style changes shows
     given.well = juce::Colour (0xff123456u);
     given.background = juce::Colour (0xff654321u);
@@ -277,8 +278,8 @@ TEST_CASE ("Plot geometry: the default is Tone's")
 TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
-    p.setRateAndBufferSizeDetails (48000.0, 512);   // Tone draws its curves only with a rate
+    p.prepareToPlay (pnst::kSR, 512);
+    p.setRateAndBufferSizeDetails (pnst::kSR, 512);   // Tone draws its curves only with a rate
     SpectrumView v (p);
     v.setSize (1000, 480);
     v.fillForTest();

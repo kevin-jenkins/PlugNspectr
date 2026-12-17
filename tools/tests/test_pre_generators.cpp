@@ -818,7 +818,7 @@ TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
         juce::AudioBuffer<float> buf (1, pnst::kBlk);
         // Past the cycle at 48 kHz: 1 s for the step, the 1 s rise and the
         // hold for the ramp.
-        const int past = (int) ((mode == pns::StimLevelRamp ? 1.0 + pns::LevelRamp::kSettleSeconds : 1.0) * 48000.0) + 4800;
+        const int past = (int) ((mode == pns::StimLevelRamp ? 1.0 + pns::LevelRamp::kSettleSeconds : 1.0) * pnst::kSR) + 4800;
         for (int b = 0; b * pnst::kBlk < past; ++b) pump (pre, buf);
         preparePre (pre);                                 // 48 kHz
         pump (pre, buf);

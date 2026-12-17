@@ -16,7 +16,6 @@
 
 namespace
 {
-constexpr double kSr = 48000.0;
 
 struct Feed
 {
@@ -27,22 +26,22 @@ struct Feed
 
     Feed (int lag, double seconds = 30.0)
     {
-        pre = pnst::programme ((int) (seconds * kSr), 154, kSr);
+        pre = pnst::programme ((int) (seconds * pnst::kSR), 154, pnst::kSR);
         post.assign (pre.size(), 0.0f);
         for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = 0.5f * pre[i - (size_t) lag];
         t.setEstimateHookForTest ([this] { while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1)); });
     }
     ~Feed() { hold = false; }
     // One editor tick's capture (1/60 s), as PostTabs hands it over.
-    void tick (double sr = kSr)
+    void tick (double sr = pnst::kSR)
     {
-        const int n = (int) (kSr / 60.0);
+        const int n = (int) (pnst::kSR / 60.0);
         const size_t at = (size_t) (pos % (uint64_t) (pre.size() - (size_t) n));
         pos += (uint64_t) n;
         t.update (pre.data() + at, post.data() + at, n, sr, pos);
     }
     // Ticks until an estimate has been handed to the worker.
-    void tickUntilRunning (double sr = kSr)
+    void tickUntilRunning (double sr = pnst::kSR)
     {
         for (int i = 0; i < 60 * 20 && ! t.estimateRunningForTest(); ++i) tick (sr);
         REQUIRE (t.estimateRunningForTest());
@@ -209,8 +208,8 @@ TEST_CASE ("LagTracker: the step starting drops what was heard before it")
     const int before = f.t.estimatesForTest();
     f.t.setStepTone (1000.0);
     // No estimate until a whole window of audio from after the switch.
-    const int need = pns::analysis::requiredLagSamples (kSr);
-    const int ticks = need / (int) (kSr / 60.0) - 1;
+    const int need = pns::analysis::requiredLagSamples (pnst::kSR);
+    const int ticks = need / (int) (pnst::kSR / 60.0) - 1;
     for (int i = 0; i < ticks; ++i) f.tick();
     CHECK (f.t.estimatesForTest() == before);
     CHECK (f.t.lagSamples() == 0);   // kept meanwhile
@@ -225,15 +224,15 @@ TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it")
     f.lockOn();
     REQUIRE (f.t.lagSamples() == 64);
     f.t.setStepTone (100.0);
-    const auto pre = pnst::levelSteps ((int) (15.0 * kSr), kSr, { -10.0, -40.0 }, 0.5, 100.0);
-    const auto comp = pnst::compressAt (pre, kSr);
+    const auto pre = pnst::levelSteps ((int) (15.0 * pnst::kSR), pnst::kSR, { -10.0, -40.0 }, 0.5, 100.0);
+    const auto comp = pnst::compressAt (pre, pnst::kSR);
     std::vector<float> post (pre.size(), 0.0f);
     for (size_t i = 64; i < pre.size(); ++i) post[i] = comp[i - 64];
-    const int n = (int) (kSr / 60.0);
+    const int n = (int) (pnst::kSR / 60.0);
     for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
     {
         f.pos += (uint64_t) n;
-        f.t.update (pre.data() + at, post.data() + at, n, kSr, f.pos);
+        f.t.update (pre.data() + at, post.data() + at, n, pnst::kSR, f.pos);
     }
     CHECK (f.t.lagSamples() == 64);
 }

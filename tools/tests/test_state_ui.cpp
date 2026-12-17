@@ -110,20 +110,21 @@ TEST_CASE ("State UI: a host load never starts a test signal")
     juce::MemoryBlock blob;
     {
         auto e = openEditor (a);
-        e->selectTabForTest (E::TabLinear);              // saved on the EQ tab
+        e->selectTabForTest (E::TabThd);                 // saved on the THD tab
     }
     blob = stateOf (a);
 
     auto pb = std::make_unique<P>(); auto& b = *pb;
     b.prepareToPlay (pnst::kSR, pnst::kBlk);
     auto e = openEditor (b);
-    e->selectTabForTest (E::TabLinear);
-    e->armMeasureForTest();                             // EQ Measure armed
+    e->selectTabForTest (E::TabLinear);                 // live on the EQ tab,
+    e->armMeasureForTest();                             // with EQ Measure armed
     REQUIRE (e->isStimulusActiveForTest());
     b.setStateInformation (blob.getData(), (int) blob.getSize());
-    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest(); },   // the editor's timer
+    // The editor's timer moves to the loaded tab and drops the signal.
+    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest() && e->activeTabForTest() == E::TabThd; },
                      [] { pnst::pumpMessages (50); });
-    CHECK (e->activeTabForTest() == E::TabLinear);
+    CHECK (e->activeTabForTest() == E::TabThd);
     CHECK_FALSE (e->isStimulusActiveForTest());
 }
 
@@ -191,7 +192,7 @@ TEST_CASE ("State UI: a version-1 project's frozen EQ and Compression curves com
     root.setProperty ("version", 1, nullptr);
     eq.setProperty ("curves", "One", nullptr);
     fz.setProperty ("fftSize", N, nullptr);
-    fz.setProperty ("sampleRate", 48000.0, nullptr);
+    fz.setProperty ("sampleRate", pnst::kSR, nullptr);
     cv.setProperty ("mag",   pns::state::encodeFloats (mag),   nullptr);
     cv.setProperty ("phase", pns::state::encodeFloats (phase), nullptr);
     cv.setProperty ("group", pns::state::encodeFloats (group), nullptr);

@@ -8,6 +8,7 @@
 #include "post_ui.h"
 #include "ScopeUserSettings.h"
 #include "Frame/ScopeAbout.h"
+#include "helpers.h"
 using scope::ScopeAbout;
 
 #include <cmath>
@@ -34,7 +35,7 @@ struct Window
     std::unique_ptr<PostUi>  ui;
     Window()
     {
-        p->prepareToPlay (48000.0, 512);
+        p->prepareToPlay (pnst::kSR, 512);
         ui = openPostUi (*p);
         ui->selectTabForTest (PostTabs::TabOscilloscope);
         // Two cycles of a sine in Waveform: Pre and Post drawn in the palette.

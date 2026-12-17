@@ -332,8 +332,8 @@ struct ToneRig
     std::unique_ptr<PostUi> e;
     ToneRig()
     {
-        p.setRateAndBufferSizeDetails (48000.0, 512);
-        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         e = openPostUi (p);
         e->selectTabForTest (PostUi::TabSpectrum);
     }

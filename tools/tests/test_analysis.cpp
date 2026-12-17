@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include "PnsAnalysis.h"
 #include "programme.h"
+#include "helpers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,7 @@ namespace an = pns::analysis;
 
 namespace
 {
-constexpr double kSR = 48000.0;
+using pnst::kSR;
 const double     kPi = 3.14159265358979323846;
 
 // Drum-like programme: a decaying noise hit every 250 ms over a quiet bed.
@@ -647,7 +648,7 @@ TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the com
 
 TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or only changes its level")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const auto pre = levelStep ((int) (10.0 * sr), sr);
     const int need = an::requiredLagSamples (sr);
     auto flipped = delayed (compressAt (pre, sr), 64);
@@ -659,7 +660,7 @@ TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or 
 
 TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too small")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const int need = an::requiredLagSamples (sr);
     const auto tone = sine (need, 1000.0, 0.3f);
     CHECK (an::stepLag (tone.data(), tone.data(), need, sr, 1000.0) == -1);
@@ -704,7 +705,7 @@ TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, eithe
     // A cycle within the search: no answer, since a delay a cycle out
     // matches as well as the truth (once, a plugin delay of 6000 read 1200).
     // Past it, the delay is read.
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     for (double seconds : { 0.05, 0.1, 0.2 })
         for (int latency : { 0, 30, 4800, 6000, 9000 })
         {

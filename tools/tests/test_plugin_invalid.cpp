@@ -18,9 +18,8 @@
 namespace
 {
 using P = PlugNspectrPostProcessor;
-constexpr double kSr = 48000.0;
 constexpr int    kBlk = 512;
-const int kHold = (int) (pns::InvalidOutputWatch::kHoldSeconds * kSr);
+const int kHold = (int) (pns::InvalidOutputWatch::kHoldSeconds * pnst::kSR);
 const uint32_t kHoldMs = (uint32_t) (pns::InvalidOutputWatch::kHoldSeconds * 1000.0);
 
 // One block through the watch: a sine, with `bad` at sample `at` if at >= 0.
@@ -44,7 +43,7 @@ TEST_CASE ("Plugin output: a NaN or Inf sets the warning, and it clears after th
             CAPTURE (bad);
             CAPTURE (channel);
             pns::InvalidOutputWatch w;
-            w.prepare (kSr);
+            w.prepare (pnst::kSR);
             const uint32_t t0 = 1000;
             pushBlock (w, t0);
             CHECK_FALSE (w.recent (t0));
@@ -64,7 +63,7 @@ TEST_CASE ("Plugin output: a NaN or Inf sets the warning, and it clears after th
 TEST_CASE ("Plugin output: the warning clears when the host stops calling, not stuck on")
 {
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     const uint32_t t0 = 5000;
     pushBlock (w, t0, 0);
     // No more blocks (transport stopped, bypassed): wall-clock time clears it.
@@ -72,7 +71,7 @@ TEST_CASE ("Plugin output: the warning clears when the host stops calling, not s
     CHECK_FALSE (w.recent (t0 + kHoldMs));
     // The millisecond counter wrapping round doesn't hold it on.
     pns::InvalidOutputWatch v;
-    v.prepare (kSr);
+    v.prepare (pnst::kSR);
     pushBlock (v, 0xFFFFFF00u, 0);
     CHECK (v.recent (0xFFFFFF00u + 100u));
     CHECK_FALSE (v.recent (0xFFFFFF00u + kHoldMs + 10u));
@@ -81,7 +80,7 @@ TEST_CASE ("Plugin output: the warning clears when the host stops calling, not s
 TEST_CASE ("Plugin output: a plugin that keeps putting out NaN keeps the warning on")
 {
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     uint32_t t = 100;
     for (int k = 0; k < 400; ++k, t += 10)   // 4 s of blocks, every one with a NaN
     {
@@ -93,7 +92,7 @@ TEST_CASE ("Plugin output: a plugin that keeps putting out NaN keeps the warning
 TEST_CASE ("Plugin output: a value too large for the analysis counts as invalid")
 {
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     pushBlock (w, 0, 10, 9.0e4f);   // +99 dBFS: absurd, but not yet counted
     CHECK_FALSE (w.recent (0));
     pushBlock (w, 0, 10, -2.0e5f);
@@ -107,7 +106,7 @@ TEST_CASE ("Plugin output: a host calling in blocks longer than the hold neither
     std::vector<float> l (big, 0.1f), r (big, 0.1f);
     const float* ch[] = { l.data(), r.data() };
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     l[0] = std::numeric_limits<float>::quiet_NaN();   // at the block's very start
     uint32_t t = 1000;
     w.push (ch, 2, big, [t] { return t; });
@@ -131,7 +130,7 @@ TEST_CASE ("Plugin output: a host calling in blocks longer than the hold neither
 TEST_CASE ("Plugin output: a reader whose clock is behind the audio thread's stamp sees it on")
 {
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     pushBlock (w, 2001, 0);
     CHECK (w.recent (2000));   // read its clock a moment before the block was stamped
 }
@@ -139,7 +138,7 @@ TEST_CASE ("Plugin output: a reader whose clock is behind the audio thread's sta
 TEST_CASE ("Plugin output: an old stamp is old however long ago, not on again after 25 days")
 {
     pns::InvalidOutputWatch w;
-    w.prepare (kSr);
+    w.prepare (pnst::kSR);
     pushBlock (w, 0, 0);   // and then the host never calls again (bypassed)
     CHECK_FALSE (w.recent (0x80000000u + 10u));
     CHECK_FALSE (w.recent (0xFFFFF000u));
@@ -160,7 +159,7 @@ TEST_CASE ("Plugin output: gain reduction leaves out windows holding NaN or Inf"
 TEST_CASE ("Plugin output: Post's processor reads the plugin's output before anything writes it")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
-    p->prepareToPlay (kSr, kBlk);
+    p->prepareToPlay (pnst::kSR, kBlk);
     p->setTestPreActive (true);
     auto run = [&] (int blocks, bool nan)
     {
@@ -244,14 +243,14 @@ TEST_CASE ("Plugin output: Post's processor reads the plugin's output before any
     // A new session starts clear.
     run (1, true);
     REQUIRE (p->pluginOutputInvalid());
-    p->prepareToPlay (kSr, kBlk);
+    p->prepareToPlay (pnst::kSR, kBlk);
     CHECK_FALSE (p->pluginOutputInvalid());
 }
 
 TEST_CASE ("Plugin output: the capture ring writes NaN and Inf as silence, and finite samples as they are")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
-    p->prepareToPlay (kSr, kBlk);
+    p->prepareToPlay (pnst::kSR, kBlk);
     juce::AudioBuffer<float> pre (3, 8), post (3, 8);
     for (int c = 0; c < 3; ++c)
         for (int i = 0; i < 8; ++i) { pre.setSample (c, i, 0.1f * (float) i); post.setSample (c, i, 0.2f * (float) i); }

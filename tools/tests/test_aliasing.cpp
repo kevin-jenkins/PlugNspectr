@@ -112,7 +112,7 @@ bool nearHarmonic (double hz, double f0, double sr, int n)
 
 TEST_CASE ("Aliasing: a naive clipper at 5 kHz, 48 kHz shows its folded harmonics as alias peaks")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     double f0 = 0.0;
     const auto r = read (sr, 5000.0, 0.9, [] (const auto& x) { return naiveClip (x, 0.5); }, &f0);
     const int n = an::harmonicsFftSize (sr, 5000.0);
@@ -141,7 +141,7 @@ TEST_CASE ("Aliasing: a naive clipper at 5 kHz, 48 kHz shows its folded harmonic
 
 TEST_CASE ("Aliasing: the same clipper run at 8x reads far less aliasing than the naive one")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const auto naive = read (sr, 5000.0, 0.9, [] (const auto& x) { return naiveClip (x, 0.5); });
     const auto over  = read (sr, 5000.0, 0.9, [sr] (const auto& x) { return oversampledClip (x, 0.5, 8, sr); });
     REQUIRE (over.amp[0] > 0.0);
@@ -153,7 +153,7 @@ TEST_CASE ("Aliasing: the same clipper run at 8x reads far less aliasing than th
 
 TEST_CASE ("Aliasing: harmonics are never called aliases, and noise alone isn't either")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     // A soft clipper at 1 kHz: every harmonic it makes sits below Nyquist up
     // to far past H8 (tanh's series drops fast), and none of it is aliasing.
     for (double hz : { 1000.0, 997.0, 100.0 })
@@ -203,7 +203,7 @@ TEST_CASE ("Aliasing: harmonics are never called aliases, and noise alone isn't 
 TEST_CASE ("Aliasing: the processor's Harmonics result carries the aliasing reading")
 {
     P proc;
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (5000.0, -1.0, true);
     const int N = an::harmonicsFftSize (sr, 5000.0);
@@ -256,7 +256,7 @@ std::vector<double> withRisingNoise (const std::vector<double>& x, double level)
 
 TEST_CASE ("Aliasing: noise that rises with frequency, and a tone's own modulation, aren't aliasing")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     // Shaped noise far over the floor up high: no fold stands over its own floor.
     for (double level : { 1.0e-6, 1.0e-5, 1.0e-4 })
     {
@@ -285,7 +285,7 @@ TEST_CASE ("Aliasing: noise that rises with frequency, and a tone's own modulati
 
 TEST_CASE ("Aliasing: at a tone whose folds land on its harmonics, the reading says it can't tell")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     // 4 kHz at 48 kHz: 12 tone periods to the sample rate, nearly; every
     // fold sits a few bins off a harmonic.
     const auto r = read (sr, 4000.0, 0.9, [] (const auto& x) { return naiveClip (x, 0.5); });
@@ -299,7 +299,7 @@ TEST_CASE ("Aliasing: at a tone whose folds land on its harmonics, the reading s
 
 TEST_CASE ("Aliasing: a high tone's folds below half of it are read")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     // 15 kHz clipped: H3 (45 kHz) folds to 3 kHz, H5 (75 kHz) to 21 kHz.
     double f0 = 0.0;
     const auto r = read (sr, 15001.0, 0.9, [] (const auto& x) { return naiveClip (x, 0.5); }, &f0);
@@ -311,7 +311,7 @@ TEST_CASE ("Aliasing: a high tone's folds below half of it are read")
 
 TEST_CASE ("Aliasing: a fold beside the tone, a harmonic or DC isn't read as its neighbour's lobe")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     auto tanhCurve = [] (const auto& x)
     {
         std::vector<double> y (x.size());
@@ -351,7 +351,7 @@ TEST_CASE ("Aliasing: a fold beside the tone, a harmonic or DC isn't read as its
 
 TEST_CASE ("Aliasing: the loudest fold is read even beside an empty slot; a partly hidden reading says so")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     auto clipper = [] (const auto& x) { return naiveClip (x, 0.5); };
     // At 17.6 kHz the clipper's H3 folds to 4.9 kHz at about -14 dB (truly
     // -13.7 dB in all), beside H2's empty slot: it is read.

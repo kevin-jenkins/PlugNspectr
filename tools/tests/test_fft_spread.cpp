@@ -1,5 +1,6 @@
 // The analysis FFTs spread over blocks, not piled into one.
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsNull.h"
 #include "PnsPairFft.h"
 #include "PnsStereoImage.h"
@@ -63,7 +64,7 @@ TEST_CASE ("FFT spread: Null transforms at most a quarter frame in a small block
     for (int blk : { 64, 256, 512 })
     {
         CAPTURE (blk);
-        pns::NullEngine e; e.prepare (48000.0);
+        pns::NullEngine e; e.prepare (pnst::kSR);
         const auto x = noise (48000 * 2, 3);
         std::vector<float> y (x.size());
         for (size_t i = 0; i < x.size(); ++i) y[i] = 0.5f * x[i];

@@ -6,6 +6,7 @@
 // Where each should start is worked out from the curve alone: its harmonics,
 // from a finely sampled cycle (nothing folds), summed over those past Nyquist.
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsAliasScan.h"
 #include "PnsFft.h"
 
@@ -128,7 +129,7 @@ TEST_CASE ("Alias scan: 1/3-octave steps from 500 Hz to the top of the tone's ra
 
 TEST_CASE ("Alias scan: a clean plugin reads no aliasing up to the top")
 {
-    const auto steps = scan ([] (double x) { return 0.8 * x; }, 48000.0);
+    const auto steps = scan ([] (double x) { return 0.8 * x; }, pnst::kSR);
     const auto v = as::verdictOf (steps);
     CHECK (v.complete);
     CHECK (v.onset == -1);
@@ -155,7 +156,7 @@ TEST_CASE ("Alias scan: a naive hard clipper's aliasing starts within one step o
 
 TEST_CASE ("Alias scan: a naive tanh saturator's aliasing starts within one step of where its harmonics say")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const auto steps = scan (softClip, sr);
     const auto v = as::verdictOf (steps);
     const int expect = expectedOnset (softClip, sr, steps);
@@ -167,7 +168,7 @@ TEST_CASE ("Alias scan: a naive tanh saturator's aliasing starts within one step
 
 TEST_CASE ("Alias scan: the same tanh run at 8x reads no aliasing up to the top")
 {
-    const auto steps = scan (softClip, 48000.0, 8);
+    const auto steps = scan (softClip, pnst::kSR, 8);
     const auto v = as::verdictOf (steps);
     CHECK (v.complete);
     CHECK (v.onset == -1);
@@ -208,7 +209,7 @@ TEST_CASE ("Alias scan: a step that can't be read says so, and the verdict doesn
 
 TEST_CASE ("Alias scan: the steps survive being saved, and anything malformed reads as no scan")
 {
-    const auto steps = scan (hardClip, 48000.0);
+    const auto steps = scan (hardClip, pnst::kSR);
     const auto back = as::fromString (as::toString (steps));
     REQUIRE (back.size() == steps.size());
     for (size_t i = 0; i < steps.size(); ++i)
@@ -245,13 +246,13 @@ TEST_CASE ("Alias scan: the steps survive being saved, and anything malformed re
 TEST_CASE ("Alias scan: a reading of another tone, or too few frames, isn't taken as the step's")
 {
     pns::HarmonicsEngine::Result r;
-    r.sampleRate = 48000.0;
+    r.sampleRate = pnst::kSR;
     r.frames = r.preFrames = as::kStepFrames;
     as::Scan s;
     s.start (-6.0, 0.0);
-    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz() * 1.26, 48000.0);
+    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz() * 1.26, pnst::kSR);
     CHECK_FALSE (s.offer (r, 0.0));
-    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz(), 48000.0);
+    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz(), pnst::kSR);
     r.frames = as::kStepFrames - 1;
     CHECK_FALSE (s.offer (r, 0.0));
     r.frames = as::kStepFrames;
@@ -325,7 +326,7 @@ TEST_CASE ("Alias scan sweep: run at 8x, a soft clipper reads none, and a hard c
 
 TEST_CASE ("Alias scan: a step with no reading in time is skipped as not read, and the scan goes on")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     as::Scan s;
     s.start (-6.0, 100.0);
     const double frameSec = pns::analysis::harmonicsFftSize (sr, s.wantHz()) / sr;
@@ -421,7 +422,7 @@ static std::vector<as::Step> scanIsolated (const Curve& curve, double sr, int de
 
 TEST_CASE ("Alias scan: a plugin's latency, or an echo of the last step, doesn't move where aliasing starts")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const auto hard = [] (double x) { return std::max (-0.45, std::min (0.45, x)); };
     const auto dry = as::verdictOf (scanStream (hard, sr, 64, 0.0));
     REQUIRE (dry.onset >= 0);

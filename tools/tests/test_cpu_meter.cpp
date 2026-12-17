@@ -3,6 +3,7 @@
 // host's cycles are the test's own.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsCpuMeter.h"
 #include "SharedMemoryBlock.h"
 
@@ -15,7 +16,6 @@ namespace
 {
 constexpr double kTicksPerSecond = 1.0e6;   // a microsecond clock
 constexpr int    kBlk = 480;
-constexpr double kSr  = 48000.0;            // a 10 ms budget: 10000 ticks
 constexpr int64_t kBudgetTicks = 10000;
 
 const ThreadKey kAudio  { 7, 100 };
@@ -31,7 +31,7 @@ PreEnd preEnd (uint32_t count, int64_t ticks, ThreadKey t = kAudio, Cycle c = kC
 
 PostStart postStart (int64_t ticks, ThreadKey t = kAudio, Cycle c = kCycle)
 {
-    return { { ticks, t }, c, kBlk, kSr, kTicksPerSecond };
+    return { { ticks, t }, c, kBlk, pnst::kSR, kTicksPerSecond };
 }
 
 enum class Run { BackToBack, OtherThread, OtherProcess, OtherTrack, OutOfOrder, Unchecked, FrozenTime };

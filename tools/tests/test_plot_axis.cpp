@@ -2,6 +2,7 @@
 // labels, and the per-column reduction.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "Views/PlotAxis.h"
 
 #include <chrono>
@@ -147,7 +148,7 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
         auto emit = [&] (float, double, double) { ++points; };
         for (int k = 1; k < kN; ++k)
         {
-            const double f = k * 48000.0 / (2.0 * kN);
+            const double f = k * pnst::kSR / (2.0 * kN);
             if (f < 20.0) continue;
             r.add (a.toPixel (f, 0.0f, 2560.0f), curve[(size_t) k], 1.0, Reduce::MinMax, emit);
         }

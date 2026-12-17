@@ -92,7 +92,7 @@ TEST_CASE ("Test waves: the series has every harmonic its table holds, and none 
     for (uint32_t shape : kWaves)
     {
         CAPTURE (waveName (shape));
-        const double sr = 48000.0, hz = 1000.0;
+        const double sr = pnst::kSR, hz = 1000.0;
         CHECK (Wave::harmonicsBelowNyquist (hz, sr) == 23);   // 23 kHz is the last under 24
         CHECK (Wave::harmonicsBelowNyquist (12000.0, sr) == 1);
         CHECK (Wave::harmonicsBelowNyquist (24000.0, sr) == 0);
@@ -171,15 +171,15 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
 TEST_CASE ("Test waves: a shape Pre doesn't know plays the sine, and a stop starts the next wave at phase 0")
 {
     PlugNspectrPreProcessor pre;
-    pre.setRateAndBufferSizeDetails (48000.0, 512);
-    pre.prepareToPlay (48000.0, 512);
+    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    pre.prepareToPlay (pnst::kSR, 512);
     pns::PNS_CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.toneShape = 99; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);
     juce::MidiBuffer midi;
     pre.processBlock (buf, midi);
-    CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / 48000.0)).epsilon (1.0e-4));
+    CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / pnst::kSR)).epsilon (1.0e-4));
     cmd.toneShape = pns::ToneSquare;
     pre.setTestCommand (cmd);
     pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
@@ -215,7 +215,7 @@ TEST_CASE ("Test waves: the tables' harmonics: a ladder one step under what fits
 
 TEST_CASE ("Test waves: while a new table is made, what plays is still band-limited")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     Wave w;
     std::vector<float> x (512);
     // Nothing made yet: silent, so the wave starts at phase 0 when it is.
@@ -357,15 +357,15 @@ TEST_CASE ("Test waves: one leap of TONE keeps at least half what fits, never a 
         CAPTURE (n);
         Wave w;
         std::vector<float> x ((size_t) n);
-        w.render (x.data(), n, pns::ToneSquare, 100.0, 48000.0, 0.5);
+        w.render (x.data(), n, pns::ToneSquare, 100.0, pnst::kSR, 0.5);
         w.build();
-        w.render (x.data(), n, pns::ToneSquare, 100.0, 48000.0, 0.5);
-        w.render (x.data(), n, pns::ToneSquare, 200.0, 48000.0, 0.5);
+        w.render (x.data(), n, pns::ToneSquare, 100.0, pnst::kSR, 0.5);
+        w.render (x.data(), n, pns::ToneSquare, 200.0, pnst::kSR, 0.5);
         w.build();
-        const int fit = G::harmonicsBelowNyquist (200.0, 48000.0);
-        for (int i = 0; i < (int) (0.08 * 48000.0) / n; ++i)
+        const int fit = G::harmonicsBelowNyquist (200.0, pnst::kSR);
+        for (int i = 0; i < (int) (0.08 * pnst::kSR) / n; ++i)
         {
-            w.render (x.data(), n, pns::ToneSquare, 200.0, 48000.0, 0.5);
+            w.render (x.data(), n, pns::ToneSquare, 200.0, pnst::kSR, 0.5);
             w.build();
             CHECK (w.playingHarmonics() >= 0.4 * fit);
         }
@@ -382,12 +382,12 @@ TEST_CASE ("Test waves: a turn of TONE plays the wave all the way, never a sine"
         CAPTURE (waveName (shape));
         Wave w;
         std::vector<float> x (512);
-        w.render (x.data(), 512, shape, 100.0, 48000.0, 0.5);
+        w.render (x.data(), 512, shape, 100.0, pnst::kSR, 0.5);
         w.build();
         int sine = 0, over = 0;
         auto step = [&] (double hz)
         {
-            w.render (x.data(), 512, shape, hz, 48000.0, 0.5);
+            w.render (x.data(), 512, shape, hz, pnst::kSR, 0.5);
             sine += w.playingHarmonics() <= 0;
             over += peakOf (x) > 0.5f * 1.0001f;
             w.build();
@@ -415,7 +415,7 @@ TEST_CASE ("Test waves: the worker never writes the table playing, and the peak 
     while (juce::Time::getMillisecondCounterHiRes() < until)
         for (int i = 0; i < 4000; ++i, ++blocks)
         {
-            w.render (x.data(), 64, shapes[(blocks / 7) % 3], 50.0 + (double) ((blocks * 37) % 3000), 48000.0, 0.5);
+            w.render (x.data(), 64, shapes[(blocks / 7) % 3], 50.0 + (double) ((blocks * 37) % 3000), pnst::kSR, 0.5);
             worst = std::max (worst, peakOf (x));
         }
     stop = true;
@@ -431,8 +431,8 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
     // goes on from the sine without a gap.
     using G = pns::TestWaveGenerator;
     PlugNspectrPreProcessor pre;
-    pre.setRateAndBufferSizeDetails (48000.0, 512);
-    pre.prepareToPlay (48000.0, 512);
+    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    pre.prepareToPlay (pnst::kSR, 512);
     pns::PNS_CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.toneShape = pns::ToneSaw; cmd.testToneFrequency = 100.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
@@ -449,7 +449,7 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
     CHECK (pre.testWaveHarmonicsForTest() == 0);    // from the sine: its fundamental bridges, no gap
     CHECK (std::abs (buf.getSample (0, 300)) > 0.0f);
     pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
-    CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, 48000.0)));
+    CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, pnst::kSR)));
     pre.releaseResources();
 }
 
@@ -459,7 +459,7 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
 TEST_CASE ("Test waves: the Waveform tab's shape verdict reads each wave as it reads a sine")
 {
     using pns::analysis::ShapeChange;
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const int n = (int) (0.05 * sr);   // the tab's 50 ms
     const std::function<double (double)> clean = [] (double x) { return 0.7 * x; };
     const std::function<double (double)> hard  = [] (double x) { return std::max (-0.3, std::min (0.3, x)); };

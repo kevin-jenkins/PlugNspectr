@@ -2,6 +2,7 @@
 // by the processor and saved with the project; a state from before them loads
 // with none, and no error.
 #include "doctest.h"
+#include "helpers.h"
 #include "PluginProcessor.h"
 #include "PnsReferences.h"
 
@@ -23,7 +24,7 @@ refs::Curve curve (const juce::String& name, float base, size_t n = 8)
     refs::Curve c;
     c.name = name;
     c.settings.set ("fftSize", 4096);
-    c.settings.set ("sampleRate", 48000.0);
+    c.settings.set ("sampleRate", pnst::kSR);
     for (size_t i = 0; i < n; ++i)
     {
         c.series["a"].push_back (base + (float) i);

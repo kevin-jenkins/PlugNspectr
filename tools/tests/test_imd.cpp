@@ -22,11 +22,14 @@ namespace an  = pns::analysis;
 
 namespace
 {
+// An intermodulation product's level, measured against theory, dB.
+constexpr double kProductTolDb = 0.5;
+
 double dbOf (double r) { return 20.0 * std::log10 (std::max (r, 1.0e-15)); }
 
 struct ImdRun
 {
-    double sr = 48000.0;
+    double sr = pnst::kSR;
     uint32_t shape = pns::ToneSmpte;
     double levelDb = -6.0;
     int frames = 3;
@@ -113,7 +116,7 @@ TEST_CASE ("IMD: SMPTE of a second-order nonlinearity is 2·a·A1, within 0.5 dB
             const auto out = run (r);
             REQUIRE (out.post.valid);
             const double a1 = 0.8 * levelAmp (levelDb);
-            CHECK (std::abs (out.post.db() - dbOf (2.0 * a * a1)) < 0.5);
+            CHECK (std::abs (out.post.db() - dbOf (2.0 * a * a1)) < kProductTolDb);
         }
 }
 
@@ -128,7 +131,7 @@ TEST_CASE ("IMD: SMPTE of a third-order nonlinearity counts the second sideband 
     const double a1 = 0.8 * levelAmp (levelDb), a2 = 0.2 * levelAmp (levelDb);
     const double carrier = a2 + b * (0.75 * a2 * a2 * a2 + 1.5 * a1 * a1 * a2);
     const double expected = 2.0 * 0.75 * b * a1 * a1 * a2 / carrier;
-    CHECK (std::abs (out.post.db() - dbOf (expected)) < 0.5);
+    CHECK (std::abs (out.post.db() - dbOf (expected)) < kProductTolDb);
     CHECK (dbOf (out.post.products[0].amp / a2) < -140.0);   // no f2 - f1 from an odd nonlinearity: float rounding at most
     CHECK (out.post.products[2].amp > 0.0);    // f2 - 2f1
 }
@@ -144,7 +147,7 @@ TEST_CASE ("IMD: CCIF d2 of a second-order nonlinearity is a·A/2, within 0.5 dB
         const auto out = run (r);
         REQUIRE (out.post.valid);
         const double A = 0.5 * levelAmp (r.levelDb);
-        CHECK (std::abs (out.post.db() - dbOf (a * A / 2.0)) < 0.5);
+        CHECK (std::abs (out.post.db() - dbOf (a * A / 2.0)) < kProductTolDb);
         CHECK (out.post.products[0].hz == doctest::Approx (out.tone.highHz - out.tone.lowHz));
     }
 }
@@ -160,7 +163,7 @@ TEST_CASE ("IMD: CCIF d3 of a third-order nonlinearity, within 0.5 dB")
     const double A = 0.5 * levelAmp (r.levelDb);
     const double tone = A + b * 2.25 * A * A * A;        // ¾A³ + 3/2·A·A²
     const double expected = 2.0 * 0.75 * b * A * A * A / (2.0 * tone);
-    CHECK (std::abs (out.post.db() - dbOf (expected)) < 0.5);
+    CHECK (std::abs (out.post.db() - dbOf (expected)) < kProductTolDb);
     CHECK (dbOf (out.post.products[0].amp / A) < -140.0);   // no d2 from an odd nonlinearity: float rounding at most
 }
 
@@ -208,7 +211,7 @@ TEST_CASE ("IMD: a plugin over the tones alone is not at the floor, however smal
     r.plugin = [] (float x) { return (float) (x + 1.0e-6 * x * x); };   // about -125 dB SMPTE
     const auto out = run (r);
     REQUIRE (out.post.valid);
-    CHECK (std::abs (out.post.db() - dbOf (2.0e-6 * 0.8 * levelAmp (r.levelDb))) < 0.5);
+    CHECK (std::abs (out.post.db() - dbOf (2.0e-6 * 0.8 * levelAmp (r.levelDb))) < kProductTolDb);
     CHECK_FALSE (out.postAtFloor());
 }
 
@@ -228,7 +231,7 @@ TEST_CASE ("IMD: the same reading at every sample rate and block size")
             r.plugin = [a] (float x) { return (float) (x + a * x * x); };
             const auto out = run (r);
             REQUIRE (out.post.valid);
-            CHECK (std::abs (out.post.db() - expected) < 0.5);
+            CHECK (std::abs (out.post.db() - expected) < kProductTolDb);
         }
 }
 
@@ -292,8 +295,8 @@ TEST_CASE ("IMD: a new shape restarts the average, and the sine gives no IMD")
 TEST_CASE ("IMD: with a twin tone the averager runs at the standard's high tone")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (48000.0, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     const double hz = proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSmpte);
-    CHECK (hz == imd::twinTone (imd::kSmpte, 48000.0).highHz);
+    CHECK (hz == imd::twinTone (imd::kSmpte, pnst::kSR).highHz);
     CHECK (proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSine) == proc->harmonicsToneHz (1000.0));
 }
