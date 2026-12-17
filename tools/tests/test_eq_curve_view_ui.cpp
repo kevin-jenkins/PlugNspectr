@@ -399,8 +399,11 @@ TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to
     CHECK (r.v->storeEnabledForTest());
     r.v->setCoherenceForTest (0, 0, 1u << 20, 0.2f);   // noise everywhere: nothing to keep
     CHECK_FALSE (r.v->storeEnabledForTest());
-    r.v->setCoherenceForTest (0, 600, 700, 0.9f);
+    r.v->setCoherenceForTest (0, 600, 700, 0.85f);        // bright on the plot, but not what the headline judges by
+    CHECK_FALSE (r.v->storeEnabledForTest());
+    r.v->setCoherenceForTest (0, 600, 700, 0.95f);
     CHECK (r.v->storeEnabledForTest());
+    CHECK (r.v->summary().text != "Measuring... keep playback running.");   // the verdict judges it too
 
     // Two curves: one solved and one not (a stereo measurement that solved nothing on R).
     EqRig two (LinearView::CurvesLR);
@@ -411,7 +414,7 @@ TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to
     // Above the top the curve is judged to, a trusted bin doesn't count.
     EqRig high;
     high.v->setCoherenceForTest (0, 0, 1u << 20, 0.2f);
-    high.v->setCoherenceForTest (0, 16300, 16385, 0.9f);   // 23.9 kHz and up at 48 kHz / 32k
+    high.v->setCoherenceForTest (0, 16300, 16385, 0.95f);   // 23.9 kHz and up at 48 kHz / 32k
     CHECK_FALSE (high.v->storeEnabledForTest());
 }
 

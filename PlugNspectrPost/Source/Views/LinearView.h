@@ -172,6 +172,7 @@ private:
     CursorBins cursorBins (double f, double fLo, double fHi) const;
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
+    bool judged (const Curve& c) const;
     void syncStoreButton();
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
@@ -199,7 +200,7 @@ private:
     double m_frozenSr = 0.0;                   // sample rate the reference was measured at
     int    m_frozenRev = 0;                    // bumped on every freeze / clear
     mutable int             m_savedRev = -1;   // m_frozenRev that m_savedFrozen encodes
-    mutable juce::ValueTree m_savedFrozen;     // encoded reference (cached: up to ~1 MB of text)
+    mutable juce::ValueTree m_savedFrozen;     // encoded reference (cached: up to ~1.4 MB of text at 64k, two curves)
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;
     float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0

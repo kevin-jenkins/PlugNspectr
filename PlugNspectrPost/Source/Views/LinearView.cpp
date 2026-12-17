@@ -96,20 +96,29 @@ void LinearView::syncStoreEnabled()
     m_freezeBtn.setEnabled (m_hasFrozen || storable());
 }
 
-// Every curve the mode shows has a bin worth keeping, under the top the
-// curve is judged to: a stereo measurement that solved nothing has none.
+// Worth keeping when the headline would judge every curve the mode shows,
+// by the same test (judged): the button and the verdict never disagree. A
+// stereo measurement that solved nothing has no curve to keep.
 bool LinearView::storable() const
 {
     if (m_frames < kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
-    const auto top = (size_t) (topHz() * m_n / m_sampleRate);
     for (int c = 0; c < (m_curves == CurvesOne ? 1 : 2); ++c)
-    {
-        const auto& coh = m_curve[c].coh;
-        bool any = false;
-        for (size_t k = 1; k < coh.size() && k <= top && ! any; ++k) any = coh[k] >= kTrustCoh;
-        if (! any) return false;
-    }
+        if (! judged (m_curve[c])) return false;
     return true;
+}
+
+// A curve the headline can judge: a bin from 30 Hz to the top it is judged
+// to with coherence of kJudgeCoh or more.
+bool LinearView::judged (const Curve& c) const
+{
+    if (m_sampleRate <= 0.0 || m_n <= 0) return false;
+    const double top = topHz();
+    for (size_t k = 1; k < c.magDb.size() && k < c.coh.size(); ++k)
+    {
+        const double f = (double) k * m_sampleRate / m_n;
+        if (f >= 30.0 && f <= top && c.coh[k] >= kJudgeCoh) return true;
+    }
+    return false;
 }
 
 // Trusted as the bright line is: the mean coherence over the bins the
@@ -743,7 +752,10 @@ PnsTheme::Summary LinearView::summary() const
     float best = 0.0f;
     int nTrusted = 0;
     for (int i = 0; i < nCurves; ++i)
-        if (ext[i] = extremes (m_curve[i]); ext[i].hiV >= ext[i].loV) ++nTrusted;
+    {
+        ext[i] = extremes (m_curve[i]);
+        if (judged (m_curve[i])) ++nTrusted;   // as Store's gate: extremes found a bin
+    }
     // Nothing trusted yet: still settling. One curve trusted and the other
     // not after a while: that one has no signal of its own to measure.
     if (nTrusted == 0 && nCurves == 2 && m_frames >= kSettleFrames)
