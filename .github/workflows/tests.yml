@@ -4,23 +4,10 @@ name: Unit tests
 # local pre-push hook runs. A failing test, a failed build or a missing test
 # binary fails the check.
 #
-# Runs once per reviewed pull request: a draft runs nothing, and marking it
-# ready for review runs the suite. Later pushes to a ready PR run it again.
-# A PR that changes only docs (*.md, docs/, LICENSE) skips the suite.
-#
-# The `windows` job is the check main's ruleset requires.
-#   - Draft: `windows` is skipped. GitHub does not evaluate a skipped job's
-#     `name:` expression, so the skipped job is reported under the
-#     expression's text, not as `windows`. No `windows` check exists for the
-#     commit, so it stays pending: neither a draft run nor a re-run of one can
-#     turn the required check green. (A plain `name: windows` would be reported
-#     as skipped, and GitHub counts a skipped check as passing.)
-#   - Docs-only: `windows` runs, on a Linux runner, one step that passes. A
-#     workflow filtered out by `paths-ignore` would leave the check pending
-#     forever.
+# Batch gate only: never runs per pull request. Reviewed PRs merge to main
+# after the local pre-push suites pass; this runs once over a batch of them,
+# on main, by hand: gh workflow run "Unit tests" --ref main
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # Draft runs (which do nothing) get their own group, so a late draft event

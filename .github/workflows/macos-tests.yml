@@ -3,26 +3,10 @@ name: macOS unit tests
 # All five doctest suites on Apple Silicon (macos-15, arm64), through the same
 # tools/tests/run-tests.ps1 as Windows, run with pwsh.
 #
-# macOS minutes cost about ten times Windows ones, so this runs only:
-#   - on pushes to main (not for docs-only changes),
-#   - on manual dispatch:  gh workflow run "macOS unit tests" --ref <branch>
-#   - on ready (non-draft) pull requests that touch platform code: the
-#     shared-memory header, a CMakeLists.txt, CI, packaging or the test runner.
-# It is not a required check.
-#
-# The PR path check is a job, not a `paths:` filter: GitHub matches `paths:`
-# against the commits an event brings, and marking a PR ready brings none, so
-# a filtered workflow would never run on ready_for_review.
+# Batch gate only, like tests.yml: run by hand on main over a batch of
+# merged PRs: gh workflow run "macOS unit tests" --ref main
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
 
 # Draft runs (which do nothing) get their own group, so a late draft event
 # never cancels the ready run.

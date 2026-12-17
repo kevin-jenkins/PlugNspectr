@@ -480,7 +480,7 @@ powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
 powershell -File packaging/make-release.ps1 -Version 1.3.0
 ```
 
-`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. On every ready PR that changes code, the `windows` check runs both scripts, so a source file the plugin targets miss fails the PR. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
+`build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin targets miss fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
 
 ### Windows (Projucer / Visual Studio) — local only
 
@@ -526,17 +526,16 @@ On macOS, run the same script with PowerShell 7 (`brew install powershell`): `pw
 
 A tracked **pre-push hook** runs the suites before every push; enable it once per clone with `powershell -File tools/tests/install-hooks.ps1`. See [tools/tests/README.md](tools/tests/README.md) for details.
 
-### Contributing: draft, review, ready
+### Contributing: review, merge, batch check
 
-CI runs the suites once per reviewed pull request, not on every push:
+CI doesn't run per pull request. Every change is checked locally and reviewed, and CI checks merged changes in batches:
 
-1. Open the pull request as a **draft**. Drafts run no CI, and the required check stays pending, so a draft's commits can't count as tested. The pre-push hook has already run the suites locally.
-2. Review it and push the fixes while it is still a draft.
-3. Mark it **ready for review**. That runs the Windows suite (`Unit tests` / `windows`, the check `main` requires). Pushes to a ready PR run it again, cancelling the older run.
+1. The pre-push hook runs all five suites before every push.
+2. Open the pull request, review it, and push the fixes.
+3. Merge it into `main` once the review is done and the local suites pass.
+4. After a batch of merges, run the full check on `main` once: `gh workflow run "Unit tests" --ref main` (Windows suites and release build) and `gh workflow run "macOS unit tests" --ref main` (Apple Silicon). A failure is fixed on `main` before the next batch.
 
-A PR that changes only docs (`*.md`, `docs/`, `LICENSE`) skips the suite: the required check passes in a few seconds on a Linux runner, so it can merge. Keep build inputs out of `docs/`.
-
-The same five suites also run on Apple Silicon (`macOS unit tests`, on `macos-15`). macOS minutes cost about ten times Windows ones, so that job runs only on pushes to `main`, on manual dispatch (`gh workflow run "macOS unit tests" --ref <branch>`), and on ready PRs that touch platform code: `SharedMemoryBlock.h`, a `CMakeLists.txt`, `.github/`, `packaging/` or `tools/tests/run-tests.ps1`. It is not a required check.
+Releases are tagged only from a `main` commit whose batch check passed.
 
 ### Key technical details
 

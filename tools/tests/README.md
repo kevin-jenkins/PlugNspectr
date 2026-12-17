@@ -25,8 +25,8 @@ pwsh tools/tests/run-tests.ps1
 The same script runs on macOS with PowerShell 7 (`pwsh`); pass `-JuceDir` for
 your JUCE checkout, set `JUCE_DIR`, or tell the pre-push hook once per clone
 with `git config pns.juceDir /path/to/JUCE` (a GUI git client doesn't read your
-shell profile). CI runs it on Windows for every ready PR and on Apple
-Silicon (`macos-15`) for pushes to `main` and ready PRs that touch platform code.
+shell profile). CI runs it on `main` once per batch of merged PRs, by hand,
+on Windows and on Apple Silicon (`macos-15`); it doesn't run per pull request.
 
 Or manually (the targets live in the render-harness CMake project):
 
