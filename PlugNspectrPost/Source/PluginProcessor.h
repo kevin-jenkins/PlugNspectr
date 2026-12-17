@@ -25,6 +25,7 @@
 #include "PnsNull.h"
 #include "PnsBeforeAfter.h"
 #include "PnsInvalidOutput.h"
+#include "PnsCaptureRing.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -66,14 +67,8 @@ public:
     static constexpr int   kEnvBins  = pns::EnvelopeEngine::kBins;
 
     //==========================================================================
-    // Thread-safe snapshot of the most recent pre + post audio block.
-    // Capture ring. This used to be a single latest-block snapshot that the UI
-    // polled, which silently dropped every block arriving between polls — at a
-    // 512-sample buffer that is ~68% of the audio, so any view deriving time from
-    // it ran its timebase ~3x fast, and peak readings missed transients entirely.
-    // It is now a ring the consumers drain, so no audio is lost and the timebase
-    // is exact at any buffer size.
-    static constexpr int kCaptureRingLen = 1 << 16;   // 65536 samples ≈ 1.4 s @48k
+    // The capture ring the views drain (PnsCaptureRing.h).
+    static constexpr int kCaptureRingLen = pns::CaptureRing::kLen;
 
     // Per-block RMS levels, published for the dynamics display.
     struct RmsPair
@@ -160,13 +155,16 @@ public:
     // can't have reached, as if it had fallen behind.
     int readCaptureSince (uint64_t& readPos,
                           juce::AudioBuffer<float>& outPre,
-                          juce::AudioBuffer<float>& outPost) const;
+                          juce::AudioBuffer<float>& outPost) const
+    {
+        return m_capture.read (readPos, outPre, outPost);
+    }
     // The ring position just past the last NaN, Inf or runaway sample written
     // (#138), 0 for none: a reader skips a reading whose samples reach past
     // it, whatever pluginOutputInvalid() says by the time it reads.
-    uint64_t captureInvalidEnd() const { return m_capInvalidEnd.load (std::memory_order_acquire); }
+    uint64_t captureInvalidEnd() const { return m_capture.invalidEnd(); }
     // Test seam: run between a read's copy and its check for being overtaken.
-    void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
+    void setCaptureReadPauseForTest (std::function<void()> f) { m_capture.setReadPauseForTest (std::move (f)); }
 
     // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
     // L+R spectrum, the reference that tells "Pre had nothing in this channel"
@@ -213,8 +211,8 @@ public:
     };
     static constexpr float kStereoFloorDb = -40.0f;   // display floor for width
     // Capture layout: 0 = derived analysis signal, 1 = raw L, 2 = raw R.
-    static constexpr int   kCaptureChannels = 3;
-    static constexpr int   kCapL = 1, kCapR = 2;
+    static constexpr int   kCaptureChannels = pns::CaptureRing::kChannels;
+    static constexpr int   kCapL = pns::CaptureRing::kL, kCapR = pns::CaptureRing::kR;
 
     void getStereo (StereoResult& out) const;
     void resetStereo ();
@@ -719,32 +717,7 @@ private:
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
 
-    // A single-producer ring (#139): the audio thread writes, readers copy
-    // without a lock. A write first raises m_capReserve to where it will end,
-    // then writes, then publishes m_capWritePos; a reader that finds
-    // m_capReserve moved past what it copied knows which samples may have
-    // been overwritten under it, and drops them.
-    // kCaptureChannels x kCaptureRingLen, sized once at construction (a
-    // reader may run any time): 0 = derived analysis signal, 1 = L, 2 = R.
-    juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
-    std::atomic<uint64_t>         m_capInvalidEnd { 0 };   // see captureInvalidEnd()
-    std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
-    std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
-    std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
-    static constexpr int          kCaptureReadTries = 4; // a read overtaken whole tries again this often
-    std::function<void()>         m_capReadPauseForTest;
-
-    // Append one block to the ring (wraps internally). Pre is zero-filled beyond
-    // preN so Pre and Post stay time-aligned when Pre is absent or short.
-    void writeCaptureRing (const float* postDerived, const float* postL, const float* postR,
-                           const float* preDerived,  const float* preL,  const float* preR,
-                           int n, int preN);
-    void copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
-                      juce::AudioBuffer<float>& outPost) const;
-    // One attempt at a read: -1 if the writer overtook all of it (readPos
-    // untouched), else what readCaptureSince returns.
-    int tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
-                        juce::AudioBuffer<float>& outPost) const;
+    pns::CaptureRing              m_capture;   // the raw audio the views drain (PnsCaptureRing.h)
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };

@@ -31,13 +31,6 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
     // A stored, cleared or renamed curve is a change to the project.
     m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
     setEqFftSize (kEqFftDefault);
-    // 3 channels: 0 = derived analysis signal (waveform / oscilloscope),
-    // 1 = raw L, 2 = raw R (goniometer on the Stereo tab). Never resized: a
-    // reader may copy from it at any time.
-    m_capRingPre .setSize (kCaptureChannels, kCaptureRingLen);
-    m_capRingPost.setSize (kCaptureChannels, kCaptureRingLen);
-    m_capRingPre .clear();
-    m_capRingPost.clear();
 }
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
@@ -70,13 +63,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     // independence is the point, so there is no samplesPerBlock-derived
     // allocation here any more.
     juce::ignoreUnused (samplesPerBlock);
-    // The audio thread isn't running here. The ring keeps its old samples (a
-    // reader's cursor is clamped to the new positions, so none is read again);
-    // a reader copying now sees the epoch move and starts over.
-    m_capEpoch.fetch_add (1);
-    m_capReserve .store (0);
-    m_capWritePos.store (0);
-    m_capInvalidEnd.store (0);   // a position in the old numbering would hold readings for that long
+    m_capture.reset();
 
     resetMeasurement();
     resetStereoMeasurement();
@@ -999,9 +986,9 @@ void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>
     const float* post1 = (in.numCh > 1) ? buffer.getReadPointer (1) : post0;
     const float* pre0  = (in.preSmp > 0) ? in.preRaw0 : nullptr;
     const float* pre1  = (in.preSmp > 0) ? in.preRaw1 : nullptr;
-    writeCaptureRing (m_anaPost.data(), post0, post1,
-                      (in.preSmp > 0) ? m_anaPre.data() : nullptr, pre0, pre1,
-                      in.numSmp, in.preSmp);
+    m_capture.write (m_anaPost.data(), post0, post1,
+                     (in.preSmp > 0) ? m_anaPre.data() : nullptr, pre0, pre1,
+                     in.numSmp, in.preSmp);
 }
 
 // Intermodulation (#65): the twin tone's two sides, from the Harmonics averages.
@@ -1418,141 +1405,6 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
     }
 }
 
-//==============================================================================
-// Capture ring: append with wraparound. Called from the audio thread.
-void PlugNspectrPostProcessor::writeCaptureRing (
-    const float* postDerived, const float* postL, const float* postR,
-    const float* preDerived,  const float* preL,  const float* preR,
-    int n, int preN)
-{
-    if (n <= 0) return;
-
-    // A block larger than the ring would make `rest` exceed it and walk the
-    // second copy loop off the end. Unreachable while kAnaBlock (4096) is far
-    // below kCaptureRingLen (65536), but the two live in different headers, so
-    // fail loudly in debug and clamp in release rather than corrupt the heap.
-    jassert (n <= kCaptureRingLen);
-    n    = juce::jmin (n, kCaptureRingLen);
-    preN = juce::jmin (preN, n);
-
-    const uint64_t w = m_capWritePos.load (std::memory_order_relaxed);   // only this thread writes it
-    m_capReserve.store (w + (uint64_t) n, std::memory_order_relaxed);
-    std::atomic_thread_fence (std::memory_order_release);   // the reserve is seen before any sample it covers
-
-    const int start = (int) (w % (uint64_t) kCaptureRingLen);
-    const int first = juce::jmin (n, kCaptureRingLen - start);
-    const int rest  = n - first;
-
-    // src == nullptr writes silence, so a missing Pre still advances the ring and
-    // stays time-aligned with Post rather than skewing it. NaN and Inf are
-    // written as silence too, so no view draws or sums one (#138); a finite
-    // runaway level is drawn as it is, and the views' readings skip it while
-    // pluginOutputInvalid().
-    auto clean = [] (float x) { return std::isfinite (x) ? x : 0.0f; };
-    auto put = [&] (juce::AudioBuffer<float>& ring, int ch, const float* src, int valid)
-    {
-        float* d = ring.getWritePointer (ch);
-        for (int i = 0; i < first; ++i)
-            d[start + i] = (src != nullptr && i < valid) ? clean (src[i]) : 0.0f;
-        for (int i = 0; i < rest; ++i)
-            d[i] = (src != nullptr && (first + i) < valid) ? clean (src[first + i]) : 0.0f;
-    };
-
-    put (m_capRingPost, 0,     postDerived, n);
-    put (m_capRingPost, kCapL, postL,       n);
-    put (m_capRingPost, kCapR, postR,       n);
-    put (m_capRingPre,  0,     preDerived,  preN);
-    put (m_capRingPre,  kCapL, preL,        preN);
-    put (m_capRingPre,  kCapR, preR,        preN);
-
-    // Where the last invalid sample went, before the write position that
-    // publishes it (#138).
-    int lastBad = -1;
-    for (const auto* src : { postDerived, postL, postR })
-        if (src != nullptr)
-            for (int i = n - 1; i > lastBad; --i)
-                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
-    for (const auto* src : { preDerived, preL, preR })
-        if (src != nullptr)
-            for (int i = preN - 1; i > lastBad; --i)
-                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
-    if (lastBad >= 0)
-        m_capInvalidEnd.store (w + (uint64_t) lastBad + 1, std::memory_order_relaxed);
-
-    m_capWritePos.store (w + (uint64_t) n, std::memory_order_release);
-}
-
-int PlugNspectrPostProcessor::readCaptureSince (uint64_t& readPos,
-                                               juce::AudioBuffer<float>& outPre,
-                                               juce::AudioBuffer<float>& outPost) const
-{
-    // Sized before anything is read, for the most a read can return.
-    for (auto* out : { &outPre, &outPost })
-        if (out->getNumChannels() != kCaptureChannels || out->getNumSamples() < kCaptureRingLen)
-            out->setSize (kCaptureChannels, kCaptureRingLen, false, true, false);
-    // A read the writer overtook whole tries again; if every try is overtaken,
-    // the cursor stays put, so the time it spans isn't lost to a caller that
-    // ignores an empty read: the next read reports it.
-    for (int t = 0; t < kCaptureReadTries; ++t)
-        if (const int n = tryReadCapture (readPos, outPre, outPost); n >= 0) return n;
-    return 0;
-}
-
-int PlugNspectrPostProcessor::tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
-                                              juce::AudioBuffer<float>& outPost) const
-{
-    const uint32_t epoch = m_capEpoch.load (std::memory_order_acquire);
-    const uint64_t w = m_capWritePos.load (std::memory_order_acquire);
-    if (readPos > w) readPos = w;             // ring was reset under us
-    // A caller that fell behind gets the newest ring's worth; readPos still
-    // ends up at w, so it can see the shortfall as (newReadPos - oldReadPos) - n.
-    const uint64_t from = std::max (readPos, w > (uint64_t) kCaptureRingLen ? w - (uint64_t) kCaptureRingLen : 0);
-    if (w == from) { readPos = w; return 0; }
-
-    copyCapture (from, (int) (w - from), outPre, outPost);
-    if (m_capReadPauseForTest) m_capReadPauseForTest();
-
-    // Samples the writer may have reached while we copied: everything a ring
-    // behind where it has reserved up to.
-    std::atomic_thread_fence (std::memory_order_acquire);
-    const uint64_t reserve = m_capReserve.load (std::memory_order_relaxed);
-    if (m_capEpoch.load (std::memory_order_relaxed) != epoch)   // reset under us: start over from it
-    {
-        readPos = m_capWritePos.load (std::memory_order_acquire);
-        return 0;
-    }
-    const uint64_t safe = reserve > (uint64_t) kCaptureRingLen ? reserve - (uint64_t) kCaptureRingLen : 0;
-    const uint64_t dropped = safe > from ? safe - from : 0;
-    if (dropped >= w - from) return -1;      // all of it overwritten
-    const int n = (int) (w - from - dropped);
-    if (dropped > 0)
-        for (auto* out : { &outPre, &outPost })
-            for (int ch = 0; ch < kCaptureChannels; ++ch)
-                std::memmove (out->getWritePointer (ch), out->getReadPointer (ch) + dropped, (size_t) n * sizeof (float));
-    readPos = w;
-    return n;
-}
-
-// The ring from absolute position `from` for n samples (n <= the ring's
-// length), into the start of outPre / outPost.
-void PlugNspectrPostProcessor::copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
-                                            juce::AudioBuffer<float>& outPost) const
-{
-    const int start = (int) (from % (uint64_t) kCaptureRingLen);
-    const int first = juce::jmin (n, kCaptureRingLen - start);
-    const int rest  = n - first;
-    for (int ch = 0; ch < kCaptureChannels; ++ch)
-    {
-        outPost.copyFrom (ch, 0, m_capRingPost, ch, start, first);
-        outPre .copyFrom (ch, 0, m_capRingPre,  ch, start, first);
-        if (rest > 0)
-        {
-            outPost.copyFrom (ch, first, m_capRingPost, ch, 0, rest);
-            outPre .copyFrom (ch, first, m_capRingPre,  ch, 0, rest);
-        }
-    }
-}
-
 void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>& pre,
                                                   const juce::AudioBuffer<float>& post,
                                                   float preDb, float postDb)
@@ -1562,9 +1414,9 @@ void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>
         const int preN = pre.getNumSamples();
         auto ch = [] (const juce::AudioBuffer<float>& b, int c) -> const float*
                   { return b.getNumChannels() > c ? b.getReadPointer (c) : nullptr; };
-        writeCaptureRing (ch (post, 0), ch (post, kCapL), ch (post, kCapR),
-                          ch (pre,  0), ch (pre,  kCapL), ch (pre,  kCapR),
-                          n, preN);
+        m_capture.write (ch (post, 0), ch (post, kCapL), ch (post, kCapR),
+                         ch (pre,  0), ch (pre,  kCapL), ch (pre,  kCapR),
+                         n, preN);
     }
     {
         publishRms ({ preDb, postDb, true });
