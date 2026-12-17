@@ -178,6 +178,13 @@ private:
     void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
     void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
     static float shownDb (float db); // the match to 0.1 dB, as shown
+    struct Match
+    {
+        bool valid = false, inForce = false;   // a match now; one still applied
+        float validDb = 0.0f, inForceDb = 0.0f;   // to 0.1 dB, 0 when there is none
+        bool drop() const { return inForce && ! valid; }   // left behind: measuring again
+    };
+    Match match() const;
     void updateChannelEnable();
     void updateSetupWarning();
     void paintHeadline (juce::Graphics&);

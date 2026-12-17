@@ -651,8 +651,23 @@ bool ScopeFrame::beforeAfterHeard() const
         || (m_proc.isNullListening() && m_proc.isNullActive()))
         return false;
     if (m_proc.isHearingBefore()) return true;
-    float db = 0.0f;   // After is touched only when it is the louder, matched
-    return m_proc.isLoudnessMatchOn() && m_proc.getLoudnessMatchDb (db) && shownDb (db) > 0.0f;
+    // After is touched only when it is the louder, by the match in force: a
+    // dropped one still turns it down while a new one is measured.
+    const auto m = match();
+    return m_proc.isLoudnessMatchOn() && m.inForce && m.inForceDb > 0.0f;
+}
+
+// The match from one read (a drop is never seen half-published), to 0.1 dB.
+ScopeFrame::Match ScopeFrame::match() const
+{
+    Match m;
+    float valid = 0.0f, inForce = 0.0f;
+    m_proc.getMatchReadout (valid, inForce);
+    m.valid   = ! std::isnan (valid);
+    m.inForce = ! std::isnan (inForce);
+    m.validDb   = m.valid   ? shownDb (valid)   : 0.0f;
+    m.inForceDb = m.inForce ? shownDb (inForce) : 0.0f;
+    return m;
 }
 
 // The match as the readout shows it, to 0.1 dB, so the readout, the headline
@@ -683,10 +698,11 @@ void ScopeFrame::syncBeforeAfter()
     m_afterBtn.setToggleState (on && ! before, juce::dontSendNotification);
     m_matchBtn.setToggleState (m_proc.isLoudnessMatchOn(), juce::dontSendNotification);
     float db = 0.0f;
-    const bool valid = m_proc.getLoudnessMatchDb (db);
-    db = shownDb (db);
-    const auto text = valid ? (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
-                            : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
+    const auto m = match();
+    db = m.validDb;
+    // A drop measures again: the headline says why, the readout has no room.
+    const auto text = m.valid ? (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
+                              : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
     if (text != m_matchText)
     {
         m_matchText = text;
@@ -749,18 +765,21 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
         const bool diff   = m_proc.isNullListening() && m_proc.isNullActive();
         if (! signal && ! diff && beforeAfterHeard())
         {
-            float db = 0.0f;
-            const bool matched = m_proc.getLoudnessMatchDb (db);
-            db = shownDb (db);
+            const auto m = match();
+            const bool matched = m.valid;
+            const float db = m.validDb;
             const auto dB = juce::String (std::abs (db), 1) + " dB";
+            const juce::String again ("your plugin's level changed: measuring again");
             if (! m_proc.isHearingBefore())
-                t.question = dot + "Hearing after, turned down " + dB + kDot + "to the same loudness as before";
+                t.question = dot + "Hearing after, turned down " + juce::String (m.inForceDb, 1) + " dB" + kDot
+                           + (m.drop() ? again : juce::String ("to the same loudness as before"));
             else if (! m_proc.isPreActive())
                 t.question = dot + "Hearing before: silent" + kDot + "no Scope before your plugin is sending";
             else if (! m_proc.isLoudnessMatchOn())
                 t.question = dot + "Hearing before: your plugin bypassed" + kDot + "at its own level, not matched";
             else if (! matched)
-                t.question = dot + "Hearing before: your plugin bypassed" + kDot + "silent until the loudness is measured";
+                t.question = dot + "Hearing before: silent" + kDot
+                           + (m.drop() ? again : juce::String ("until the loudness is measured"));
             else
                 t.question = dot + "Hearing before: your plugin bypassed" + kDot
                            + (db < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));

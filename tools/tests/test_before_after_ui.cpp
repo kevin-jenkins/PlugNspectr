@@ -77,7 +77,7 @@ TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit si
         CHECK_FALSE (lit (e->afterButtonForTest()));
         CHECK (e->replacingAudio());   // Before replaces what you hear: amber
         CHECK (e->headlineText().warn);
-        CHECK (e->headlineText().question.contains ("Hearing before: your plugin bypassed"));
+        CHECK (e->headlineText().question.contains ("Hearing before: silent"));
 
         click (e->afterButtonForTest());
         CHECK (p->isBeforeAfterOn());
@@ -101,7 +101,7 @@ TEST_CASE ("Before/after UI (#54): until there is a match, the readout says meas
     e->tickForTest();
     CHECK (e->matchTextForTest() == juce::String::fromUTF8 ("measuring\xe2\x80\xa6"));
     click (e->beforeButtonForTest());
-    CHECK (e->headlineText().question.contains ("silent until the loudness is measured"));
+    CHECK (e->headlineText().question.contains ("until the loudness is measured"));
     // Match off: Before plays at its own level, and says so.
     click (e->matchButtonForTest());
     CHECK (e->headlineText().question.contains ("at its own level, not matched"));
@@ -237,7 +237,7 @@ TEST_CASE ("Before/after UI (#54): the question line follows the match as it arr
     auto e = openPostUi (*p);
     click (e->beforeButtonForTest());
     e->tickForTest();
-    CHECK (e->shownQuestionForTest().contains ("silent until the loudness is measured"));
+    CHECK (e->shownQuestionForTest().contains ("until the loudness is measured"));
     play (*p, 0.5f);
     e->tickForTest();
     CHECK (e->shownQuestionForTest().contains ("turned down 6.0 dB"));
@@ -279,4 +279,28 @@ TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the a
     CHECK_FALSE (e->replacingAudio());
     click (e->beforeButtonForTest());
     CHECK (e->headlineText().question.contains ("at the same loudness as after"));
+}
+
+TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After turned down, amber, while it measures again")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    play (*p, 2.0f);   // 6 dB louder: After turned down 6 dB
+    click (e->afterButtonForTest());
+    e->tickForTest();
+    REQUIRE (e->replacingAudio());
+    // The plugin's trim pulled 30 dB down: the match is dropped, the old one still applied.
+    play (*p, 2.0f * 0.0316f, 1.0);
+    float valid = 0.0f, inForce = 0.0f;
+    p->getMatchReadout (valid, inForce);
+    REQUIRE (std::isnan (valid));
+    REQUIRE_FALSE (std::isnan (inForce));
+    e->tickForTest();
+    CHECK (e->replacingAudio());   // After is still turned down: amber stays
+    CHECK (e->matchTextForTest() == juce::String::fromUTF8 ("measuring\xe2\x80\xa6"));
+    CHECK (e->shownQuestionForTest().contains ("Hearing after, turned down 6.0 dB"));
+    CHECK (e->shownQuestionForTest().contains ("your plugin's level changed: measuring again"));
+    click (e->beforeButtonForTest());
+    CHECK (e->headlineText().question.contains ("Hearing before: silent"));
+    CHECK (e->headlineText().question.contains ("measuring again"));
 }
