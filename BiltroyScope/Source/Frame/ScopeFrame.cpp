@@ -558,6 +558,8 @@ void ScopeFrame::updateSetupWarning()
       : m_proc.isHostBlockTooLarge()
             ? "The host buffer is over " + juce::String (pns::kMaxSamples)
               + " samples, so part of each block isn't analysed. Use a smaller buffer."
+      : m_proc.pluginOutputInvalid()
+            ? juce::String (PnsNames::kPluginOutputInvalid)
             : juce::String();
     if (warning != m_setupWarning)
     {
