@@ -59,7 +59,7 @@ struct Layout
     Rect toolbar, status, cpu, toolbarControls;
     Rect plot;
     Rect dock, tabs, measure;
-    std::array<Rect, 2> knob {};   // the TEST tab's knob columns; [1] is beside Measure
+    std::array<Rect, 3> knob {};   // the test signal's knob columns; [2] is beside Measure
     std::array<Rect, kTabCount> tab {};
     int  dockDividerX = 0;   // between the LISTEN and TEST groups
 };
@@ -187,6 +187,7 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         L.measure   = row.removeFromRight (sz::measureW).withY (L.dock.getY() + (sz::dock - sz::measureH) / 2)
                                                         .withHeight (sz::measureH);
         row.removeFromRight (sz::gap);
+        L.knob[2] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         L.knob[1] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         L.knob[0] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         row.removeFromRight (sz::gap * 2);

@@ -43,6 +43,9 @@ struct PostTabIds
         TabCount
     };
     static constexpr int kFirstMeasTab = TabHarmonics;   // first tab in the dock's TEST group
+    // A tab whose dock plays a test signal with Measure: every TEST tab, and
+    // the Waveform tab, a LISTEN tab that can also play a test wave (#67).
+    static constexpr bool hasTestSignal (int tab) { return tab >= kFirstMeasTab || tab == TabOscilloscope; }
 };
 
 class PostTabs : public juce::Component,
@@ -87,6 +90,14 @@ public:
     // Saved with the project. The twin tone plays on the Harmonics tab only.
     void     setHarmonicsShape (uint32_t shape);
     uint32_t harmonicsShape() const noexcept { return m_harmShape; }
+    // The Waveform tab's test wave (#67): the sine, or a band-limited square,
+    // saw or triangle (pns::ToneShape), at TONE and LEVEL. Saved with the
+    // project; it plays on the Waveform tab only, while its Measure is on.
+    static constexpr uint32_t kWaves[] = { pns::ToneSine, pns::ToneSquare, pns::ToneSaw, pns::ToneTriangle };
+    static constexpr int kNumWaves = 4;
+    void     setWave (uint32_t shape);
+    uint32_t wave() const noexcept { return m_wave; }
+    static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
     // from Measure (the last knob sits beside it). The dock draws whatever a
@@ -101,10 +112,10 @@ public:
     };
     struct TestPanel
     {
-        juce::String          signal;   // under Measure: "Pink noise"; empty on a LISTEN tab
+        juce::String          signal;   // under Measure: "Pink noise"; empty on a tab with no test signal
         std::vector<TestKnob> knobs;
     };
-    static constexpr int kMaxTestKnobs = 2;
+    static constexpr int kMaxTestKnobs = 3;
     TestPanel testPanel (int tab);
     // Measure: the active tab's own signal, started or stopped. A tab with a
     // signal of its own adds its case to all three.
@@ -193,6 +204,10 @@ private:
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
+    uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape, #67)
+    // The tone playing is the Waveform tab's wave, not the Harmonics tab's
+    // signal: it plays m_wave, and no Harmonics reading or scan takes it.
+    bool     m_toneIsWave = false;
     bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
 
     PnsTheme::Summary m_summary;

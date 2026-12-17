@@ -361,6 +361,27 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
     }
 }
 
+TEST_CASE ("Scope UI: at the smallest window, with three knob columns, every tab label fits at 75 % or more (#93, #67)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    e.setSize (tk::size::windowMinW, tk::size::windowMinH);
+    juce::Array<scope::FrameTab*> tabs;
+    for (int i = 0; i < PostTabIds::TabCount; ++i) tabs.add (&f.tabForTest (i));
+    const float s = scope::FrameTab::sharedLabelScale (tabs);
+    CHECK (s >= 0.75f);
+    for (auto* t : tabs)
+    {
+        CAPTURE (t->getName());
+        CHECK (t->labelFitsAt (s));
+        CHECK (t->getWidth() >= scope::FrameTab::kIconSize);   // the icon, whole
+    }
+}
+
 TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by one scale (#93)")
 {
     namespace tk = biltroy::theme;
@@ -532,12 +553,12 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     CHECK (f.headlineText().question.startsWith ("TEST"));
-    CHECK (f.knobForTest (0).isVisible());   // TONE
-    CHECK (f.knobForTest (1).isVisible());   // LEVEL, beside Measure
+    CHECK (f.knobForTest (1).isVisible());   // TONE
+    CHECK (f.knobForTest (2).isVisible());   // LEVEL, beside Measure
     CHECK (f.measureButtonForTest().isVisible());
 
     // A knob turn reaches the tabs' tone.
-    f.knobForTest (0).setValue (2000.0, juce::sendNotificationSync);
+    f.knobForTest (1).setValue (2000.0, juce::sendNotificationSync);
     CHECK (f.contentForTest().toneFreq() == doctest::Approx (2000.0));
 }
 
@@ -752,16 +773,16 @@ TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's action
         f.tabForTest (i).onClick();
         CHECK (f.contentForTest().activeTab() == i);
         CHECK_FALSE (f.tabForTest (i).iconForTest().isEmpty());
-        const bool isTest = i >= PostTabIds::kFirstMeasTab;
-        // TEST: the test-signal panel, naming the tab's signal. LISTEN: none of it.
+        // TEST, and Waveform's test wave (#67): the test-signal panel, naming
+        // the tab's signal. The other LISTEN tabs: none of it.
+        const bool isTest = i >= PostTabIds::kFirstMeasTab || i == PostTabIds::TabOscilloscope;
+        CHECK (PostTabs::hasTestSignal (i) == isTest);
         CHECK (f.measureButtonForTest().isVisible() == isTest);
         CHECK (f.measureButtonForTest().signal() == f.contentForTest().testPanel (i).signal);
         CHECK (f.measureButtonForTest().signal().isNotEmpty() == isTest);
         if (! isTest)
-        {
-            CHECK_FALSE (f.knobForTest (0).isVisible());
-            CHECK_FALSE (f.knobForTest (1).isVisible());
-        }
+            for (int k = 0; k < PostTabs::kMaxTestKnobs; ++k)
+                CHECK_FALSE (f.knobForTest (k).isVisible());
     }
 }
 
@@ -775,8 +796,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
 
     f.tabForTest (PostTabIds::kFirstMeasTab).onClick();
     const auto measureAt = f.measureButtonForTest().getBounds();
-    const auto slot0At   = f.knobForTest (0).getBounds();
-    const auto slot1At   = f.knobForTest (1).getBounds();
+    const auto slot0At   = f.knobForTest (1).getBounds();
+    const auto slot1At   = f.knobForTest (2).getBounds();
     CHECK (measureAt.getRight() == f.layoutForTest().dock.getRight() - biltroy::theme::size::margin);   // far right
     for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
     {
@@ -784,8 +805,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
         f.tabForTest (i).onClick();
         CHECK (f.measureButtonForTest().isVisible());
         CHECK (f.measureButtonForTest().getBounds() == measureAt);
-        CHECK (f.knobForTest (0).getBounds() == slot0At);
-        CHECK (f.knobForTest (1).getBounds() == slot1At);
+        CHECK (f.knobForTest (1).getBounds() == slot0At);
+        CHECK (f.knobForTest (2).getBounds() == slot1At);
         // The views' own Measure buttons are hidden: the dock's is the only one.
         CHECK (countShownButtons (f.contentForTest(), "Measure") == 0);
         CHECK (countShownButtons (f, "Measure") == 1);

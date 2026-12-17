@@ -318,6 +318,7 @@ The loudest moment of the last 2 seconds, going into the plugin and coming out o
 - **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centres on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
 - Pre is lined up with Post for the plugin's delay, so both traces show the same moment of audio. Until the delay is known the headline says *Lining up Pre and Post first* (see [Plugin Delay](#plugin-delay)).
 - Look for: lines overlaid = transparent; different shape = harmonic coloration; flat tops = clipping; with **As played**, a smaller Post = gain reduction.
+- **Test waves.** Waveform opens on your audio. To feed the plugin a known shape, pick one with **WAVE** in the dock (a sine, or a square, saw or triangle), set **TONE** and **LEVEL**, and press **Measure**. Pre replaces your audio with the wave, and the window turns amber while it plays, as on a TEST tab. The square, saw and triangle are band-limited: nothing above half the sample rate. **LEVEL** is the wave's peak. Leaving the tab stops the wave, and a saved project opens with it off.
 
 ---
 
@@ -488,10 +489,11 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 
 ## Test Signal Controls
 
-On a TEST tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. The LISTEN tabs have none: no test signal plays there.
+On a TEST tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. Of the LISTEN tabs only Waveform has them, for its test waves; on the others no test signal plays.
 
 | Tab | Knobs |
 |---|---|
+| Waveform | **WAVE** (Sine, Square, Saw or Triangle), **TONE** (20 Hz – 20 kHz) and **LEVEL** (−48 to 0 dBFS, the wave's peak) |
 | Harmonics, Sine | **TONE** (20 Hz – 20 kHz, 1 kHz by default) and **LEVEL** (−48 to 0 dBFS) |
 | Harmonics, SMPTE or CCIF | **LEVEL** (the tones' frequencies are the standard's) |
 | EQ Curve | none; with **By level**, **TOP** (−40 to 0 dBFS) and **STEP** (2 to 20 dB) |

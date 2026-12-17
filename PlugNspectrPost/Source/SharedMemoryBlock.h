@@ -165,13 +165,18 @@ enum StimMode : uint32_t
 };
 
 // What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
-// testToneFrequency, or a twin tone for intermodulation, whose frequencies
-// both sides work out from the shape (pns::imd::twinTone, PnsImd.h).
+// testToneFrequency, a twin tone for intermodulation, whose frequencies
+// both sides work out from the shape (pns::imd::twinTone, PnsImd.h), or a
+// band-limited test wave at testToneFrequency (Pre's PnsTestWave.h, #67).
+// A Pre that doesn't know a shape plays the sine.
 enum ToneShape : uint32_t
 {
-    ToneSine  = 0,
-    ToneSmpte = 1,   // 60 Hz + 7 kHz at 4:1
-    ToneCcif  = 2    // 19 kHz + 20 kHz, equal
+    ToneSine     = 0,
+    ToneSmpte    = 1,   // 60 Hz + 7 kHz at 4:1
+    ToneCcif     = 2,   // 19 kHz + 20 kHz, equal
+    ToneSquare   = 3,   // the Waveform tab's test waves (#67)
+    ToneSaw      = 4,
+    ToneTriangle = 5
 };
 
 enum StimRouting : uint32_t

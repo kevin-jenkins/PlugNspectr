@@ -18,6 +18,7 @@
 #include "PnsLevelRamp.h"
 #include "PnsLevelStep.h"
 #include "PnsTwinTone.h"
+#include "PnsTestWave.h"
 
 class PlugNspectrPreProcessor  : public juce::AudioProcessor
 {
@@ -129,6 +130,20 @@ private:
     double m_tonePhase = 0.0;
     // The twin tone the test tone plays for intermodulation (toneShape).
     pns::TwinToneGenerator m_twinTone;
+    // The square, saw and triangle the test tone plays for the Waveform tab
+    // (toneShape, #67), and the worker that makes its tables off the audio
+    // thread: it looks every few ms while prepared.
+    pns::TestWaveGenerator m_testWave;
+    struct WaveBuilder : juce::Thread
+    {
+        explicit WaveBuilder (pns::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
+        void run() override { while (! threadShouldExit()) if (! gen.build()) wait (5); }
+        pns::TestWaveGenerator& gen;
+    };
+    WaveBuilder m_waveBuilder { m_testWave };
+public:
+    int testWaveHarmonicsForTest() const { return m_testWave.playingHarmonics(); }
+private:
 
     // White-noise measurement stimulus (PnsNoise.h).
     pns::NoiseGenerator m_noise;

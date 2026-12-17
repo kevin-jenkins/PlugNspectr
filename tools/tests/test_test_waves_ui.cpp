@@ -1,0 +1,195 @@
+// The Waveform tab's test waves (#67) in Scope's window: WAVE, TONE and LEVEL
+// in the dock, Measure plays the wave, the amber frame says so, and leaving
+// the tab or opening a project stops it.
+#include "doctest.h"
+#include "helpers.h"
+#include "post_ui.h"
+
+#include <memory>
+
+namespace
+{
+using P = PlugNspectrPostProcessor;
+
+std::unique_ptr<P> prepared (bool preActive = true)
+{
+    auto p = std::make_unique<P>();
+    p->setRateAndBufferSizeDetails (48000.0, 512);
+    p->prepareToPlay (48000.0, 512);
+    p->setTestPreActive (preActive);
+    return p;
+}
+
+struct WaveRig
+{
+    explicit WaveRig (bool preActive = true) : p (prepared (preActive)), e (openPostUi (*p))
+    {
+        e->selectTabForTest (PostTabs::TabOscilloscope);
+        e->tickForTest();
+    }
+    PostTabs& tabs() { return e->contentForTest(); }
+    juce::Slider& waveKnob() { return e->knobForTest (0); }
+    void measure (bool on) { e->measureButtonForTest().onClick(); e->tickForTest(); (void) on; }
+    const pns::PNS_CmdBlock& cmd() { return p->lastCommandForTest(); }
+    std::unique_ptr<P> p;
+    std::unique_ptr<PostUi> e;
+};
+} // namespace
+
+TEST_CASE ("Test waves in Scope's window (#67): WAVE, TONE and LEVEL in the dock, and Measure names the wave")
+{
+    WaveRig r;
+    auto& panel = r.e->testPanelForTest();
+    REQUIRE (panel.knobs.size() == 3);
+    CHECK (panel.knobs[0].label == "WAVE");
+    CHECK (panel.knobs[1].label == "TONE");
+    CHECK (panel.knobs[2].label == "LEVEL");
+    for (int k = 0; k < 3; ++k) CHECK (r.e->knobForTest (k).isVisible());
+    CHECK (r.e->measureButtonForTest().isVisible());
+    CHECK (r.e->measureButtonForTest().signal() == "Sine");
+    // It opens as it always did: listening, nothing playing.
+    CHECK_FALSE (r.tabs().measureActive());
+    CHECK_FALSE (r.e->replacingAudio());
+    CHECK (r.cmd().testToneActive == 0);
+
+    // The knob steps through the waves; Measure says which.
+    const char* names[] = { "Sine", "Square", "Saw", "Triangle" };
+    for (int i = 0; i < 4; ++i)
+    {
+        r.waveKnob().setValue (i, juce::sendNotificationSync);
+        r.e->tickForTest();
+        CHECK (r.tabs().wave() == PostTabs::kWaves[i]);
+        CHECK (r.e->measureButtonForTest().signal() == names[i]);
+        CHECK (panel.knobs[0].text (i) == names[i]);
+    }
+    // Nothing plays from turning it.
+    CHECK (r.cmd().testToneActive == 0);
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): Measure plays the wave at TONE and LEVEL, in amber")
+{
+    WaveRig r;
+    r.waveKnob().setValue (2, juce::sendNotificationSync);   // saw
+    r.e->knobForTest (1).setValue (440.0, juce::sendNotificationSync);
+    r.e->knobForTest (2).setValue (-12.0, juce::sendNotificationSync);
+    r.measure (true);
+    CHECK (r.tabs().measureActive());
+    CHECK (r.cmd().testToneActive == 1);
+    CHECK (r.cmd().toneShape == pns::ToneSaw);
+    CHECK (r.cmd().testToneFrequency == 440.0);     // the knob's tone: no Harmonics bin to snap to
+    CHECK (r.cmd().testToneLevelDb == -12.0);
+    // Amber, as on every TEST tab (#95): the frame, the question line, Measure.
+    CHECK (r.e->replacingAudio());
+    CHECK (r.e->headlineText().warn);
+    CHECK (r.e->headlineText().question.contains ("Test signal playing"));
+    CHECK (r.e->measureButtonForTest().isAmber());
+    // Another wave while it plays: the new one plays on.
+    r.waveKnob().setValue (1, juce::sendNotificationSync);
+    CHECK (r.cmd().toneShape == pns::ToneSquare);
+    CHECK (r.cmd().testToneActive == 1);
+    // Measure again: stopped, and no amber.
+    r.measure (false);
+    CHECK (r.cmd().testToneActive == 0);
+    CHECK_FALSE (r.e->replacingAudio());
+    CHECK_FALSE (r.e->measureButtonForTest().isAmber());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): with no Pre to play it, Measure is on but not amber")
+{
+    WaveRig r (false);
+    r.measure (true);
+    CHECK (r.tabs().measureActive());
+    CHECK_FALSE (r.e->replacingAudio());
+    CHECK_FALSE (r.e->measureButtonForTest().isAmber());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): the wave is no Harmonics tone; it starts no reading and no scan")
+{
+    WaveRig r;
+    // Scan on in Harmonics, then back to Waveform.
+    r.e->selectTabForTest (PostTabs::TabHarmonics);
+    auto& hv = r.tabs().harmonicsView();
+    hv.scanButtonForTest().setToggleState (true, juce::dontSendNotification);
+    hv.scanButtonForTest().onClick();
+    REQUIRE (hv.scanMode());
+    r.e->selectTabForTest (PostTabs::TabOscilloscope);
+    r.waveKnob().setValue (3, juce::sendNotificationSync);   // triangle
+    r.measure (true);
+    CHECK (r.cmd().toneShape == pns::ToneTriangle);
+    CHECK_FALSE (hv.scanRunning());
+    CHECK_FALSE (r.p->isHarmonicsMeasuringForTest());
+    // And a Harmonics tone is the sine (or its twin tone), never the wave.
+    r.measure (false);
+    r.e->selectTabForTest (PostTabs::TabHarmonics);
+    hv.setScanMode (false);
+    r.e->setToneActiveForTest (true);
+    CHECK (r.cmd().toneShape == pns::ToneSine);
+    CHECK (r.p->isHarmonicsMeasuringForTest());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): leaving the tab stops the wave, to any tab")
+{
+    for (int to : { (int) PostTabs::TabSpectrum, (int) PostTabs::TabNull, (int) PostTabs::TabHarmonics, (int) PostTabs::TabThd })
+    {
+        CAPTURE (to);
+        WaveRig r;
+        r.waveKnob().setValue (1, juce::sendNotificationSync);
+        r.measure (true);
+        REQUIRE (r.cmd().testToneActive == 1);
+        r.e->selectTabForTest (to);
+        r.e->tickForTest();
+        CHECK_FALSE (r.tabs().toneActive());
+        CHECK (r.cmd().testToneActive == 0);
+        CHECK_FALSE (r.e->replacingAudio());
+        // Back again: it stays stopped until Measure.
+        r.e->selectTabForTest (PostTabs::TabOscilloscope);
+        r.e->tickForTest();
+        CHECK_FALSE (r.tabs().measureActive());
+        CHECK (r.cmd().testToneActive == 0);
+    }
+    // And the Harmonics tone stops on the way to Waveform: it doesn't play on as a wave.
+    WaveRig r;
+    r.e->selectTabForTest (PostTabs::TabHarmonics);
+    r.e->setToneActiveForTest (true);
+    REQUIRE (r.cmd().testToneActive == 1);
+    r.e->selectTabForTest (PostTabs::TabOscilloscope);
+    CHECK (r.cmd().testToneActive == 0);
+    CHECK_FALSE (r.tabs().measureActive());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): saved with the project, the wave comes back, not playing")
+{
+    juce::MemoryBlock saved;
+    {
+        WaveRig r;
+        r.waveKnob().setValue (1, juce::sendNotificationSync);   // square
+        r.measure (true);
+        REQUIRE (r.cmd().testToneActive == 1);
+        r.e->pushStateForTest();
+        r.p->getStateInformation (saved);
+    }
+    auto q = prepared();
+    q->setStateInformation (saved.getData(), (int) saved.getSize());
+    auto e = openPostUi (*q);
+    e->tickForTest();
+    auto& t = e->contentForTest();
+    CHECK (t.activeTab() == PostTabs::TabOscilloscope);
+    CHECK (t.wave() == pns::ToneSquare);
+    CHECK (e->measureButtonForTest().signal() == "Square");
+    CHECK_FALSE (t.measureActive());
+    CHECK (q->lastCommandForTest().testToneActive == 0);
+    CHECK_FALSE (e->replacingAudio());
+
+    // A project from before the waves, or with a wave it doesn't know: the sine.
+    for (const char* key : { (const char*) nullptr, "sawtooth9" })
+    {
+        auto ui = q->getUiState().createCopy();
+        if (key == nullptr) ui.removeProperty ("wave", nullptr);
+        else                ui.setProperty ("wave", key, nullptr);
+        auto q2 = prepared();
+        q2->setUiStateFromEditor (ui, q2->stateGeneration());
+        auto e2 = openPostUi (*q2);
+        e2->tickForTest();
+        CHECK (e2->contentForTest().wave() == pns::ToneSine);
+    }
+}

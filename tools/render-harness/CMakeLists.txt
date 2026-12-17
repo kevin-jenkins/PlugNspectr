@@ -63,7 +63,8 @@ set(PNS_POST_TESTS
 # Pre's stimulus generators and state.
 set(PNS_PRE_TESTS
     "${TESTS_DIR}/test_pre_generators.cpp"
-    "${TESTS_DIR}/test_pre_state.cpp")
+    "${TESTS_DIR}/test_pre_state.cpp"
+    "${TESTS_DIR}/test_test_waves.cpp")
 
 # Post's tabs and views, through Scope's frame.
 set(PNS_UI_TESTS
@@ -134,6 +135,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
     "${TESTS_DIR}/test_harmonics_view_ui.cpp"
     "${TESTS_DIR}/test_alias_scan_ui.cpp"
+    "${TESTS_DIR}/test_test_waves_ui.cpp"
     "${TESTS_DIR}/test_imd_view_ui.cpp"
     "${TESTS_DIR}/test_attack_release_view_ui.cpp"
     "${TESTS_DIR}/test_eq_curve_view_ui.cpp"

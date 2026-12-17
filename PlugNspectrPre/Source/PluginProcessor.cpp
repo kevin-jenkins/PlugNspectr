@@ -21,6 +21,7 @@ PlugNspectrPreProcessor::PlugNspectrPreProcessor()
 
 PlugNspectrPreProcessor::~PlugNspectrPreProcessor()
 {
+    m_waveBuilder.stopThread (1000);
     m_ipc.releasePre (m_instanceId);
     m_ipc.close();
 }
@@ -30,10 +31,12 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_tonePhase = 0.0;
+    if (! m_waveBuilder.isThreadRunning()) m_waveBuilder.startThread (juce::Thread::Priority::low);
 }
 
 void PlugNspectrPreProcessor::releaseResources()
 {
+    m_waveBuilder.stopThread (1000);   // it looks every few ms: it stops at once
     m_sending.store (false);   // stopped: nothing is being sent
     m_levelSum = 0.0;
     m_levelCount = 0;
@@ -161,7 +164,7 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     else if (dynRamp)       playLevelRamp (buffer);
     else if (measureActive) playNoise (buffer);
     else                    m_tonePhase = 0.0;
-    if (! toneActive) m_twinTone.reset();   // each start begins both tones at phase 0
+    if (! toneActive) { m_twinTone.reset(); m_testWave.reset(); }   // each start begins at phase 0
 }
 
 // The command's level (dBFS). Post writes it in the same command that starts
@@ -252,7 +255,14 @@ void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
     }
     const double sr        = getSampleRate();
     const double frequency = m_cmd.testToneFrequency;
-    const double freq      = juce::jlimit (20.0, 20000.0, frequency);
+    const double freq      = std::isfinite (frequency) ? juce::jlimit (20.0, 20000.0, frequency) : 1000.0;
+    if (pns::TestWaveGenerator::isWave (m_cmd.toneShape))
+    {
+        m_testWave.render (buffer.getWritePointer (0), buffer.getNumSamples(), m_cmd.toneShape, freq, sr,
+                           std::pow (10.0, commandLevelDb() / 20.0));
+        routeStimulus (buffer);
+        return;
+    }
     const double phaseInc  = (2.0 * juce::MathConstants<double>::pi * freq) / sr;
     const float kAmp = (float) std::pow (10.0, commandLevelDb() / 20.0);
 
