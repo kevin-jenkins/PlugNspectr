@@ -1,14 +1,18 @@
-PlugNspectr {VERSION}  -  macOS (VST3 and Audio Unit, Apple Silicon and Intel)
+Biltroy Scope {VERSION}  -  macOS (VST3 and Audio Unit, Apple Silicon and Intel)
 
-Contains Biltroy Scope. It replaces PlugNspectr Pre and Post; 1.3.0 stays on
-the releases page for projects that use them.
+Biltroy Scope is one plugin for both ends of the chain: put one before and
+one after the plugin you want to see, on the same track or bus, and each
+takes the Pre or Post role from its place.
+
+It replaces PlugNspectr Pre and Post. PlugNspectr 1.3.0 stays on the
+releases page for projects that use them; keep it installed for those.
 
 INSTALL
   Use ONE of these, not both: two copies of a plugin (one in /Library,
   one in ~/Library) can load an older one. Remove the other copy first.
 
   The installer:
-    PlugNspectr-{VERSION}-macOS.pkg puts the VST3 and AU plugins in
+    BiltroyScope-{VERSION}-macOS.pkg puts the VST3 and AU plugins in
       /Library/Audio/Plug-Ins/VST3/
       /Library/Audio/Plug-Ins/Components/
     It is not yet signed, so macOS blocks it the first time. Open it, then
@@ -26,14 +30,13 @@ INSTALL
 
   Then rescan plugins in your DAW (Logic: restart it).
 
-The plugin appears under "Biltroy Audio".
-Biltroy Scope: insert one before and one after the plugin you want to
-analyze, on the same track or bus.
+The plugin appears under "Biltroy Audio" as "Biltroy Scope".
+Manual: https://www.biltroyaudio.com/scope/manual
 
 Requires macOS {MIN_MACOS} or later and a VST3 or AU host (Logic, Cubase, Reaper, Live, ...).
 
 Licensed under the GNU Affero General Public License v3.0 (AGPLv3).
-PlugNspectr is built with the JUCE framework, used under its AGPLv3
+Biltroy Scope is built with the JUCE framework, used under its AGPLv3
 open-source option. JUCE is (c) Raw Material Software Limited.
 
 Source, docs, and the full licence text:

@@ -4,7 +4,7 @@
 # signed plugins inside it, so the same bundles from the zip pass Gatekeeper's online
 # check.
 #
-#   packaging/macos/notarize.sh dist/PlugNspectr-<version>-macOS.pkg
+#   packaging/macos/notarize.sh dist/BiltroyScope-<version>-macOS.pkg
 #
 # Needs NOTARY_KEY (the App Store Connect API key's .p8 path), NOTARY_KEY_ID and
 # NOTARY_ISSUER (import_signing.sh sets them). Without NOTARY_KEY it does nothing and

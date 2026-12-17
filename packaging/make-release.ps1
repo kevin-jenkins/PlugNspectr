@@ -1,5 +1,5 @@
 <#
-    make-release.ps1 - package a PlugNspectr release zip (Windows).
+    make-release.ps1 - package a Biltroy Scope release zip (Windows).
 
     Builds are NOT run here. Build with CMake first, then:
 
@@ -11,8 +11,8 @@
     moduleinfo.json or file version differs from -Version, or if its VST3
     class ID differs from the released one.
 
-    Produces <OutDir>/PlugNspectr-<Version>-Windows-x64.zip containing the
-    PlugNspectr Pre, PlugNspectr Post and Biltroy Scope VST3 bundles plus
+    Produces <OutDir>/BiltroyScope-<Version>-Windows-x64.zip containing the
+    Biltroy Scope VST3 bundle plus
     INSTALL.txt, rendered from packaging/INSTALL.txt.
 
     The licence wording lives in that tracked template - never inline here and
@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repoRoot $BuildDir }
-$name     = "PlugNspectr-$Version-Windows-x64"
+$name     = "BiltroyScope-$Version-Windows-x64"
 $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "pns-pkg-$Version"
 $staging  = Join-Path $stageDir $name
 $zipPath  = Join-Path $OutDir "$name.zip"

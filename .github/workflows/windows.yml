@@ -105,7 +105,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (Test-Path unzipped) { Remove-Item unzipped -Recurse -Force }
-          Expand-Archive "dist/PlugNspectr-$env:VERSION-Windows-x64.zip" -DestinationPath unzipped
+          Expand-Archive "dist/BiltroyScope-$env:VERSION-Windows-x64.zip" -DestinationPath unzipped
 
       - name: Validate each VST3 from the zip with pluginval
         # The bundles as shipped: unzipped from the artifact, not the build
@@ -114,7 +114,7 @@ jobs:
         shell: bash
         run: |
           for p in "Biltroy Scope"; do
-            b="unzipped/PlugNspectr-$VERSION-Windows-x64/$p.vst3"
+            b="unzipped/BiltroyScope-$VERSION-Windows-x64/$p.vst3"
             echo "== pluginval $b =="
             ./pluginval.exe --strictness-level 7 --validate "$b"
           done
@@ -122,7 +122,7 @@ jobs:
       - name: Upload the zip
         uses: actions/upload-artifact@v4
         with:
-          name: PlugNspectr-${{ env.VERSION }}-Windows
+          name: BiltroyScope-${{ env.VERSION }}-Windows
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 90   # attach it to the GitHub release before then
