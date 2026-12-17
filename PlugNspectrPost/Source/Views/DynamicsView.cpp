@@ -751,15 +751,20 @@ pns::exporting::Table DynamicsView::exportTable() const
     t.settings = { { "Window (s)", juce::String (m_zoomSeconds) },
                    { "Sample rate (Hz)", juce::String (m_proc.getSampleRate(), 0) } };
     t.xName = "Time (s, 0 = now)";
-    if (m_waveColsValid > 0)
+    if (m_waveColsValid <= 0) return t;   // nothing heard yet
     {
+        // Each column where it's drawn; one still scrolling in, past now, isn't shown yet.
         std::vector<double> xs;
-        for (int c = 0; c < kWaveCols; ++c)
-            xs.push_back (((c + 1.5 - m_waveScrollFrac) / kWaveCols - 1.0) * m_zoomSeconds);
+        std::vector<int> cols;
+        for (int c = kWaveCols - m_waveColsValid; c < kWaveCols; ++c)
+        {
+            const double s = ((c + 1.5 - m_waveScrollFrac) / kWaveCols - 1.0) * m_zoomSeconds;
+            if (s <= 0.0) { xs.push_back (s); cols.push_back (c); }
+        }
         auto lane = [&] (const juce::String& name, const std::array<float, kWaveCols>& a)
         {
-            std::vector<double> v (a.begin(), a.end());
-            for (int c = 0; c < kWaveCols - m_waveColsValid; ++c) v[(size_t) c] = std::numeric_limits<double>::quiet_NaN();
+            std::vector<double> v;
+            for (int c : cols) v.push_back (a[(size_t) c]);
             t.addOn (name, xs, v);
         };
         lane ("Pre peak up (FS)",    m_wavePreTop);

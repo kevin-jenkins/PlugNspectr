@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <locale>
 #include <optional>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -45,13 +47,14 @@ struct Table
     }
     // A curve on its own x (a stored curve's grid, another lane's time): its
     // points join x in order, the other columns empty there, and a point on
-    // an x already there shares its row. x stays ascending.
+    // an x already there (to a float's precision: stored grids are floats)
+    // shares its row. x stays ascending.
     void addOn (const juce::String& name, const std::vector<double>& xs, const std::vector<double>& vs)
     {
-        auto same = [] (double a, double b) { return std::abs (a - b) <= 1.0e-9 * std::max (1.0, std::abs (a)); };
+        auto same = [] (double a, double b) { return std::abs (a - b) <= 1.0e-6 * std::max (1.0, std::abs (a)); };
         std::vector<double> nx = x;
         nx.insert (nx.end(), xs.begin(), xs.end());
-        std::sort (nx.begin(), nx.end());
+        std::sort (nx.begin(), nx.end());   // NaN x has no row: callers give finite ones
         nx.erase (std::unique (nx.begin(), nx.end(), same), nx.end());
         auto rowOf = [&] (double v)
         {
@@ -82,13 +85,16 @@ public:
 };
 
 // Seven significant digits: finer than any readout the tabs show, so a
-// curve read back matches the one drawn.
+// curve read back matches the one drawn. Always a decimal point, whatever
+// locale the host has set.
 inline juce::String number (double v)
 {
     if (! std::isfinite (v)) return {};
-    char buf[32];
-    std::snprintf (buf, sizeof (buf), "%.7g", v);
-    return buf;
+    std::ostringstream s;
+    s.imbue (std::locale::classic());
+    s.precision (7);
+    s << v;
+    return s.str();
 }
 
 inline juce::String quoted (const juce::String& s)

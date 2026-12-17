@@ -10,6 +10,7 @@
 #include "Frame/ScopeSnapshot.h"
 #include "Frame/ScopeAbout.h"
 
+#include <clocale>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -104,6 +105,27 @@ TEST_CASE ("Snapshot (#58): a curve on its own x joins the table's rows, the oth
     CHECK (std::isnan (t.columns[1].values[1]));
     CHECK (t.columns[1].values[4] == -4.0);
     roundTrips (t);
+
+    // A stored grid is floats: the same frequency to a float's precision is one row.
+    T u;
+    u.x = { 20.0 * std::pow (1000.0, 1.0 / 39.0), 1234.56789 };
+    u.add ("live").values = { 1.0, 2.0 };
+    u.addOn ("stored", { (double) (float) u.x[0], (double) (float) u.x[1] }, { 3.0, 4.0 });
+    CHECK (u.x.size() == 2);
+    CHECK (u.columns[1].values[1] == 4.0);
+}
+
+TEST_CASE ("Snapshot (#58): numbers keep a decimal point whatever locale the host set")
+{
+    const std::string was = std::setlocale (LC_NUMERIC, nullptr);
+    const bool set = std::setlocale (LC_NUMERIC, "de-DE") != nullptr || std::setlocale (LC_NUMERIC, "de_DE.UTF-8") != nullptr;
+    char probe[16];
+    std::snprintf (probe, sizeof (probe), "%.1f", 1.5);
+    const bool comma = juce::String (probe).contains (",");
+    CHECK (ex::number (-59.5) == "-59.5");
+    CHECK (ex::number (1.0e-9) == "1e-09");
+    std::setlocale (LC_NUMERIC, was.c_str());
+    if (! set || ! comma) MESSAGE ("no decimal-comma locale here: the check ran in the C locale");
 }
 
 TEST_CASE ("Snapshot (#58): the button sits in the title bar beside About, its menu names the three actions")
@@ -118,15 +140,16 @@ TEST_CASE ("Snapshot (#58): the button sits in the title bar beside About, its m
     CHECK (! snap.intersects (f.layoutForTest().roleBox));
     CHECK (! snap.intersects (f.layoutForTest().channels));
 
-    const auto m = scope::SnapshotButton::buildMenu (true);
+    const auto m = scope::SnapshotButton::buildMenu();
     juce::StringArray names;
     for (juce::PopupMenu::MenuItemIterator it (m); it.next();)
         names.add (it.getItem().text);
     CHECK (names == juce::StringArray { "Save PNG...", "Copy image", "Export CSV..." });
-    const auto none = scope::SnapshotButton::buildMenu (false);
-    juce::PopupMenu::MenuItemIterator it (none);
-    for (int i = 0; i < 3; ++i) REQUIRE (it.next());
-    CHECK (! it.getItem().isEnabled);   // no numbers yet: no CSV
+
+    // Its files are named for the tab, legal on every OS.
+    const auto name = scope::snapshot::fileName ("Attack/Rel", ".csv", juce::Time (2026, 11, 17, 9, 5, 7));
+    CHECK (name == "Biltroy Scope Attack-Rel 2026-12-17 090507.csv");
+    CHECK (juce::File::createLegalFileName (name) == name);
 }
 
 TEST_CASE ("Snapshot (#58): Save PNG writes the graph at twice its size, as drawn")
@@ -143,13 +166,16 @@ TEST_CASE ("Snapshot (#58): Save PNG writes the graph at twice its size, as draw
     CHECK (img.getWidth()  == 2 * view.getWidth());
     CHECK (img.getHeight() == 2 * view.getHeight());
 
-    // Each 2 x 2 block, averaged, is the pixel drawn at 1x (text and curves
-    // render a little differently at 2x: most pixels, not all).
-    const auto one = view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f);
+    // Each 2 x 2 block, averaged, is the pixel drawn at 1x, counted where
+    // something is drawn (text and curves render a little differently at
+    // 2x: most of those pixels, not all).
+    const auto one = scope::snapshot::capture (view, img.getPixelAt (0, 0), 1.0f);
+    const auto bg = one.getPixelAt (0, 0);
     int same = 0, total = 0;
-    for (int y = 0; y < one.getHeight(); y += 3)
-        for (int x = 0; x < one.getWidth(); x += 3)
+    for (int y = 0; y < one.getHeight(); ++y)
+        for (int x = 0; x < one.getWidth(); ++x)
         {
+            if (one.getPixelAt (x, y) == bg) continue;
             int d = 0;
             const auto a = one.getPixelAt (x, y);
             for (int c = 0; c < 3; ++c)
@@ -159,10 +185,22 @@ TEST_CASE ("Snapshot (#58): Save PNG writes the graph at twice its size, as draw
                                + ch (img.getPixelAt (2 * x, 2 * y + 1)) + ch (img.getPixelAt (2 * x + 1, 2 * y + 1))) / 4;
                 d = juce::jmax (d, std::abs (avg - ch (a)));
             }
-            same += d <= 24 ? 1 : 0;
+            same += d <= 48 ? 1 : 0;
             ++total;
         }
-    CHECK (same > total * 95 / 100);
+    CHECK (total > 20000);   // the well, grid, curves and labels
+    CHECK (same > total * 85 / 100);
+
+    // A view that leaves its background to the window is opaque too (Stereo).
+    f.selectTabForTest (PostTabs::TabStereo);
+    f.content().stereoView().fillForTest();
+    const auto st = f.snapshotImage();
+    REQUIRE (st.isValid());
+    int clear = 0;
+    for (int y = 0; y < st.getHeight(); y += 7)
+        for (int x = 0; x < st.getWidth(); x += 7)
+            clear += st.getPixelAt (x, y).getAlpha() < 255 ? 1 : 0;
+    CHECK (clear == 0);
 }
 
 TEST_CASE ("Snapshot (#58): Copy image puts the graph on the clipboard, Windows' bitmap bottom-up and opaque")
@@ -343,4 +381,18 @@ TEST_CASE ("Snapshot (#58): every tab exports the numbers it draws, and they rea
         if (tab == PostTabs::TabLinear)
             CHECK (t.columns.size() == 3);   // one curve: level, phase, coherence
     }
+
+    // A stored sweep shares the live one's rows.
+    f.selectTabForTest (PostTabs::TabThd);
+    f.freezeThdForTest();
+    REQUIRE (f.thdFrozenForTest());
+    const auto t = f.exportTable();
+    CHECK (t.x.size() == d.freqHz.size());
+    CHECK (t.columns.size() == 3);
+    CHECK (close (t.columns[2].values[9], (double) (float) d.thdPct[9]));
+
+    // A mono track's Stereo tab draws a note, not curves: nothing to export.
+    f.selectTabForTest (PostTabs::TabStereo);
+    c.stereoView().setStereoSourceForTest (false);
+    CHECK (f.exportTable().empty());
 }

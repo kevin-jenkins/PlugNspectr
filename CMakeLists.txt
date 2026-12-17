@@ -72,8 +72,7 @@ target_sources(BiltroyScope PRIVATE
     ${scope_post_views})
 target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
 if(APPLE)   # the image clipboard (NSPasteboard)
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeSnapshot.cpp"
-                                PROPERTIES COMPILE_OPTIONS "-xobjective-c++")
+    target_sources(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopePasteboardMac.mm")
 endif()
 
 # The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).

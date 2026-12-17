@@ -611,6 +611,7 @@ pns::exporting::Table StereoView::exportTable() const
                    { "Broadband width Pre / Post (dB)", juce::String (m_st.bbWidthPre, 1) + " / " + juce::String (m_st.bbWidthPost, 1) },
                    { "Broadband correlation Pre / Post", juce::String (m_st.bbCorrPre, 2) + " / " + juce::String (m_st.bbCorrPost, 2) } };
     t.xName = "Frequency (Hz)";
+    if (! m_st.stereoSource) return t;   // a mono track: drawn as a note, not curves
     std::vector<int> bins;
     for (int k = 1; k < kBins; ++k)
     {

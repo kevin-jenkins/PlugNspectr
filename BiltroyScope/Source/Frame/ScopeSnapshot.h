@@ -20,11 +20,12 @@ namespace snapshot
 {
 inline constexpr float kScale = 2.0f;   // a PNG or copied image, at twice the window's size
 
-// The view as drawn, at `scale` times its size.
-inline juce::Image capture (juce::Component& view, float scale = kScale)
-{
-    return view.createComponentSnapshot (view.getLocalBounds(), true, scale);
-}
+// The view as drawn, at `scale` times its size, over `background` (the
+// window's colour: some views leave their background to the window).
+juce::Image capture (juce::Component& view, juce::Colour background, float scale = kScale);
+
+// A file name for a snapshot of `tab`, legal on every OS ("Attack/Rel" too).
+juce::String fileName (const juce::String& tab, const juce::String& extension, juce::Time when);
 
 // A packed device-independent bitmap of `img` (BITMAPINFOHEADER, 32 bits,
 // bottom-up rows, opaque): Windows' CF_DIB. Portable, so it can be tested.
@@ -67,13 +68,14 @@ public:
         }
     }
 
-    // The menu; Export CSV only when the tab has numbers to export.
-    static juce::PopupMenu buildMenu (bool canExport)
+    // The menu. A tab with nothing to export says so when Export CSV is
+    // chosen: building its table just to open the menu could take a while.
+    static juce::PopupMenu buildMenu()
     {
         juce::PopupMenu m;
         m.addItem (snapshot::kSavePng,   "Save PNG...");
         m.addItem (snapshot::kCopyImage, "Copy image");
-        m.addItem (snapshot::kExportCsv, "Export CSV...", canExport);
+        m.addItem (snapshot::kExportCsv, "Export CSV...");
         return m;
     }
 };

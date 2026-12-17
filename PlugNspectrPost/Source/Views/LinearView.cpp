@@ -784,7 +784,7 @@ pns::exporting::Table LinearView::exportTable() const
                     const std::vector<float>* mag, const std::vector<float>* ph, const std::vector<float>* coh)
     {
         if (sr <= 0.0 || n <= 0 || mag == nullptr) return;
-        const double top = juce::jmin (20000.0, 0.45 * sr);
+        const double top = juce::jmin (20000.0, 0.45 * sr, m_sampleRate > 0.0 ? topHz() : 20000.0);   // drawn to the live curve's top
         std::vector<double> xs, m, p, c;
         for (size_t k = 1; k < mag->size(); ++k)
         {

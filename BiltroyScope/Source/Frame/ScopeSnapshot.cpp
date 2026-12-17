@@ -1,5 +1,5 @@
 // Biltroy Scope - Frame/ScopeSnapshot.cpp: the image clipboard (#58). JUCE's
-// clipboard holds text only. On macOS this file builds as Objective-C++.
+// clipboard holds text only. macOS' pasteboard is in ScopePasteboardMac.mm.
 
 #include "ScopeSnapshot.h"
 
@@ -13,12 +13,32 @@
   #define WIN32_LEAN_AND_MEAN
  #endif
  #include <windows.h>
-#elif JUCE_MAC
- #import <AppKit/AppKit.h>
 #endif
 
 namespace scope::snapshot
 {
+#if JUCE_MAC
+bool pasteboardPng (const void* data, std::size_t size);   // ScopePasteboardMac.mm
+#endif
+
+juce::Image capture (juce::Component& view, juce::Colour background, float scale)
+{
+    const int w = juce::roundToInt ((float) view.getWidth() * scale), h = juce::roundToInt ((float) view.getHeight() * scale);
+    if (w <= 0 || h <= 0) return {};
+    juce::Image img (juce::Image::ARGB, w, h, true);
+    juce::Graphics g (img);
+    g.addTransform (juce::AffineTransform::scale (scale));
+    g.fillAll (background);   // the window behind it: a view that leaves it to the window isn't see-through
+    view.paintEntireComponent (g, true);
+    return img;
+}
+
+juce::String fileName (const juce::String& tab, const juce::String& extension, juce::Time when)
+{
+    return juce::File::createLegalFileName ("Biltroy Scope " + tab.replaceCharacters ("/\\", "--") + " "
+                                            + when.formatted ("%Y-%m-%d %H%M%S") + extension);
+}
+
 namespace
 {
 void putLE (juce::uint8* p, juce::uint32 v, int bytes)
@@ -90,13 +110,7 @@ bool copyImage (const juce::Image& img)
     return ok;
    #elif JUCE_MAC
     const auto pngData = png (img);
-    @autoreleasepool
-    {
-        NSData* data = [NSData dataWithBytes: pngData.getData() length: pngData.getSize()];
-        NSPasteboard* board = [NSPasteboard generalPasteboard];
-        [board clearContents];
-        return [board setData: data forType: NSPasteboardTypePNG];
-    }
+    return pasteboardPng (pngData.getData(), pngData.getSize());
    #else
     return false;
    #endif

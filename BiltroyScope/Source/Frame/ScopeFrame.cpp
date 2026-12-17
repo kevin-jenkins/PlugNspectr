@@ -290,7 +290,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_snapBtn.onClick = [this]
     {
         juce::Component::SafePointer<ScopeFrame> safe (this);
-        SnapshotButton::buildMenu (! exportTable().empty())
+        SnapshotButton::buildMenu()
             .showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m_snapBtn),
                             [safe] (int id) { if (safe != nullptr) safe->chooseSnapshot (id); });
     };
@@ -342,6 +342,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 
 ScopeFrame::~ScopeFrame()
 {
+    m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
     stopTimer();
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
@@ -374,7 +375,7 @@ void ScopeFrame::showAboutForTest (bool on)
 // Snapshot (#58): the same for every tab; each gives its view and its table.
 juce::Image ScopeFrame::snapshotImage()
 {
-    return snapshot::capture (m_content.activeView());
+    return snapshot::capture (m_content.activeView(), colour (tk::colour::surface::window));
 }
 
 pns::exporting::Table ScopeFrame::exportTable()
@@ -407,14 +408,26 @@ bool ScopeFrame::copyImage()
 
 void ScopeFrame::chooseSnapshot (int itemId)
 {
-    if (itemId == snapshot::kCopyImage) { copyImage(); return; }
+    auto tell = [] (const juce::String& what)
+    {
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope", what);
+    };
+    if (itemId == snapshot::kCopyImage)
+    {
+        if (! copyImage()) tell ("The image couldn't be copied: the clipboard is busy or doesn't take images here.");
+        return;
+    }
     if (itemId != snapshot::kSavePng && itemId != snapshot::kExportCsv) return;
 
     const bool png = itemId == snapshot::kSavePng;
     const juce::String tab = kTabLabels[juce::jlimit (0, TabCount - 1, m_content.activeTab())];
-    const auto name = "Biltroy Scope " + tab + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S")
-                    + (png ? ".png" : ".csv");
-    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name);
+    if (! png && exportTable().empty())
+    {
+        tell ("This tab has no numbers to export yet.");
+        return;
+    }
+    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                           .getChildFile (snapshot::fileName (tab, png ? ".png" : ".csv", juce::Time::getCurrentTime()));
     juce::Component::SafePointer<ScopeFrame> safe (this);
     m_chooser = std::make_unique<juce::FileChooser> (png ? "Save PNG" : "Export CSV", start, png ? "*.png" : "*.csv");
     m_chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
@@ -423,8 +436,10 @@ void ScopeFrame::chooseSnapshot (int itemId)
                             {
                                 if (safe == nullptr) return;
                                 const auto f = fc.getResult();
-                                if (f != juce::File())
-                                    png ? safe->savePng (f) : safe->exportCsv (f);
+                                if (f == juce::File()) return;
+                                if (! (png ? safe->savePng (f) : safe->exportCsv (f)))
+                                    juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope",
+                                        f.getFileName() + " couldn't be written: it may be open in another app, or the folder read-only.");
                             });
 }
 
