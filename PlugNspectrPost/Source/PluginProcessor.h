@@ -18,6 +18,7 @@
 #include "PnsEnvelopeFit.h"
 #include "PnsNull.h"
 #include "PnsHarmonics.h"
+#include "PnsImd.h"
 #include "PnsSweep.h"
 #include "PnsSweepAnalyser.h"
 
@@ -417,10 +418,24 @@ public:
     // Editor: what the tone is doing. A change of frequency or level, or the
     // tone starting, restarts the average. Off = hold the last result.
     // Returns the snapped frequency Pre must play (harmonicsToneHz).
-    double setHarmonicsTone (double requestedHz, double levelDb, bool measuring)
+    // With a twin tone (shape: pns::ToneShape, backlog #65) the averager runs
+    // at the standard's high tone, which Pre snaps the same way
+    // (pns::imd::twinTone), and requestedHz is not used. A new shape restarts
+    // the average, whatever else changed.
+    double setHarmonicsTone (double requestedHz, double levelDb, bool measuring,
+                             uint32_t shape = pns::ToneSine)
     {
-        return m_harm.setTone (requestedHz, levelDb, measuring, harmSampleRate());
+        const auto* imdStandard = pns::imd::standardFor (shape);
+        const uint32_t now = imdStandard != nullptr ? shape : (uint32_t) pns::ToneSine;
+        if (m_harmShape.exchange (now) != now) m_harm.reset();
+        return m_harm.setTone (imdStandard != nullptr ? imdStandard->highHz : requestedHz,
+                               levelDb, measuring, harmSampleRate());
     }
+    uint32_t harmonicsShape() const { return m_harmShape.load(); }
+    // Intermodulation: the twin tone's products in the Harmonics averages,
+    // read by pns::imd::measure. Nothing (no standard) while the shape is the sine.
+    using ImdResult = pns::imd::Result;
+    void getImd (ImdResult& out) const;
     uint32_t harmonicsGeneration() const   { return m_harm.generation(); }
     uint32_t harmonicsToneRevision() const { return m_harm.toneRevision(); }
     void getHarmonics (HarmResult& out) const { m_harm.read (out, harmSampleRate()); }
@@ -884,6 +899,7 @@ private:
 
     //==========================================================================
     pns::HarmonicsEngine                 m_harm;
+    std::atomic<uint32_t>                m_harmShape { pns::ToneSine };   // what the averages hold (ToneShape)
     double harmSampleRate() const { return (m_measSampleRate > 0.0) ? m_measSampleRate : getSampleRate(); }
 
     void pushSamplesToAccum (const float* src, int count,

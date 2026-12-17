@@ -3,7 +3,9 @@
     Biltroy Scope  -  Theme/ScopePlotStyle.h
 
     The shared plot component's look in Scope (kevin-jenkins/biltroy-bench-
-    backlog#96): every colour, stroke and font from the Biltroy theme tokens.
+    backlog#96): every colour, stroke and font from the Biltroy theme tokens,
+    the curves in a data palette: the standard one, or the colour-blind-safe
+    one (backlog#73).
   ==============================================================================
 */
 
@@ -14,10 +16,9 @@
 
 namespace scope::theme
 {
-inline pns::plot::PlotStyle plotStyle()
+inline pns::plot::PlotStyle plotStyle (const ::biltroy::theme::DataPalette& pal = ::biltroy::theme::palette::standard)
 {
     namespace tk = ::biltroy::theme;
-    const auto& pal = tk::palette::standard;
     pns::plot::PlotStyle s;
     s.background = colour (tk::colour::surface::window);
     s.well       = colour (tk::colour::surface::plotWell);

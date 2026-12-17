@@ -5,6 +5,7 @@
 */
 
 #include "ScopeProcessor.h"
+#include "ScopeUserSettings.h"
 #ifndef PNS_HEADLESS_TESTS
 #include "ScopeEditor.h"
 #endif
@@ -42,6 +43,10 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    // A new Scope opens with the user's saved defaults (#59). A project's own
+    // state, which the host loads after this, replaces them.
+    scope::UserSettings::applyDefaults (*m_post);
+
     // A stored curve is saved with the project (#55): Scope is what the host
     // sees, so Scope says the project changed. Only the curves: the editor's
     // view state (tab, size) is saved too, but changing it isn't an edit.

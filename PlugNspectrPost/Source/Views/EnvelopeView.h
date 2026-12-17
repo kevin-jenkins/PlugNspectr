@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -23,11 +24,14 @@
 // with where it reached 90 % of the cut marked. The view draws and forwards
 // input only.
 //==============================================================================
-class EnvelopeView : public juce::Component
+class EnvelopeView : public juce::Component,
+                     public pns::exporting::Source
 {
 public:
     explicit EnvelopeView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Time from the step, then the gain reduction (and stored curves).
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner

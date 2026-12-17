@@ -543,3 +543,25 @@ void ThdSweepView::loadState (const juce::ValueTree& v)
     syncButtons();
     repaint();
 }
+
+//==============================================================================
+pns::exporting::Table ThdSweepView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Sample rate (Hz)", juce::String (rateShown(), 0) } };
+    t.xName = "Frequency (Hz)";
+    if (m_dist.valid)
+    {
+        t.x = m_dist.freqHz;
+        const auto read = thdShown(), floor = floorShown();
+        auto& thd = t.add ("Through your plugin THD (%)").values;
+        for (size_t i = 0; i < t.x.size() && i < read.size() && i < m_dist.thdPct.size(); ++i)
+            if (read[i]) thd[i] = m_dist.thdPct[i];
+        auto& fl = t.add ("Measurement floor THD (%)").values;
+        for (size_t i = 0; i < t.x.size() && i < floor.size() && i < m_dist.thdFloorPct.size(); ++i)
+            if (floor[i]) fl[i] = m_dist.thdFloorPct[i];
+    }
+    for (const auto& s : stored())
+        t.addOn (s.name + " THD (%)", std::vector<double> (s.hz.begin(), s.hz.end()), std::vector<double> (s.thd.begin(), s.thd.end()));
+    return t;
+}

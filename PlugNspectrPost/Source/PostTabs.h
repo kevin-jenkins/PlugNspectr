@@ -24,11 +24,13 @@
 #include "Views/OscilloscopeView.h"
 #include "Views/StereoView.h"
 #include "Views/HarmonicsView.h"
+#include "Views/ImdView.h"
 #include "Views/LinearView.h"
 #include "Views/TransferView.h"
 #include "Views/EnvelopeView.h"
 #include "Views/ThdSweepView.h"
 #include "Views/NullView.h"
+#include "Views/ExportTable.h"
 
 // Tab order, as laid out left to right in the dock: the LISTEN tabs first, then
 // the test-signal tabs from kFirstMeasTab. Named so no code hardcodes an index.
@@ -58,6 +60,9 @@ public:
     // ── Tabs
     void switchTab (int index);
     int  activeTab() const noexcept { return m_activeTab; }
+    // The active tab's view, and its numbers if it exports any (#58).
+    juce::Component& activeView();
+    const pns::exporting::Source* activeExport();
     static const char* tabQuestion (int tab);
     static bool toneFreqOn  (int tab);   // TONE and Test Tone belong to this tab
     static bool toneLevelOn (int tab);   // LEVEL does
@@ -77,6 +82,11 @@ public:
     double toneLevel() const noexcept { return m_toneLevel; }
     bool   toneActive() const noexcept { return m_toneActive; }
     bool   isStimulusActive() const;
+    // The Harmonics tab's test signal (pns::ToneShape): the pure tone, or a
+    // twin tone for intermodulation (backlog #65), which the IMD view shows.
+    // Saved with the project. The twin tone plays on the Harmonics tab only.
+    void     setHarmonicsShape (uint32_t shape);
+    uint32_t harmonicsShape() const noexcept { return m_harmShape; }
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
     // from Measure (the last knob sits beside it). The dock draws whatever a
@@ -123,6 +133,7 @@ public:
     OscilloscopeView& oscilloscopeView() noexcept { return m_oscView; }
     StereoView&       stereoView()       noexcept { return m_stereoView; }
     HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
+    ImdView&          imdView()          noexcept { return m_imdView; }
     // The plots' look, for the views drawn with the shared plot component
     // (every tab).
     void setPlotStyle (const pns::plot::PlotStyle& s)
@@ -136,6 +147,7 @@ public:
         m_transferView.setPlotStyle (s);
         m_thdView.setPlotStyle (s);
         m_harmView.setPlotStyle (s);
+        m_imdView.setPlotStyle (s);
         m_envelopeView.setPlotStyle (s);
     }
 
@@ -157,6 +169,7 @@ private:
     void setViewVisibility (int index);
     void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known (#53)
     void stimulusChanged();
+    void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds
 
     PlugNspectrPostProcessor& m_proc;
 
@@ -169,6 +182,7 @@ private:
     uint32_t m_harmToneRev = 0;     // processor harmonicsToneRevision() last sent
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
+    uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
     bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
 
     PnsTheme::Summary m_summary;
@@ -182,6 +196,7 @@ private:
     OscilloscopeView  m_oscView;
     StereoView        m_stereoView;
     HarmonicsView     m_harmView;
+    ImdView           m_imdView;
     LinearView        m_linearView;
     TransferView      m_transferView;
     EnvelopeView      m_envelopeView;

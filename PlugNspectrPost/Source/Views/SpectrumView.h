@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -11,11 +12,14 @@
 //==============================================================================
 // Spectrum analyzer view
 //==============================================================================
-class SpectrumView : public juce::Component
+class SpectrumView : public juce::Component,
+                     public pns::exporting::Source
 {
 public:
     explicit SpectrumView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Frequency, then Pre and Post as drawn (and their averages, when shown).
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }

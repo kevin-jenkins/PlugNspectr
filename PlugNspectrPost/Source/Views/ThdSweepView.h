@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsSweepDistortion.h"
@@ -22,11 +23,14 @@
 // is analysed off the message thread by the processor and drawn here. The
 // view draws and forwards input only.
 //==============================================================================
-class ThdSweepView : public juce::Component
+class ThdSweepView : public juce::Component,
+                     public pns::exporting::Source
 {
 public:
     explicit ThdSweepView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Frequency, then THD through the plugin and the floor (and stored curves).
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner

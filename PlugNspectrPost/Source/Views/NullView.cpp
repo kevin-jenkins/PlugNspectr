@@ -182,3 +182,29 @@ PnsTheme::Summary NullView::summary() const
     if (! h.hasDepth) return { h.text };
     return { h.text, false, "Null depth", juce::String (juce::roundToInt (h.depthDb)), "dB" };
 }
+
+//==============================================================================
+pns::exporting::Table NullView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "FFT size", juce::String (pns::NullEngine::kFftSize) },
+                   { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
+                   { "Frames", juce::String (m_res.frames) },
+                   { "Gain fitted (dB)", juce::String (m_res.gainDb, 2) },
+                   { "Polarity inverted", m_res.polarityInverted ? "yes" : "no" },
+                   { "Null depth (dB)", juce::String (m_res.nullDepthDb, 1) } };
+    t.xName = "Frequency (Hz)";
+    if (! showing() || m_res.sampleRate <= 0.0) return t;
+    const double binHz = m_res.sampleRate / pns::NullEngine::kFftSize, top = juce::jmin (20000.0, 0.5 * m_res.sampleRate);
+    std::vector<double> vs;
+    for (size_t k = 1; k < m_res.relativeDb.size(); ++k)
+    {
+        const double f = (double) k * binHz;
+        if (f < 20.0) continue;
+        if (f > top) break;
+        t.x.push_back (f);
+        vs.push_back (m_res.relativeDb[k]);
+    }
+    t.add ("Changed (dB re Pre)").values = vs;
+    return t;
+}

@@ -14,12 +14,14 @@
 
 #pragma once
 
+#include "../ScopeUserSettings.h"
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "ScopeChannelMenu.h"
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
 #include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"
 #include "ScopeControls.h"   // the tabs' own controls
+#include "ScopeSnapshot.h"
 
 namespace scope
 {
@@ -88,7 +90,8 @@ private:
 class ScopeFrame : public juce::Component,
                    public PostTabIds,
                    private juce::Timer,
-                   private juce::ComponentListener
+                   private juce::ComponentListener,
+                   private UserSettings::Listener
 {
 public:
     explicit ScopeFrame (PlugNspectrPostProcessor&);
@@ -139,8 +142,21 @@ public:
     int                          replacingChangesForTest() const { return m_replacingChanges; }
     void                         showAboutForTest (bool on);
 
+    // The snapshot menu's actions on the active tab (#58); the menu asks for
+    // the files. Each says whether it worked.
+    juce::Image snapshotImage();                     // the graph, at snapshot::kScale
+    pns::exporting::Table exportTable();             // the tab's numbers, named for the tab
+    bool savePng (const juce::File&);
+    bool exportCsv (const juce::File&);
+    bool copyImage();
+    void chooseSnapshot (int itemId);                // what a menu choice does
+    std::function<bool (const juce::Image&)> imageToClipboard = snapshot::copyImage;   // a seam
+    SnapshotButton&              snapshotButtonForTest()     { return m_snapBtn; }
+
 private:
     void timerCallback() override;
+    void userPaletteChanged() override { applyPalette (UserSettings::paletteName()); }
+    void applyPalette (const juce::String& name);   // every tab, and About's choice
     void componentVisibilityChanged (juce::Component&) override;
     void onTabChanged();
     void onStimulusChanged();
@@ -166,6 +182,8 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
+    SnapshotButton            m_snapBtn;
+    std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;
 

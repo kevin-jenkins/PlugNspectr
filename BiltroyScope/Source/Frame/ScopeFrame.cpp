@@ -8,6 +8,7 @@
 #include "../Theme/ScopeTheme.h"
 #include "../Theme/ScopePlotStyle.h"
 #include "ScopeAbout.h"
+#include "../ScopeUserSettings.h"
 #include "ScopeBrand.h"
 #include "../../../PlugNspectrPost/Source/PnsNames.h"
 
@@ -221,7 +222,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
       m_about (std::make_unique<ScopeAbout>())
 {
     m_content.setLookAndFeel (&m_controlsLaf);
-    m_content.setPlotStyle (theme::plotStyle());   // every tab draws in the Biltroy theme
+    m_content.setPlotStyle (theme::plotStyle (UserSettings::palette()));   // every tab in the theme, in the user's palette (#73)
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
@@ -270,7 +271,12 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     };
     addAndMakeVisible (m_channel);
 
-    m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
+    m_infoBtn->onClick = [this]
+    {
+        // The palette as saved now: another process's Scope may have changed it.
+        applyPalette (UserSettings::paletteName());
+        m_about->open (m_infoBtn->hasKeyboardFocus (false));
+    };
     m_about->onClosed = [this] (bool byKeyboard)
     {
         // Back where it came from: the About button for a keyboard user, else
@@ -281,6 +287,14 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             fc->giveAwayKeyboardFocus();
     };
     addAndMakeVisible (*m_infoBtn);
+    m_snapBtn.onClick = [this]
+    {
+        juce::Component::SafePointer<ScopeFrame> safe (this);
+        SnapshotButton::buildMenu()
+            .showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m_snapBtn),
+                            [safe] (int id) { if (safe != nullptr) safe->chooseSnapshot (id); });
+    };
+    addAndMakeVisible (m_snapBtn);
     // The version is the build's, from the CMake project version: the one
     // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
@@ -291,6 +305,32 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_about->setInfo ({ version,
                         juce::AudioProcessor::getWrapperTypeDescription (m_proc.wrapperType),
                         juce::SystemStats::getOperatingSystemName() });
+    applyPalette (UserSettings::paletteName());   // and About shows it
+    // A palette picked: saved, and every open window (this one too) told; or,
+    // if it can't be saved, this window's alone.
+    m_about->onPaletteChosen = [this] (const juce::String& name)
+    {
+        if (UserSettings::setPaletteName (name)) return true;
+        applyPalette (name);
+        return false;
+    };
+    UserSettings::addListener (this);
+    for (int i = 0; i < 2; ++i) m_about->paletteButton (i).setLookAndFeel (&m_controlsLaf);
+    // The user's defaults (#59): this window's settings, as the project would
+    // keep them, for every new Scope.
+    m_about->onSaveDefaults = [this]
+    {
+        // A project the host loaded that this window hasn't shown yet would be
+        // saved in its place: not now (the next tick shows it).
+        if (m_content.hostStateChanged()) return false;
+        m_content.pushState (getWidth(), getHeight());
+        juce::MemoryBlock state;
+        m_proc.getStateInformation (state);
+        return UserSettings::saveDefaults (state);
+    };
+    m_about->onResetDefaults = [] { return UserSettings::resetDefaults(); };
+    for (auto* b : { &m_about->saveDefaultsButton(), &m_about->resetDefaultsButton() })
+        b->setLookAndFeel (&m_controlsLaf);
     addChildComponent (*m_about);
     m_about->addComponentListener (this);
 
@@ -302,7 +342,9 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 
 ScopeFrame::~ScopeFrame()
 {
+    m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
     stopTimer();
+    UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
     // signal, the null and the gates as it goes.
@@ -329,6 +371,81 @@ void ScopeFrame::showAboutForTest (bool on)
     else    m_about->close();
 }
 
+//==============================================================================
+// Snapshot (#58): the same for every tab; each gives its view and its table.
+juce::Image ScopeFrame::snapshotImage()
+{
+    return snapshot::capture (m_content.activeView(), colour (tk::colour::surface::window));
+}
+
+pns::exporting::Table ScopeFrame::exportTable()
+{
+    const auto* src = m_content.activeExport();
+    if (src == nullptr) return {};
+    auto t = src->exportTable();
+    t.tab = kTabLabels[juce::jlimit (0, TabCount - 1, m_content.activeTab())];
+    return t;
+}
+
+bool ScopeFrame::savePng (const juce::File& f)
+{
+    const auto img = snapshotImage();
+    if (! img.isValid()) return false;
+    juce::MemoryOutputStream png;
+    return juce::PNGImageFormat().writeImageToStream (img, png) && f.replaceWithData (png.getData(), png.getDataSize());
+}
+
+bool ScopeFrame::exportCsv (const juce::File& f)
+{
+    const auto t = exportTable();
+    return ! t.empty() && f.replaceWithText (pns::exporting::toCsv (t), false, false, "\r\n");
+}
+
+bool ScopeFrame::copyImage()
+{
+    return imageToClipboard != nullptr && imageToClipboard (snapshotImage());
+}
+
+void ScopeFrame::chooseSnapshot (int itemId)
+{
+    auto tell = [this] (const juce::String& what)   // over the plugin's window, even one the host keeps on top
+    {
+        juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope", what, this);
+    };
+    if (itemId == snapshot::kCopyImage)
+    {
+        if (! copyImage()) tell ("The image couldn't be copied: the clipboard is busy or doesn't take images here.");
+        return;
+    }
+    if (itemId != snapshot::kSavePng && itemId != snapshot::kExportCsv) return;
+
+    const bool png = itemId == snapshot::kSavePng;
+    const juce::String tab = kTabLabels[juce::jlimit (0, TabCount - 1, m_content.activeTab())];
+    if (! png && exportTable().empty())
+    {
+        tell ("This tab has no numbers to export yet.");
+        return;
+    }
+    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                           .getChildFile (snapshot::fileName (tab, png ? ".png" : ".csv", juce::Time::getCurrentTime()));
+    juce::Component::SafePointer<ScopeFrame> safe (this);
+    m_chooser = std::make_unique<juce::FileChooser> (png ? "Save PNG" : "Export CSV", start, png ? "*.png" : "*.csv");
+    m_chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                | juce::FileBrowserComponent::warnAboutOverwriting,
+                            [safe, png] (const juce::FileChooser& fc)
+                            {
+                                if (safe == nullptr) return;
+                                const auto f = fc.getResult();
+                                if (f == juce::File()) return;
+                                if (png ? safe->savePng (f) : safe->exportCsv (f)) return;
+                                const auto why = ! png && safe->exportTable().empty()
+                                                   ? juce::String ("The tab's numbers were cleared before they could be saved.")
+                                                   : f.getFileName() + " couldn't be written: it may be open in another app, or the folder read-only.";
+                                juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Biltroy Scope",
+                                                                             why, safe.getComponent());
+                            });
+}
+
 
 
 //==============================================================================
@@ -345,6 +462,15 @@ void ScopeFrame::applyHostState()
     updateChannelEnable();
     m_content.writeCmdBlock();
     repaint();
+}
+
+void ScopeFrame::applyPalette (const juce::String& name)
+{
+    const auto* p = UserSettings::find (name);
+    if (p == nullptr) return;
+    m_content.setPlotStyle (theme::plotStyle (*p));
+    m_about->setPaletteName (name);
+    m_content.repaint();
 }
 
 void ScopeFrame::timerCallback()
@@ -661,6 +787,7 @@ void ScopeFrame::resized()
     m_channel.setBounds (L.channels);
 
     m_infoBtn->setBounds (L.about);
+    m_snapBtn.setBounds (L.snapshot);
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope

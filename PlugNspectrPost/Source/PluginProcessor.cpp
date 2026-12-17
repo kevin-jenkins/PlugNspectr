@@ -926,6 +926,15 @@ void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>
                       in.numSmp, in.preSmp);
 }
 
+// Intermodulation (#65): the twin tone's two sides, from the Harmonics averages.
+void PlugNspectrPostProcessor::getImd (ImdResult& out) const
+{
+    HarmResult h;
+    m_harm.read (h, harmSampleRate());
+    pns::imd::readAverages (out, pns::imd::standardFor (m_harmShape.load()), h.sampleRate, h.fftSize,
+                            h.specPreDb, h.preFrames, h.specPostDb, h.frames);
+}
+
 // Harmonics: coherent averaging, only while the test tone is on.
 void PlugNspectrPostProcessor::pushHarmonicsBlock (const AnaBlock& in)
 {

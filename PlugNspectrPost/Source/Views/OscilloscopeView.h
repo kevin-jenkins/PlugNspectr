@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -16,11 +17,14 @@
 // marked. The toolbar sets the window's length and whether Post is drawn
 // level-matched to Pre, and Freeze holds the picture.
 //==============================================================================
-class OscilloscopeView : public juce::Component
+class OscilloscopeView : public juce::Component,
+                         public pns::exporting::Source
 {
 public:
     explicit OscilloscopeView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: The shown moment: time, then the samples into and out of the plugin.
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();   // the tab on show: a new picture at most every kRefreshMs
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }

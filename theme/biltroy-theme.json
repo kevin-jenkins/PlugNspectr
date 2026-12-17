@@ -48,6 +48,15 @@
       "preAverage":  "#C9CED6",
       "postAverage": "#A8E4F8",
       "second":      "#CC79A7"
+    },
+    "colourBlindSafe": {
+      "pre":       "#7F8792",
+      "post":      "#3592F0",
+      "postFill":  "#3592F01A",
+      "reference": "#B7BEC6",
+      "preAverage":  "#F8F8F8",
+      "postAverage": "#A8D1FC",
+      "second":      "#889880"
     }
   },
 
@@ -161,6 +170,14 @@
     { "text": "palette.standard.postAverage", "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.second",      "on": "surface.plotWell", "min": 3.0 },
     { "text": "palette.standard.post",        "on": "surface.tooltip",  "min": 4.5 },
-    { "text": "palette.standard.postAverage", "on": "surface.tooltip",  "min": 4.5 }
+    { "text": "palette.standard.postAverage", "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "palette.colourBlindSafe.pre",         "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.post",        "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.reference",   "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.preAverage",  "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.postAverage", "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.second",      "on": "surface.plotWell", "min": 3.0 },
+    { "text": "palette.colourBlindSafe.post",        "on": "surface.tooltip",  "min": 4.5 },
+    { "text": "palette.colourBlindSafe.postAverage", "on": "surface.tooltip",  "min": 4.5 }
   ]
 }

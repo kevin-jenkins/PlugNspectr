@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -19,11 +20,14 @@
 // controls (FFT size, curves, the stored curve) are plain JUCE controls in
 // the window's look. The view draws and forwards input only.
 //==============================================================================
-class LinearView : public juce::Component
+class LinearView : public juce::Component,
+                   public pns::exporting::Source
 {
 public:
     explicit LinearView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Frequency, then each curve's level change, phase and coherence (and stored ones).
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner

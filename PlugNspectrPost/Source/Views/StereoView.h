@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -16,11 +17,14 @@
 // energy there is; correlation says whether it is real decorrelation or a phase
 // trick that collapses in mono.
 //==============================================================================
-class StereoView : public juce::Component
+class StereoView : public juce::Component,
+                   public pns::exporting::Source
 {
 public:
     explicit StereoView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Frequency, then width and correlation, Pre and Post.
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     void consumeCapture (const CaptureChunk& cap);   // every tick; update() runs less often

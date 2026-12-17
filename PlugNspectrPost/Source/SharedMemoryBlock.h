@@ -3,7 +3,7 @@
     SharedMemoryBlock.h
     Biltroy Scope's cross-platform IPC between its Pre and Post roles.
 
-    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC7") carries both directions:
+    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC8") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <type_traits>
 #include <JuceHeader.h>
 
@@ -57,7 +58,7 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 7
+#define PNS_LAYOUT_VERSION 8
 inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
 // 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.
@@ -105,7 +106,9 @@ struct PNS_CmdBlock
     // field always moves an offset or the size, which the ABI test pins.
     // Turning a reserved field into a real one moves nothing, but it is still
     // a layout change: an older peer leaves it 0. Bump kLayoutVersion.
-    uint32_t reserved0         = 0;
+    // What the test tone is (ToneShape): the sine, or a twin tone for
+    // intermodulation (PnsImd.h), at testToneLevelDb peak.
+    uint32_t toneShape         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
     uint32_t dynMeasureMode    = 0;       // StimMode: off / level ramp / level step / THD sweep / sweep
@@ -153,6 +156,16 @@ enum StimMode : uint32_t
     StimLevelStep = 2,   // 1 kHz, -10 / -40 dBFS steps (Envelope)
     StimThdSweep  = 3,   // reserved: 1.3.0's stepped sine (Distortion); Pre plays nothing for it
     StimSweep     = 4    // exponential sine sweep (PnsSweepPlan.h), back to back
+};
+
+// What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
+// testToneFrequency, or a twin tone for intermodulation, whose frequencies
+// both sides work out from the shape (pns::imd::twinTone, PnsImd.h).
+enum ToneShape : uint32_t
+{
+    ToneSine  = 0,
+    ToneSmpte = 1,   // 60 Hz + 7 kHz at 4:1
+    ToneCcif  = 2    // 19 kHz + 20 kHz, equal
 };
 
 enum StimRouting : uint32_t
@@ -425,16 +438,17 @@ public:
     }
 
     // ---- audio payload: Pre writes, Post reads ----
-    void writeBlock (const float* const* chans, int numCh, int numSmp,
+    // Returns false, writing nothing, if another writer has the slot open
+    // (#140). It never waits: it runs on Pre's audio thread.
+    bool writeBlock (const float* const* chans, int numCh, int numSmp,
                      double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
                      double noiseLevelDb = kNoNoiseDb, uint32_t stimulusId = 0,
                      uint32_t cycleLength = 0, uint32_t riseLength = 0)
     {
-        if (! m_ok) return;
+        if (! m_ok) return false;
         auto* h = hdr();
-        const uint32_t s = h->audioSeq.load (std::memory_order_relaxed);
-        h->audioSeq.store (s + 1, std::memory_order_relaxed);       // begin (odd)
-        std::atomic_thread_fence (std::memory_order_release);
+        uint32_t s = 0;
+        if (! beginWrite (h->audioSeq, s)) return false;
         auto& a = h->audio;
         a.numChannels   = juce::jmin (numCh, kMaxChannels);
         a.numSamples    = juce::jmin (numSmp, kMaxSamples);
@@ -448,8 +462,8 @@ public:
         a.riseLength    = riseLength;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
-        std::atomic_thread_fence (std::memory_order_release);
-        h->audioSeq.store (s + 2, std::memory_order_relaxed);       // end (even)
+        endWrite (h->audioSeq, s);
+        return true;
     }
 
     // Copies the newest block. Only the samples in use are copied, not the
@@ -488,16 +502,23 @@ public:
     }
 
     // ---- command slot: Post writes, Pre reads ----
-    void writeCommand (const PNS_CmdBlock& c)
+    // Two Posts in separate hosts can share the slot. A write another one has
+    // open lasts microseconds, so this retries, for kCmdWriteWaitMs at most;
+    // it returns false if the slot stays open that long (#140). Message thread.
+    bool writeCommand (const PNS_CmdBlock& c)
     {
-        if (! m_ok) return;
+        if (! m_ok) return false;
         auto* h = hdr();
-        const uint32_t s = h->cmdSeq.load (std::memory_order_relaxed);
-        h->cmdSeq.store (s + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence (std::memory_order_release);
+        uint32_t s = 0;
+        const double deadline = juce::Time::getMillisecondCounterHiRes() + kCmdWriteWaitMs;
+        while (! beginWrite (h->cmdSeq, s))
+        {
+            if (juce::Time::getMillisecondCounterHiRes() >= deadline) return false;
+            std::this_thread::yield();
+        }
         h->cmd = c;
-        std::atomic_thread_fence (std::memory_order_release);
-        h->cmdSeq.store (s + 2, std::memory_order_relaxed);
+        endWrite (h->cmdSeq, s);
+        return true;
     }
 
     bool readCommand (PNS_CmdBlock& out)
@@ -566,7 +587,29 @@ public:
     SharedHeader* header() const { return hdr(); }
 
 private:
+    static constexpr double kCmdWriteWaitMs = 20.0;   // one Windows time slice, with room
+
     SharedHeader* hdr() const { return m_hdr; }
+
+    // Opens a write: moves `seq` from even to odd in one step, so two writers
+    // can't both open it (#140). Returns false if a write is already open or
+    // another writer takes it first. `s` receives the even value it opened at.
+    static bool beginWrite (std::atomic<uint32_t>& seq, uint32_t& s)
+    {
+        s = seq.load (std::memory_order_relaxed);
+        if ((s & 1u) != 0u
+            || ! seq.compare_exchange_strong (s, s + 1, std::memory_order_acquire,
+                                                        std::memory_order_relaxed))
+            return false;
+        std::atomic_thread_fence (std::memory_order_release);
+        return true;
+    }
+    // Closes the write beginWrite opened at `s`: the payload, then `seq` even.
+    static void endWrite (std::atomic<uint32_t>& seq, uint32_t s)
+    {
+        std::atomic_thread_fence (std::memory_order_release);
+        seq.store (s + 2, std::memory_order_relaxed);
+    }
     static uint32_t age (const std::atomic<uint32_t>& hb)
     { return juce::Time::getMillisecondCounter() - hb.load (std::memory_order_relaxed); }
 

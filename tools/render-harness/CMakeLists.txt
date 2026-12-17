@@ -41,6 +41,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_null_listen.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
     "${TESTS_DIR}/test_thdn.cpp"
+    "${TESTS_DIR}/test_imd.cpp"
     "${TESTS_DIR}/test_stereo_measure.cpp"
     "${TESTS_DIR}/test_eq_resolution.cpp"
     "${TESTS_DIR}/test_plot_axis.cpp"
@@ -75,6 +76,11 @@ set(PNS_UI_TESTS
 # shared view tests drive (tools/tests/post_ui.h).
 # ---------------------------------------------------------------------------
 set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
+# The image clipboard on macOS (NSPasteboard), beside ScopeSnapshot.cpp where it is built.
+set(SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopeSnapshot.cpp")
+if(APPLE)
+    list(APPEND SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopePasteboardMac.mm")
+endif()
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
     PNS_REPO_ROOT="${REPO_ROOT}"
@@ -90,6 +96,7 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_role.cpp"
     "${TESTS_DIR}/test_scope_processor.cpp"
     "${TESTS_DIR}/test_scope_theme.cpp"
+    "${TESTS_DIR}/test_user_defaults.cpp"
     "${TESTS_DIR}/test_scope_frame.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
@@ -109,18 +116,22 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
     ${PNS_UI_TESTS}
     "${TESTS_DIR}/test_scope_ui.cpp"
+    "${TESTS_DIR}/test_palette_ui.cpp"
     "${TESTS_DIR}/test_plot_ui.cpp"
     "${TESTS_DIR}/test_listen_views_ui.cpp"
     "${TESTS_DIR}/test_compression_view_ui.cpp"
     "${TESTS_DIR}/test_distortion_view_ui.cpp"
     "${TESTS_DIR}/test_harmonics_view_ui.cpp"
+    "${TESTS_DIR}/test_imd_view_ui.cpp"
     "${TESTS_DIR}/test_attack_release_view_ui.cpp"
     "${TESTS_DIR}/test_eq_curve_view_ui.cpp"
     "${TESTS_DIR}/test_waveform_view_ui.cpp"
     "${TESTS_DIR}/test_reference_slots_ui.cpp"
+    "${TESTS_DIR}/test_snapshot_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_SNAPSHOT_SOURCES}
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"
@@ -147,6 +158,7 @@ juce_generate_juce_header(RenderHarness)
 target_sources(RenderHarness PRIVATE
     Main.cpp
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_SNAPSHOT_SOURCES}
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
