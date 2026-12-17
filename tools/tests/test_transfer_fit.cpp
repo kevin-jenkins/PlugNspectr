@@ -703,3 +703,33 @@ TEST_CASE ("Transfer fit (#121): a range gate over noise into a compressor reads
                         CHECK (std::abs (f.kneeDb - knee) <= 2.5);
                     }
 }
+
+TEST_CASE ("Transfer fit (#121): wide and opto knees low in 1.x's window read under +-0.3 dB jitter, with no floor")
+{
+    auto logSum = [] (double t, double r)
+    { return std::function<double (double)> ([=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }); };
+    struct Case { const char* name; std::function<double (double)> fn; };
+    const Case cases[] = {
+        { "opto 2:1 at -40", logSum (-40.0, 2.0) }, { "opto 4:1 at -40", logSum (-40.0, 4.0) }, { "opto 10:1 at -40", logSum (-40.0, 10.0) },
+        { "soft 2:1 at -40, 24 dB wide", softKnee (-40.0, 2.0, 24.0) }, { "soft 4:1 at -40, 24 dB wide", softKnee (-40.0, 4.0, 24.0) },
+        { "soft 10:1 at -40, 24 dB wide", softKnee (-40.0, 10.0, 24.0) },
+    };
+    for (const auto& k : cases)
+    {
+        double truth = 0.0;
+        for (double x = -60.0; x <= 0.0; x += 0.1)
+            if (x - k.fn (x) > 1.0) { truth = x; break; }
+        int off = 0, floors = 0;
+        for (unsigned seed = 0; seed < 40; ++seed)
+        {
+            E::Curves c {};
+            fillJitter (c, -60.0, 0.0, k.fn, 0.3, seed);
+            const auto f = pns::fitTransfer (c, -60.0, 0.0);
+            off    += (f.compresses && std::abs (f.kneeDb - truth) <= 3.0 + 1e-3) ? 0 : 1;
+            floors += f.floor != pns::TransferFit::Floor::None ? 1 : 0;
+        }
+        CAPTURE (k.name);
+        CHECK (off == 0);      // within 3 dB in every seed: main is off by up to 3.5
+        CHECK (floors == 0);   // no noise floor where there is no noise
+    }
+}

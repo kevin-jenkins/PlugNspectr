@@ -82,6 +82,9 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     constexpr double kLimitRatioSlope = 0.05;   // 20:1 and over reads as limiting
     constexpr int    kMaxRefits = 4;      // fits again above a floor, for a floor under it
     constexpr double kConvexSlope = 0.93; // a floor flatter than this (upward 1.07:1 and over), under a steeper curve
+    constexpr int    kShortTrackBins = 6;   // a track shorter than 3 dB over a floor it continues is more of a knee
+    constexpr double kNearUnitySlope = 0.85; // a raised floor this steep, under under 6 dB of track, is the knee's foot
+    constexpr int    kLongTrackBins  = 12;
 
     auto binOf = [] (double db) { return (int) std::lround ((db - E::kMinDb) / E::kBinW); };
     auto inDb  = [] (int b) { return E::kMinDb + (float) b * E::kBinW; };
@@ -172,7 +175,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     //     1 dB running parallel to it). Anything else is more of the knee.
     // One fit of the three segments over the valid bins [i0, n): its
     // readings, and where its floor ends (i0 if it has none).
-    struct Segments { TransferFit g; int floorEnd = 0; bool tracks = false; double edgeDb = 0.0; };
+    struct Segments { TransferFit g; int floorEnd = 0; bool tracks = false; double edgeDb = 0.0;
+                      double floorSlope = 0.0; int trackBins = 0; };
     auto segments = [&] (int i0, bool floors)
     {
         Segments out;
@@ -196,6 +200,11 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                 if (t)
                 {
                     tl = unitLine (A, K);
+                    // Over jitter a few bins track at any slope: a short track
+                    // over a floor it simply continues (no gate's step, not an
+                    // expander) is the bend of a wide knee, not a reference.
+                    if (A > i0 && K - A < kShortTrackBins && fl.b <= kExpanderSlope
+                        && (tl.a + xs[(size_t) A]) - (fl.a + fl.b * xs[(size_t) A]) < kRangeStepDb) continue;
                     tFree = freeLine (A, K);
                     if ((tFree.b < kTrackSlopeLo || tFree.b > kTrackSlopeHi) && tl.sse - tFree.sse > kParamCostDb2) continue;
                     cost += tl.sse + kParamCostDb2;
@@ -252,11 +261,21 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                     // passes 1 dB and stays past it (3 bins), so a soft knee
                     // reads where it acts, not where the lines meet.
                     kneeX = xs[(size_t) K];
+                    // With no floor and a short track, a wide knee already bends
+                    // inside it and pulls the line down: count from where the
+                    // window starts instead, as far as it is higher.
+                    double refA = track.a;
+                    if (A == i0 && K - A < 2 * kLongTrackBins)
+                    {
+                        double start = 0.0;
+                        for (int j = A; j < A + kMinSegBins; ++j) start += ys[(size_t) j] - xs[(size_t) j];
+                        refA = std::max (refA, start / kMinSegBins);
+                    }
                     for (int i = A; i + kMinSegBins <= n; ++i)
                     {
                         bool past = true;
                         for (int j = i; j < i + kMinSegBins; ++j)
-                            past = past && (xs[(size_t) j] + track.a) - ys[(size_t) j] > kKneeDb;
+                            past = past && (xs[(size_t) j] + refA) - ys[(size_t) j] > kKneeDb;
                         if (past) { kneeX = std::max (xs[(size_t) i] - E::kBinW, xs[(size_t) A]); break; }
                     }
                     compresses = true;
@@ -305,6 +324,8 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
                 g.floorToDb = (float) xs[(size_t) A];
             const double xA = xs[(size_t) A];
             out.edgeDb = (ref.a + refB * xA) - (floorLine.a + floorLine.b * xA);   // the step up at the floor's end
+            out.floorSlope = floorLine.b;
+            out.trackBins  = K - A;
         }
         out.floorEnd = A;
         out.tracks = hasTrack;
@@ -318,8 +339,12 @@ inline TransferFit fitTransfer (const TransferEngine::Curves& c, double rampStar
     // A raised floor, or one named nothing, found that way is only the
     // noise's tail: go on past it, and stop at a fit with no floor.
     Segments s = segments (0, true);
-    if (s.floorEnd > 0 && s.g.floor == TransferFit::Floor::None)
-        s = segments (0, false);   // a floor that departs from nothing is more of the curve: it mustn't move the line
+    // A floor that departs from nothing is more of the curve, and so is a
+    // raised one near the input's slope under a short track (a wide knee's
+    // foot, bent by jitter): it mustn't move the line.
+    const bool kneeFoot = s.g.floor == TransferFit::Floor::Raised && s.floorSlope >= kNearUnitySlope && s.trackBins < kLongTrackBins;
+    if (s.floorEnd > 0 && (s.g.floor == TransferFit::Floor::None || kneeFoot))
+        s = segments (0, false);
     Segments best = s;
     for (int pass = 0; pass < kMaxRefits; ++pass)
     {
