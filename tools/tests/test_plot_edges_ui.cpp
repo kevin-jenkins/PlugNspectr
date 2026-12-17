@@ -35,6 +35,12 @@ int row (const juce::Image& img, int y, int x0, int w, const we::Is& is)
     return n;
 }
 
+// kHidePre: fillFlatForTest puts Pre on the same floor as Post, and its line is
+// drawn over Post's, so its 1 px would cover Post's edge row: what showed of
+// Post was one whole row and one ~40% antialiased one, which passed or failed
+// with the renderer (Direct2D on a GPU, or on WARP on a hosted runner). With
+// Pre's line hidden, Post's stroke is checked on its own whole rows.
+
 // A curve run along the well's top (or bottom) edge, `width` thick: nothing of
 // it past the edge, and its whole stroke inside, on the edge row and the one in.
 void alongEdge (const juce::Image& img, juce::Rectangle<float> r, bool top, float width, const we::Is& is)
@@ -135,6 +141,7 @@ TEST_CASE ("Plot edges (#153): Spectrum's curves and averages on the floor run i
     s.post        = juce::Colour (0xff10e020);
     s.postAverage = juce::Colour (0xffe01090);
     s.postFillAlpha = s.preFillAlpha = 0.0f;
+    s.preAlpha = 0.0f;   // see kHidePre
     s.glow = false;
     v.setPlotStyle (s);
     v.setSize (1100, 520);
@@ -147,6 +154,8 @@ TEST_CASE ("Plot edges (#153): Spectrum's curves and averages on the floor run i
     alongEdge (img, r, false, s.postStroke, we::hue (s.post));
     CHECK (we::outside (img, we::fromRect (r), s.wellRadius, we::hue (s.post)) == 0);
 
+    s.preAlpha = 1.0f;                  // the averages over both lines, as drawn
+    v.setPlotStyle (s);
     v.optionsForTest().select (1, 1);   // Long-term average: on, drawn over them
     img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (we::outside (img, we::fromRect (r), s.wellRadius, we::hue (s.postAverage)) == 0);
@@ -163,6 +172,7 @@ TEST_CASE ("Plot edges (#153): zoomed onto the edge the data sits on, a curve is
         auto s = scope::theme::plotStyle();
         s.post = juce::Colour (0xff10e020);
         s.postFillAlpha = s.preFillAlpha = 0.0f;
+        s.preAlpha = 0.0f;   // see kHidePre
         s.glow = false;
         v.setPlotStyle (s);
         v.setSize (1100, 520);
