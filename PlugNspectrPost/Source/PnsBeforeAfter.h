@@ -1,0 +1,150 @@
+/*
+  ==============================================================================
+    PnsBeforeAfter.h - hear the plugin bypassed and engaged at the same
+    loudness (kevin-jenkins/biltroy-bench-backlog#54), so "louder sounds
+    better" stops deciding.
+
+    Two parts, both on the audio thread:
+    - The match: the short-term loudness (PnsLoudness.h) of Post's own
+      output and of Pre, aligned to it, over the same 3 s. The match is Post
+      minus Pre, in dB. It is updated every 100 ms while both are above
+      BS.1770's absolute gate, and otherwise held (a pause, a stale Pre
+      block). It is only measured on real Pre: a block with stale aligned
+      Pre is left out of both meters, so they stay in step.
+    - The monitor: Post's output becomes the aligned Pre ("Before") or Post
+      ("After"), crossfaded over kFadeMs. With the match on, the louder of
+      the two is turned down by the match (never up: nothing new can clip),
+      smoothed over kGainMs. Stale Pre plays silence, faded out a fade ahead
+      of it, as the null's listen does. Inactive, the output is Post,
+      untouched, once the fades have run out.
+
+    No JUCE, no locks, no allocation after prepare(). The owner publishes
+    matchDb() for the readout and decides when the monitor may run (never
+    in an offline render: a bounce must be the track).
+  ==============================================================================
+*/
+#pragma once
+
+#include "PnsLoudness.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace pns
+{
+namespace beforeafter
+{
+    constexpr double kFadeMs     = 10.0;   // Before <-> After, and the stale-Pre gate
+    constexpr double kGainMs     = 50.0;   // the match gain's smoothing
+    constexpr double kMaxMatchDb = 24.0;   // a bigger difference is no longer "the same sound, louder"
+}
+
+class BeforeAfter
+{
+public:
+    void prepare (double sampleRate)
+    {
+        const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+        m_step = (float) (1000.0 / (beforeafter::kFadeMs * sr));
+        m_gainCoef = (float) (1.0 - std::exp (-1000.0 / (beforeafter::kGainMs * sr)));
+        m_pre.prepare (sr);
+        m_post.prepare (sr);
+        reset();
+    }
+
+    // Post untouched from the next sample (host bypass, a new rate).
+    void reset()
+    {
+        m_mix = m_gate = 0.0f;
+        m_preGain = m_postGain = 1.0f;
+    }
+
+    // A new session: the match is measured afresh.
+    void forgetMatch()
+    {
+        m_pre.reset();
+        m_post.reset();
+        m_matchValid = false;
+        m_matchDb = 0.0f;
+        m_seen = 0;
+    }
+
+    // Post's own output (before the monitor) and Pre aligned to it. `preReal`
+    // false: some of this Pre is stale, and the block is left out.
+    void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n, bool preReal)
+    {
+        if (! preReal || postL == nullptr || preL == nullptr) return;
+        m_post.push (postL, postR, n);
+        m_pre .push (preL,  preR,  n);
+        if (m_post.segments() == m_seen || ! m_post.ready() || ! m_pre.ready()) return;
+        m_seen = m_post.segments();
+        const double post = m_post.lufs(), pre = m_pre.lufs();
+        if (post < loudness::kSilentLufs || pre < loudness::kSilentLufs) return;   // held
+        m_matchDb = (float) std::clamp (post - pre, -beforeafter::kMaxMatchDb, beforeafter::kMaxMatchDb);
+        m_matchValid = true;
+    }
+
+    // How much louder Post is than Pre (dB); valid once both have been heard
+    // for a whole window above the gate.
+    bool  matchValid() const { return m_matchValid; }
+    float matchDb()    const { return m_matchDb; }
+
+    // The output, in place: `out` holds Post's output. `preL`/`preR` the
+    // aligned Pre; `real` whether each Pre sample is current, `gateOk`
+    // whether none within a fade ahead is stale.
+    void process (float* const* out, int numOut, const float* preL, const float* preR,
+                  const uint8_t* real, const uint8_t* gateOk, int n, bool active, bool before, bool match)
+    {
+        const float mixTo = active && before ? 1.0f : 0.0f;
+        float preTo = 1.0f, postTo = 1.0f;
+        if (active && match && m_matchValid)
+        {
+            if (m_matchDb > 0.0f) postTo = std::pow (10.0f, -m_matchDb / 20.0f);
+            else                  preTo  = std::pow (10.0f,  m_matchDb / 20.0f);
+        }
+        if (idle (mixTo, preTo, postTo) || out == nullptr || numOut <= 0) return;
+
+        auto toward = [this] (float v, float to) { return v + std::clamp (to - v, -m_step, m_step); };
+        for (int i = 0; i < n; ++i)
+        {
+            m_mix  = toward (m_mix, mixTo);
+            m_gate = (real != nullptr && real[i]) ? toward (m_gate, gateOk[i] ? 1.0f : 0.0f) : 0.0f;
+            m_preGain  += m_gainCoef * (preTo  - m_preGain);
+            m_postGain += m_gainCoef * (postTo - m_postGain);
+            const float l = preL != nullptr ? preL[i] : 0.0f;
+            const float r = preR != nullptr ? preR[i] : l;
+            for (int c = 0; c < numOut; ++c)
+            {
+                const float pre  = (numOut == 1 ? 0.5f * (l + r) : (c % 2 == 0 ? l : r)) * m_preGain * m_gate;
+                const float post = out[c][i] * m_postGain;
+                const float y    = post + m_mix * (pre - post);
+                out[c][i] = std::isfinite (y) ? y : 0.0f;
+            }
+        }
+    }
+
+    // Test seams: where the fades stand.
+    float mixForTest()      const { return m_mix; }
+    float postGainForTest() const { return m_postGain; }
+    float preGainForTest()  const { return m_preGain; }
+
+private:
+    // Nothing to do: Post plays untouched (the gains snap the last hair to 1).
+    bool idle (float mixTo, float preTo, float postTo)
+    {
+        if (mixTo > 0.0f || m_mix > 0.0f || preTo != 1.0f || postTo != 1.0f) return false;
+        if (std::abs (m_postGain - 1.0f) > 1.0e-4f || std::abs (m_preGain - 1.0f) > 1.0e-4f) return false;
+        m_preGain = m_postGain = 1.0f;
+        m_gate = 0.0f;
+        return true;
+    }
+
+    ShortTermLoudness m_pre, m_post;
+    float m_step = 0.0f, m_gainCoef = 1.0f;
+    float m_mix = 0.0f, m_gate = 0.0f, m_preGain = 1.0f, m_postGain = 1.0f;
+    float m_matchDb = 0.0f;
+    bool  m_matchValid = false;
+    uint64_t m_seen = 0;
+};
+} // namespace pns

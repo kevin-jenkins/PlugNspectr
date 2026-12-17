@@ -1,0 +1,399 @@
+// Loudness-matched before/after (kevin-jenkins/biltroy-bench-backlog#54):
+// the short-term loudness meter, the match, and the monitor through Post's
+// processor.
+#include "doctest.h"
+#include "PluginProcessor.h"
+#include "PnsLoudness.h"
+#include "PnsBeforeAfter.h"
+
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <random>
+#include <vector>
+
+namespace
+{
+constexpr double kSr = 48000.0;
+using P = PlugNspectrPostProcessor;
+
+std::vector<float> sine (size_t n, double hz, float amp, double sr = kSr)
+{
+    std::vector<float> v (n);
+    for (size_t i = 0; i < n; ++i) v[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / sr);
+    return v;
+}
+
+// Noise with most of its power in the lows, like music.
+std::vector<float> programme (size_t n, unsigned seed, float amp = 0.5f)
+{
+    std::mt19937 rng (seed);
+    std::uniform_real_distribution<float> d (-amp, amp);
+    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) kSr);
+    std::vector<float> x (n);
+    float y = 0.0f;
+    for (auto& v : x) { y = a * y + (1.0f - a) * d (rng); v = 2.0f * y; }
+    return x;
+}
+
+std::vector<float> scaled (const std::vector<float>& x, float g)
+{
+    std::vector<float> y (x);
+    for (auto& v : y) v *= g;
+    return y;
+}
+
+// y = x + k (x - x[-1]): a treble boost, louder in K-weighting than in level.
+std::vector<float> trebleBoost (const std::vector<float>& x, float k)
+{
+    std::vector<float> y (x.size());
+    float prev = 0.0f;
+    for (size_t i = 0; i < x.size(); ++i) { y[i] = x[i] + k * (x[i] - prev); prev = x[i]; }
+    return y;
+}
+
+double lufsOf (const std::vector<float>& x, size_t from, size_t to, double sr = kSr)
+{
+    pns::ShortTermLoudness m;
+    m.prepare (sr);
+    m.push (x.data() + from, nullptr, (int) (to - from));
+    return m.lufs();
+}
+
+float rmsOf (const std::vector<float>& v, size_t from, size_t to)
+{
+    double s = 0.0;
+    for (size_t i = from; i < to; ++i) s += (double) v[i] * v[i];
+    return (float) std::sqrt (s / (double) std::max<size_t> (1, to - from));
+}
+float maxStep (const std::vector<float>& v, size_t from, size_t to)
+{
+    float m = 0.0f;
+    for (size_t i = from + 1; i < to; ++i) m = std::max (m, std::abs (v[i] - v[i - 1]));
+    return m;
+}
+float maxAbs (const std::vector<float>& v, size_t from, size_t to)
+{
+    float m = 0.0f;
+    for (size_t i = from; i < to; ++i) m = std::max (m, std::abs (v[i]));
+    return m;
+}
+
+std::unique_ptr<P> monitoringProcessor()
+{
+    auto p = std::make_unique<P>();
+    p->prepareToPlay (kSr, 512);
+    p->setTestPreActive (true);
+    return p;
+}
+
+// Stereo copies of pre/post through the processor in 512-sample blocks;
+// `each(s)` runs before the block at sample s. Returns Post's output (L).
+std::vector<float> run (P& p, const std::vector<float>& pre, const std::vector<float>& post,
+                        const std::function<void (size_t)>& each = {})
+{
+    constexpr int blk = 512;
+    std::vector<float> out (post.size(), 0.0f);
+    for (size_t s = 0; s + blk <= post.size(); s += blk)
+    {
+        if (each) each (s);
+        juce::AudioBuffer<float> a (2, blk), b (2, blk);
+        for (int c = 0; c < 2; ++c) { a.copyFrom (c, 0, pre.data() + s, blk); b.copyFrom (c, 0, post.data() + s, blk); }
+        p.injectProgramBlock (a, b);
+        for (int i = 0; i < blk; ++i)
+        {
+            CHECK (b.getSample (1, i) == b.getSample (0, i));
+            out[s + (size_t) i] = b.getSample (0, i);
+        }
+    }
+    return out;
+}
+
+// The first block boundary at or after `seconds`: switches take effect per block.
+size_t blockAt (double seconds) { return ((size_t) (seconds * kSr) + 511) / 512 * 512; }
+const size_t kFade = (size_t) (pns::beforeafter::kFadeMs * 1e-3 * kSr) + 1;
+// The gain is within 1e-5 of its target after 12 time constants of kGainMs.
+const size_t kSettle = (size_t) (12 * pns::beforeafter::kGainMs * 1e-3 * kSr);
+} // namespace
+
+TEST_CASE ("Loudness: a full-scale 997 Hz sine reads -3.01 LUFS, at any common rate")
+{
+    // BS.1770-4's own check, one channel. The filters are designed per rate.
+    for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        CAPTURE (sr);
+        const auto x = sine ((size_t) (4 * sr), 997.0, 1.0f, sr);
+        CHECK (std::abs (lufsOf (x, (size_t) sr, x.size(), sr) + 3.01) < 0.05);
+        // -20 dB down reads 20 LU down.
+        const auto q = scaled (x, 0.1f);
+        CHECK (std::abs (lufsOf (q, (size_t) sr, q.size(), sr) + 23.01) < 0.05);
+    }
+}
+
+TEST_CASE ("Loudness: K-weighting hears 30 Hz far quieter and 8 kHz louder than 1 kHz")
+{
+    const auto low = sine (48000 * 4, 30.0, 0.5f), mid = sine (48000 * 4, 1000.0, 0.5f), high = sine (48000 * 4, 8000.0, 0.5f);
+    const double l = lufsOf (low, 48000, low.size()), m = lufsOf (mid, 48000, mid.size()), h = lufsOf (high, 48000, high.size());
+    CHECK (l < m - 3.0);
+    CHECK (h > m + 3.0);
+    CHECK (h < m + 5.0);   // the shelf is +4 dB
+}
+
+TEST_CASE ("Loudness: stereo is the average of the channels, so mono and its stereo copy match")
+{
+    const auto x = programme (48000 * 4, 3);
+    pns::ShortTermLoudness mono, stereo;
+    mono.prepare (kSr); stereo.prepare (kSr);
+    mono.push (x.data(), nullptr, (int) x.size());
+    stereo.push (x.data(), x.data() + 0, (int) x.size());   // same pointer: one channel
+    std::vector<float> copy (x);
+    pns::ShortTermLoudness both; both.prepare (kSr);
+    both.push (x.data(), copy.data(), (int) x.size());
+    CHECK (std::abs (both.lufs() - mono.lufs()) < 1e-9);
+    CHECK (stereo.lufs() == mono.lufs());
+}
+
+TEST_CASE ("Before/after: off leaves Post alone, bit for bit")
+{
+    const auto x = programme (48000 * 4, 5), y = scaled (x, 0.5f);
+    auto p = monitoringProcessor();
+    p->setHearBefore (true);   // the side alone does nothing
+    const auto out = run (*p, x, y);
+    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+}
+
+TEST_CASE ("Before/after: the match is Post's loudness minus Pre's, once 3 s of both are heard")
+{
+    const auto x = programme (48000 * 5, 7);
+    SUBCASE ("a plain -6 dB gain")
+    {
+        auto p = monitoringProcessor();
+        float db = 0.0f;
+        run (*p, x, scaled (x, 0.5f), [&] (size_t s) { if (s < 48000 * 2) CHECK_FALSE (p->getLoudnessMatchDb (db)); });
+        REQUIRE (p->getLoudnessMatchDb (db));
+        CHECK (std::abs (db + 6.02f) < 0.05f);
+    }
+    SUBCASE ("a treble boost: louder by its K-weighted loudness, not its level")
+    {
+        const auto y = trebleBoost (x, 1.0f);
+        auto p = monitoringProcessor();
+        run (*p, x, y);
+        float db = 0.0f;
+        REQUIRE (p->getLoudnessMatchDb (db));
+        const size_t n = x.size() - 512;   // the processor's last whole block
+        const double want = lufsOf (y, n - 48000 * 3, n) - lufsOf (x, n - 48000 * 3, n);
+        CHECK (want > 1.0);
+        CHECK (std::abs (db - want) < 0.5);
+    }
+    SUBCASE ("through the plugin's latency, once aligned")
+    {
+        constexpr int lag = 2048;
+        std::vector<float> y (x.size(), 0.0f);
+        for (size_t i = lag; i < x.size(); ++i) y[i] = 0.25f * x[i - lag];
+        auto p = monitoringProcessor();
+        p->setAlignLag (lag);
+        run (*p, x, y);
+        float db = 0.0f;
+        REQUIRE (p->getLoudnessMatchDb (db));
+        CHECK (std::abs (db + 12.04f) < 0.05f);
+    }
+}
+
+TEST_CASE ("Before/after: matched, both sides play at Post's loudness")
+{
+    // Post is a quieter treble boost: "after" is Post, "before" is Pre
+    // turned down to Post's loudness (a different sound, so not Post).
+    const auto x = programme (48000 * 6, 9), y = scaled (trebleBoost (x, 1.0f), 0.3f);
+    auto p = monitoringProcessor();
+    const size_t onAt = blockAt (4), beforeAt = blockAt (5);
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= onAt);
+        p->setHearBefore (s >= beforeAt);
+    });
+    // After: Post, untouched (Post is the quieter one).
+    for (size_t i = onAt; i < beforeAt; ++i) REQUIRE (out[i] == y[i]);
+    // Before: Pre, turned down by the match.
+    const size_t from = beforeAt + kFade + kSettle, to = out.size() - 512;
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    REQUIRE (db < -3.0f);
+    CHECK (std::abs (lufsOf (out, to - 48000, to) - lufsOf (y, to - 48000, to)) < 0.5);
+    for (size_t i = from; i < to; ++i) REQUIRE (std::abs (out[i] - x[i] * std::pow (10.0f, db / 20.0f)) < 1e-4f);
+}
+
+TEST_CASE ("Before/after: when Post is louder, after is turned down and before is Pre as it was")
+{
+    const auto x = programme (48000 * 6, 11), y = scaled (x, 2.0f);
+    auto p = monitoringProcessor();
+    const size_t onAt = blockAt (4), beforeAt = blockAt (5);
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= onAt);
+        p->setHearBefore (s >= beforeAt);
+    });
+    const size_t a0 = onAt + kSettle;
+    CHECK (rmsOf (out, a0, beforeAt) == doctest::Approx (rmsOf (x, a0, beforeAt)).epsilon (0.01));
+    const size_t b0 = beforeAt + kFade;
+    for (size_t i = b0; i < out.size() - 512; ++i) REQUIRE (std::abs (out[i] - x[i]) < 1e-5f);   // post*g + (x - post*g)
+}
+
+TEST_CASE ("Before/after: with the match off, each side plays at its own level")
+{
+    const auto x = programme (48000 * 6, 13), y = scaled (x, 0.5f);
+    auto p = monitoringProcessor();
+    p->setLoudnessMatchOn (false);
+    const size_t onAt = blockAt (4), beforeAt = blockAt (5);
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= onAt);
+        p->setHearBefore (s >= beforeAt);
+    });
+    for (size_t i = onAt; i < beforeAt; ++i) REQUIRE (out[i] == y[i]);
+    for (size_t i = beforeAt + kFade; i < out.size() - 512; ++i) REQUIRE (std::abs (out[i] - x[i]) < 1e-6f);
+}
+
+TEST_CASE ("Before/after: switching sides, on and off never clicks")
+{
+    // Two sines a fifth apart and 6 dB apart: any jump between them is a click.
+    const size_t n = 48000 * 8;
+    const auto x = sine (n, 100.0, 0.5f), y = sine (n, 150.0, 0.25f);
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / kSr * 0.5);
+    auto p = monitoringProcessor();
+    const auto out = run (*p, x, y, [&] (size_t s) {
+        const size_t blk = s / 512;
+        p->setBeforeAfterOn (s >= 48000 * 4 && s < 48000 * 7);
+        p->setHearBefore ((blk / 20) % 2 == 1);   // a switch every 20 blocks
+        p->setLoudnessMatchOn (s < 48000 * 6);    // and the match turned off part way
+    });
+    CHECK (maxStep (out, 0, n - 512) < bound);
+}
+
+TEST_CASE ("Before/after: an offline render never plays it")
+{
+    const auto x = programme (48000 * 5, 15), y = scaled (x, 0.5f);
+    auto p = monitoringProcessor();
+    p->setNonRealtime (true);
+    p->setBeforeAfterOn (true);
+    p->setHearBefore (true);
+    const auto out = run (*p, x, y);
+    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+}
+
+TEST_CASE ("Before/after: listening to the difference wins")
+{
+    const auto x = programme (48000 * 4, 17), y = trebleBoost (x, 0.5f);
+    auto ref = monitoringProcessor();
+    ref->setNullActive (true);
+    ref->setNullListen (true);
+    const auto want = run (*ref, x, y);
+    auto p = monitoringProcessor();
+    p->setNullActive (true);
+    p->setNullListen (true);
+    p->setBeforeAfterOn (true);
+    p->setHearBefore (true);
+    const auto out = run (*p, x, y);
+    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == want[i]);
+}
+
+TEST_CASE ("Before/after: a missed Pre block is silence, faded, never Post, and the match holds")
+{
+    constexpr int lag = 2048;
+    const size_t n = 48000 * 6;
+    const auto src = sine (n, 100.0, 0.5f);
+    std::vector<float> y (n, 0.0f);
+    for (size_t i = lag; i < n; ++i) y[i] = 0.5f * src[i - lag];
+    auto p = monitoringProcessor();
+    p->setAlignLag (lag);
+    const size_t at = 48000 * 4 + 512 * 4;   // block-aligned, Before is on by then
+    float dbBefore = 0.0f;
+    const auto out = run (*p, src, y, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= 48000 * 4);
+        p->setHearBefore (true);
+        if (s == at) { REQUIRE (p->getLoudnessMatchDb (dbBefore)); p->missPreBlockForTest(); }
+    });
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / kSr * 0.5);
+    CHECK (maxStep (out, 48000 * 4, n - 512) < bound);
+    CHECK (maxAbs (out, at + lag, at + lag + 512) == 0.0f);
+    CHECK (rmsOf (out, at + lag + 512 + kFade, n - 512) > 0.1f);
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    CHECK (std::abs (db - dbBefore) < 0.05f);   // the stale block was left out of both meters
+}
+
+TEST_CASE ("Before/after: silence holds the match")
+{
+    // Pre stops; Post keeps a hiss far below BS.1770's -70 LUFS gate (a
+    // plugin's noise floor). The match must not chase it to the limit.
+    const auto x = programme (48000 * 4, 19);
+    std::vector<float> pre (x), post = scaled (x, 0.5f);
+    pre.resize (48000 * 8, 0.0f);
+    post.resize (48000 * 8, 0.0f);
+    std::mt19937 rng (4);
+    std::uniform_real_distribution<float> hiss (-1e-5f, 1e-5f);
+    for (size_t i = x.size(); i < post.size(); ++i) post[i] = hiss (rng);
+    auto p = monitoringProcessor();
+    run (*p, pre, post);
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    CHECK (std::abs (db + 6.02f) < 0.05f);
+}
+
+TEST_CASE ("Before/after: missed Pre blocks are left out of the match")
+{
+    // A lost stretch of Pre arrives as nothing at all (zeros, marked stale)
+    // while Post plays on: measured, it would read Pre as quieter.
+    const auto x = programme (48000 * 6, 23);
+    auto pre = x;
+    const auto post = scaled (x, 0.5f);
+    const size_t from = blockAt (4.5), to = from + 512 * 40;
+    for (size_t i = from; i < to; ++i) pre[i] = 0.0f;
+    auto p = monitoringProcessor();
+    run (*p, pre, post, [&] (size_t s) { if (s >= from && s < to) p->missPreBlockForTest(); });
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    CHECK (std::abs (db + 6.02f) < 0.05f);
+}
+
+TEST_CASE ("Before/after: host bypass and back fades in again")
+{
+    const size_t n = 48000 * 6;
+    const auto x = sine (n, 100.0, 0.5f), y = sine (n, 150.0, 0.25f);
+    auto p = monitoringProcessor();
+    p->setBeforeAfterOn (true);
+    p->setHearBefore (true);
+    const size_t from = 48000 * 4, to = from + 512 * 8;
+    std::vector<float> out (n, 0.0f);
+    juce::MidiBuffer m;
+    for (size_t s = 0; s + 512 <= n; s += 512)
+    {
+        juce::AudioBuffer<float> a (2, 512), b (2, 512);
+        for (int c = 0; c < 2; ++c) { a.copyFrom (c, 0, x.data() + s, 512); b.copyFrom (c, 0, y.data() + s, 512); }
+        if (s >= from && s < to) p->processBlockBypassed (b, m);
+        else                     p->injectProgramBlock (a, b);
+        for (int i = 0; i < 512; ++i) out[s + (size_t) i] = b.getSample (0, i);
+    }
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / kSr * 0.5);
+    CHECK (maxStep (out, to - 1, n - 512) < bound);
+    CHECK (std::abs (out[n - 600] - y[n - 600]) > 0.0f);   // it is back on Before
+}
+
+TEST_CASE ("Before/after: the match on/off is saved; old projects match")
+{
+    auto p = monitoringProcessor();
+    p->setLoudnessMatchOn (false);
+    p->setBeforeAfterOn (true);
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto q = monitoringProcessor();
+    q->setStateInformation (state.getData(), (int) state.getSize());
+    CHECK_FALSE (q->isLoudnessMatchOn());
+    CHECK_FALSE (q->isBeforeAfterOn());   // listening is never restored
+
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->removeAttribute ("loudnessMatch");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    auto r = monitoringProcessor();
+    r->setLoudnessMatchOn (false);
+    r->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (r->isLoudnessMatchOn());
+}
