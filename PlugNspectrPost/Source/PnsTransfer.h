@@ -29,6 +29,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -88,6 +89,9 @@ public:
 
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
+            // NaN, Inf or a runaway sample: its window is left out, however
+            // little it moves the window's level (#138).
+            if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
             if (++m_winCount < m_win) continue;
 
             const double preRms  = std::sqrt (m_sumSqPre  / m_win);
@@ -132,7 +136,7 @@ private:
     void store (Curve c, double inDb, double outDb)
     {
         constexpr double kDecay = 0.9;
-        if (! std::isfinite (inDb) || ! std::isfinite (outDb)) return;   // NaN from the plugin: no point
+        if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) return;   // NaN or runaway from the plugin: no point (#138)
         if (inDb < kMinDb || inDb > 0.0) return;
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 

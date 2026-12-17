@@ -213,7 +213,7 @@ TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the avera
     const int N = an::harmonicsFftSize (sr, 1000.0);
     // A sample in the second averaged frame (after the warm-up).
     const long badAt = (long) N * (P::kHarmWarmup + 1) + N / 3;
-    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1.0e20f })   // and a runaway level
     {
         INFO ("bad sample " << bad);
         long i = 0;

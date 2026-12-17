@@ -14,6 +14,7 @@ struct CaptureChunk
     juce::AudioBuffer<float> pre, post;   // kCaptureChannels x n
     int      n       = 0;                 // samples in pre / post
     uint64_t elapsed = 0;                 // audio since the last drain: n plus any lost to a stall
+    uint64_t endPos  = 0;                 // the ring position just past the last sample
 };
 
 //==============================================================================

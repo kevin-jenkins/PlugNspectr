@@ -260,6 +260,7 @@ TEST_CASE ("Stereo EQ: a non-finite Post sample doesn't poison the average")
         ++n;
         if (n == 100000) ol  = std::numeric_limits<float>::quiet_NaN();
         if (n == 300000) orr = std::numeric_limits<float>::infinity();
+        if (n == 500000) ol  = 1.0e20f;   // a runaway level, finite
     });
     P::StereoMeasResult lr;
     proc.getStereoMeasurement (lr, false);

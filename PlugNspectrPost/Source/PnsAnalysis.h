@@ -60,7 +60,7 @@ namespace pns::analysis
                 eq += (double) post[i] * post[i];
             }
             const double preRms = std::sqrt (ep / window), postRms = std::sqrt (eq / window);
-            if (preRms >= 1.0e-3)
+            if (preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
             {
                 float gr = (float) (20.0 * std::log10 (std::max (postRms, 1.0e-6) / preRms));
                 gr = gr > -0.2f ? 0.0f : gr;

@@ -397,3 +397,49 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     CHECK (countBins (r, P::Rising) > 0);
     CHECK (topOf (r, P::Rising) < -40.0);                   // the noise (-20 dB) is not on it
 }
+
+// A runaway level from the plugin (backlog #138), finite but far past any
+// real gain: its windows are no point, not a point 400 dB up for the
+// average to take its time over.
+TEST_CASE ("Compression: windows holding a runaway level are left out")
+{
+    // 1e6 in one sample leaves the window's level under +100 dBFS: the
+    // sample, not the level, decides.
+    for (float spike : { 1.0e20f, 1.0e6f })
+    {
+        CAPTURE (spike);
+        pns::TransferEngine e;
+        e.prepare (pnst::kSR);
+        const double PI = 3.14159265358979323846;
+        const int half = (int) (6.0 * pnst::kSR);
+        std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+        double phase = 0.0;
+        int block = 0;
+        for (int64_t i = 0; i < (int64_t) half * 2; i += pnst::kBlk, ++block)
+        {
+            for (int k = 0; k < pnst::kBlk; ++k)
+            {
+                const double L = -60.0 + 60.0 * (double) ((i + k) % half) / half;
+                phase += 2.0 * PI * 1000.0 / pnst::kSR;
+                const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
+                pre [(size_t) k] = s;
+                post[(size_t) k] = s * 0.5f;
+            }
+            if (block % 50 == 25) post[7] = spike;
+            e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, true);
+        }
+        pns::TransferEngine::Curves c;
+        e.read (c);
+        int bad = 0, n = 0;
+        for (int b = 0; b < pns::TransferEngine::kBins; ++b)
+            if (c.valid[pns::TransferEngine::AllWindows][(size_t) b])
+            {
+                ++n;
+                const double in = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
+                if (std::abs (c.outDb[pns::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
+            }
+        INFO (bad << " of " << n << " points off the 0.5x line");
+        CHECK (n > 100);
+        CHECK (bad == 0);
+    }
+}

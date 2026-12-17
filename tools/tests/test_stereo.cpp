@@ -191,6 +191,7 @@ TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
         auto postL = l;
         if (b == 10) postL[5] = std::numeric_limits<float>::quiet_NaN();
         if (b == 20) postL[5] = std::numeric_limits<float>::infinity();
+        if (b == 30) postL[5] = 1.0e20f;   // a runaway level, finite
         proc.injectStereoBlock (l.data(), l.data(), postL.data(), inv.data(), pnst::kBlk);
     }
     P::StereoResult r;

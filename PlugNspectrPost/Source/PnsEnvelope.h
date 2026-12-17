@@ -24,6 +24,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include "PnsInvalidOutput.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -102,6 +103,9 @@ public:
         {
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
+            // NaN, Inf or a runaway sample: its window is left out, however
+            // little it moves the window's level (#138).
+            if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
             if (++m_pos >= period) m_pos = 0;
             if (m_warming && usable && ++m_warmed >= m_period) m_warming = false;   // a cycle of usable samples
 
@@ -117,7 +121,7 @@ public:
 
             const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
             const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-            if (! std::isfinite (inDb) || ! std::isfinite (outDb)) continue;
+            if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) continue;   // NaN or runaway (#138)
             if (inDb < -70.0) continue;                 // no stimulus present
             const double gr = inDb - outDb;             // gain reduction (dB, +)
 

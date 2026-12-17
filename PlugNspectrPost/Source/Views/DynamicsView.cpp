@@ -59,8 +59,12 @@ void DynamicsView::update (const CaptureChunk& cap)
             for (int i = skip; i < capN; ++i)
             {
                 const auto idx = (size_t) ((m_totalSamplesWritten + i) % kSampleBufLen);
-                m_postSamples[idx] = postData ? postData[i] : 0.0f;
-                m_preSamples [idx] = preData  ? preData[i]  : 0.0f;
+                // A runaway level from the plugin is kept as silence, so it
+                // neither draws nor sets the scale; the cut skips it meanwhile
+                // through pluginOutputInvalid() (#138).
+                auto keep = [] (float x) { return pns::InvalidOutputWatch::invalid (x) ? 0.0f : x; };
+                m_postSamples[idx] = postData ? keep (postData[i]) : 0.0f;
+                m_preSamples [idx] = preData  ? keep (preData[i])  : 0.0f;
             }
             m_totalSamplesWritten += capN;
             m_sampleWritePos = (int) (m_totalSamplesWritten % kSampleBufLen);
@@ -216,6 +220,15 @@ void DynamicsView::update (const CaptureChunk& cap)
 
         const auto rms = m_proc.getRms();
         m_preConnected = rms.preValid;
+
+        // Samples the plugin put out as NaN, Inf or a runaway level are held
+        // as silence, which would read as a full cut: while the window
+        // reaches any (Pre read back by the lag too), every reading holds
+        // where it was, the lane and its clock included (#138). By position
+        // in the ring, not by the warning, so a late drain is caught too.
+        const uint64_t reach = (uint64_t) len + (uint64_t) m_lagSamples;
+        if (m_proc.captureInvalidEnd() > (cap.endPos > reach ? cap.endPos - reach : 0))
+            return;
 
         if (rms.preValid)
         {

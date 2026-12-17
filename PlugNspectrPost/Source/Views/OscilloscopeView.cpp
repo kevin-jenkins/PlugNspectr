@@ -212,8 +212,12 @@ void OscilloscopeView::consumeCapture (const CaptureChunk& cap)
 
     const float* prePtr  = cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr;
     const float* postPtr = cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr;
+    // A runaway level from the plugin is kept as silence: the window would
+    // centre on it and diagnose clipping that isn't there (#138). The ring
+    // already writes NaN and Inf as silence.
+    auto keep = [] (const float* p, int i) { return p != nullptr && ! pns::InvalidOutputWatch::invalid (p[i]) ? p[i] : 0.0f; };
     for (int i = 0; i < cap.n; ++i)
-        push (prePtr ? prePtr[i] : 0.0f, postPtr ? postPtr[i] : 0.0f);
+        push (keep (prePtr, i), keep (postPtr, i));
 }
 
 // Hold the longest window round Post's sample at peakAt, Pre read m_lag earlier.

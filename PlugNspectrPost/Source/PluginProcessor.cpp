@@ -78,6 +78,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_capEpoch.fetch_add (1);
     m_capReserve .store (0);
     m_capWritePos.store (0);
+    m_capInvalidEnd.store (0);   // a position in the old numbering would hold readings for that long
 
     resetMeasurement();
     resetStereoMeasurement();
@@ -96,6 +97,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_listenMix = m_listenGate = 0.0f;
     m_listenCap = 1.0f;
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_invalidOut.prepare (sampleRate);
     m_ba.prepare (sampleRate);   // and the match is measured afresh
     m_ba.forgetMatch();
     m_baReadout.store (kNoMatch);
@@ -208,13 +210,19 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             // the spectra: skip publishing this frame rather than label it
             // wrong or wait for the lock on the audio thread (#139).
             if (m_specChangePending) continue;
+            // While the plugin's output is invalid (and its hold after), no
+            // spectrum is published, Pre's included: the views' averages and
+            // peaks hold together, never NaN for good or pinned by a blow-up,
+            // and never live Pre against held Post (#138).
+            if (m_invalidOut.holding() || ! allFinite (m_fftWorkBuf.data(), (size_t) (2 * kNumSpecBins))) continue;
             const juce::ScopedTryLock sl (m_specLock);
             if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)
             {
-                const float re = m_fftWorkBuf[k * 2];
-                const float im = m_fftWorkBuf[k * 2 + 1];
-                outSpectrum[k] = std::sqrt (re * re + im * im) / (float)(kFftSize / 2);
+                // In double: a loud enough frame's re * re overflows a float.
+                const double re = m_fftWorkBuf[k * 2];
+                const double im = m_fftWorkBuf[k * 2 + 1];
+                outSpectrum[k] = (float) (std::sqrt (re * re + im * im) / (kFftSize / 2));
             }
         }
     }
@@ -308,11 +316,12 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
 {
     if (gen != m_measGen.load()) return;   // reset or resized since: stale
+    const int N = m_eqN, bins = eqBins();
+    if (! pns::allValid (pre, (size_t) N) || ! pns::allValid (post, (size_t) N)) return;   // #138
     countEqFrame();
     // Exponential forgetting — converges in a few seconds while still
     // tracking parameter changes on the plugin under analysis.
     constexpr double kDecay = 0.9;
-    const int N = m_eqN, bins = eqBins();
 
     std::copy (pre,  pre  + N, m_measPreFft.begin());
     std::copy (post, post + N, m_measPostFft.begin());
@@ -502,6 +511,8 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
 void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, uint32_t gen)
 {
     if (gen != m_mimoGen.load()) return;   // reset or resized since: stale
+    for (int c = 0; c < 4; ++c)
+        if (! pns::allValid (frame[c], (size_t) m_eqN)) return;   // #138
     countEqFrame();
     constexpr double kDecay = 0.9;         // as processMeasurementFrame
     const int N = m_eqN, bins = eqBins();
@@ -815,6 +826,7 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                              juce::MidiBuffer& /*midiMessages*/)
 {
     juce::ScopedNoDenormals noDenormals;
+    watchPluginOutput (buffer);
 
     // Track host transport so the editor can auto-stop a measurement stimulus
     // when playback stops. Leave the last value if the host reports no playhead.
@@ -1211,24 +1223,40 @@ pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock 
 }
 
 // RMS for the dynamics display, on the derived analysis channel.
+// The mean square of x's valid samples (pns::InvalidOutputWatch), or -1 when
+// none is or the sum overflows: such a block is left out, so a level read
+// from it holds rather than turning NaN for good in a view's smoothing (#138).
+static double validMeanSquare (const float* x, int n)
+{
+    double sumSq = 0.0;
+    int    k = 0;
+    for (int i = 0; i < n; ++i)
+        if (! pns::InvalidOutputWatch::invalid (x[i])) { sumSq += (double) x[i] * x[i]; ++k; }
+    return k > 0 && std::isfinite (sumSq) ? sumSq / k : -1.0;
+}
+
 void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 {
-    float postSumSq = 0.0f;
-    for (int i = 0; i < in.numSmp; ++i)
-        postSumSq += m_anaPost[i] * m_anaPost[i];
-    const float postRms = std::sqrt (postSumSq / (float) juce::jmax (in.numSmp, 1));
-    const float postDb  = 20.0f * std::log10 (juce::jmax (postRms, 1.0e-6f));
+    const double postMs = validMeanSquare (m_anaPost.data(), in.numSmp);
+    if (postMs < 0.0) return;   // held: nothing valid from the plugin
+    const float postDb = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (postMs), 1.0e-6f));
 
     float preDb    = -90.0f;
     bool  preValid = false;
     if (in.preSmp > 0)
     {
-        float preSumSq = 0.0f;
-        for (int i = 0; i < in.preSmp; ++i)
-            preSumSq += m_anaPre[i] * m_anaPre[i];
-        const float preRms = std::sqrt (preSumSq / (float) in.preSmp);
-        preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
-        preValid = true;
+        const double preMs = validMeanSquare (m_anaPre.data(), in.preSmp);
+        if (preMs < 0.0)
+        {
+            const auto last = getRms();   // Pre's level holds; Post's still moves
+            preDb = last.preDb;
+            preValid = last.preValid;
+        }
+        else
+        {
+            preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), 1.0e-6f));
+            preValid = true;
+        }
     }
     publishRms ({ preDb, postDb, preValid });
 }
@@ -1237,15 +1265,11 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 // channels. Lets the Tone view tell "Side is empty" from "no audio".
 void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    float most = 0.0f;
+    double most = -1.0;
     for (int c = 0; c < in.numCh; ++c)
-    {
-        const float* x = buffer.getReadPointer (c);
-        float sumSq = 0.0f;
-        for (int i = 0; i < in.numSmp; ++i) sumSq += x[i] * x[i];
-        most = juce::jmax (most, sumSq / (float) juce::jmax (in.numSmp, 1));
-    }
-    m_postInputDb.store (10.0f * std::log10 (juce::jmax (most, 1.0e-12f)));
+        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), in.numSmp));
+    if (most < 0.0) return;   // held: nothing valid from the plugin (#138)
+    m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
 }
 
 // Listen to the difference (backlog #53). Every edge we can see coming goes
@@ -1371,6 +1395,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
     // worth), analysed in kAnaBlock pieces at their offset into it.
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
     const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
+    watchPluginOutput (post);
     for (int block = 0; block < n; block += pns::kMaxSamples)
     {
         const int len = juce::jmin (pns::kMaxSamples, n - block);
@@ -1421,14 +1446,18 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     const int rest  = n - first;
 
     // src == nullptr writes silence, so a missing Pre still advances the ring and
-    // stays time-aligned with Post rather than skewing it.
+    // stays time-aligned with Post rather than skewing it. NaN and Inf are
+    // written as silence too, so no view draws or sums one (#138); a finite
+    // runaway level is drawn as it is, and the views' readings skip it while
+    // pluginOutputInvalid().
+    auto clean = [] (float x) { return std::isfinite (x) ? x : 0.0f; };
     auto put = [&] (juce::AudioBuffer<float>& ring, int ch, const float* src, int valid)
     {
         float* d = ring.getWritePointer (ch);
         for (int i = 0; i < first; ++i)
-            d[start + i] = (src != nullptr && i < valid) ? src[i] : 0.0f;
+            d[start + i] = (src != nullptr && i < valid) ? clean (src[i]) : 0.0f;
         for (int i = 0; i < rest; ++i)
-            d[i] = (src != nullptr && (first + i) < valid) ? src[first + i] : 0.0f;
+            d[i] = (src != nullptr && (first + i) < valid) ? clean (src[first + i]) : 0.0f;
     };
 
     put (m_capRingPost, 0,     postDerived, n);
@@ -1437,6 +1466,20 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     put (m_capRingPre,  0,     preDerived,  preN);
     put (m_capRingPre,  kCapL, preL,        preN);
     put (m_capRingPre,  kCapR, preR,        preN);
+
+    // Where the last invalid sample went, before the write position that
+    // publishes it (#138).
+    int lastBad = -1;
+    for (const auto* src : { postDerived, postL, postR })
+        if (src != nullptr)
+            for (int i = n - 1; i > lastBad; --i)
+                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
+    for (const auto* src : { preDerived, preL, preR })
+        if (src != nullptr)
+            for (int i = preN - 1; i > lastBad; --i)
+                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
+    if (lastBad >= 0)
+        m_capInvalidEnd.store (w + (uint64_t) lastBad + 1, std::memory_order_relaxed);
 
     m_capWritePos.store (w + (uint64_t) n, std::memory_order_release);
 }
@@ -1597,6 +1640,7 @@ void PlugNspectrPostProcessor::accumulateStereoFrame (
         m_fft.performRealOnlyForwardTransform (work.data(), true);
     };
 
+    if (! pns::allValid (l.data(), l.size()) || ! pns::allValid (r.data(), r.size())) return;   // #138
     forward (l, m_stWorkA);
     forward (r, m_stWorkB);
     if (! allFinite (m_stWorkA.data(), m_stWorkA.size()) || ! allFinite (m_stWorkB.data(), m_stWorkB.size()))
@@ -1662,7 +1706,7 @@ void PlugNspectrPostProcessor::pushStereoSamples (
         lr += (double) l[i] * r[i];
     }
     const double inv = 1.0 / juce::jmax (1, n);
-    if (std::isfinite (ll) && std::isfinite (rr) && std::isfinite (lr))   // a NaN or Inf: skip the block (#138)
+    if (pns::allValid (l, (size_t) n) && pns::allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block (#138)
     {
         bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
         bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);

@@ -375,6 +375,7 @@ TEST_CASE ("Linear: a non-finite Post sample doesn't poison the average")
         }
         if (b == 100) post[7] = std::numeric_limits<float>::quiet_NaN();
         if (b == 200) post[7] = std::numeric_limits<float>::infinity();
+        if (b == 300) post[7] = 1.0e20f;   // a runaway level, finite
         p.proc.injectMeasurementBlock (pre.data(), post.data(), blk);
     }
 
