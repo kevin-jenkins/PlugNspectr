@@ -206,9 +206,11 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             // the spectra: skip publishing this frame rather than label it
             // wrong or wait for the lock on the audio thread (#139).
             if (m_specChangePending) continue;
-            // A frame holding NaN or Inf is left out, so the views' running
-            // averages and peaks hold rather than turn NaN for good (#138).
-            if (! allFinite (m_fftWorkBuf.data(), (size_t) (2 * kNumSpecBins))) continue;
+            // While the plugin's output is invalid (and its hold after), no
+            // spectrum is published, Pre's included: the views' averages and
+            // peaks hold together, never NaN for good or pinned by a blow-up,
+            // and never live Pre against held Post (#138).
+            if (m_invalidOut.holding() || ! allFinite (m_fftWorkBuf.data(), (size_t) (2 * kNumSpecBins))) continue;
             const juce::ScopedTryLock sl (m_specLock);
             if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)

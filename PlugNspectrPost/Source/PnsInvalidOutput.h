@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsInvalidOutput.h - whether the plugin under test is putting out invalid
-    samples: NaN, Inf, or so large they overflow the analysis
+    samples: NaN, Inf, or past kMaxValid (+100 dBFS: no plugin's real gain)
     (kevin-jenkins/biltroy-bench-backlog#138).
 
     Every average leaves a frame holding one out, so while the plugin keeps
@@ -32,7 +32,7 @@ class InvalidOutputWatch
 {
 public:
     static constexpr double kHoldSeconds = 0.5;    // the warning outlasts the last bad block by this
-    static constexpr float  kMaxValid    = 1e30f;  // ~600 dBFS: beyond it the analysis overflows
+    static constexpr float  kMaxValid    = 1e5f;   // +100 dBFS: past any real gain, a plugin blowing up
     static constexpr uint32_t kAheadMs   = 1000;   // a stamp this far past a reader's clock is a race, not old
 
     static bool invalid (float x) noexcept { return ! (std::abs (x) <= kMaxValid); }   // NaN too
@@ -70,6 +70,11 @@ public:
             if (m_holdLeft <= 0) m_recent.store (false, std::memory_order_release);
         }
     }
+
+    // An invalid sample within the last hold of audio: the analysis leaves
+    // out what it gathers meanwhile, so every reading holds together. A
+    // frame holding the bad sample ends within it. Audio thread.
+    bool holding() const noexcept { return m_holdLeft > 0; }
 
     // An invalid sample within the hold, of audio and of time. A stamp up to
     // a second newer than `nowMs` (the audio thread moved on since the caller

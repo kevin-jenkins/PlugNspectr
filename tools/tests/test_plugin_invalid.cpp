@@ -92,9 +92,9 @@ TEST_CASE ("Plugin output (#138): a value too large for the analysis counts as i
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
-    pushBlock (w, 0, 10, 1.0e29f);   // loud, but analysable
+    pushBlock (w, 0, 10, 9.0e4f);   // +99 dBFS: absurd, but not yet counted
     CHECK_FALSE (w.recent (0));
-    pushBlock (w, 0, 10, -2.0e31f);
+    pushBlock (w, 0, 10, -2.0e5f);
     CHECK (w.recent (0));
 }
 
@@ -195,27 +195,37 @@ TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output bef
     now += 1;
     CHECK_FALSE (p->pluginOutputInvalid());
 
-    // The spectra hold through a NaN block and a blow-up just short of
-    // kMaxValid's overflow in float: never NaN or Inf.
-    std::array<float, P::kNumSpecBins> sp {}, sq {}, sr {};
-    auto finite = [&] { p->getToneSpectra (sp, sq, sr);
-                        for (int k = 0; k < P::kNumSpecBins; ++k)
-                            if (! std::isfinite (sq[(size_t) k]) || ! std::isfinite (sp[(size_t) k])) return false;
-                        return true; };
-    run (8, true);
-    CHECK (finite());
-    for (float big : { 1.0e20f, 1.0e29f })
+    // The spectra hold, Pre's with Post's, through a NaN block and through
+    // a blow-up, then move again once the plugin recovers.
+    std::array<float, P::kNumSpecBins> sp {}, sq {}, sr {}, hp {}, hq {}, hr {};
+    auto playMusic = [&] (int blocks, float postScale, bool nanPost, double phase)
     {
-        CAPTURE (big);
-        for (int b = 0; b < 8; ++b)
+        for (int b = 0; b < blocks; ++b)
         {
             juce::AudioBuffer<float> pre (2, kBlk), post (2, kBlk);
             for (int c = 0; c < 2; ++c)
                 for (int i = 0; i < kBlk; ++i)
-                    pre.setSample (c, i, 0.25f * (float) std::sin (0.03 * i)), post.setSample (c, i, big * (float) std::sin (0.03 * i));
+                {
+                    const float x = 0.25f * (float) std::sin (phase * (b * kBlk + i));
+                    pre.setSample (c, i, x);
+                    post.setSample (c, i, nanPost && i == 5 ? std::numeric_limits<float>::quiet_NaN() : postScale * x);
+                }
             p->injectProgramBlock (pre, post);
         }
-        CHECK (finite());
+    };
+    for (int k = 0; k < 2; ++k)   // a NaN, then a blow-up still under Inf
+    {
+        CAPTURE (k);
+        playMusic (kHold / kBlk + 8, 1.0f, false, 0.03);   // clean, and the hold long gone
+        p->getToneSpectra (hp, hq, hr);
+        if (k == 0) playMusic (40, 1.0f, true, 0.11);       // the music changes under NaN
+        else        playMusic (40, 1.0e20f, false, 0.11);
+        p->getToneSpectra (sp, sq, sr);
+        CHECK (sp == hp);   // nothing moved: Pre held with Post
+        CHECK (sq == hq);
+        playMusic (kHold / kBlk + 8, 1.0f, false, 0.11);   // recovered: it moves again
+        p->getToneSpectra (sp, sq, sr);
+        CHECK (sq != hq);
     }
 
     // Pre's own NaN: Post's level still moves.
