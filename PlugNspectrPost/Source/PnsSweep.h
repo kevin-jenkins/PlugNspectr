@@ -62,6 +62,7 @@ struct SweepResult
 {
     bool     valid = false;         // false too when Pre was silent: nothing to divide by
     uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
+    uint32_t epoch   = 0;           // the recording epoch its cycle began in (SweepEngine::newEpoch)
     int      delaySamples = 0;      // where the linear response peaks, from Pre's alignment (windows only)
     // The sweep's peak in Pre's capture, dBFS: the level Pre played it at,
     // read from what it played (backlog #62 files each capture by it).
@@ -139,11 +140,13 @@ public:
         const int cycle = m_cycle.load();
         if (pre == nullptr || post == nullptr || cycle <= 0 || cycle > (int) m_recPre.size()) return;
         if (m_restart.exchange (false)) m_recording = false;
+        const uint32_t epoch = m_epochAsked.load();
+        if (epoch != m_epoch) { m_epoch = epoch; m_recording = false; }
         if (! valid) m_recording = false;
         for (int i = 0; i < n; ++i)
         {
             const int p = (cyclePos + i) % cycle;
-            if (p == 0) { m_recording = valid; m_next = 0; }
+            if (p == 0) { m_recording = valid; m_next = 0; m_recordEpoch = m_epoch; }
             if (! m_recording || p != m_next) { m_recording = false; continue; }
             m_recPre [(size_t) p] = pre[i];
             m_recPost[(size_t) p] = post[i];
@@ -152,6 +155,14 @@ public:
         }
         m_progress.store (m_recording ? (float) m_next / (float) cycle : 0.0f);
     }
+
+    // Any thread: starts a new recording epoch and returns it. The cycle
+    // being recorded is dropped (at the audio thread's next block), and
+    // every capture from then on carries this epoch or a later one, so a
+    // reader can tell a cycle begun before some change (a new mode, a
+    // cleared measurement) from one begun after it, whenever either is
+    // finished or analysed.
+    uint32_t newEpoch() { return m_epochAsked.fetch_add (1) + 1; }
 
     // How far the capture under way is (0..1; 0 when none is).
     float progress() const { return m_progress.load(); }
@@ -173,17 +184,19 @@ public:
     {
         std::vector<float> pre, post;
         sweep::Plan plan;
-        uint32_t capture = 0;
+        uint32_t capture = 0, epoch = 0;
         {
             const juce::ScopedLock sl (m_lock);
             if (! m_readyPlan.valid) return false;
             plan = m_readyPlan;
             capture = m_readyCapture;
+            epoch = m_readyEpoch;
             pre .assign (m_readyPre .begin(), m_readyPre .begin() + plan.cycleSamples);
             post.assign (m_readyPost.begin(), m_readyPost.begin() + plan.cycleSamples);
         }
         analyseCycle (plan, pre, post, out);
         out.capture = capture;
+        out.epoch = epoch;
         return out.valid;
     }
 
@@ -223,6 +236,7 @@ private:
         std::swap (m_recPost, m_readyPost);
         m_readyPlan = m_plan;
         m_readyCapture = ++m_captures;
+        m_readyEpoch = m_recordEpoch;
     }
 
     static void fft (std::vector<double>& re, std::vector<double>& im) { analysis::fftInPlace (re, im); }
@@ -427,15 +441,18 @@ private:
     sweep::Plan       m_plan;                  // m_lock
     std::atomic<int>  m_cycle { 0 };           // m_plan.cycleSamples, for the audio thread
     std::atomic<bool> m_restart { false };
+    std::atomic<uint32_t> m_epochAsked { 0 };   // newEpoch()
     // Audio thread: the cycle being recorded.
     std::vector<float> m_recPre, m_recPost;
     bool              m_recording = false;
     int               m_next = 0;
+    uint32_t          m_epoch = 0, m_recordEpoch = 0;   // the epoch seen, and the one the cycle began in
     std::atomic<float> m_progress { 0.0f };
     // The last finished cycle (m_lock).
     std::vector<float> m_readyPre, m_readyPost;
     sweep::Plan       m_readyPlan;
     uint32_t          m_readyCapture = 0;
+    uint32_t          m_readyEpoch = 0;
     std::atomic<uint32_t> m_captures { 0 };
     mutable juce::CriticalSection m_lock;
 };

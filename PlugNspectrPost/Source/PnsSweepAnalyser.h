@@ -33,7 +33,7 @@ namespace pns
 class SweepAnalyser
 {
 public:
-    explicit SweepAnalyser (const SweepEngine& engine) : m_engine (engine) {}
+    explicit SweepAnalyser (SweepEngine& engine) : m_engine (engine) {}
     ~SweepAnalyser() { stop(); }
 
     void start()
@@ -74,12 +74,12 @@ public:
         if (m_familyOn)
         {
             // The sweep is stepping through the drive levels: the THD result
-            // and its status stay what the user's own level gave. A capture
-            // taken before the family started over is not filed.
-            if (ok && r.capture > m_familyFrom && m_family.add (r, d.status == SweepStatus::Read))
+            // and its status stay what the user's own level gave. A cycle
+            // begun before the family started over is not filed.
+            if (ok && r.epoch >= m_familyEpoch && m_family.add (r, d.status == SweepStatus::Read))
                 m_familyGen.fetch_add (1);
         }
-        else
+        else if (r.epoch >= m_thdEpoch)   // not a cycle begun at a family level
         {
             m_status.store ((int) d.status);
             if (d.valid) m_result = std::move (d);
@@ -103,13 +103,16 @@ public:
     // The response at several drive levels (backlog #62). While on, every
     // capture is filed under the level Pre played it at (PnsDriveFamily.h)
     // and the THD result is left alone. Turning it on, clearing it or a new
-    // set of levels starts the curves over, and a capture taken before
-    // that (an analysis under way, a cycle already recorded) isn't filed.
+    // set of levels starts the curves over, and a cycle begun before that
+    // (still recording, recorded, or being analysed) isn't filed. Turned
+    // off, a cycle begun while it was on isn't published as THD either.
     void setDriveFamilyOn (bool on)
     {
         const juce::ScopedLock sl (m_resultLock);
-        if (on && ! m_familyOn) startFamilyOver();
+        if (on == m_familyOn) return;
         m_familyOn = on;
+        if (on) startFamilyOver();
+        else    m_thdEpoch = m_engine.newEpoch();
     }
     bool driveFamilyOn() const
     {
@@ -151,7 +154,7 @@ private:
     void startFamilyOver()   // m_resultLock
     {
         m_family.clear();
-        m_familyFrom = m_engine.captures();
+        if (m_familyOn) m_familyEpoch = m_engine.newEpoch();   // off, nothing is filed; on again starts over
         m_familyGen.fetch_add (1);
     }
 
@@ -172,14 +175,15 @@ private:
         SweepAnalyser& m_analyser;
     };
 
-    const SweepEngine&            m_engine;
+    SweepEngine&                  m_engine;
     juce::CriticalSection         m_analyseLock;
     uint32_t                      m_analysed = 0;    // m_analyseLock: the capture last analysed
     mutable juce::CriticalSection m_resultLock;
     SweepDistortion               m_result;          // m_resultLock
     DriveFamily                   m_family;          // m_resultLock
     bool                          m_familyOn = false;   // m_resultLock
-    uint32_t                      m_familyFrom = 0;  // m_resultLock: captures up to this one are not filed
+    uint32_t                      m_familyEpoch = 0; // m_resultLock: cycles begun before it are not filed
+    uint32_t                      m_thdEpoch = 0;    // m_resultLock: nor published as THD (begun with the family on)
     std::atomic<uint32_t>         m_familyGen { 0 };
     std::atomic<uint32_t>         m_gen { 0 };
     std::atomic<int>              m_status { (int) SweepStatus::None };

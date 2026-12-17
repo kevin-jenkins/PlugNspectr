@@ -162,6 +162,17 @@ TEST_CASE ("Drive family (#62): the THD result keeps the user's own level while 
     p->getSweepDistortion (after);
     CHECK (after.capture == before.capture);
     CHECK (familyOf (*p).validCount() == 3);
+
+    // Turned off with a family-level cycle recorded but not yet analysed:
+    // that cycle isn't published as THD at the user's level.
+    playNext (*p, dry, false);
+    p->setDriveFamilyOn (false);
+    p->analyseSweepPendingForTest();
+    p->getSweepDistortion (after);
+    CHECK (after.capture == before.capture);
+    playNext (*p, dry);   // at the user's level again
+    p->getSweepDistortion (after);
+    CHECK (after.capture != before.capture);
 }
 
 TEST_CASE ("Drive family (#62): a level where Post is silent is filed as heard nothing, and the steps go on")
@@ -193,6 +204,19 @@ TEST_CASE ("Drive family (#62): a capture taken before the curves start over isn
     p->analyseSweepPendingForTest();
     CHECK (familyOf (*p).validCount() == 0);
 
+    playNext (*p, dry);
+    CHECK (familyOf (*p).validCount() == 1);
+
+    // Nor one still being recorded: half of it before the clear (the old
+    // setting of the device), the rest after.
+    p->clearDriveFamily();
+    auto feed = pnst::feedFor (kLength);
+    feed.amp = std::pow (10.0, p->getDriveNextLevelDb() / 20.0);
+    feed.run (*p, feed.plan.cycleSamples / 2);
+    p->clearDriveFamily();
+    feed.run (*p, feed.plan.cycleSamples - feed.plan.cycleSamples / 2 + pnst::kBlk);
+    p->analyseSweepPendingForTest();
+    CHECK (familyOf (*p).validCount() == 0);
     playNext (*p, dry);
     CHECK (familyOf (*p).validCount() == 1);
 }
