@@ -502,17 +502,18 @@ public:
     }
 
     // ---- command slot: Post writes, Pre reads ----
-    // Two Posts can share the slot. A write another one has open lasts
-    // microseconds, so this retries; it returns false only if the slot stays
-    // open through every try (#140). Message thread.
+    // Two Posts in separate hosts can share the slot. A write another one has
+    // open lasts microseconds, so this retries, for kCmdWriteWaitMs at most;
+    // it returns false if the slot stays open that long (#140). Message thread.
     bool writeCommand (const PNS_CmdBlock& c)
     {
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        for (int tries = 0; ! beginWrite (h->cmdSeq, s); ++tries)
+        const double deadline = juce::Time::getMillisecondCounterHiRes() + kCmdWriteWaitMs;
+        while (! beginWrite (h->cmdSeq, s))
         {
-            if (tries >= kCmdWriteTries) return false;
+            if (juce::Time::getMillisecondCounterHiRes() >= deadline) return false;
             std::this_thread::yield();
         }
         h->cmd = c;
@@ -586,7 +587,7 @@ public:
     SharedHeader* header() const { return hdr(); }
 
 private:
-    static constexpr int kCmdWriteTries = 1000;
+    static constexpr double kCmdWriteWaitMs = 20.0;   // one Windows time slice, with room
 
     SharedHeader* hdr() const { return m_hdr; }
 

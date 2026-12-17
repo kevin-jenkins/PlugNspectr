@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include "SharedMemoryBlock.h"
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -124,35 +125,60 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
     a.openForTest (mem.get());
     b.openForTest (mem.get());
 
+    // Each block carries one value, in every sample and in dynEnvPos, unique
+    // to its writer and its index. A reader running alongside checks that a
+    // block it reads never mixes two writes. Values stay below 2^24, so a
+    // float holds them exactly.
     constexpr int kWrites = 100000;
     constexpr int N = 64;
     std::atomic<long> written { 0 };
     std::atomic<int> ready { 0 };
-    auto hammer = [&] (pns::Transport& tx)
+    std::atomic<bool> done { false };
+    auto hammer = [&] (pns::Transport& tx, uint32_t base)
     {
         startTogether (ready);
-        std::vector<float> chan ((size_t) N, 0.5f);
+        std::vector<float> chan ((size_t) N);
         const float* chans[1] = { chan.data() };
-        for (int i = 0; i < kWrites; ++i)
-            if (tx.writeBlock (chans, 1, N, 48000.0, (uint32_t) i, 0u))
+        for (uint32_t i = 1; i <= (uint32_t) kWrites; ++i)
+        {
+            const uint32_t v = base + i;
+            std::fill (chan.begin(), chan.end(), (float) v);
+            if (tx.writeBlock (chans, 1, N, 48000.0, v, 0u))
                 written.fetch_add (1, std::memory_order_relaxed);
+        }
     };
-    std::thread t1 (hammer, std::ref (a)), t2 (hammer, std::ref (b));
+    long reads = 0, torn = 0;
+    std::thread reader ([&]
+    {
+        auto out = std::make_unique<pns::AudioPayload>();
+        while (! done.load())
+        {
+            if (! a.readBlock (*out) || out->numSamples != N) continue;
+            ++reads;
+            const float v = (float) out->dynEnvPos;
+            if (out->preData[0][0] != v || out->preData[0][N - 1] != v) ++torn;
+        }
+    });
+    std::thread t1 (hammer, std::ref (a), 0u), t2 (hammer, std::ref (b), 1000000u);
     t1.join(); t2.join();
+    done.store (true);
+    reader.join();
 
     const uint32_t seq = mem->audioSeq.load();
-    INFO ("written=" << written.load() << " seq=" << seq);
+    INFO ("written=" << written.load() << " seq=" << seq << " reads=" << reads << " torn=" << torn);
     CHECK (written.load() > 0);
+    CHECK (torn == 0);
     CHECK (seq == 2u * (uint32_t) written.load());
     auto out = std::make_unique<pns::AudioPayload>();
     CHECK (a.readBlock (*out));
 }
 
-// A write already open (the sequence odd) is left alone: a second writer
+// A write in progress (the sequence odd) is left alone: a second writer
 // neither publishes over it nor moves the sequence. The audio writer gives
 // up at once, so the audio thread never waits; the command writer gives up
-// after its retries.
-TEST_CASE ("Seqlock: a writer that finds a write open leaves it alone")
+// after its short wait. A sequence left odd by a writer that died mid-write
+// isn't recovered here; that is pre-existing and tracked in #140.
+TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
 {
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
@@ -166,4 +192,23 @@ TEST_CASE ("Seqlock: a writer that finds a write open leaves it alone")
     CHECK (mem->audioSeq.load() == 7u);
     CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 9u);
+}
+
+// One writer alone never drops a write: every block and command lands.
+TEST_CASE ("Seqlock: a single writer never drops a write")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
+    const float* chans[1] = { chan };
+    int dropped = 0;
+    for (int i = 0; i < 1000; ++i)
+    {
+        if (! tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u)) ++dropped;
+        if (! tx.writeCommand (pns::PNS_CmdBlock {})) ++dropped;
+    }
+    CHECK (dropped == 0);
+    CHECK (mem->audioSeq.load() == 2000u);
+    CHECK (mem->cmdSeq.load() == 2000u);
 }
