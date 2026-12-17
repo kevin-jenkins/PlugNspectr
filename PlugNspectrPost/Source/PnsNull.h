@@ -327,6 +327,9 @@ private:
             m_work[(size_t) i]     = m_pre[(size_t) i]  * m_win[(size_t) i];
             m_workPost[(size_t) i] = m_post[(size_t) i] * m_win[(size_t) i];
         }
+        // A NaN or Inf from the plugin (#138): leave the frame out of the
+        // average and the listening gain alike, or it stays in both for good.
+        if (! std::isfinite (msPre) || ! std::isfinite (msPost)) return;
         if (msPre / kFftSize < kSilence) return;   // Pre silent: transport stopped, hold the reading
 
         std::fill (m_work.begin() + kFftSize, m_work.end(), 0.0f);

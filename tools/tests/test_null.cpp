@@ -5,6 +5,7 @@
 #include "PnsNull.h"
 
 #include <complex>
+#include <limits>
 #include <random>
 
 namespace
@@ -236,6 +237,56 @@ TEST_CASE ("Null: a change in the plugin shows within the averaging length")
     feed (e, x, y);
     pns::NullEngine::Result r; e.getResult (r);
     CHECK (r.gain == doctest::Approx (0.2525).epsilon (0.01));
+}
+
+// A plugin that outputs one NaN or Inf (backlog #138): the frames holding it
+// are left out, so the average and the listening gain carry on once it passes.
+TEST_CASE ("Null: one non-finite Post sample doesn't poison the average")
+{
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    {
+        INFO ("bad sample " << bad);
+        pns::NullEngine e; e.prepare (kSr);
+        const auto x = noise (48000 * 4, 21);
+        auto y = scaled (x, 0.5f);
+        y[(size_t) 48000] = bad;
+        feed (e, x, y);
+        pns::NullEngine::Result r; e.getResult (r);
+        CHECK (r.frames > 0);
+        CHECK (std::isfinite (r.nullDepthDb));
+        CHECK (r.gainDb == doctest::Approx (-6.0206).epsilon (1e-4));
+        CHECK (r.nullDepthDb < -90.0);
+        for (float v : r.residualDb) REQUIRE (std::isfinite (v));
+    }
+}
+
+TEST_CASE ("Null: the listening gain re-fits after a non-finite Post sample")
+{
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    {
+        INFO ("bad sample " << bad);
+        pns::NullEngine e; e.prepare (kSr);
+        // Gain 0.5 with one bad sample, then the plugin changes to 0.25 at 2 s.
+        // The live difference (what Listen plays to the host) must stay finite
+        // and follow: by 4 s the fast fit (4 frames) has all but forgotten 0.5.
+        const auto x = noise (48000 * 5, 22);
+        std::vector<float> y (x.size());
+        for (size_t i = 0; i < x.size(); ++i) y[i] = (i < (size_t) 48000 * 2 ? 0.5f : 0.25f) * x[i];
+        y[(size_t) 48000] = bad;
+        std::vector<float> diff;
+        feed (e, x, y, 0, &diff);
+        double diffPow = 0.0, changePow = 0.0;
+        bool allFinite = true;
+        for (size_t i = (size_t) 48000 * 4; i < diff.size(); ++i)
+        {
+            allFinite = allFinite && std::isfinite (diff[i]);
+            diffPow   += (double) diff[i] * diff[i];
+            changePow += 0.0625 * (double) x[i] * x[i];   // (0.5 - 0.25)^2: no re-fit at all
+        }
+        CHECK (allFinite);
+        CHECK (diffPow < 1e-4 * changePow);   // within 1 % of the new gain
+        CHECK (e.hasFit());
+    }
 }
 
 TEST_CASE ("Null: a pending reset reads as empty")

@@ -11,6 +11,7 @@
 
 #include <complex>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -200,6 +201,28 @@ TEST_CASE ("Harmonics: pure gain reads a floor at -140 dB or lower and no audibl
         CHECK (h.thdPct < 1.0e-5);
         // Pre (the generator itself) is as clean.
         CHECK (run.r.pre.floorDb <= -140.0);
+    }
+}
+
+// One NaN or Inf from the plugin (backlog #138): the frame holding it is
+// dropped, and the average reads as a clean run with one frame fewer.
+TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the average")
+{
+    const double sr = 48000.0;
+    const int N = an::harmonicsFftSize (sr, 1000.0);
+    // A sample in the second averaged frame (after the warm-up).
+    const long badAt = (long) N * (P::kHarmWarmup + 1) + N / 3;
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+    {
+        INFO ("bad sample " << bad);
+        long i = 0;
+        const auto run = runTone (sr, 1000.0, -6.0, 5, [&] (float x) { return i++ == badAt ? bad : 0.5f * x; });
+        const auto& h = run.r.post;
+        CHECK (run.r.frames == 4);
+        REQUIRE (std::isfinite (h.amp[0]));
+        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < 0.01);
+        CHECK (h.floorDb <= -140.0);
+        CHECK (std::isfinite (h.thdPct));
     }
 }
 
