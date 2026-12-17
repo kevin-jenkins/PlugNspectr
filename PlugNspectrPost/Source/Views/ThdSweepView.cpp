@@ -12,8 +12,47 @@ namespace
 const char* const kThdName   = "Through your plugin";
 const char* const kFloorName = "Measurement floor";
 
-// THD in dB below the tone: 1 % is -40 dB.
-float pctToDb (float pct) { return 20.0f * std::log10 (juce::jmax (pct, 1.0e-5f) / 100.0f); }
+// THD in dB below the tone: 1 % is -40 dB. Floored where the Harmonics tab's
+// readouts floor it (a ratio of 1e-15).
+float pctToDb (float pct) { return 20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f); }
+
+// The fill under each stretch of a curve, down to the well's floor, ending
+// where that stretch ends: a reading that stops short of the axis's top (the
+// harmonics past the sweep, a clean top end under the floor) leaves no fill
+// over what wasn't read.
+void fillUnderRuns (juce::Graphics& g, const pns::plot::Plot& p, const juce::Path& curve, juce::Colour c)
+{
+    const float floorY = p.rect().getBottom();
+    juce::Path fill;
+    float startX = 0.0f, endX = 0.0f;
+    bool open = false;
+    auto close = [&]
+    {
+        if (! open) return;
+        fill.lineTo (endX, floorY);
+        fill.lineTo (startX, floorY);
+        fill.closeSubPath();
+        open = false;
+    };
+    for (juce::Path::Iterator it (curve); it.next();)
+    {
+        if (it.elementType == juce::Path::Iterator::startNewSubPath)
+        {
+            close();
+            fill.startNewSubPath (it.x1, it.y1);
+            startX = endX = it.x1;
+            open = true;
+        }
+        else if (it.elementType == juce::Path::Iterator::lineTo && open)
+        {
+            fill.lineTo (it.x1, it.y1);
+            endX = it.x1;
+        }
+    }
+    close();
+    g.setColour (c);
+    g.fillPath (fill);
+}
 
 juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + " dB"; }
 
@@ -211,11 +250,13 @@ juce::Path ThdSweepView::curve (const pns::plot::Plot& p, const std::vector<doub
                                 const std::vector<uint8_t>& ok) const
 {
     // Points off the axis (a curve frozen at another rate) are left out; a
-    // point not read breaks the line.
+    // point not read, or with no finite level, breaks the line.
     return pns::plot::curvePath (p, (int) hz.size(),
                                  [&] (int i) { return hz[(size_t) i]; },
-                                 [&] (int i) { return (double) pctToDb (pct[(size_t) i]); },
-                                 [&] (int i) { return ok.empty() || ok[(size_t) i] ? 1.0 : 0.0; },
+                                 // A level that isn't finite gets one, or the reducer would
+                                 // drop the point and its break with it.
+                                 [&] (int i) { return std::isfinite (pct[(size_t) i]) ? (double) pctToDb (pct[(size_t) i]) : 0.0; },
+                                 [&] (int i) { return (ok.empty() || ok[(size_t) i]) && std::isfinite (pct[(size_t) i]) ? 1.0 : 0.0; },
                                  pns::plot::Reduce::None, 0.5);
 }
 
@@ -233,7 +274,7 @@ void ThdSweepView::drawCurves (juce::Graphics& g, const pns::plot::Plot& p) cons
     }
     if (! m_dist.valid) return;
     const auto thd = curve (p, m_dist.freqHz, m_dist.thdPct, thdShown());
-    p.fillUnder (g, thd, m_style.post, m_style.postFillAlpha);
+    fillUnderRuns (g, p, thd, m_style.post.withMultipliedAlpha (m_style.postFillAlpha));
     p.strokePost (g, thd);
 }
 
@@ -249,7 +290,7 @@ std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
 {
     std::vector<pns::plot::LegendItem> items;
     if (m_dist.valid)
-        items = { { kFloorName, m_style.pre }, { kThdName, m_style.post } };
+        items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, { kThdName, m_style.post } };
     if (m_hasFrozen) items.push_back ({ frozenLabel(), m_style.reference, true });
     return items;
 }
@@ -276,8 +317,10 @@ juce::StringArray ThdSweepView::readoutRows (int i) const
     juce::StringArray rows;
     rows.add (hzText (m_dist.freqHz[(size_t) i]));
     const float thd = m_dist.thdPct[(size_t) i];
-    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl")
-                                                           : PnsTheme::fmtPct (thd) + " (" + dbText (pctToDb (thd)) + ")"));
+    // Under 0.0005 % the percentage rounds to nothing: the dB alone.
+    const juce::String level = thd < 0.0005f ? dbText (pctToDb (thd))
+                                             : PnsTheme::fmtPct (thd) + " (" + dbText (pctToDb (thd)) + ")";
+    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : level));
     for (int n = 2; n <= 3; ++n)
     {
         if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
@@ -333,6 +376,15 @@ juce::String ThdSweepView::statusText() const
     return {};
 }
 
+// The status line at the well's top left: under the legend's row when there
+// is one, so the two never overprint.
+juce::Rectangle<float> ThdSweepView::statusRect (const pns::plot::Plot& p) const
+{
+    const auto r = p.rect();
+    const float top = r.getY() + (legend().empty() ? 8.0f : kLegendClear - 6.0f);
+    return { r.getX() + 10.0f, top, r.getWidth() - 20.0f, 30.0f };
+}
+
 // Nothing measured: the message centred in the well. Otherwise the status
 // at the well's top left, and the sweep's progress along its bottom.
 void ThdSweepView::drawStatus (juce::Graphics& g, const pns::plot::Plot& p) const
@@ -350,7 +402,7 @@ void ThdSweepView::drawStatus (juce::Graphics& g, const pns::plot::Plot& p) cons
         else
         {
             g.setFont (m_style.legendFont);
-            g.drawText (text, r.reduced (10.0f, 8.0f).withHeight (14.0f).toNearestInt(), juce::Justification::centredLeft, true);
+            g.drawFittedText (text, statusRect (p).toNearestInt(), juce::Justification::topLeft, 2);
         }
     }
     if (m_running)
@@ -373,9 +425,9 @@ void ThdSweepView::paint (juce::Graphics& g)
     p.drawXGrid (g, pns::plot::logTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
     drawCurves (g, p);
     p.drawLegend (g, legend());
-    drawCursor (g, p);
-    p.drawOutline (g);
     drawStatus (g, p);
+    drawCursor (g, p);   // over the status: it's what the mouse asked for
+    p.drawOutline (g);
 }
 
 //==============================================================================

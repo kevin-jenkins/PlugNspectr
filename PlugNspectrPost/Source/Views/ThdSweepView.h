@@ -60,6 +60,7 @@ public:
     const std::vector<float>& frozenHzForTest() const  { return m_frozenHz; }
     const std::vector<float>& frozenThdForTest() const { return m_frozenThd; }
     juce::String statusForTest() const { return statusText(); }
+    juce::Rectangle<float> statusRectForTest() const { return statusRect (plot()); }
     juce::String frozenLabelForTest() const { return frozenLabel(); }
     juce::String thdNameForTest (int i) const { return thdName (i); }
     juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
@@ -93,6 +94,7 @@ private:
     void drawCurves  (juce::Graphics&, const pns::plot::Plot&) const;
     void drawCursor  (juce::Graphics&, const pns::plot::Plot&) const;
     void drawStatus  (juce::Graphics&, const pns::plot::Plot&) const;
+    juce::Rectangle<float> statusRect (const pns::plot::Plot&) const;
     std::vector<pns::plot::LegendItem> legend() const;
     int  pointAt (double hz) const;   // the result's point nearest hz
     juce::String statusText() const;

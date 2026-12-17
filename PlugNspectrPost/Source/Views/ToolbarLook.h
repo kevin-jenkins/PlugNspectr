@@ -5,8 +5,8 @@
     The row of controls a tab keeps above its plot: a segmented control (a
     radio group of TextButtons, drawn as one rounded group with the chosen
     segment lifted) and plain buttons. The colours come from a ToolbarStyle;
-    a PlotStyle without one leaves the controls to the window's own look, so
-    PlugNspectr Post's buttons stay as they are.
+    a PlotStyle without one leaves the controls to the window's own look
+    (PlugNspectr Post's, which draws each segment as a button of its own).
   ==============================================================================
 */
 
@@ -34,10 +34,10 @@ public:
     // (setConnectedEdges) are square; the group's outer edges are rounded.
     static bool isSegment (const juce::Button& b) { return b.getRadioGroupId() != 0; }
 
-    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool) override
+    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
     {
         const auto r = b.getLocalBounds().toFloat();
-        if (isSegment (b)) { drawSegment (g, b, r); return; }
+        if (isSegment (b)) { drawSegment (g, b, r, over || down); return; }
         g.setColour (over ? m_style.fill.brighter (0.06f) : m_style.fill);
         g.fillRoundedRectangle (r.reduced (0.5f), m_style.radius);
         g.setColour (b.getToggleState() ? m_style.textSelected.withAlpha (0.6f) : m_style.border);
@@ -55,7 +55,7 @@ public:
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return m_style.font; }
 
 private:
-    void drawSegment (juce::Graphics& g, juce::Button& b, juce::Rectangle<float> r) const
+    void drawSegment (juce::Graphics& g, juce::Button& b, juce::Rectangle<float> r, bool over) const
     {
         // The group's shared ground and border, rounded only on its outer ends.
         const bool joinL = b.isConnectedOnLeft(), joinR = b.isConnectedOnRight();
@@ -74,9 +74,10 @@ private:
         g.setColour (m_style.fill);
         if (joinL) g.fillRect (r.getX(), r.getY() + 1.0f, 1.0f, r.getHeight() - 2.0f);
         if (joinR) g.fillRect (r.getRight() - 1.0f, r.getY() + 1.0f, 1.0f, r.getHeight() - 2.0f);
-        if (b.getToggleState())
+        // The chosen segment lifted; one under the mouse a step towards it.
+        if (b.getToggleState() || over)
         {
-            g.setColour (m_style.selected);
+            g.setColour (b.getToggleState() ? m_style.selected : m_style.fill.interpolatedWith (m_style.selected, 0.5f));
             g.fillRoundedRectangle (r.reduced (m_style.segmentInset + 1.0f), m_style.segmentRadius);
         }
     }

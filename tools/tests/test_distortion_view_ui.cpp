@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 
 namespace
@@ -263,4 +264,101 @@ TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in th
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);
     }
+}
+
+namespace
+{
+// The x of frequency f on the view's log axis.
+int xOfHz (const ThdSweepView& v, double f)
+{
+    const auto well = v.plotRectForTest();
+    const double lo = 20.0, hi = v.axisTopHzForTest();
+    return (int) std::lround (well.getX() + well.getWidth() * std::log (f / lo) / std::log (hi / lo));
+}
+
+// Pixels in column x, between the legend's row and the bottom edge, that
+// aren't the well's colour.
+int marksInColumn (const ThdSweepView& v, const juce::Image& img, int x, juce::Colour well)
+{
+    const auto r = v.plotRectForTest();
+    int n = 0;
+    for (int y = (int) r.getY() + 30; y < (int) r.getBottom() - 3; ++y)
+    {
+        // A colour blended over its own well rounds by a step: count marks only.
+        const auto c = img.getPixelAt (x, y);
+        n += std::abs (c.getRed() - well.getRed()) + std::abs (c.getGreen() - well.getGreen())
+                 + std::abs (c.getBlue() - well.getBlue()) > 6 ? 1 : 0;
+    }
+    return n;
+}
+
+// A style where only THD (and its fill) or only the floor shows on the well.
+pns::plot::PlotStyle onlyOne (bool thd, juce::Colour well, juce::Colour mark)
+{
+    auto s = scope::theme::plotStyle();
+    s.well = s.wellBorder = s.grid = s.zeroLine = well;
+    s.pre  = thd ? well : mark;
+    s.post = thd ? mark : well;
+    s.reference = well;
+    s.glow = false;
+    return s;
+}
+} // namespace
+
+TEST_CASE ("Distortion: THD under the floor breaks the line and leaves no fill, to the axis's end too (#110)")
+{
+    DistRig r;
+    auto d = sweepResult();
+    for (int i = 0; i < d.size(); ++i)
+    {
+        const double f = d.freqHz[(size_t) i];
+        if ((f > 200.0 && f < 800.0) || f > 2000.0) d.thdFl[(size_t) i] = 1;   // clean there
+    }
+    r.v->setResultForTest (d);
+    const juce::Colour well (0xFF000060u), thd (0xFF00FFFFu);
+    r.v->setPlotStyle (onlyOne (true, well, thd));
+    const auto img = r.snap();
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 100.0), well) > 0);    // read: line and fill
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 400.0), well) == 0);   // the gap
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 1200.0), well) > 0);
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 6000.0), well) == 0);  // past the last reading
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 11000.0), well) == 0);
+}
+
+TEST_CASE ("Distortion: a floor with no finite level there breaks its line (#110)")
+{
+    DistRig r;
+    auto d = sweepResult();
+    for (int i = 0; i < d.size(); ++i)
+        if (d.freqHz[(size_t) i] > 200.0 && d.freqHz[(size_t) i] < 800.0)
+            d.thdFloorPct[(size_t) i] = std::numeric_limits<float>::quiet_NaN();
+    r.v->setResultForTest (d);
+    const juce::Colour well (0xFF000060u), floorLine (0xFFFF00FFu);
+    r.v->setPlotStyle (onlyOne (false, well, floorLine));
+    const auto img = r.snap();
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 100.0), well) > 0);
+    CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 400.0), well) == 0);
+}
+
+TEST_CASE ("Distortion: the status line sits under the legend, the cursor's THD reads in dB when % rounds to nothing (#110)")
+{
+    DistRig r;
+    const auto well = r.v->plotRectForTest();
+    CHECK (r.v->statusRectForTest().getY() >= well.getY() + 20.0f);   // a result: the legend's row is taken
+    r.v->setResultForTest ({});
+    CHECK (r.v->statusRectForTest().getY() < well.getY() + 10.0f);
+
+    auto d = sweepResult();
+    d.thdPct[0] = 0.0003f;   // -110 dB
+    r.v->setResultForTest (d);
+    CHECK (r.v->readoutForTest (0)[1] == "THD -110 dB");
+}
+
+TEST_CASE ("Distortion: the floor's legend key is as strong as its line (#110)")
+{
+    DistRig r;
+    auto style = scope::theme::plotStyle();
+    style.preAlpha = 0.5f;
+    r.v->setPlotStyle (style);
+    CHECK (r.v->legendForTest().front().colour == style.pre.withMultipliedAlpha (0.5f));
 }
