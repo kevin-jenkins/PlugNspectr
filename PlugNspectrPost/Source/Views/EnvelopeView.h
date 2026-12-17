@@ -9,6 +9,8 @@
 #include "Plot.h"
 
 #include <array>
+#include <cmath>
+#include <optional>
 #include <vector>
 
 //==============================================================================
@@ -82,7 +84,9 @@ private:
     void rescale();
     int  validBins() const;
     std::vector<pns::plot::LegendItem> legend() const;
-    int  binAt (float ms) const;
+    // A bin read and a number (the engine stores only finite ones).
+    bool readable (int b) const { return m_env.valid[(size_t) b] && std::isfinite (m_env.grDb[(size_t) b]); }
+    std::optional<float> grAt (float ms) const;
     juce::StringArray readoutRows (float ms) const;
     std::vector<pns::plot::Tick> gainTicks() const;
     juce::Path curve (const pns::plot::Plot&) const;

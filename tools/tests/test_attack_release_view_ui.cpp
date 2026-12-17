@@ -222,13 +222,16 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
         CHECK (subpaths == 1);
         CHECK (r.v->messageForTest().isEmpty());
         // The cursor over a bin never read reads the nearest one that was.
-        // 301 ms is bin 75, never read at either rate: every 2nd reads bin
-        // 74 (the earlier of two equally near), every 4th bin 76.
+        // 301 ms is bin 75, never read at either rate: it reads the line the
+        // curve draws between the read bins either side (74 and 76, or 72
+        // and 76).
         const float ms = 301.0f;
         const auto rows = r.v->readoutForTest (ms);
         REQUIRE (rows.size() == 2);
         CHECK (rows[0] == "301 ms");
-        CHECK (rows[1] == "GR " + juce::String (e.grDb[every == 2 ? 74u : 76u], 2) + " dB");
+        const size_t lo = every == 2 ? 74u : 72u, hi = 76u;
+        const float t = (ms - 4.0f * (float) lo) / (4.0f * (float) (hi - lo));
+        CHECK (rows[1] == "GR " + juce::String (e.grDb[lo] + t * (e.grDb[hi] - e.grDb[lo]), 2) + " dB");
         auto style = pns::plot::PlotStyle::classic();
         const juce::Colour boxFill (0xFF0000FFu);
         style.cursorBox = boxFill;
@@ -236,6 +239,30 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
         r.v->setCursorForTest ((int) std::lround (well.getX() + well.getWidth() * ms / 1000.0f));
         CHECK (countExact (r.snap(), boxFill) > 60 * 30);
     }
+}
+
+TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing (#109)")
+{
+    // Just after Measure the bins fill in from where the cycle is: read to
+    // 396 ms only, so far.
+    EnvRig r;
+    auto e = envResult();
+    for (int b = 100; b < kBins; ++b) e.valid[(size_t) b] = false;
+    r.v->setResultForTest (e);
+    CHECK (r.v->readoutForTest (900.0f).isEmpty());
+    CHECK (r.v->readoutForTest (390.0f).size() == 2);
+    auto style = pns::plot::PlotStyle::classic();
+    const juce::Colour boxFill (0xFF0000FFu);
+    style.cursorBox = boxFill;
+    r.v->setPlotStyle (style);
+    const auto well = r.v->plotRectForTest();
+    r.v->setCursorForTest ((int) std::lround (well.getX() + well.getWidth() * 0.9f));
+    CHECK (countExact (r.snap(), boxFill) == 0);
+    // Nor before them: read from 700 ms only.
+    e = envResult();
+    for (int b = 0; b < 175; ++b) e.valid[(size_t) b] = false;
+    r.v->setResultForTest (e);
+    CHECK (r.v->readoutForTest (100.0f).isEmpty());
 }
 
 TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109)")
@@ -247,6 +274,11 @@ TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109
     const auto box  = r.v->curveForTest().getBounds();
     const auto well = r.v->plotRectForTest();
     CHECK (box.getBottom() < well.getBottom() - 10.0f);   // no spike to the floor
+    CHECK_FALSE (r.v->readoutForTest (401.0f)[1].contains ("nan"));   // read across it
+    // All of them: nothing read, as the well says.
+    for (auto& v : e.grDb) v = std::numeric_limits<float>::quiet_NaN();
+    r.v->setResultForTest (e);
+    CHECK (r.v->messageForTest().isNotEmpty());
 }
 
 TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box (#109)")

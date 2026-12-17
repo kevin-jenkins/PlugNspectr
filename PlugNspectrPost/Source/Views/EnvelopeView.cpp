@@ -88,7 +88,7 @@ std::vector<pns::plot::Tick> EnvelopeView::gainTicks() const
 int EnvelopeView::validBins() const
 {
     int n = 0;
-    for (int b = 0; b < kBins; ++b) n += m_env.valid[(size_t) b] ? 1 : 0;
+    for (int b = 0; b < kBins; ++b) n += readable (b) ? 1 : 0;
     return n;
 }
 
@@ -162,7 +162,7 @@ juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
     bool started = false;
     for (int b = 0; b < kBins; ++b)
     {
-        if (! m_env.valid[(size_t) b] || ! std::isfinite (m_env.grDb[(size_t) b])) continue;
+        if (! readable (b)) continue;
         const float x = p.x (binMs (b));
         const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -m_env.grDb[(size_t) b]));
         if (! started) { path.startNewSubPath (x, y); started = true; }
@@ -207,27 +207,29 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
 
 // The readout at the cursor's time: the time, then the gain reduction in
 // its bin.
-// The bin read at a time: its own, or where it was never read (some rates
-// leave bins empty every cycle; the curve joins over them) the nearest one
-// that was; -1 if none was.
-int EnvelopeView::binAt (float ms) const
+// The gain reduction the curve shows at a time: its bin's, where that was
+// read; inside a stretch of bins never read (some rates leave bins empty
+// every cycle) the line the curve joins over them, between the read bins
+// either side; outside the bins read, nothing.
+std::optional<float> EnvelopeView::grAt (float ms) const
 {
     const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
-    for (int d = 0; d < kBins; ++d)
-    {
-        if (b - d >= 0    && m_env.valid[(size_t) (b - d)]) return b - d;
-        if (b + d < kBins && m_env.valid[(size_t) (b + d)]) return b + d;
-    }
-    return -1;
+    if (readable (b)) return m_env.grDb[(size_t) b];
+    int lo = b - 1, hi = b + 1;
+    while (lo >= 0 && ! readable (lo)) --lo;
+    while (hi < kBins && ! readable (hi)) ++hi;
+    if (lo < 0 || hi >= kBins) return std::nullopt;
+    const float t = juce::jlimit (0.0f, 1.0f, (ms - binMs (lo)) / (binMs (hi) - binMs (lo)));
+    return m_env.grDb[(size_t) lo] + t * (m_env.grDb[(size_t) hi] - m_env.grDb[(size_t) lo]);
 }
 
 juce::StringArray EnvelopeView::readoutRows (float ms) const
 {
-    const int b = binAt (ms);
-    if (b < 0) return {};
+    const auto gr = grAt (ms);
+    if (! gr) return {};
     juce::StringArray rows;
     rows.add (juce::String (juce::roundToInt (ms)) + " ms");
-    rows.add ("GR " + juce::String (m_env.grDb[(size_t) b], 2) + " dB");
+    rows.add ("GR " + juce::String (*gr, 2) + " dB");
     return rows;
 }
 
@@ -237,9 +239,9 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
     const auto r = p.rect();
     const float cx = juce::jlimit (r.getX(), r.getRight(), m_cursor.x);
     const float ms = (float) p.xValueAt (cx);
-    const int b = binAt (ms);
-    if (b < 0) return;
-    const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (-m_env.grDb[(size_t) b]));
+    const auto gr = grAt (ms);
+    if (! gr) return;
+    const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (-*gr));
     p.drawCursorLine (g, cx, { { dotY, m_style.post } });
     const auto rows = readoutRows (ms);
     float w = 0.0f;
