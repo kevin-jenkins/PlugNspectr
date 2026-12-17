@@ -32,6 +32,7 @@
 #include "PnsStereoImage.h"
 #include "PnsListen.h"
 #include "PnsStimulusRequests.h"
+#include "PnsEqFrame.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -351,7 +352,7 @@ public:
     // EQ Curve FFT size (power of two, kEqFftMin..kEqFftMax). Message thread;
     // restarts both EQ measurements. The audio thread skips them while it runs.
     void setEqFftSize (int n);
-    int  getEqFftSize () const { return m_eqN; }
+    int  getEqFftSize () const { return m_eqFrame.size(); }
 
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
@@ -782,16 +783,10 @@ private:
     std::atomic<bool>                    m_stereoSource { false };
 
     //==========================================================================
-    // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
-
-    // EQ Curve FFT, sized by setEqFftSize; everything below sized to match.
-    // Resizing holds m_eqResizeLock; the audio thread only try-locks it and
-    // skips the EQ engines for that block (the measurement restarts anyway).
-    std::atomic<int>                     m_eqN { 0 };   // written under every EQ lock; read without one by the UI and the state
-    std::unique_ptr<juce::dsp::FFT>      m_eqFft;
-    std::unique_ptr<juce::dsp::WindowingFunction<float>> m_eqWindow;
-    juce::SpinLock                       m_eqResizeLock;
-    int eqBins() const { return m_eqN / 2 + 1; }
+    // EQ Curve frame (PnsEqFrame.h), sized by setEqFftSize; everything below
+    // sized to match.
+    pns::EqFrame                         m_eqFrame;
+    int eqBins() const { return m_eqFrame.bins(); }
 
     // EQ worker. At 32k-64k one frame's FFTs take milliseconds, more than a
     // small host buffer leaves, so the audio thread only gathers samples and
@@ -842,7 +837,6 @@ private:
 
     // Bulk Pre→Post latency (samples), estimated from the cross-spectrum so the
     // Linear view can de-rotate the pure-delay phase ramp.
-    std::vector<float>                   m_measIfft;   // 2·m_eqN
     int                                  m_latencySamples = 0;
 
     // Pushes a block of time-aligned Pre/Post samples through the framed FFT,
@@ -854,9 +848,6 @@ private:
     // PHAT-weighted cross-spectrum → impulse response; its peak is the bulk
     // delay. Called under m_measLock from pushMeasurementSamples.
     void computeLatency();
-    // The same for any cross-spectrum (uses m_eqFft and m_measIfft).
-    // peakOut, if given, gets the correlation peak's height, to compare paths.
-    int  phatLatency (const double* re, const double* im, float* peakOut = nullptr);
 
     //==========================================================================
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
