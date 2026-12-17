@@ -28,6 +28,7 @@
 #include "PnsCaptureRing.h"
 #include "PnsToneSpectrum.h"
 #include "PnsAlignRing.h"
+#include "PnsPostState.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -130,7 +131,7 @@ public:
     void setStateInformation (const void*, int)      override;
     juce::ValueTree getUiState() const;
     void setUiState (const juce::ValueTree& ui);
-    int  stateGeneration() const { return m_stateGen.load(); }
+    int  stateGeneration() const { return m_uiState.generation(); }
     // The editor's push: refused (false) if a host load came in since the
     // editor last applied state (generation `gen`), so a stale editor never
     // overwrites it; also false when nothing changed. On a change the host is
@@ -741,9 +742,7 @@ private:
     std::atomic<int>                       m_channelMode { 0 };
 
     // Saved state: the editor's part (see setUiState) and a count of loads.
-    mutable juce::CriticalSection          m_stateLock;
-    juce::ValueTree                        m_uiState { "UI" };
-    std::atomic<int>                       m_stateGen { 0 };
+    pns::PostUiState                       m_uiState;
     std::array<float, kAnaBlock>           m_anaPre  {};
     std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};

@@ -1543,22 +1543,8 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
 
     if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
     if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
-    {
-        // The project's band; one saved before #64, or one this build doesn't
-        // know, is the default (not whatever the instance had: a preset
-        // recall into a live instance must not carry it over).
-        int band = 0;
-        for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
-            if (root["thdnBand"].toString() == pns::analysis::kThdnBands[b].key) band = b;
-        setThdnBand (band);
-    }
-    {
-        // The same for the sweep's length (saved from #61 on).
-        int length = pns::sweep::kDefaultLength;
-        for (int i = 0; i < pns::sweep::kNumLengths; ++i)
-            if (root["sweepLength"].toString() == pns::sweep::kLengths[i].key) length = i;
-        setSweepLength (length);
-    }
+    setThdnBand    (pns::postState::thdnBand    (root["thdnBand"]));
+    setSweepLength (pns::postState::sweepLength (root["sweepLength"]));
     {
         // The drive levels (#62): the project's, or the defaults for one
         // saved before them or holding a set DriveFamily refuses.
@@ -1575,39 +1561,29 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
         setBeforeAfterOn (false);
         setHearBefore (false);
     }
-    const auto ui = root.getChildWithName ("UI");
-    auto copy = (ui.isValid() ? ui : juce::ValueTree ("UI")).createCopy();
-    juce::ScopedLock sl (m_stateLock);   // new tree, curves and generation together:
-    const int gen = m_stateGen.load() + 1;   // an editor push can't land between them
-    // The reference curves: a state from before them has none, and each tab
-    // may bring its old frozen curve in once, for this load (Store::allowLegacy).
-    m_refs.fromTree (root.getChildWithName ("References"), gen);
-    if ((int) root.getProperty ("version", 0) < 2) m_refs.allowLegacy (gen);
-    m_uiState = std::move (copy);
-    m_stateGen = gen;
+    // New tree, curves and generation together.
+    m_uiState.load (root.getChildWithName ("UI"), [&] (int gen)
+    {
+        // The reference curves: a state from before them has none, and each tab
+        // may bring its old frozen curve in once, for this load (Store::allowLegacy).
+        m_refs.fromTree (root.getChildWithName ("References"), gen);
+        if ((int) root.getProperty ("version", 0) < 2) m_refs.allowLegacy (gen);
+    });
 }
 
 juce::ValueTree PlugNspectrPostProcessor::getUiState() const
 {
-    juce::ScopedLock sl (m_stateLock);
-    return m_uiState.createCopy();
+    return m_uiState.get();
 }
 
 void PlugNspectrPostProcessor::setUiState (const juce::ValueTree& ui)
 {
-    auto copy = ui.createCopy();
-    juce::ScopedLock sl (m_stateLock);
-    m_uiState = std::move (copy);
+    m_uiState.set (ui);
 }
 
 bool PlugNspectrPostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, int gen)
 {
-    {
-        auto copy = ui.createCopy();
-        juce::ScopedLock sl (m_stateLock);
-        if (gen != m_stateGen.load() || m_uiState.isEquivalentTo (copy)) return false;
-        m_uiState = std::move (copy);
-    }
+    if (! m_uiState.setFromEditor (ui, gen)) return false;
     // Post has no parameters, so this is how a host learns the project changed
     // (VST3: setDirty). Without it a freeze could be lost with no save prompt.
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
