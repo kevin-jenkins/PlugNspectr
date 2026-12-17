@@ -241,6 +241,21 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
     }
 }
 
+TEST_CASE ("Attack/Rel: past the axis the dot stays on the line drawn, the readout gives the value (#109)")
+{
+    // Makeup gain: the gain rises past the axis top (-6 to +2) beside a
+    // bin in range. The curve draws the first at +2; halfway the line is at
+    // -1, and the dot with it.
+    EnvRig r;
+    auto e = envResult (4.0f);
+    e.grDb[50] = -10.0f;
+    e.grDb[51] = 4.0f;
+    r.v->setResultForTest (e);
+    REQUIRE (r.v->gainAxisForTest().hi == doctest::Approx (2.0));
+    CHECK (r.v->dotGrForTest (202.0f) == doctest::Approx (1.0f));
+    CHECK (r.v->readoutForTest (202.0f)[1] == "GR -3.00 dB");
+}
+
 TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing (#109)")
 {
     // Just after Measure the bins fill in from where the cycle is: read to

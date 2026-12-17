@@ -56,6 +56,7 @@ public:
     juce::StringArray readoutForTest (float ms) const { return readoutRows (ms); }
     std::vector<pns::plot::Tick> gainTicksForTest() const { return gainTicks(); }
     juce::Path curveForTest() const { return curve (plot()); }
+    float dotGrForTest (float ms) const { return grAt (ms, true).value_or (-1.0e9f); }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String attackLabelForTest() const { return attackLabel(); }
     juce::String messageForTest() const { return wellMessage(); }
@@ -86,7 +87,7 @@ private:
     std::vector<pns::plot::LegendItem> legend() const;
     // A bin read and a number (the engine stores only finite ones).
     bool readable (int b) const { return m_env.valid[(size_t) b] && std::isfinite (m_env.grDb[(size_t) b]); }
-    std::optional<float> grAt (float ms) const;
+    std::optional<float> grAt (float ms, bool onAxis) const;
     juce::StringArray readoutRows (float ms) const;
     std::vector<pns::plot::Tick> gainTicks() const;
     juce::Path curve (const pns::plot::Plot&) const;

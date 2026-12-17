@@ -210,22 +210,29 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
 // The gain reduction the curve shows at a time: on the line it draws
 // between the read bins either side (joined over bins never read; some
 // rates leave bins empty every cycle). Within the last bin read, that bin's;
-// before the first read or past the last, nothing.
-std::optional<float> EnvelopeView::grAt (float ms) const
+// before the first read or past the last, nothing. onAxis takes each bin
+// as the curve draws it, held to the axis, for the cursor's dot; the
+// readout gives the value itself.
+std::optional<float> EnvelopeView::grAt (float ms, bool onAxis) const
 {
+    auto gr = [&] (int bin)
+    {
+        const float v = m_env.grDb[(size_t) bin];
+        return onAxis ? juce::jlimit (-m_range.step, m_range.span, v) : v;
+    };
     const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
     int lo = b, hi = b + 1;
     while (lo >= 0 && ! readable (lo)) --lo;
     while (hi < kBins && ! readable (hi)) ++hi;
     if (lo < 0) return std::nullopt;
-    if (hi >= kBins) return lo == b ? std::optional<float> (m_env.grDb[(size_t) lo]) : std::nullopt;
+    if (hi >= kBins) return lo == b ? std::optional<float> (gr (lo)) : std::nullopt;
     const float t = juce::jlimit (0.0f, 1.0f, (ms - binMs (lo)) / (binMs (hi) - binMs (lo)));
-    return m_env.grDb[(size_t) lo] + t * (m_env.grDb[(size_t) hi] - m_env.grDb[(size_t) lo]);
+    return gr (lo) + t * (gr (hi) - gr (lo));
 }
 
 juce::StringArray EnvelopeView::readoutRows (float ms) const
 {
-    const auto gr = grAt (ms);
+    const auto gr = grAt (ms, false);
     if (! gr) return {};
     juce::StringArray rows;
     rows.add (juce::String (juce::roundToInt (ms)) + " ms");
@@ -239,9 +246,9 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
     const auto r = p.rect();
     const float cx = juce::jlimit (r.getX(), r.getRight(), m_cursor.x);
     const float ms = (float) p.xValueAt (cx);
-    const auto gr = grAt (ms);
+    const auto gr = grAt (ms, true);
     if (! gr) return;
-    const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (-*gr));
+    const float dotY = p.y (-*gr);
     p.drawCursorLine (g, cx, { { dotY, m_style.post } });
     const auto rows = readoutRows (ms);
     float w = 0.0f;
