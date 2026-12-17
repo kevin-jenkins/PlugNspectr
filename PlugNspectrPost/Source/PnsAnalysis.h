@@ -206,15 +206,25 @@ namespace pns::analysis
         }
     }
 
+    // The window for an n-point frame, kept by whoever analyses frames of
+    // one size again and again: it costs 7n cosines to make.
+    struct Bh7Window
+    {
+        std::vector<double> w;
+        const std::vector<double>& of (int n)
+        {
+            if ((int) w.size() != n) blackmanHarris7 (w, n);
+            return w;
+        }
+    };
+
     // Amplitude spectrum (peak-scaled: a bin-centred sine of amplitude A reads
     // A at its bin) of one n-point frame, n = 2^m, through the 7-term window.
     // `out` gets n/2 + 1 bins; `powerOut`, if given, the raw |X|² per bin.
-    inline void amplitudeSpectrum (const double* x, int n, std::vector<double>& out,
+    inline void amplitudeSpectrum (const double* x, int n, Bh7Window& window, std::vector<double>& out,
                                    std::vector<double>* powerOut = nullptr)
     {
-        // The window costs 7n cosines; keep the last one (one size in use at a time).
-        static thread_local std::vector<double> w;
-        if ((int) w.size() != n) blackmanHarris7 (w, n);
+        const auto& w = window.of (n);
         std::vector<double> re ((size_t) n), im ((size_t) n, 0.0);
         double sumW = 0.0;
         for (int i = 0; i < n; ++i) { re[(size_t) i] = x[i] * w[(size_t) i]; sumW += w[(size_t) i]; }
@@ -231,6 +241,36 @@ namespace pns::analysis
         }
     }
 
+    // One frame on its own, its window made for it.
+    inline void amplitudeSpectrum (const double* x, int n, std::vector<double>& out,
+                                   std::vector<double>* powerOut = nullptr)
+    {
+        Bh7Window window;
+        amplitudeSpectrum (x, n, window, out, powerOut);
+    }
+
+    // A tone's main lobe in the 7-term window: ±kBh7Lobe bins.
+    inline constexpr int kBh7Lobe = 7;
+    // A tone or product 10 dB over the noise floor counts.
+    inline constexpr double kClearOfFloor = 3.1623;
+
+    // The peak amplitude of a tone centred on bin `c` of a peak-scaled
+    // spectrum: the power summed over its main lobe, less the noise expected
+    // in those bins, so a tone a little off its bin still reads its full
+    // level. For a peak-scaled spectrum the sum of squares over a tone's
+    // whole lobe is A²·ENBW (in bins).
+    inline double lobePeakAmp (const std::vector<double>& ampSpec, int c, double floorAmp)
+    {
+        const int bins = (int) ampSpec.size();
+        double p = 0.0;
+        int    m = 0;
+        for (int k = std::max (1, c - kBh7Lobe); k <= std::min (bins - 1, c + kBh7Lobe); ++k, ++m)
+            p += ampSpec[(size_t) k] * ampSpec[(size_t) k];
+        // Noise bins have a Rayleigh amplitude: mean power = median² / ln 2.
+        p = std::max (0.0, p - m * floorAmp * floorAmp / 0.693147);
+        return std::sqrt (p / blackmanHarris7Enbw());
+    }
+
     struct Harmonics
     {
         static constexpr int kNum = 8;            // H1..H8
@@ -240,22 +280,11 @@ namespace pns::analysis
         double floorDb = -300.0;                  // median per-bin level around the harmonics, dBFS
     };
 
-    // Reads H1..H8 of fundamental f0 from an amplitude spectrum made by
-    // amplitudeSpectrum (n-point frame). Each harmonic is the power summed over
-    // its window main lobe (±kLobe bins), less the noise expected in those
-    // bins, so a tone a little off its bin still reads its full level. The
-    // floor is the median bin level between the harmonics; a harmonic less
-    // than 10 dB above it reads as not measurable (amp 0) and leaves THD alone.
-    inline Harmonics measureHarmonics (const std::vector<double>& ampSpec, int n,
-                                       double sampleRate, double f0)
+    // The median bin level from half the fundamental to past H8, clear of
+    // every harmonic's lobe: the noise floor the harmonics are read against.
+    inline double harmonicFloorAmp (const std::vector<double>& ampSpec, double binW, double f0)
     {
-        Harmonics r;
         const int bins = (int) ampSpec.size();
-        if (n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || bins < n / 2 + 1) return r;
-        constexpr int kLobe = 7;
-        const double binW = sampleRate / n;
-
-        // Floor: bins from half the fundamental to past H8, clear of every lobe.
         std::vector<double> floorBins;
         const int lo = std::max (1, (int) (0.5 * f0 / binW));
         const int hi = std::min (bins - 2, (int) (8.5 * f0 / binW));
@@ -263,44 +292,46 @@ namespace pns::analysis
         {
             const double h = k * binW / f0;                 // position in harmonic units
             const double nearest = std::max (1.0, std::round (h));
-            if (std::abs (k - nearest * f0 / binW) <= kLobe + 2) continue;
+            if (std::abs (k - nearest * f0 / binW) <= kBh7Lobe + 2) continue;
             floorBins.push_back (ampSpec[(size_t) k]);
         }
-        double floorAmp = 0.0;
-        if (! floorBins.empty())
-        {
-            auto mid = floorBins.begin() + (long) (floorBins.size() / 2);
-            std::nth_element (floorBins.begin(), mid, floorBins.end());
-            floorAmp = *mid;
-        }
+        if (floorBins.empty()) return 0.0;
+        auto mid = floorBins.begin() + (long) (floorBins.size() / 2);
+        std::nth_element (floorBins.begin(), mid, floorBins.end());
+        return *mid;
+    }
+
+    // sqrt(H2²+..+H8²)/H1, %; 0 with no fundamental.
+    inline double thdPctOf (const Harmonics& r)
+    {
+        if (r.amp[0] <= 0.0) return 0.0;
+        double sumSq = 0.0;
+        for (int h = 1; h < Harmonics::kNum; ++h) sumSq += r.amp[h] * r.amp[h];
+        return 100.0 * std::sqrt (sumSq) / r.amp[0];
+    }
+
+    // Reads H1..H8 of fundamental f0 from an amplitude spectrum made by
+    // amplitudeSpectrum (n-point frame). Each harmonic is its lobe's peak
+    // amplitude (lobePeakAmp). The floor is the median bin level between the
+    // harmonics; a harmonic less than 10 dB above it reads as not measurable
+    // (amp 0) and leaves THD alone.
+    inline Harmonics measureHarmonics (const std::vector<double>& ampSpec, int n,
+                                       double sampleRate, double f0)
+    {
+        Harmonics r;
+        if (n <= 0 || sampleRate <= 0.0 || f0 <= 0.0 || (int) ampSpec.size() < n / 2 + 1) return r;
+        const double binW = sampleRate / n;
+        const double floorAmp = harmonicFloorAmp (ampSpec, binW, f0);
         r.floorDb = 20.0 * std::log10 (std::max (floorAmp, 1.0e-15));
-
-        // Power over a lobe, converted back to a peak amplitude. For a peak-
-        // scaled spectrum the sum of squares over a tone's whole lobe is A²·ENBW
-        // (in bins).
-        const double enbw = blackmanHarris7Enbw();
-
         for (int h = 0; h < Harmonics::kNum; ++h)
         {
             const double fh = f0 * (h + 1);
-            if (fh >= 0.5 * sampleRate - (kLobe + 1) * binW) break;
+            if (fh >= 0.5 * sampleRate - (kBh7Lobe + 1) * binW) break;
             r.inBand[h] = true;
-            const int c = (int) std::lround (fh / binW);
-            double p = 0.0;
-            int    m = 0;
-            for (int k = std::max (1, c - kLobe); k <= std::min (bins - 1, c + kLobe); ++k, ++m)
-                p += ampSpec[(size_t) k] * ampSpec[(size_t) k];
-            // Noise bins have a Rayleigh amplitude: mean power = median² / ln 2.
-            p = std::max (0.0, p - m * floorAmp * floorAmp / 0.693147);
-            const double a = std::sqrt (p / enbw);
-            r.amp[h] = (h == 0 || a > floorAmp * 3.1623) ? a : 0.0;   // 10 dB over the floor
+            const double a = lobePeakAmp (ampSpec, (int) std::lround (fh / binW), floorAmp);
+            r.amp[h] = (h == 0 || a > floorAmp * kClearOfFloor) ? a : 0.0;
         }
-        if (r.amp[0] > 0.0)
-        {
-            double sumSq = 0.0;
-            for (int h = 1; h < Harmonics::kNum; ++h) sumSq += r.amp[h] * r.amp[h];
-            r.thdPct = 100.0 * std::sqrt (sumSq) / r.amp[0];
-        }
+        r.thdPct = thdPctOf (r);
         return r;
     }
 

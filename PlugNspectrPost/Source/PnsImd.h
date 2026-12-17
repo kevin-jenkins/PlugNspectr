@@ -62,10 +62,10 @@ namespace pns::imd
         }
     }
 
-    inline constexpr int kLobe = 7;           // 7-term Blackman-Harris main lobe, ±bins
+    inline constexpr int kLobe = analysis::kBh7Lobe;   // 7-term Blackman-Harris main lobe, ±bins
     inline constexpr int kSmpteOrders = 4;    // sideband pairs read: 7 kHz ± 60, 120, 180, 240 Hz
     inline constexpr int kMaxProducts = 2 * kSmpteOrders;
-    inline constexpr double kProductClear = 3.1623;   // a product 10 dB over the floor counts
+    inline constexpr double kProductClear = analysis::kClearOfFloor;   // a product 10 dB over the floor counts
     inline constexpr double kToneClearDb  = 20.0;     // a tone this far over the floor can be measured against
     // Float samples round the tones, which leaves products even with nothing
     // in between: near -165 dB from Pre alone, and a float plugin rounds every
@@ -136,17 +136,11 @@ namespace pns::imd
     {
         inline int binOf (double hz, double binW) { return (int) std::lround (hz / binW); }
 
-        // Peak amplitude of the tone at hz: its main lobe's power, less the
-        // noise expected there, as measureHarmonics reads a harmonic.
+        // Peak amplitude of the tone at hz (analysis::lobePeakAmp, as
+        // measureHarmonics reads a harmonic).
         inline double lobeAmp (const std::vector<double>& amp, double hz, double binW, double floorAmp)
         {
-            const int bins = (int) amp.size(), c = binOf (hz, binW);
-            double p = 0.0;
-            int m = 0;
-            for (int k = std::max (1, c - kLobe); k <= std::min (bins - 1, c + kLobe); ++k, ++m)
-                p += amp[(size_t) k] * amp[(size_t) k];
-            p = std::max (0.0, p - m * floorAmp * floorAmp / 0.693147);   // Rayleigh: mean power = median² / ln 2
-            return std::sqrt (p / analysis::blackmanHarris7Enbw());
+            return analysis::lobePeakAmp (amp, binOf (hz, binW), floorAmp);
         }
 
         // The products a standard reads, in its formula's order (SMPTE: the
