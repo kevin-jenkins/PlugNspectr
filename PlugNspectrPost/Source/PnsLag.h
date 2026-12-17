@@ -23,10 +23,18 @@ namespace pns::analysis
     // host keeps even when those plugins are bypassed.
     //
     // pre and post hold the same stretch of time (n samples each, newest last).
-    // Coarse pass: 1 ms peak envelopes, Post's last 1.5 s slid against Pre over
-    // 0..250 ms, best Pearson match accepted if r > 0.7. Envelopes, so it works
-    // on any programme material and survives EQ / saturation changing the
-    // waveform. A low-frequency phase shift can move the envelope a bin.
+    // Coarse pass: envelopes in 1 ms bins, Post's last 1.5 s slid against Pre
+    // over 0..250 ms, best Pearson match accepted if r > 0.7 and it is a sharp
+    // peak. Envelopes, so it works on any programme material and survives EQ /
+    // saturation changing the waveform. A low-frequency phase shift can move
+    // the envelope a bin. The envelope is the signal's energy smoothed over
+    // kEnvelopeMs (twice, a triangle), not each bin's peak: a held note's
+    // peaks, sampled in 1 ms bins, beat against the bins into a ripple that
+    // matches at many lags, and a bass's half-cycles do the same; smoothed,
+    // the note is the slow decay it sounds like (#116). A slow decay matches
+    // almost as well kCoarseApartMs either side, so the sharp-peak test then
+    // gives no answer for a window holding only the note, where the mix's
+    // hits still peak sharply.
     // Fine pass: cross-correlation of Post's last kFineMs with Pre, within
     // kFineSpanBins envelope bins of the coarse answer, by magnitude so a
     // polarity-inverting plugin still lines up. PHAT-weighted (each bin's
@@ -59,12 +67,49 @@ namespace pns::analysis
         static constexpr double kPhatMinPeakShare = 0.15;   // of the PHAT correlation's energy over the range
         static constexpr double kPlainMinMatch    = 0.5;    // plain peak / the segments' energies (1: a pure delay)
         static constexpr double kNearTie          = 0.9;    // a local peak this close to the highest one ties with it
+        static constexpr int    kEnvelopeMs       = 10;     // energy smoothing, applied twice
         // The coarse match must be a sharp peak: its envelope correlation at
         // least kCoarseMargin over the match kCoarseApartMs to either side.
-        // A note held through the window is a smooth decay that matches about
-        // as well a few milliseconds off (#116); the mix's hits don't.
+        // Not wider than the smoothing (2 * kEnvelopeMs across), or every
+        // peak is broad there. Measured over held notes from 196 Hz to 1.76 kHz,
+        // with and without an EQ and tremolo, and over the mix, pads,
+        // compressors and a sub: 0.05 at 10 ms is clear of both ends (a 6.7 Hz
+        // tremolo slips at 0.03; 0.1 refuses most windows the mix passes through).
         static constexpr int    kCoarseApartMs    = 10;
         static constexpr float  kCoarseMargin     = 0.05f;
+
+        inline int envelopeSamples (double sampleRate)
+        {
+            return std::max (1, (int) std::lround (kEnvelopeMs * 1.0e-3 * sampleRate));
+        }
+
+        // `bins` envelope values of B samples each, for x[0 .. bins * B): the
+        // RMS over a trailing triangle 2W wide (a W-sample box of x², twice),
+        // read at each bin's last sample. Reads 2W samples before x. Trailing,
+        // so Pre and Post, filtered alike, keep their lag.
+        inline void envelope (const float* x, int bins, int B, int W, std::vector<float>& out)
+        {
+            const int len = bins * B, off = 2 * W;
+            std::vector<double> box ((size_t) (len + off));   // the first box, from x[-off]
+            double acc = 0.0;
+            for (int i = 0; i < len + off; ++i)
+            {
+                const double v = x[i - off];
+                acc += v * v;
+                if (i >= W) { const double o = x[i - off - W]; acc -= o * o; }
+                box[(size_t) i] = acc / W;
+            }
+            out.assign ((size_t) bins, 0.0f);
+            acc = 0.0;
+            for (int i = 0; i < len + off; ++i)
+            {
+                acc += box[(size_t) i];
+                if (i >= W) acc -= box[(size_t) (i - W)];
+                const int k = i - off + 1;   // samples of x[0 ..) through i
+                if (k > 0 && k % B == 0)
+                    out[(size_t) (k / B - 1)] = (float) std::sqrt (std::max (0.0, acc / W));
+            }
+        }
 
         // What a correlation peak must show to be an answer.
         struct PeakTest
@@ -174,7 +219,8 @@ namespace pns::analysis
     inline int requiredLagSamples (double sampleRate)
     {
         const int B = std::max (1, (int) std::lround (sampleRate / 1000.0));
-        return (kLagWindowMs + kMaxLagMs + 1) * B;
+        // + the envelope's history before Pre's oldest bin.
+        return (kLagWindowMs + kMaxLagMs + 1) * B + 2 * lag::envelopeSamples (sampleRate);
     }
 
     inline int estimateLag (const float* pre, const float* post, int n, double sampleRate)
@@ -184,19 +230,10 @@ namespace pns::analysis
         constexpr int N = kLagWindowMs, L = kMaxLagMs;
 
         // Envelopes over the newest (N + L) bins of Pre and N bins of Post.
-        auto envelope = [B] (const float* x, int bins, std::vector<float>& out)
-        {
-            out.assign ((size_t) bins, 0.0f);
-            for (int b = 0; b < bins; ++b)
-            {
-                float pk = 0.0f;
-                for (int i = 0; i < B; ++i) pk = std::max (pk, std::abs (x[b * B + i]));
-                out[(size_t) b] = pk;
-            }
-        };
+        const int W = lag::envelopeSamples (sampleRate);
         std::vector<float> ePre, ePost;
-        envelope (pre  + (n - (N + L) * B), N + L, ePre);
-        envelope (post + (n -  N      * B), N,     ePost);
+        lag::envelope (pre  + (n - (N + L) * B), N + L, B, W, ePre);
+        lag::envelope (post + (n -  N      * B), N,     B, W, ePost);
 
         auto meanSd = [] (const float* x, int m, float& mean, float& sd)
         {
@@ -227,7 +264,7 @@ namespace pns::analysis
         float beside = -1.0f;   // the match kCoarseApartMs to either side
         if (bestBins - lag::kCoarseApartMs >= 0) beside = std::max (beside, rAt[(size_t) (bestBins - lag::kCoarseApartMs)]);
         if (bestBins + lag::kCoarseApartMs <= L) beside = std::max (beside, rAt[(size_t) (bestBins + lag::kCoarseApartMs)]);
-        if (bestR - beside < lag::kCoarseMargin) return -1;   // a broad match: a held note's decay
+        if (bestR - beside < lag::kCoarseMargin) return -1;   // a broad match: a held note alone
 
         return lag::fineLag (pre, post, n, sampleRate, bestBins * B, B);
     }

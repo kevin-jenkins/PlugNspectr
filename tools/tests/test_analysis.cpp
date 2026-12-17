@@ -299,33 +299,79 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
     }
 }
 
-TEST_CASE ("Analysis: notes held for seconds between bursts of programme don't move the held delay (#116)")
+namespace
 {
-    // 4 s notes, each a smooth decay over the whole 1.5 s envelope window,
-    // alternating with 1 s of the mix, for a minute: the coarse pass's
-    // envelopes match at many lags in a note, and a guess there moved the
-    // held delay (and restarted the null) many times a minute.
-    struct Note { double f0; bool throughEq; };
-    for (auto [f0, throughEq] : { Note { 880.0, false }, Note { 880.0, true }, Note { 1318.5, false }, Note { 1318.5, true } })
+// 4 s notes (six harmonics, decaying) alternating with 1 s of the mix, for a
+// minute; optionally with a tremolo of `tremHz`.
+std::vector<float> heldNotes (double f0, double tremHz = 0.0)
+{
+    auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    double ph = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
     {
-        CAPTURE (f0);
-        CAPTURE (throughEq);
-        auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
-        double ph = 0.0;
-        for (size_t i = 0; i < x.size(); ++i)
+        const double t = std::fmod ((double) i / kSR, 5.0);
+        if (t < 1.0) continue;   // the mix
+        ph += 2.0 * kPi * f0 / kSR;
+        double s = 0.0;
+        for (int h = 1; h <= 6; ++h) s += std::sin (h * ph) / h;
+        const double trem = tremHz > 0.0 ? 0.75 + 0.25 * std::sin (2.0 * kPi * tremHz * (double) i / kSR) : 1.0;
+        x[i] = (float) (0.25 * trem * std::exp (-(t - 1.0) / 1.5) * s);
+    }
+    return x;
+}
+
+// The run's estimates more than 2 samples off `truth`.
+int wrongEstimates (const LagRun& run, int truth)
+{
+    int wrong = 0;
+    for (auto [e, count] : run.estimates)
+        if (std::abs (e - truth) > 2) wrong += count;
+    return wrong;
+}
+}
+
+TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't move the held delay (#116)")
+{
+    // A held note fills the coarse pass's 1.5 s window. Its peaks, read in
+    // 1 ms bins, beat against the bins into a ripple that matched at many
+    // lags: estimates hundreds of milliseconds off, and the held delay moving
+    // (restarting the null) up to 23 times a minute, at most pitches.
+    for (double f0 : { 261.63, 440.0, 523.25, 587.33, 880.0, 1318.5 })
+        for (bool throughEq : { false, true })
         {
-            const double t = std::fmod ((double) i / kSR, 5.0);
-            if (t < 1.0) continue;   // the programme
-            ph += 2.0 * kPi * f0 / kSR;
-            double s = 0.0;
-            for (int h = 1; h <= 6; ++h) s += std::sin (h * ph) / h;
-            x[i] = (float) (0.25 * std::exp (-(t - 1.0) / 1.5) * s);
+            CAPTURE (f0);
+            CAPTURE (throughEq);
+            const auto x    = heldNotes (f0);
+            const auto post = throughEq ? pnst::eq (x, kSR) : x;
+            const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
+            CAPTURE (run.heldChanges);
+            CHECK (std::abs (run.held - kTrueDelay) <= 2);
+            CHECK (run.heldChanges <= 1);
+            CHECK (wrongEstimates (run, kTrueDelay) <= 5);   // dozens a minute with peak envelopes
         }
-        const auto post = throughEq ? pnst::eq (x, kSR) : x;
-        const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
-        CAPTURE (run.heldChanges);
+}
+
+TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple (#116)")
+{
+    // A 6.7 Hz tremolo is a real envelope that repeats; a 49 Hz sub's
+    // half-cycles repeat every 10 ms. Both locked whole periods off.
+    SUBCASE ("tremolo")
+    {
+        const auto x   = heldNotes (440.0, 6.7);
+        const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
         CHECK (std::abs (run.held - kTrueDelay) <= 2);
         CHECK (run.heldChanges <= 1);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 5);
+    }
+    SUBCASE ("sub")
+    {
+        auto x = pnst::programme ((int) (60.0 * kSR), 9, kSR);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = (float) (0.5 * std::sin (2.0 * kPi * 49.0 * (double) i / kSR)) + 0.3f * x[i];
+        const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
+        CHECK (std::abs (run.held - kTrueDelay) <= 2);
+        CHECK (run.heldChanges <= 1);
+        CHECK (wrongEstimates (run, kTrueDelay) <= 5);
     }
 }
 
