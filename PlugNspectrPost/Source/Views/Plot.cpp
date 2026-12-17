@@ -120,6 +120,12 @@ int Plot::lineRow (float y) const
     return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
 }
 
+int Plot::lineCol (float x) const
+{
+    const int col = juce::roundToInt (x);
+    return m_style.squareEdge ? col : juce::jmin (col, (int) m_rect.getRight() - 1);
+}
+
 void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& ticks) const
 {
     const float py = m_rect.getY(), bottom = m_rect.getBottom();
@@ -342,6 +348,11 @@ void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<Cursor
 {
     g.setColour (m_style.cursorLine);
     g.drawVerticalLine (juce::roundToInt (cx), m_rect.getY(), m_rect.getBottom());
+    drawCursorDots (g, cx, dots);
+}
+
+void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
+{
     for (const auto& d : dots)
     {
         g.setColour (d.colour);

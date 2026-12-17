@@ -96,9 +96,11 @@ public:
     // For views that draw inside the well themselves. 1.x's square-edged card
     // lets lines sit on its edge; a rounded well keeps everything inside it:
     // clipToWell clips to its rounded shape (wrap in a ScopedSaveState), and
-    // lineRow moves a horizontal line on the bottom edge one row up.
+    // lineRow moves a horizontal line on the bottom edge one row up, and
+    // lineCol a vertical line on the right edge one column left.
     void clipToWell  (juce::Graphics&) const;
     int  lineRow     (float y) const;
+    int  lineCol     (float x) const;
     void drawXGrid   (juce::Graphics&, const std::vector<Tick>&) const;
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
     void drawOutline (juce::Graphics&) const;                             // when the geometry asks for it
@@ -125,6 +127,9 @@ public:
     // never starts left of `left` (the plot's own left edge when drawn).
     struct CursorDot { float y; juce::Colour colour; };
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
+    // The dots alone (drawCursorLine draws them too), for a view that clips
+    // the line to its well but keeps the dots whole.
+    void drawCursorDots (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
     static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
