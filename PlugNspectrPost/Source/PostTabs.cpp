@@ -72,6 +72,19 @@ PostTabs::~PostTabs()
     m_proc.setNullActive (false);
 }
 
+juce::Component& PostTabs::activeView()
+{
+    juce::Component* views[TabCount] = { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_nullView,
+                                         &m_harmView, &m_linearView, &m_transferView, &m_envelopeView, &m_thdView };
+    views[TabHarmonics] = m_harmShape == pns::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;   // as switchTab shows it
+    return *views[juce::jlimit (0, TabCount - 1, m_activeTab)];
+}
+
+const pns::exporting::Source* PostTabs::activeExport()
+{
+    return dynamic_cast<const pns::exporting::Source*> (&activeView());
+}
+
 void PostTabs::resized()
 {
     for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,

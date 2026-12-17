@@ -96,6 +96,43 @@ std::optional<pns::refs::Curve> TransferView::captureCurve() const
     return c;
 }
 
+pns::exporting::Table TransferView::exportTable() const
+{
+    pns::exporting::Table t;
+    const auto in = inRange();
+    const auto ramp = shownRampDb();
+    t.settings = { { "Ramp (dBFS peak)", juce::String (ramp.first, 1) + " to " + juce::String (ramp.second, 1) },
+                   { "Tone (Hz)", juce::String (m_ramp.toneHz, 0) },
+                   { "Sample rate (Hz)", juce::String (m_tr.sampleRate, 0) } };
+    t.xName = "Input (dBFS)";
+    std::vector<int> bins;
+    for (int b = 0; b < kBins; ++b)
+        if (binDb (b) >= in.lo && binDb (b) <= in.hi) { bins.push_back (b); t.x.push_back (binDb (b)); }
+
+    auto curve = [&] (const juce::String& name, auto&& out, auto&& valid)
+    {
+        t.add (name + " out (dBFS)");
+        t.add (name + " gain (dB)");
+        auto& level = t.columns[t.columns.size() - 2].values;
+        auto& gain  = t.columns.back().values;
+        for (size_t i = 0; i < bins.size(); ++i)
+        {
+            const auto b = (size_t) bins[i];
+            if (! valid (b) || ! std::isfinite (out (b))) continue;
+            level[i] = out (b);
+            gain[i]  = out (b) - binDb ((int) b);
+        }
+    };
+    for (const auto& s : shownSeries())
+        curve (s.name, [&] (size_t b) { return (double) m_tr.outDb[s.curve][b]; },
+                       [&] (size_t b) { return (bool) m_tr.valid[s.curve][b]; });
+    for (const auto& c : m_slots.slots())
+        if (drawable (c))
+            curve (c.name, [&] (size_t b) { return (double) (*c.get ("out"))[b]; },
+                           [&] (size_t b) { return (*c.get ("valid"))[b] > 0.5f; });
+    return t;
+}
+
 std::vector<TransferView::Stored> TransferView::stored() const
 {
     std::vector<Stored> curves;

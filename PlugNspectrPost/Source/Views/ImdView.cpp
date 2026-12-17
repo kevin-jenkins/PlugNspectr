@@ -345,3 +345,30 @@ void ImdView::paint (juce::Graphics& g)
     drawBadge (g);
     drawReadouts (g, p);
 }
+
+//==============================================================================
+pns::exporting::Table ImdView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Standard", juce::String (standard().name) + " (" + standard().signal + ")" },
+                   { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
+                   { "FFT size", juce::String (m_res.fftSize) },
+                   { "Frames", juce::String (m_res.frames) } };
+    t.xName = "Frequency (Hz)";
+    if (! hasResult() || m_res.frames == 0 || ! toneFits() || m_res.fftSize <= 0 || m_res.sampleRate <= 0.0) return t;
+    const auto p = plot();
+    const double binW = m_res.sampleRate / m_res.fftSize, lo = p.yAxis().lo;
+    const int k0 = juce::jmax (1, (int) std::ceil (p.xAxis().lo / binW));
+    const int k1 = (int) std::floor (p.xAxis().hi / binW);
+    for (int k = k0; k <= k1; ++k) t.x.push_back (k * binW);
+    auto side = [&] (const juce::String& name, const std::vector<float>& db, bool read)
+    {
+        auto& c = t.add (name).values;
+        if (! read) return;
+        for (int k = k0; k <= k1 && k < (int) db.size(); ++k)
+            c[(size_t) (k - k0)] = juce::jlimit (lo, 0.0, (double) db[(size_t) k]);   // as drawn: floored at the axis
+    };
+    side ("Pre (dBFS)",  m_res.specPreDb,  m_res.preFrames > 0);
+    side ("Post (dBFS)", m_res.specPostDb, m_res.frames > 0);
+    return t;
+}

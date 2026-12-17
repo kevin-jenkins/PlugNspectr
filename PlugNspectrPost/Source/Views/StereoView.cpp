@@ -599,3 +599,36 @@ PnsTheme::Summary StereoView::summary() const
                    + " dB when played in mono", true, "Width change", hero, hero.isEmpty() ? "" : "dB" };
     return { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" };
 }
+
+//==============================================================================
+pns::exporting::Table StereoView::exportTable() const
+{
+    pns::exporting::Table t;
+    const double sr = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    const double binW = sr / PlugNspectrPostProcessor::kFftSize;
+    t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },
+                   { "Stereo source", m_st.stereoSource ? "yes" : "no" },
+                   { "Broadband width Pre / Post (dB)", juce::String (m_st.bbWidthPre, 1) + " / " + juce::String (m_st.bbWidthPost, 1) },
+                   { "Broadband correlation Pre / Post", juce::String (m_st.bbCorrPre, 2) + " / " + juce::String (m_st.bbCorrPost, 2) } };
+    t.xName = "Frequency (Hz)";
+    if (! m_st.stereoSource) return t;   // a mono track: drawn as a note, not curves
+    std::vector<int> bins;
+    for (int k = 1; k < kBins; ++k)
+    {
+        const double f = k * binW;
+        if (f < kLoHz || f > kHiHz) continue;
+        bins.push_back (k);
+        t.x.push_back (f);
+    }
+    auto column = [&] (const juce::String& name, const std::array<float, kBins>& a)
+    {
+        auto& c = t.add (name).values;
+        for (size_t i = 0; i < bins.size(); ++i)
+            if (m_st.valid[(size_t) bins[i]]) c[i] = a[(size_t) bins[i]];
+    };
+    column ("Pre width (dB)",     m_dWidthPre);
+    column ("Post width (dB)",    m_dWidthPost);
+    column ("Pre correlation",    m_dCorrPre);
+    column ("Post correlation",   m_dCorrPost);
+    return t;
+}

@@ -65,11 +65,15 @@ target_sources(BiltroyScope PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeEditor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeFrame.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeSnapshot.cpp"
     "${SCOPE_PRE}/PluginProcessor.cpp"
     "${SCOPE_POST}/PluginProcessor.cpp"
     "${SCOPE_POST}/PostTabs.cpp"
     ${scope_post_views})
 target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
+if(APPLE)   # the image clipboard (NSPasteboard)
+    target_sources(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopePasteboardMac.mm")
+endif()
 
 # The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
 include("${CMAKE_CURRENT_SOURCE_DIR}/theme/BiltroyTheme.cmake")

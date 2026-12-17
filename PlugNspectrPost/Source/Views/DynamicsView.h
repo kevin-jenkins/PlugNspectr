@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
@@ -14,11 +15,14 @@
 //==============================================================================
 
 //==============================================================================
-class DynamicsView : public juce::Component
+class DynamicsView : public juce::Component,
+                     public pns::exporting::Source
 {
 public:
     explicit DynamicsView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Time to now: the level lane's Pre and Post peaks, and how much it turns down.
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  (const CaptureChunk& cap);
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }

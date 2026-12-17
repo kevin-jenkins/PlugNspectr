@@ -43,7 +43,7 @@ inline constexpr int kListenTabs  = 5;     // the tabs left of the LISTEN | TEST
 
 struct Layout
 {
-    Rect titleBar, logo, channels, roleBox, about;
+    Rect titleBar, logo, channels, roleBox, snapshot, about;
     Rect headline, question, finding, subline, hero, heroLabel, heroValue;
     Rect toolbar, status, toolbarControls;
     Rect plot;
@@ -124,6 +124,8 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         int x = w - m;
         x -= kAboutW;
         L.about    = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };
+        x -= sz::gap + kAboutW;
+        L.snapshot = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };   // #58
         x -= sz::gap + kRoleW;
         L.roleBox  = { x, (sz::titleBar - sz::controlHeight) / 2, kRoleW, sz::controlHeight };
         x -= sz::gap + kChannelChipW;

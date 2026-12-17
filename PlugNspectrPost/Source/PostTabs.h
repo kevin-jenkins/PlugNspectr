@@ -30,6 +30,7 @@
 #include "Views/EnvelopeView.h"
 #include "Views/ThdSweepView.h"
 #include "Views/NullView.h"
+#include "Views/ExportTable.h"
 
 // Tab order, as laid out left to right in the dock: the LISTEN tabs first, then
 // the test-signal tabs from kFirstMeasTab. Named so no code hardcodes an index.
@@ -59,6 +60,9 @@ public:
     // ── Tabs
     void switchTab (int index);
     int  activeTab() const noexcept { return m_activeTab; }
+    // The active tab's view, and its numbers if it exports any (#58).
+    juce::Component& activeView();
+    const pns::exporting::Source* activeExport();
     static const char* tabQuestion (int tab);
     static bool toneFreqOn  (int tab);   // TONE and Test Tone belong to this tab
     static bool toneLevelOn (int tab);   // LEVEL does

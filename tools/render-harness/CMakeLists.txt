@@ -75,6 +75,11 @@ set(PNS_UI_TESTS
 # shared view tests drive (tools/tests/post_ui.h).
 # ---------------------------------------------------------------------------
 set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
+# The image clipboard on macOS (NSPasteboard), beside ScopeSnapshot.cpp where it is built.
+set(SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopeSnapshot.cpp")
+if(APPLE)
+    list(APPEND SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopePasteboardMac.mm")
+endif()
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
     PNS_REPO_ROOT="${REPO_ROOT}"
@@ -121,9 +126,11 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_eq_curve_view_ui.cpp"
     "${TESTS_DIR}/test_waveform_view_ui.cpp"
     "${TESTS_DIR}/test_reference_slots_ui.cpp"
+    "${TESTS_DIR}/test_snapshot_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_SNAPSHOT_SOURCES}
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"
@@ -150,6 +157,7 @@ juce_generate_juce_header(RenderHarness)
 target_sources(RenderHarness PRIVATE
     Main.cpp
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_SNAPSHOT_SOURCES}
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})

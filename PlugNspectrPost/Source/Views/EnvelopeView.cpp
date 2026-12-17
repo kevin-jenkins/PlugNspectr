@@ -370,3 +370,30 @@ PnsTheme::Summary EnvelopeView::summary() const
     s << "  -  " << juce::String (t.peak, 1) << " dB of gain reduction on the step";
     return { s, false, "Attack", juce::String (juce::roundToInt (binMs (t.att))), "ms" };
 }
+
+//==============================================================================
+pns::exporting::Table EnvelopeView::exportTable() const
+{
+    pns::exporting::Table t;
+    t.settings = { { "Sample rate (Hz)", juce::String (m_env.sampleRate, 0) },
+                   { "Cycle (ms)", juce::String (kCycleMs, 0) } };
+    t.xName = "Time (ms)";
+    for (int b = 0; b < kBins; ++b) t.x.push_back (binMs (b));
+    if (validBins() >= 2)
+    {
+        auto& c = t.add ("Your plugin gain change (dB)").values;
+        for (int b = 0; b < kBins; ++b)
+            if (readable (b)) c[(size_t) b] = -m_env.grDb[(size_t) b];
+    }
+    for (const auto& s : m_slots.slots())
+    {
+        const auto* gr = s.get ("gr");
+        const auto* valid = s.get ("valid");
+        if (gr == nullptr || valid == nullptr || gr->size() != (size_t) kBins || valid->size() != (size_t) kBins) continue;
+        auto& c = t.add (s.name + " gain change (dB)").values;
+        for (int b = 0; b < kBins; ++b)
+            if ((*valid)[(size_t) b] >= 0.5f && std::isfinite ((*gr)[(size_t) b])) c[(size_t) b] = -(*gr)[(size_t) b];
+    }
+    if (t.columns.empty()) t.x.clear();
+    return t;
+}

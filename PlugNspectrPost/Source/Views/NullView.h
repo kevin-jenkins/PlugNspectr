@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsNull.h"
@@ -19,11 +20,14 @@
 // locked on the plugin's delay: an unlocked tracker and a zero-latency chain
 // both read lag 0, and a wrong lag reads as a shallow null.
 //==============================================================================
-class NullView : public juce::Component
+class NullView : public juce::Component,
+                 public pns::exporting::Source
 {
 public:
     explicit NullView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
+    // #58: Frequency, then what the plugin changed (|H - g|, dB re Pre).
+    pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;

@@ -479,3 +479,24 @@ PnsTheme::Summary OscilloscopeView::summary() const
 
     return { head + advice, false, "Output peak", outPk, "dBFS" };
 }
+
+//==============================================================================
+pns::exporting::Table OscilloscopeView::exportTable() const
+{
+    pns::exporting::Table t;
+    const int n = shownCount(), first = shownFirst();
+    t.settings = { { "Window (ms)", juce::String (windowMs()) },
+                   { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
+                   { "Output level-matched", matchesLevels() ? "yes" : "no" },
+                   { "Output gain shown", juce::String (postGain(), 4) } };
+    t.xName = "Time (ms)";
+    if (! m_hasDisplay || n < 2 || first < 0 || first + n > (int) m_heldPost.size() || first + n > (int) m_heldPre.size())
+        return t;
+    for (int i = 0; i < n; ++i) t.x.push_back ((double) i / (n - 1) * windowMs());
+    auto& pre = t.add ("Into your plugin").values;
+    for (int i = 0; i < n; ++i) pre[(size_t) i] = m_heldPre[(size_t) (first + i)];
+    auto& out = t.add ("Out of your plugin").values;   // as drawn: level-matched when asked
+    const float g = postGain();
+    for (int i = 0; i < n; ++i) out[(size_t) i] = m_heldPost[(size_t) (first + i)] * g;
+    return t;
+}
