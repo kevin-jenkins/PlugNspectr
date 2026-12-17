@@ -5,6 +5,10 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
+#include "Frame/ScopeAbout.h"
+#include "Frame/ScopeBrand.h"
+#include "Frame/ScopeControls.h"
+#include "Views/ViewOptions.h"
 #include "Theme/ScopeTheme.h"
 #include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
@@ -32,10 +36,18 @@ struct Rig
     }
     BiltroyScopeEditor& open()
     {
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
+        close();   // the old window goes first
+        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditorIfNeeded()));   // as a host opens it
         REQUIRE (e != nullptr);
         return *e;
     }
+    // Closes the window as a host does: the processor hears of it first.
+    void close()
+    {
+        if (e != nullptr) p.editorBeingDeleted (e.get());
+        e.reset();
+    }
+    ~Rig() { close(); }
 };
 
 // Paints the whole editor, as a host would, and checks it isn't blank.
@@ -67,7 +79,7 @@ TEST_CASE ("Scope UI: the Post role shows the window frame, with the role switch
     CHECK (rendersSomething (e));
 }
 
-TEST_CASE ("Scope UI: the Pre role shows the small 'Sending to Scope' panel")
+TEST_CASE ("Scope UI: the Pre role shows the small Pre panel")
 {
     Rig r;
     r.p.setRoleSetting (Setting::Pre);
@@ -76,8 +88,11 @@ TEST_CASE ("Scope UI: the Pre role shows the small 'Sending to Scope' panel")
     CHECK (e.frameForTest() == nullptr);
     CHECK (e.getWidth()  == BiltroyScopeEditor::kPanelW);
     CHECK (e.getHeight() == BiltroyScopeEditor::kPanelH);
-    CHECK (e.panelText().title.startsWith ("Sending to Scope"));
-    CHECK (e.panelText().status.startsWith ("Waiting for a Scope after the plugin"));
+    // Not linked, whatever else runs on this machine (the link is machine-wide).
+    e.setPreStatusForTest (false, false, 0.0f);
+    CHECK (e.panelText().bar == "BEFORE THE PLUGIN");
+    CHECK (e.panelText().title == "No Scope after your plugin yet");
+    CHECK (e.showMainButtonForTest().isVisible());
     CHECK (rendersSomething (e));
 }
 
@@ -173,13 +188,14 @@ TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme (#92)")
         r.p.setRoleSetting (Setting::Pre);
         auto& e = r.open();
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
-        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
+        CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::bar);   // the title bar
+        CHECK (img.getPixelAt (2, tk::size::titleBar + 4).getARGB() == tk::colour::surface::window);
         // Inside the role switch, above its text: the control surface.
         const auto box = e.roleBoxForTest().getBounds();
         CHECK (img.getPixelAt (box.getCentreX(), box.getY() + 2).getARGB() == tk::colour::surface::control);
         // The title is drawn in the primary text colour: some pixel of it is exactly that.
         bool titleInk = false;
-        for (int y = tk::size::panelPadding; y < tk::size::panelPadding + 34 && ! titleInk; ++y)
+        for (int y = tk::size::titleBar + tk::size::panelPadding; y < tk::size::titleBar + tk::size::panelPadding + 34 && ! titleInk; ++y)
             for (int x = tk::size::panelPadding; x < e.getWidth() / 2 && ! titleInk; ++x)
                 titleInk = img.getPixelAt (x, y).getARGB() == tk::colour::text::primary;
         CHECK (titleInk);
@@ -235,10 +251,10 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
 
             // Each tab lives in the plot area, and nothing of its own reaches out of it.
             CHECK (f.contentForTest().getBounds() == f.layoutForTest().plot);
-            // ...and keeps the look it has in 1.x, which its controls are sized for.
+            // ...and draws its own controls in the Scope look (#125).
             for (auto* v : f.contentForTest().getChildren())
             {
-                CHECK (dynamic_cast<PnsLookAndFeel*> (&v->getLookAndFeel()) != nullptr);
+                CHECK (dynamic_cast<scope::ControlsLookAndFeel*> (&v->getLookAndFeel()) != nullptr);
                 if (! v->isVisible()) continue;
                 CHECK (f.contentForTest().getLocalBounds().contains (v->getBounds()));
                 for (auto* c : v->getChildren())
@@ -341,7 +357,7 @@ TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.setSize (960, 600);   // CI runners are 1024 x 768: a size every display restores exactly
-        r.e.reset();   // closing the window hands its size to the project
+        r.close();   // closing the window hands its size to the project
         r.p.getStateInformation (saved);
     }
     Rig r;
@@ -369,7 +385,7 @@ TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.setSize (960, 600);
-        r.e.reset();
+        r.close();
         r.p.setRoleSetting (Setting::Auto);
         r.p.getStateInformation (saved);
     }
@@ -412,6 +428,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);   // a Pre is there to play it
     f.contentForTest().switchTab (PostTabIds::TabHarmonics);
 
     auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
@@ -424,7 +441,8 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK (edge() == tk::colour::accent::warning);
     CHECK (f.headlineText().warn);
-    CHECK (f.headlineText().question.contains ("TEST SIGNAL PLAYING"));
+    CHECK (f.headlineText().question.contains ("Test signal playing"));
+    CHECK (f.headlineText().question.contains ("your audio is replaced until you stop or leave this tab"));
 
     f.measureButtonForTest().triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
@@ -468,18 +486,167 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     CHECK (f.contentForTest().toneFreq() == doctest::Approx (2000.0));
 }
 
-TEST_CASE ("Scope UI: the channel buttons set Post's analysis channel (#93)")
+TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals (#97)")
 {
+    using P = PlugNspectrPostProcessor;
     Rig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
-    f.channelButtonForTest (3).triggerClick();   // Side
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-    CHECK (r.p.postProcessor().getChannelMode() == PlugNspectrPostProcessor::ChanSide);
-    CHECK (f.channelButtonForTest (3).getToggleState());
-    CHECK_FALSE (f.channelButtonForTest (0).getToggleState());
+    auto& chip = f.channelChipForTest();
+    CHECK (chip.text() == "Stereo");   // the default
+    CHECK (r.p.postProcessor().getChannelMode() == P::ChanLR);
+
+    const auto& cs = scope::channelChoices();
+    const char* labels[] = { "Stereo", "Left", "Right", "Side" };
+    const int   modes[]  = { P::ChanLR, P::ChanL, P::ChanR, P::ChanSide };
+    for (int i = 0; i < 4; ++i)
+    {
+        CAPTURE (i);
+        CHECK (juce::String (cs[(size_t) i].label) == labels[i]);
+        CHECK (cs[(size_t) i].mode == modes[i]);
+        CHECK (juce::String (cs[(size_t) i].description).isNotEmpty());
+    }
+
+    // Each choice, picked from the menu, reaches Post and shows on the chip;
+    // the menu then checks it, and only it.
+    for (int i : { 3, 1, 2, 0 })
+    {
+        CAPTURE (i);
+        chip.choose (i + 1);
+        CHECK (r.p.postProcessor().getChannelMode() == modes[i]);
+        CHECK (chip.text() == labels[i]);
+        auto menu = chip.buildMenu();
+        int n = 0;
+        for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        {
+            auto& item = it.getItem();
+            CHECK (item.itemID == n + 1);
+            CHECK (item.text.startsWith (juce::String (labels[n]) + ": "));
+            CHECK (item.isTicked == (n == i));
+            CHECK (item.customComponent != nullptr);
+            ++n;
+        }
+        CHECK (n == 4);
+    }
+
+    // A dismissed menu changes nothing.
+    chip.choose (2);
+    chip.choose (0);
+    CHECK (r.p.postProcessor().getChannelMode() == P::ChanL);
+}
+
+TEST_CASE ("Scope UI: the test signals follow the channel (#97)")
+{
+    using P = PlugNspectrPostProcessor;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    f.measureButtonForTest().onClick();
+    f.channelChipForTest().choose (4);   // Side
+    CHECK (r.p.postProcessor().getChannelMode() == P::ChanSide);
+    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == pns::StimSide);
+    f.channelChipForTest().choose (2);   // Left
+    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == pns::StimLeft);
+}
+
+TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both channels and takes no input (#97)")
+{
+    using P = PlugNspectrPostProcessor;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& chip = f.channelChipForTest();
+    chip.choose (2);   // Left
+
+    f.tabForTest (PostTabIds::TabStereo).onClick();
+    CHECK_FALSE (chip.applies());
+    CHECK_FALSE (chip.isEnabled());
+    CHECK (chip.text() == "Both channels");
+    chip.clicked();   // takes no input: no menu
+    CHECK_FALSE (chip.isMenuOpen());
+    CHECK (r.p.postProcessor().getChannelMode() == P::ChanL);   // the choice is kept, not reset
+
+    // Back on a tab where it applies, the choice is still there.
+    f.tabForTest (PostTabIds::TabSpectrum).onClick();
+    CHECK (chip.applies());
+    CHECK (chip.isEnabled());
+    CHECK (chip.text() == "Left");
+
+    // EQ curve: one curve, it applies; two curves, it doesn't, within a tick.
+    f.tabForTest (PostTabIds::TabLinear).onClick();
+    auto& lin = f.contentForTest().linearView();
+    lin.setCurvesForTest (LinearView::CurvesOne);
+    f.tickForTest();
+    CHECK (chip.applies());
+    lin.setCurvesForTest (LinearView::CurvesLR);
+    f.tickForTest();
+    CHECK_FALSE (chip.applies());
+    CHECK (chip.text() == "Both channels");
+}
+
+TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen reader (#97)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& chip = e.frameForTest()->channelChipForTest();
+    CHECK (chip.getWantsKeyboardFocus());
+    CHECK_FALSE (chip.getMouseClickGrabsKeyboardFocus());
+    // JUCE hands out handlers only to a window on screen; make the chip's own.
+    auto handler = chip.createAccessibilityHandler();
+    auto* h = handler.get();
+    REQUIRE (h != nullptr);
+    CHECK (h->getActions().contains (juce::AccessibilityActionType::showMenu));
+    CHECK (h->getRole() == juce::AccessibilityRole::button);
+    CHECK (h->getCurrentState().isExpandable());
+    CHECK (h->getCurrentState().isCollapsed());
+    CHECK (h->getTitle() == "Channel: Stereo");
+    chip.choose (4);
+    CHECK (h->getTitle() == "Channel: Side");
+}
+
+TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's saved channel (#97)")
+{
+    using P = PlugNspectrPostProcessor;
+    juce::MemoryBlock saved;
+    {
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        auto& e = r.open();
+        e.frameForTest()->channelChipForTest().choose (3);   // Right
+        r.close();
+        r.p.getStateInformation (saved);
+    }
+    {
+        Rig r;
+        r.p.setStateInformation (saved.getData(), (int) saved.getSize());
+        auto& e = r.open();
+        CHECK (r.p.postProcessor().getChannelMode() == P::ChanR);
+        CHECK (e.frameForTest()->channelChipForTest().text() == "Right");
+    }
+    // Post's own state with each channel: the attribute Post saves inside
+    // Scope's state (a 1.x project can't open in Scope, which is a
+    // different plugin, so this pins Post's parser, nothing more).
+    for (int mode : { (int) P::ChanL, (int) P::ChanSide })
+    {
+        CAPTURE (mode);
+        Rig r;
+        r.p.setRoleSetting (Setting::Post);
+        juce::XmlElement x ("PlugNspectrPostState");
+        x.setAttribute ("version", 1);
+        x.setAttribute ("channelMode", mode);
+        juce::MemoryBlock b;
+        juce::AudioProcessor::copyXmlToBinary (x, b);
+        r.p.postProcessor().setStateInformation (b.getData(), (int) b.getSize());
+        auto& e = r.open();
+        CHECK (r.p.postProcessor().getChannelMode() == mode);
+        CHECK (e.frameForTest()->channelChipForTest().text() == scope::channelChoiceFor (mode).label);
+    }
 }
 
 TEST_CASE ("Scope UI: the theme draws with the embedded Inter and Bebas Neue (#93)")
@@ -684,7 +851,7 @@ TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
         r.p.setRoleSetting (Setting::Post);
         auto& e = r.open();
         e.frameForTest()->tabForTest (PostTabIds::TabEnvelope).onClick();
-        r.e.reset();
+        r.close();
         r.p.getStateInformation (saved);
     }
     Rig r;
@@ -732,4 +899,1166 @@ TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last
     }
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).signal.isEmpty());
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).knobs.empty());
+}
+
+namespace
+{
+juce::uint32 edgeOf (juce::Component& e)
+{
+    return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB();
+}
+} // namespace
+
+TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and only while it's heard (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& c = f.contentForTest();
+    auto& post = r.p.postProcessor();
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    c.setNullLagLockedForTest (true);
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+
+    c.nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (post.isNullListening());
+    REQUIRE (post.isNullActive());
+    CHECK (f.replacingAudio());
+    CHECK (f.headlineText().warn);
+    CHECK (f.headlineText().question.contains ("Listening to the difference"));
+    CHECK (edgeOf (e) == tk::colour::accent::warning);
+
+    // The host bypassing Scope: the difference isn't heard, so no warning.
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    b.clear();
+    r.p.processBlockBypassed (b, midi);
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+    r.p.processBlock (b, midi);
+    f.tickForTest();
+    CHECK (f.replacingAudio());
+
+    // An offline bounce plays the track, not the difference.
+    post.setNonRealtime (true);
+    CHECK_FALSE (f.replacingAudio());
+    post.setNonRealtime (false);
+
+    // Gone within one frame of stopping.
+    c.nullView().setListenForTest (false);
+    f.tickForTest();
+    CHECK_FALSE (post.isNullListening());
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever changed it (#95)")
+{
+    // A stop that goes round the views (the processor directly, Pre going
+    // away) is caught by the frame's own tick: nothing else would repaint.
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& post = r.p.postProcessor();
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    f.contentForTest().setNullLagLockedForTest (true);
+    f.contentForTest().nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (f.replacingAudio());
+    const int before = f.replacingChangesForTest();
+    f.contentForTest().setNullLagLockedForTest (false);   // the lag is lost: no view callback reaches the frame
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (f.replacingChangesForTest() == before + 1);
+    f.tickForTest();
+    CHECK (f.replacingChangesForTest() == before + 1);   // only on a change
+
+    // A test signal whose Pre goes away stops being heard: the tick sees it.
+    post.setTestPreActive (true);
+    f.tabForTest (PostTabIds::TabLinear).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    REQUIRE (f.replacingAudio());
+    CHECK (f.measureButtonForTest().isAmber());
+    const int mid = f.replacingChangesForTest();
+    post.setTestPreActive (false);
+    post.setTestPreAbsent (true);   // not the machine's: a real Pre may be running
+    f.tickForTest();
+    CHECK_FALSE (f.replacingAudio());
+    CHECK (f.replacingChangesForTest() == mid + 1);
+    // Measure still reads Measuring (it was asked for) but isn't amber.
+    CHECK (f.measureButtonForTest().getToggleState());
+    CHECK_FALSE (f.measureButtonForTest().isAmber());
+}
+
+TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);
+
+    for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        f.measureButtonForTest().onClick();
+        f.tickForTest();
+        CHECK (f.headlineText().warn);
+        CHECK (f.measureButtonForTest().isAmber());
+        CHECK (edgeOf (e) == tk::colour::accent::warning);
+        // Stopped from outside the dock (the transport, a project load).
+        f.contentForTest().disarmAllStimuli();
+        f.tickForTest();
+        CHECK_FALSE (f.headlineText().warn);
+        CHECK_FALSE (f.measureButtonForTest().getToggleState());
+        CHECK (edgeOf (e) != tk::colour::accent::warning);
+    }
+}
+
+TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreAbsent (true);   // no Pre, even if one runs on this machine
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    REQUIRE (f.contentForTest().isStimulusActive());   // asked for
+    CHECK_FALSE (f.replacingAudio());                  // not heard: no Pre
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK_FALSE (f.measureButtonForTest().isAmber());
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    r.p.postProcessor().setTestPreActive (true);
+    f.tabForTest (PostTabIds::TabLinear).onClick();
+    f.measureButtonForTest().onClick();
+    f.tickForTest();
+    f.showAboutForTest (true);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (edgeOf (e) == tk::colour::accent::warning);
+    f.showAboutForTest (false);
+}
+
+TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    // Every tab, every pixel: nothing plays, so nothing Scope draws is amber.
+    for (int i = 0; i < PostTabIds::TabCount; ++i)
+    {
+        CAPTURE (i);
+        f.tabForTest (i).onClick();
+        f.tickForTest();
+        CHECK_FALSE (f.replacingAudio());
+        CHECK_FALSE (f.headlineText().warn);
+        const auto img = f.createComponentSnapshot (f.getLocalBounds());
+        int amber = 0;
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+                if (img.getPixelAt (x, y).getARGB() == tk::colour::accent::warning) ++amber;
+        CHECK (amber == 0);
+    }
+}
+
+TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is replaced (#95)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& post = r.p.postProcessor();
+    post.setTestPreActive (true);
+    {
+        auto& e = r.open();
+        auto& f = *e.frameForTest();
+        f.tabForTest (PostTabIds::TabNull).onClick();
+        f.contentForTest().setNullLagLockedForTest (true);
+        f.contentForTest().nullView().setListenForTest (true);
+        REQUIRE (post.isNullListening());
+        f.tabForTest (PostTabIds::TabLinear).onClick();   // leaving Null stops listening, as the line says
+        CHECK_FALSE (post.isNullListening());
+        f.measureButtonForTest().onClick();
+        f.tickForTest();
+        REQUIRE (f.replacingAudio());
+
+        // A host that hides the window without closing it: still warning when shown again.
+        e.setVisible (false);
+        e.setVisible (true);
+        f.tickForTest();
+        CHECK (f.replacingAudio());
+        CHECK (edgeOf (e) == tk::colour::accent::warning);
+    }
+    // Closing the window stops every test signal and the difference (as 1.x
+    // does: nothing may play with no window to stop it), so a reopened window
+    // has nothing to warn about, and says so.
+    r.close();
+    CHECK_FALSE (post.isNullListening());
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    f.tickForTest();
+    CHECK_FALSE (f.contentForTest().isStimulusActive());
+    CHECK_FALSE (f.replacingAudio());
+    CHECK_FALSE (f.headlineText().warn);
+    CHECK (edgeOf (e) != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: the monogram is drawn from its SVG, in the theme's colours (#98)")
+{
+    const auto& m = scope::brand::mark();
+    REQUIRE (m.isValid());
+    CHECK (m.viewBox == juce::Rectangle<float> (0.0f, 0.0f, 204.0f, 152.0f));
+    CHECK (m.viewBox.contains (m.letter.getBounds()));
+    CHECK (m.viewBox.contains (m.wave.getBounds()));
+    CHECK (m.letter.getBounds().getRight() < m.wave.getBounds().getX());   // the B, then the waveform
+    CHECK (m.widthFor (20.0f) == doctest::Approx (20.0f * 204.0f / 152.0f));
+
+    // At any size it's paths, not a picture: twice as tall, twice as wide.
+    CHECK (m.widthFor (40.0f) == doctest::Approx (2.0f * m.widthFor (20.0f)));
+
+    // Large, the fills are exactly the theme's: letter cream, waveform orange.
+    namespace tk = biltroy::theme;
+    juce::Image img (juce::Image::ARGB, 204, 152, true);
+    {
+        juce::Graphics g (img);
+        scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    }
+    CHECK (img.getPixelAt (30, 75).getARGB()  == tk::colour::text::primary);   // the B's stem
+    CHECK (img.getPixelAt (154, 70).getARGB() == tk::colour::accent::brand);   // the tallest bar
+    CHECK (img.getPixelAt (125, 10).getAlpha() == 0);                          // nothing above the bars
+}
+
+TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    const auto logo = f.layoutForTest().logo;
+    const auto img = f.createComponentSnapshot (f.getLocalBounds(), true, 1.0f);
+
+    // Where the mark's waveform is brand orange and its letter cream, and
+    // the mark's height is the token's.
+    int top = img.getHeight(), bottom = -1, brandPx = 0, letterPx = 0;
+    const int markW = juce::roundToInt (scope::brand::mark().widthFor ((float) tk::size::logoMark));
+    for (int y = logo.getY(); y < logo.getBottom() - tk::size::hairline; ++y)
+        for (int x = logo.getX(); x < logo.getX() + markW; ++x)
+        {
+            const auto px = img.getPixelAt (x, y).getARGB();
+            const auto c = img.getPixelAt (x, y);
+            // At 20 px the edges are blended with the bar, so count by hue.
+            if (c.getRed() > c.getGreen() + 60 && c.getRed() > c.getBlue() + 60)              ++brandPx;
+            if (c.getBrightness() > 0.7f && std::abs (c.getRed() - c.getBlue()) < 40)         ++letterPx;
+            if (px != tk::colour::surface::bar) { top = juce::jmin (top, y); bottom = juce::jmax (bottom, y); }
+        }
+    CHECK (brandPx > 20);
+    CHECK (letterPx > 20);
+    CHECK (bottom - top + 1 >= tk::size::logoMark - 1);
+    CHECK (bottom - top + 1 <= tk::size::logoMark + 1);
+
+    // "Scope" starts after the mark and its gap: nothing but bar in the gap.
+    for (int y = logo.getY() + 2; y < logo.getBottom() - 2; ++y)
+        for (int x = logo.getX() + markW + 1; x < logo.getX() + markW + tk::size::logoGap - 1; ++x)
+            CHECK (img.getPixelAt (x, y).getARGB() == tk::colour::surface::bar);
+}
+
+TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its links (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    CHECK (about.isVisible());
+#ifdef JucePlugin_VersionString
+    CHECK (about.info().version == JucePlugin_VersionString);
+#else
+    CHECK (about.info().version == "dev");
+#endif
+    CHECK (about.info().format.isNotEmpty());
+    CHECK (about.info().os.isNotEmpty());
+
+    REQUIRE (about.linkCountForTest() == 3);
+    CHECK (about.linkButtonForTest (0).getName() == "Manual");
+    CHECK (about.linkButtonForTest (1).getName() == "biltroyaudio.com");
+    CHECK (about.linkButtonForTest (2).getName() == "Support");
+    // All three fit the card, side by side, each label inside its button.
+    {
+        const auto card = about.cardBounds();
+        for (int i = 0; i < about.linkCountForTest(); ++i)
+        {
+            CAPTURE (i);
+            const auto& b = about.linkButtonForTest (i);
+            CHECK (card.reduced (scope::ScopeAbout::kLinkMargin, 0).contains (b.getBounds()));
+            if (i > 0) CHECK (b.getX() >= about.linkButtonForTest (i - 1).getRight());
+            CHECK (textWidth (scope::theme::font (biltroy::theme::font::control), b.getName())
+                   <= b.getWidth() - 2 * scope::ScopeAbout::kLinkPad);
+        }
+    }
+    for (int i = 0; i < 2; ++i)
+        CHECK (scope::ScopeAbout::links()[(size_t) i].url.toString (false).startsWith ("https://"));
+    CHECK (scope::ScopeAbout::links()[2].url.toString (false) == "mailto:support@biltroyaudio.com");
+    CHECK (scope::ScopeAbout::links()[0].url.toString (false) == "https://www.biltroyaudio.com/scope/manual");
+    CHECK (scope::ScopeAbout::links()[1].url.toString (false) == "https://www.biltroyaudio.com");
+
+    // The copyright year is the build's, not a year typed into the source.
+    const auto year = juce::String (__DATE__).getLastCharacters (4);
+    CHECK (year.getIntValue() >= 2026);
+    CHECK (scope::ScopeAbout::buildYear() == year);
+    CHECK (scope::ScopeAbout::copyrightLine() == juce::String::fromUTF8 ("\xc2\xa9 ") + year + " Biltroy Audio");
+
+    // The close button, Escape and a click outside the card each close it.
+    about.closeButtonForTest().onClick();
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    CHECK (about.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK_FALSE (about.isVisible());
+
+    f.aboutButtonForTest().onClick();
+    const auto outside = about.cardBounds().getTopLeft() - juce::Point<int> (10, 10);
+    about.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), outside.toFloat(),
+                                       {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &about, &about, juce::Time::getCurrentTime(),
+                                       outside.toFloat(), juce::Time::getCurrentTime(), 1, false));
+    CHECK_FALSE (about.isVisible());
+
+    // A click on the card leaves it open.
+    f.aboutButtonForTest().onClick();
+    const auto inside = about.cardBounds().getCentre();
+    about.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), inside.toFloat(),
+                                       {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &about, &about, juce::Time::getCurrentTime(),
+                                       inside.toFloat(), juce::Time::getCurrentTime(), 1, false));
+    CHECK (about.isVisible());
+}
+
+TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+
+    CHECK (about.isKeyboardFocusContainer());
+    auto traverser = about.closeButtonForTest().createKeyboardFocusTraverser();
+    REQUIRE (traverser != nullptr);
+    const auto all = traverser->getAllComponents (&about);
+    CHECK (all.size() == 1 + (size_t) about.linkCountForTest());
+    for (auto* c : all)
+        CHECK (about.isParentOf (c));
+    // Tab and Shift-Tab from inside About stay inside it: the walk from its
+    // first control meets only its own, and stops at its last.
+    auto* first = traverser->getDefaultComponent (&about);
+    REQUIRE (first != nullptr);
+    CHECK (traverser->getPreviousComponent (first) == nullptr);
+    int seen = 1;
+    for (auto* at = traverser->getNextComponent (first); at != nullptr; at = traverser->getNextComponent (at))
+    {
+        CHECK (about.isParentOf (at));
+        REQUIRE (++seen <= 8);
+    }
+    CHECK (seen == 1 + about.linkCountForTest());
+    CHECK (seen == 4);   // close, Manual, biltroyaudio.com, Support
+}
+
+TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it back on close (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+
+    auto focused = [] { return juce::Component::getCurrentlyFocusedComponent(); };
+    auto pressKey = [&e] (juce::KeyPress k) { REQUIRE (e.getPeer() != nullptr); return e.getPeer()->handleKeyPress (k); };
+
+    // The desktop gives focus here at all? (Some CI desktops don't.)
+    f.aboutButtonForTest().grabKeyboardFocus();
+    if (! f.aboutButtonForTest().hasKeyboardFocus (false))
+    {
+       #if JUCE_WINDOWS
+        FAIL ("no keyboard focus on the desktop");
+       #else
+        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
+       #endif
+        return;
+    }
+    f.aboutButtonForTest().giveAwayKeyboardFocus();
+
+    // Opened by mouse: the close button holds the keyboard, not the card.
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+    CHECK (about.closeButtonForTest().hasKeyboardFocus (false));
+    CHECK_FALSE (about.getWantsKeyboardFocus());
+
+    // Tab and Shift-Tab, through the window, never leave About.
+    for (int i = 0; i < 9; ++i)
+    {
+        CAPTURE (i);
+        pressKey (juce::KeyPress (juce::KeyPress::tabKey, i % 3 == 2 ? juce::ModifierKeys::shiftModifier : juce::ModifierKeys(), 0));
+        REQUIRE (focused() != nullptr);
+        CHECK (about.isParentOf (focused()));
+    }
+
+    // Escape, through the window, from whichever control holds the keyboard.
+    CHECK (pressKey (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK_FALSE (about.isVisible());
+    // Opened by mouse, so nothing in Scope keeps the keyboard afterwards.
+    CHECK ((focused() == nullptr || ! (focused() == &f || f.isParentOf (focused()))));
+
+    // Opened from the keyboard: closing hands it back to the About button.
+    f.aboutButtonForTest().grabKeyboardFocus();
+    REQUIRE (f.aboutButtonForTest().hasKeyboardFocus (false));
+    f.aboutButtonForTest().onClick();
+    CHECK (about.closeButtonForTest().hasKeyboardFocus (false));
+    about.closeButtonForTest().onClick();
+    CHECK_FALSE (about.isVisible());
+    CHECK (f.aboutButtonForTest().hasKeyboardFocus (false));
+}
+
+TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About (#98)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& about = f.aboutForTest();
+    f.aboutButtonForTest().onClick();
+    REQUIRE (about.isVisible());
+
+    auto h = about.createAccessibilityHandler();
+    REQUIRE (h != nullptr);
+    CHECK (h->getRole() == juce::AccessibilityRole::dialogWindow);
+    CHECK (h->getTitle() == "About Biltroy Scope");
+    const auto d = h->getDescription();
+    CHECK (d.contains (about.info().version));
+    CHECK (d.contains (about.info().format));
+    CHECK (d.contains (scope::ScopeAbout::copyrightLine()));
+    CHECK (d.contains ("support@biltroyaudio.com"));
+
+    // Everything under the scrim is out of the screen reader's way, and back after.
+    for (auto* c : f.getChildren())
+        if (c != &about) { CAPTURE (c->getName()); CHECK_FALSE (c->isAccessible()); }
+    about.close();
+    for (auto* c : f.getChildren())
+        if (c != &about) { CAPTURE (c->getName()); CHECK (c->isAccessible()); }
+}
+
+TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipboard and says so (#98)")
+{
+    CHECK (juce::String (scope::ScopeAbout::kSupportUrl) == juce::String ("mailto:") + scope::ScopeAbout::kSupportAddress);
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& about = e.frameForTest()->aboutForTest();
+    e.frameForTest()->aboutButtonForTest().onClick();
+    juce::URL opened;
+    about.launch = [&opened] (const juce::URL& u) { opened = u; return false; };   // no mail client
+    about.linkButtonForTest (2).onClick();
+    CHECK (opened.toString (false) == scope::ScopeAbout::kSupportUrl);
+    CHECK (juce::SystemClipboard::getTextFromClipboard() == scope::ScopeAbout::kSupportAddress);
+    CHECK (about.noteForTest().contains (scope::ScopeAbout::kSupportAddress));
+
+    // A link that opens says nothing.
+    about.launch = [] (const juce::URL&) { return true; };
+    about.close();
+    e.frameForTest()->aboutButtonForTest().onClick();
+    about.linkButtonForTest (1).onClick();
+    CHECK (about.noteForTest().isEmpty());
+}
+
+//==============================================================================
+// The tabs' own controls (#125)
+
+namespace
+{
+struct LafButtons
+{
+    scope::ControlsLookAndFeel laf;
+    juce::Component row;   // a radio group needs its buttons in one parent
+    juce::TextButton left { "Left" }, mid { "Mid" }, right { "Right" }, plain { "Plain" }, dashed { "Dashed" };
+    LafButtons()
+    {
+        for (auto* b : { &left, &mid, &right }) row.addAndMakeVisible (b);
+        for (auto* b : { &left, &mid, &right })
+        {
+            b->setClickingTogglesState (true);
+            b->setRadioGroupId (7);
+            b->setSize (80, biltroy::theme::size::segmentHeight);
+        }
+        left.setConnectedEdges  (juce::Button::ConnectedOnRight);
+        mid.setConnectedEdges   (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+        right.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        plain.setSize  (80, biltroy::theme::size::controlHeight);
+        dashed.setSize (80, biltroy::theme::size::controlHeight);
+        dashed.getProperties().set (scope::ControlsLookAndFeel::kDashed, true);
+        for (auto* b : { &left, &mid, &right, &plain, &dashed }) b->setLookAndFeel (&laf);
+    }
+    ~LafButtons()
+    {
+        for (auto* b : { &left, &mid, &right, &plain, &dashed }) b->setLookAndFeel (nullptr);
+        row.removeAllChildren();
+    }
+};
+
+juce::Image snap (juce::Component& c) { return c.createComponentSnapshot (c.getLocalBounds()); }
+juce::uint32 centreOf (juce::Component& c) { return snap (c).getPixelAt (c.getWidth() / 2, 3).getARGB(); }
+} // namespace
+
+TEST_CASE ("Scope controls: a view's buttons say what they are with JUCE flags (#125)")
+{
+    using L = scope::ControlsLookAndFeel;
+    LafButtons k;
+    CHECK (L::kindOf (k.left)   == L::Kind::Segment);
+    CHECK (L::kindOf (k.plain)  == L::Kind::Plain);
+    CHECK (L::kindOf (k.dashed) == L::Kind::Dashed);
+}
+
+TEST_CASE ("Scope controls: the chosen segment fills with selection.segment, the others with the control colour (#125)")
+{
+    namespace tk = biltroy::theme;
+    LafButtons k;
+    k.mid.setToggleState (true, juce::dontSendNotification);
+    CHECK (centreOf (k.mid)   == tk::colour::selection::segment);
+    CHECK (centreOf (k.left)  == tk::colour::surface::control);
+    CHECK (centreOf (k.right) == tk::colour::surface::control);
+    // Radio: choosing another moves the fill.
+    k.right.setToggleState (true, juce::sendNotificationSync);
+    CHECK_FALSE (k.mid.getToggleState());
+    CHECK (centreOf (k.right) == tk::colour::selection::segment);
+    CHECK (centreOf (k.mid)   == tk::colour::surface::control);
+
+    // Text: primary on the chosen one, secondary on the rest; both pass contrast.
+    using L = scope::ControlsLookAndFeel;
+    const auto on  = L::coloursFor (L::Kind::Segment, true,  false, false, false, true);
+    const auto off = L::coloursFor (L::Kind::Segment, false, false, false, false, true);
+    CHECK (on.text.getARGB()  == tk::colour::text::primary);
+    CHECK (off.text.getARGB() == tk::colour::text::secondary);
+}
+
+TEST_CASE ("Scope controls: joined segments round only their outer corners (#125)")
+{
+    LafButtons k;
+    auto alphaAt = [] (juce::Component& c, int x, int y) { return snap (c).getPixelAt (x, y).getAlpha(); };
+    const int w = k.left.getWidth() - 1, h = k.left.getHeight() - 1;
+    // The left segment: round on the left, square where it joins the middle.
+    CHECK (alphaAt (k.left, 0, 0) < 128);
+    CHECK (alphaAt (k.left, 0, h) < 128);
+    CHECK (alphaAt (k.left, w, 0) > 200);
+    CHECK (alphaAt (k.left, w, h) > 200);
+    // The middle one: square on both sides.
+    CHECK (alphaAt (k.mid, 0, 0) > 200);
+    CHECK (alphaAt (k.mid, w, 0) > 200);
+    // The right one: the mirror of the left.
+    CHECK (alphaAt (k.right, 0, 0) > 200);
+    CHECK (alphaAt (k.right, w, 0) < 128);
+    // A plain button rounds all four.
+    CHECK (alphaAt (k.plain, 0, 0) < 128);
+    CHECK (alphaAt (k.plain, k.plain.getWidth() - 1, k.plain.getHeight() - 1) < 128);
+}
+
+TEST_CASE ("Scope controls: a dashed button has no fill and a broken outline (#125)")
+{
+    LafButtons k;
+    const auto d = snap (k.dashed), p = snap (k.plain);
+    CHECK (d.getPixelAt (d.getWidth() / 2, d.getHeight() / 2).getAlpha() == 0);   // no fill
+    CHECK (p.getPixelAt (p.getWidth() / 2, p.getHeight() / 2).getAlpha() == 255);
+    // Along the top edge, away from the corners: gaps in the dashed one, none in the plain one.
+    auto gaps = [] (const juce::Image& img)
+    {
+        int n = 0;
+        for (int x = 12; x < img.getWidth() - 12; ++x)
+            if (img.getPixelAt (x, 0).getAlpha() < 40) ++n;
+        return n;
+    };
+    CHECK (gaps (d) >= 6);
+    CHECK (gaps (p) == 0);
+}
+
+TEST_CASE ("Scope controls: hover and focus brighten the outline; disabled fades (#125)")
+{
+    namespace tk = biltroy::theme;
+    using L = scope::ControlsLookAndFeel;
+    for (auto kind : { L::Kind::Plain, L::Kind::Segment, L::Kind::Dashed })
+    {
+        CAPTURE ((int) kind);
+        const auto rest  = L::coloursFor (kind, false, false, false, false, true);
+        const auto over  = L::coloursFor (kind, false, true,  false, false, true);
+        const auto focus = L::coloursFor (kind, false, false, false, true,  true);
+        const auto off   = L::coloursFor (kind, false, false, false, false, false);
+        CHECK (over.edge.getARGB()  == tk::colour::text::secondary);
+        CHECK (focus.edge.getARGB() == tk::colour::text::cursor);
+        CHECK (rest.edge != over.edge);
+        CHECK (off.text.getFloatAlpha() == doctest::Approx (L::kDisabledAlpha).epsilon (0.01));
+        CHECK (off.edge.getFloatAlpha() == doctest::Approx (L::kDisabledAlpha).epsilon (0.01));
+    }
+    // A disabled segment draws faded, in pixels too.
+    LafButtons k;
+    k.left.setEnabled (false);
+    CHECK (snap (k.left).getPixelAt (k.left.getWidth() / 2, 3).getAlpha() < 128);
+}
+
+TEST_CASE ("Scope controls: Scope's tabs draw with the Scope look, not 1.x's (#125)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& c = e.frameForTest()->contentForTest();
+    CHECK (dynamic_cast<scope::ControlsLookAndFeel*> (&c.getLookAndFeel()) != nullptr);
+    // Every view inside inherits it.
+    for (auto* child : c.getChildren())
+        CHECK (dynamic_cast<scope::ControlsLookAndFeel*> (&child->getLookAndFeel()) != nullptr);
+}
+
+namespace
+{
+// WCAG contrast between two opaque colours.
+double contrast (juce::Colour a, juce::Colour b)
+{
+    auto lum = [] (juce::Colour c)
+    {
+        auto ch = [] (float v) { return v <= 0.03928f ? v / 12.92 : std::pow ((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * ch (c.getFloatRed()) + 0.7152 * ch (c.getFloatGreen()) + 0.0722 * ch (c.getFloatBlue());
+    };
+    const double x = lum (a), y = lum (b);
+    return (juce::jmax (x, y) + 0.05) / (juce::jmin (x, y) + 0.05);
+}
+
+juce::TextButton* firstShownTextButton (juce::Component& c)
+{
+    for (auto* child : c.getChildren())
+    {
+        if (! child->isShowing()) continue;
+        if (auto* b = dynamic_cast<juce::TextButton*> (child))
+            if (b->getWidth() > 20 && b->isEnabled()) return b;
+        if (auto* b = firstShownTextButton (*child)) return b;
+    }
+    return nullptr;
+}
+}
+
+TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as on, not as hover (#125)")
+{
+    namespace tk = biltroy::theme;
+    using L = scope::ControlsLookAndFeel;
+    const auto off   = L::coloursFor (L::Kind::Plain, false, false, false, false, true);
+    const auto on    = L::coloursFor (L::Kind::Plain, true,  false, false, false, true);
+    const auto hover = L::coloursFor (L::Kind::Plain, false, true,  false, false, true);
+    const auto onFoc = L::coloursFor (L::Kind::Plain, true,  false, false, true,  true);
+    CHECK (on.edge.getARGB() == tk::colour::text::primary);
+    CHECK (contrast (on.edge, off.edge) >= 3.0);     // the outline tells on from off, not only the fill
+    CHECK (on.edge != hover.edge);
+    CHECK (onFoc.edge.getARGB() == tk::colour::text::cursor);
+    CHECK (contrast (on.text, on.fill) >= 4.5);
+    CHECK (contrast (off.text, off.fill) >= 4.5);
+
+    // 1.x's "armed" isn't amber in Scope: the frame says when audio is replaced (#95).
+    LafButtons k;
+    k.plain.setClickingTogglesState (true);
+    k.plain.getProperties().set ("armed", true);
+    k.plain.setToggleState (true, juce::dontSendNotification);
+    const auto px = snap (k.plain).getPixelAt (4, k.plain.getHeight() / 2);   // inside the outline, clear of the text
+    CHECK (px.getARGB() != tk::colour::accent::warning);
+    CHECK (px.getARGB() == tk::colour::selection::segment);
+}
+
+TEST_CASE ("Scope controls: a view's options pill fits its text in the Scope font (#125)")
+{
+    scope::ControlsLookAndFeel laf;
+    juce::Component parent;
+    parent.setSize (900, 400);
+    ViewOptions v;
+    v.addRow ("Smoothing", "", { "Off", "Light", "Medium", "Heavy" }, 2, [] (int) {});
+    v.addRow ("Average", "", { "Off", "On" }, 1, [] (int) {});
+    parent.addAndMakeVisible (v);
+    v.place (880, 10);
+    parent.setLookAndFeel (&laf);   // as the frame sets it, after the view is built
+    auto& pill = const_cast<juce::TextButton&> (v.pillForTest());
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (laf.getTextButtonFont (pill, pill.getHeight()), pill.getButtonText(), 0.0f, 0.0f);
+    const float textW = ga.getBoundingBox (0, -1, true).getWidth();
+    CAPTURE (pill.getButtonText());
+    CHECK (pill.getWidth() - 16 >= (int) std::ceil (textW));   // drawButtonText's 8 px each side
+    parent.setLookAndFeel (nullptr);
+    parent.removeAllChildren();
+}
+
+TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (#125)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+    struct Off { juce::Component& c; ~Off() { c.removeFromDesktop(); } } off { e };
+
+    // The Listen tab's view has its options pill: a plain button in the look.
+    f.tabForTest (PostTabIds::TabSpectrum).onClick();
+    auto* b = firstShownTextButton (f.contentForTest());
+    REQUIRE (b != nullptr);
+    CAPTURE (b->getButtonText());
+    b->grabKeyboardFocus();
+    if (! b->hasKeyboardFocus (false))
+    {
+       #if JUCE_WINDOWS
+        FAIL ("no keyboard focus on the desktop");
+       #else
+        MESSAGE ("no keyboard focus on this machine's desktop: skipped");
+       #endif
+        return;
+    }
+    b->giveAwayKeyboardFocus();
+
+    // JUCE asks the OS which window is at the click's screen point: this one
+    // must be on top there, whatever else is open on the desktop.
+    e.setAlwaysOnTop (true);
+    e.toFront (false);
+    auto* peer = e.getPeer();
+    REQUIRE (peer != nullptr);
+    const auto at = e.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
+    if (! e.contains (at.toInt()))   // another always-on-top window covers it (a test run in parallel)
+    {
+        MESSAGE ("another window covers the click point on this desktop: skipped");
+        return;
+    }
+    juce::int64 t = juce::Time::currentTimeMillis();
+    auto mouse = [&] (juce::ModifierKeys m)
+    {
+        // A touch source of its own: the main mouse source follows the real
+        // pointer on this desktop, which would take the click elsewhere.
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at, m,
+                                juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                juce::Time::currentTimeMillis(), {}, 7);
+    };
+    auto edge = [b] { return snap (*b).getPixelAt (b->getWidth() / 2, 0).getARGB(); };
+
+    mouse (juce::ModifierKeys());   // over it first, as a real pointer arrives
+    mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
+    REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
+    mouse (juce::ModifierKeys());
+    CHECK_FALSE (b->getToggleState());   // its outline is the focus question alone
+    CHECK_FALSE (f.controlsLookForTest().focusVisible());
+    CHECK (edge() != tk::colour::text::cursor);
+
+    // A key, as on its way to moving focus: the ring is back.
+    b->grabKeyboardFocus();
+    peer->handleKeyPress (juce::KeyPress (juce::KeyPress::rightKey));
+    CHECK (f.controlsLookForTest().focusVisible());
+    if (b->hasKeyboardFocus (false))
+        CHECK (edge() == tk::colour::text::cursor);
+}
+
+TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value (#125)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    auto& panel = f.testPanelForTest();
+    REQUIRE (! panel.knobs.empty());
+    // The knob beside Measure: a tab that holds it at most 1000.
+    double kept = 500.0;
+    auto& spec = panel.knobs.back();
+    spec.range = juce::NormalisableRange<double> (20.0, 20000.0);
+    spec.get = [&kept] { return kept; };
+    spec.set = [&kept] (double v) { kept = juce::jmin (v, 1000.0); };
+    auto& knob = f.knobForTest (PostTabs::kMaxTestKnobs - 1);
+    knob.setNormalisableRange (spec.range);
+    knob.setValue (5000.0, juce::sendNotificationSync);
+    CHECK (kept == doctest::Approx (1000.0));
+    CHECK (knob.getValue() == doctest::Approx (kept));
+}
+
+TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and goes with the chip (#97)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& chip = e.frameForTest()->channelChipForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+
+    chip.choose (3);   // Right
+    juce::PopupMenu::dismissAllActiveMenus();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    // Visible desktop windows other than the editor: the menu, when it's up.
+    auto visibleMenus = [&e]
+    {
+        int n = 0;
+        auto& d = juce::Desktop::getInstance();
+        for (int i = 0; i < d.getNumComponents(); ++i)
+            if (auto* c = d.getComponent (i); c != nullptr && c != &e && c->isVisible())
+                ++n;
+        return n;
+    };
+    const int baseline = visibleMenus();
+    CHECK (chip.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));   // the keyboard opens it
+    CHECK (chip.isMenuOpen());
+    // Pressing again while it's open opens no second menu.
+    chip.clicked();
+    CHECK (chip.isMenuOpen());
+    auto h = chip.createAccessibilityHandler();
+    CHECK (h->getCurrentState().isExpanded());
+    h.reset();   // it refers to the chip, which goes before the end
+
+    // Each item says what it does, for a screen reader.
+    auto m = chip.buildMenu();
+    for (juce::PopupMenu::MenuItemIterator it (m); it.next();)
+        CHECK (it.getItem().text.contains (": "));
+
+    // The menu is up (a window of its own); taking the window away closes
+    // it, taking the chip's look off it first, so nothing draws with a look
+    // that's gone.
+    REQUIRE (visibleMenus() > baseline);
+    e.removeFromDesktop();
+    r.close();
+    // At once, not on the menu's own timer: by then it has drawn with a
+    // look that's gone.
+    CHECK (visibleMenus() == baseline);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    CHECK_FALSE (juce::PopupMenu::dismissAllActiveMenus());
+}
+
+TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel chooses nothing (#97)")
+{
+    using P = PlugNspectrPostProcessor;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& chip = f.channelChipForTest();
+    REQUIRE (chip.applies());
+    const int before = r.p.postProcessor().getChannelMode();
+    f.tabForTest (PostTabIds::TabStereo).onClick();
+    f.tickForTest();
+    REQUIRE_FALSE (chip.applies());
+    chip.choose (2);   // the menu's answer arrives late
+    CHECK (r.p.postProcessor().getChannelMode() == before);
+    CHECK (chip.text() == "Both channels");
+    (void) P::ChanL;
+}
+
+TEST_CASE ("Scope UI: choosing a channel tells the host the project changed (#97)")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+        }
+    } watch;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    r.p.addListener (&watch);
+    e.frameForTest()->channelChipForTest().choose (2);
+    CHECK (watch.changes == 1);
+    r.p.removeListener (&watch);
+}
+
+TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level (#99)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    auto& e = r.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+    auto edge = [&e] { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (1, e.getHeight() / 2).getARGB(); };
+
+    // Not linked.
+    e.setPreStatusForTest (false, false, 0.0f);
+    auto t = e.panelText();
+    CHECK (t.bar == "BEFORE THE PLUGIN");
+    CHECK_FALSE (t.linked);
+    CHECK (t.title == "No Scope after your plugin yet");
+    CHECK (t.sendingText == "Your audio");
+    CHECK (t.levelValue == juce::String::fromUTF8 ("\xe2\x80\x94"));   // silence: a dash
+    CHECK (edge() != tk::colour::accent::warning);
+
+    // Linked, your audio at -18 dBFS RMS.
+    e.setPreStatusForTest (true, false, juce::Decibels::decibelsToGain (-18.4f));
+    t = e.panelText();
+    CHECK (t.linked);
+    CHECK (t.title == "Linked to the Scope after your plugin");
+    CHECK (t.levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "18.4"));
+    CHECK_FALSE (t.sending);
+    CHECK (edge() != tk::colour::accent::warning);
+
+    // The level falls slowly, so a reading can be read; it rises at once.
+    e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "19.9"));
+    e.setPreStatusForTest (true, false, juce::Decibels::decibelsToGain (-6.0f));
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x88\x92" "6.0"));
+
+    // Sending a test signal: says so, and the amber frame shows, as in the main view.
+    e.setPreStatusForTest (true, true, 0.1f);
+    t = e.panelText();
+    CHECK (t.sending);
+    CHECK (t.sendingText == "Test signal");
+    CHECK (edge() == tk::colour::accent::warning);
+
+    e.setPreStatusForTest (true, false, 0.1f);
+    CHECK (edge() != tk::colour::accent::warning);
+}
+
+TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in (#99)")
+{
+    PlugNspectrPreProcessor pre;
+    pre.prepareToPlay (48000.0, 512);
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    auto fill = [&b] (float amp)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / 48000.0f));
+    };
+
+    // The level is read over 50 ms windows: play a few blocks.
+    auto play = [&] (float amp) { for (int i = 0; i < 6; ++i) { fill (amp); pre.processBlock (b, midi); } };
+
+    pns::PNS_CmdBlock c {};
+    pre.setTestCommand (c);
+    play (0.5f);
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.5f / std::sqrt (2.0f)).epsilon (0.02));
+    CHECK (pre.takeInputLevel() == 0.0f);   // taken: reset
+
+    // The level read is the audio coming in, before a test signal replaces it.
+    c.measureActive = 1;
+    pre.setTestCommand (c);
+    play (0.1f);
+    pre.takeInputLevel();   // a window that straddled the change
+    play (0.1f);
+    CHECK (pre.isSendingTestSignal());
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.1f / std::sqrt (2.0f)).epsilon (0.02));
+
+    c.measureActive = 0;
+    c.testToneActive = 1;
+    pre.setTestCommand (c);
+    pre.processBlock (b, midi);
+    CHECK (pre.isSendingTestSignal());
+
+    c.testToneActive = 0;
+    pre.setTestCommand (c);
+    pre.processBlock (b, midi);
+    CHECK_FALSE (pre.isSendingTestSignal());
+
+    // The sweep, ramp and step play with measureActive at 0: each counts, and
+    // each replaces the audio (the output is no longer the input).
+    for (uint32_t mode : { (uint32_t) pns::StimSweep, (uint32_t) pns::StimLevelRamp, (uint32_t) pns::StimLevelStep })
+    {
+        CAPTURE (mode);
+        pns::PNS_CmdBlock d {};
+        d.dynMeasureMode = mode;
+        pre.setTestCommand (d);
+        fill (0.5f);
+        juce::AudioBuffer<float> in (b);
+        pre.processBlock (b, midi);
+        CHECK (pre.isSendingTestSignal());
+        bool changed = false;
+        for (int i = 0; i < b.getNumSamples() && ! changed; ++i)
+            changed = b.getSample (0, i) != in.getSample (0, i);
+        CHECK (changed);
+    }
+
+    // The reserved stepped sweep plays nothing: not sending.
+    pns::PNS_CmdBlock d {};
+    d.dynMeasureMode = pns::StimThdSweep;
+    pre.setTestCommand (d);
+    fill (0.5f);
+    juce::AudioBuffer<float> in (b);
+    pre.processBlock (b, midi);
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (b.getSample (0, 100) == in.getSample (0, 100));
+}
+
+TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forward, or says how (#99)")
+{
+    Rig pre;
+    pre.p.setRoleSetting (Setting::Pre);
+    auto& e = pre.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+
+    // No Scope after the plugin in this process: the panel says what to do.
+    CHECK (pre.p.postPartner() == nullptr);
+    e.showMainButtonForTest().onClick();
+    CHECK (e.panelText().status.contains ("from your host"));
+
+    // A Scope after the plugin, its window closed: still only the host can open it.
+    Rig post;
+    post.p.setRoleSetting (Setting::Post);
+    CHECK (pre.p.postPartner() == &post.p);
+    CHECK_FALSE (pre.p.showPostWindow());
+
+    // Its window open: brought forward, and the panel says so (a host may
+    // still keep it hidden, which nothing here can see).
+    post.open();
+    CHECK (pre.p.showPostWindow());
+    e.showMainButtonForTest().onClick();
+    CHECK (e.panelText().status.contains ("Brought"));
+}
+
+TEST_CASE ("Scope UI: the Show hint stays long enough to read, linked or not (#99)")
+{
+    Rig pre;
+    pre.p.setRoleSetting (Setting::Pre);
+    auto& e = pre.open();
+    e.setPreStatusForTest (true, false, 0.0f);   // linked, Post's window not in this process
+    e.showMainButtonForTest().onClick();
+    const auto hint = e.panelText().status;
+    CHECK (hint.contains ("from your host"));
+    for (int i = 0; i < 15 * 5; ++i)   // five seconds of ticks
+        e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().status == hint);
+    for (int i = 0; i < 15 * 2; ++i)
+        e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().status.isEmpty());
+}
+
+TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and a runaway sample can't stick (#99)")
+{
+    auto levelAt = [] (int block)
+    {
+        PlugNspectrPreProcessor pre;
+        pre.setRateAndBufferSizeDetails (48000.0, block);
+        pre.prepareToPlay (48000.0, block);
+        pns::PNS_CmdBlock c {};
+        pre.setTestCommand (c);
+        juce::AudioBuffer<float> b (2, block);
+        juce::MidiBuffer midi;
+        int t = 0;
+        for (int n = 0; n < 48000 / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
+        {
+            for (int i = 0; i < block; ++i, ++t)
+                for (int ch = 0; ch < 2; ++ch)
+                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / 48000.0f));
+            pre.processBlock (b, midi);
+        }
+        return juce::Decibels::gainToDecibels (pre.takeInputLevel());
+    };
+    const float small = levelAt (32), large = levelAt (512);
+    CHECK (small == doctest::Approx (-3.01f).epsilon (0.1));
+    CHECK (std::abs (small - large) < 0.3f);
+
+    PlugNspectrPreProcessor pre;
+    pre.setRateAndBufferSizeDetails (48000.0, 512);
+    pre.prepareToPlay (48000.0, 512);
+    pns::PNS_CmdBlock c {};
+    pre.setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 4096);
+    juce::MidiBuffer midi;
+    b.clear();
+    b.setSample (0, 10, std::numeric_limits<float>::infinity());
+    pre.processBlock (b, midi);
+    const float l = pre.takeInputLevel();
+    CHECK (std::isfinite (l));
+    CHECK (l == PlugNspectrPreProcessor::kMaxInputLevel);
+}
+
+TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing is sent, the level still reads (#99)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    auto& e = r.open();
+    REQUIRE (e.shownRoleForTest() == Role::Pre);
+    auto& pre = r.p.preProcessor();
+    pns::PNS_CmdBlock c {};
+    c.measureActive = 1;
+    pre.setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    auto fill = [&b] { for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) b.setSample (ch, i, 0.25f); };
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlock (b, midi); }
+    REQUIRE (pre.isSendingTestSignal());
+    pre.takeInputLevel();
+
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlockBypassed (b, midi); }
+    CHECK_FALSE (pre.isSendingTestSignal());
+    CHECK (b.getSample (0, 100) == 0.25f);   // passed through
+    CHECK (pre.takeInputLevel() == doctest::Approx (0.25f).epsilon (0.01));
+
+    // Stopped by the host: nothing is being sent.
+    for (int i = 0; i < 6; ++i) { fill(); r.p.processBlock (b, midi); }
+    REQUIRE (pre.isSendingTestSignal());
+    r.p.releaseResources();
+    CHECK_FALSE (pre.isSendingTestSignal());
+}
+
+TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it was closed (#99)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Pre);
+    r.p.preProcessor().setRateAndBufferSizeDetails (48000.0, 512);
+    pns::PNS_CmdBlock c {};
+    r.p.preProcessor().setTestCommand (c);
+    juce::AudioBuffer<float> b (2, 4096);
+    juce::MidiBuffer midi;
+    for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 4096; ++i) b.setSample (ch, i, 0.9f);
+    r.p.preProcessor().processBlock (b, midi);   // loud, with no window open
+    auto& e = r.open();
+    e.setPreStatusForTest (true, false, 0.0f);
+    CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x80\x94"));
+}
+
+TEST_CASE ("Scope UI: with two Scopes after a plugin in one process, Show picks the linked one (#99)")
+{
+    Rig pre, other, linked;
+    pre.p.setRoleSetting (Setting::Pre);
+    other.p.setRoleSetting (Setting::Post);
+    linked.p.setRoleSetting (Setting::Post);
+    other.p.postProcessor().setTestPreAbsent (true);
+    linked.p.postProcessor().setTestPreActive (true);
+    CHECK (pre.p.postPartner() == &linked.p);
 }

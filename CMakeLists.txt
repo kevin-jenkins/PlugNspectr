@@ -124,6 +124,8 @@ target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Bil
 # The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
 include("${CMAKE_CURRENT_SOURCE_DIR}/theme/BiltroyTheme.cmake")
 biltroy_theme_tokens(BiltroyScope)
+include("${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Resources/BiltroyScopeArt.cmake")
+biltroy_scope_art(BiltroyScope)
 
 target_compile_definitions(BiltroyScope PRIVATE
     PNS_NO_PLUGIN_ENTRY=1                     # the wrapped Pre and Post leave createPluginFilter to Scope

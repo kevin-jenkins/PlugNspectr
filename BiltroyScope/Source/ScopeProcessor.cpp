@@ -27,6 +27,13 @@ juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
 }
 } // namespace
 
+namespace
+{
+// Every Scope instance in this process, for the Pre panel's "Show the main view".
+juce::CriticalSection& liveLock()                    { static juce::CriticalSection l; return l; }
+juce::Array<BiltroyScopeProcessor*>& liveInstances() { static juce::Array<BiltroyScopeProcessor*> a; return a; }
+}
+
 BiltroyScopeProcessor::BiltroyScopeProcessor()
     : AudioProcessor (BusesProperties()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
@@ -35,10 +42,45 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    const juce::ScopedLock sl (liveLock());
+    liveInstances().add (this);
+}
+
+BiltroyScopeProcessor* BiltroyScopeProcessor::postPartner() const
+{
+    const juce::ScopedLock sl (liveLock());
+    // The linked one first: with several Post-role Scopes in one process (two
+    // projects in one host), the one hearing a Pre is this pair's.
+    BiltroyScopeProcessor* any = nullptr;
+    for (auto* p : liveInstances())
+        if (p != this && p->activeRole() == scope::Role::Post)
+        {
+            if (p->m_post->isPreActive()) return p;
+            if (any == nullptr) any = p;
+        }
+    return any;
+}
+
+bool BiltroyScopeProcessor::showPostWindow() const
+{
+    auto* p = postPartner();
+    auto* ed = p != nullptr ? p->getActiveEditor() : nullptr;
+    if (ed == nullptr) return false;
+    if (auto* top = ed->getTopLevelComponent())
+    {
+        if (auto* peer = top->getPeer())
+            if (peer->isMinimised()) peer->setMinimised (false);
+        top->toFront (true);
+    }
+    return true;
 }
 
 BiltroyScopeProcessor::~BiltroyScopeProcessor()
 {
+    {
+        const juce::ScopedLock sl (liveLock());
+        liveInstances().removeAllInstancesOf (this);
+    }
     m_detect.release();
     m_roleRegion.close();
 }
@@ -189,6 +231,7 @@ void BiltroyScopeProcessor::fadeOutPost (juce::AudioBuffer<float>& buffer)
 
 void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    m_bypassed.store (false, std::memory_order_relaxed);
     const auto role = onBlock();
     leaveRole (role, buffer);
     switch (role)
@@ -210,6 +253,7 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    m_bypassed.store (true, std::memory_order_relaxed);
     // Bypassed blocks still stamp: a bypassed upstream Scope keeps its place.
     const auto role = onBlock();
     leaveRole (role, buffer);
@@ -219,6 +263,8 @@ void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buff
         m_post->processBlockBypassed (buffer, midi);   // Post resets its listen fades here
         return;
     }
+    if (role == scope::Role::Pre)
+        m_pre->notePassThrough (buffer);   // the window still shows the level, and that nothing is sent
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
     fadeOutPost (buffer);
 }

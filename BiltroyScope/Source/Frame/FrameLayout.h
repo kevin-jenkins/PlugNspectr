@@ -31,8 +31,7 @@ namespace tk = biltroy::theme;
 using Rect = juce::Rectangle<int>;
 
 // Fixed widths this layout adds to the theme's sizes.
-inline constexpr int kChannelSegW = 48;    // one of L+R / L / R / Side
-inline constexpr int kChannelCount = 4;
+inline constexpr int kChannelChipW = 168;  // the channel chip: icon, "Both channels", chevron
 inline constexpr int kRoleW       = 200;   // the role switch
 inline constexpr int kAboutW      = 32;
 inline constexpr int kLogoW       = 160;   // monogram and "Scope"
@@ -127,8 +126,8 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         L.about    = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };
         x -= sz::gap + kRoleW;
         L.roleBox  = { x, (sz::titleBar - sz::controlHeight) / 2, kRoleW, sz::controlHeight };
-        x -= sz::gap + kChannelSegW * kChannelCount;
-        L.channels = { x, (sz::titleBar - sz::segmentHeight) / 2, kChannelSegW * kChannelCount, sz::segmentHeight };
+        x -= sz::gap + kChannelChipW;
+        L.channels = { x, (sz::titleBar - sz::controlHeight) / 2, kChannelChipW, sz::controlHeight };
     }
 
     // ── Headline: question, finding, supporting line; the number at right ────

@@ -73,7 +73,17 @@ public:
     bool        partnerAlive() const   { return m_detect.partnerAlive(); }
     bool        isThirdInstance() const { return m_detect.isIdle(); }
     bool        rolesConflict() const   { return m_detect.isConflicted(); }
+    // The host's last block was a bypassed one. Any thread.
+    bool        isHostBypassing() const { return m_bypassed.load (std::memory_order_relaxed); }
     uint32_t    lastVoteMs() const      { return m_detect.lastVoteMs(); }
+
+    // The Scope after the plugin, when it runs in this process: another
+    // instance in the Post role. Hosts that run each plugin in its own
+    // process hide it. Message thread.
+    BiltroyScopeProcessor* postPartner() const;
+    // Brings that Scope's window to the front. False if there is no partner
+    // here or its window isn't open (only the host can open it).
+    bool showPostWindow() const;
 
     PlugNspectrPreProcessor&  preProcessor()  { return *m_pre; }
     PlugNspectrPostProcessor& postProcessor() { return *m_post; }
@@ -95,6 +105,7 @@ private:
     pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
     scope::RoleDetector m_detect;
     std::atomic<int>    m_setting { (int) RoleSetting::Auto };
+    std::atomic<bool>   m_bypassed { false };
     scope::Role         m_lastRole = scope::Role::Unknown;   // audio thread
     // Leaving Post: Post keeps running on a copy of the input for kLeaveFadeMs
     // and its output crossfades into the new role's, so a mixer listening to
