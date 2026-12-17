@@ -76,40 +76,26 @@ Two complementary kinds of analysis:
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
 
-> **macOS status:** the build is universal, passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized. It hasn't yet been confirmed end to end in a Mac DAW.
+> **macOS:** the build is universal (Apple Silicon and Intel), passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized.
 
 ---
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr Pre and Post; 1.3.0 (`PlugNspectr-1.3.0-Windows-x64.zip`) has both plugins, for Windows only. (Or [build from source](#building-from-source).)
+> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
 
-1. Unzip and copy **both** plugins to your plugin folder:
+**Windows (VST3, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to:
+```
+C:\Program Files\Common Files\VST3\
+```
 
-   **Windows** — copy the two `.vst3` folders to:
-   ```
-   C:\Program Files\Common Files\VST3\
-   ```
+**macOS 11 or later (VST3 and AU, Apple Silicon and Intel):** either run `BiltroyScope-<version>-macOS.pkg`, which installs both formats for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`, or copy the bundles from `BiltroyScope-<version>-macOS.zip` to `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/`. Both are signed and notarized by Apple. Use the `.pkg` or the zip, not both: two copies of a plugin can load the older one.
 
-   **macOS** — either run `PlugNspectr-<version>-macOS.pkg`, which installs every plugin for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`. It isn't signed yet, so macOS blocks it the first time: open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, from the zip, copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
-   `.component` (AU) bundles to `~/Library/Audio/Plug-Ins/Components/`:
-   ```
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPre.vst3
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPost.vst3
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPre.component
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPost.component
-   ```
-   > Since the Mac builds aren't notarized yet, macOS may quarantine the copied bundles — clear it with
-   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them. Use the `.pkg` or the zip, not both:
-   > two copies of a plugin can load the older one.
+Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live.
 
-2. Open your DAW and perform a full plugin rescan.
+> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
 
-3. Both plugins will appear under **Biltroy Audio** in your plugin manager.
-
-> **Upgrading?** Replace both plugins at the same time. Pre and Post only connect when they're the same version, so a 1.3.0 Post won't talk to a 1.2.0 Pre.
-
-> **Both must be on the same track/bus** to communicate (see below). You can install both formats on macOS; use whichever your DAW prefers (AU for Logic, VST3 for Cubase/Reaper, etc.).
+> **Both copies of Scope must be on the same track or bus** to talk to each other (see below).
 
 ---
 
@@ -658,7 +644,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - About box (info icon → version / format / OS / manual)
 - Resizable window
 - Headless render harness + standalone build + unit-test suites
-- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI, signed and notarized (see macOS status above)
+- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI, signed and notarized
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
@@ -667,7 +653,6 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 ### Planned
 - Linear-vs-minimum-phase readout
 - Performance tab — CPU and latency overview
-- macOS: confirmation in a Mac DAW (Logic, Cubase)
 
 ---
 
