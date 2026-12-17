@@ -30,6 +30,7 @@
 #include "PnsAlignRing.h"
 #include "PnsPostState.h"
 #include "PnsStereoImage.h"
+#include "PnsListen.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -287,8 +288,7 @@ public:
     // active; the editor also holds it off until the plugin's delay is known.
     void setNullListen (bool b) { m_nullListen.store (b); }
     bool isNullListening () const { return m_nullListen.load(); }
-    static constexpr double kListenFadeMs = 10.0;
-    static constexpr double kListenCapReleaseMs = 50.0;   // the "never louder than Post" cap
+    static constexpr double kListenFadeMs = pns::ListenDifference::kFadeMs;   // PnsListen.h
 
     // Before/after (backlog #54): while on, Post's output is the aligned Pre
     // ("before": the plugin bypassed) or Post ("after"), switched click-free.
@@ -692,8 +692,6 @@ private:
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
-    float listenSample (const juce::AudioBuffer<float>&, int i, float mixTo, float gateTo,
-                        float step, float rel, float rise);
 
     //==========================================================================
     pns::Transport     m_ipc;      // single cross-platform IPC segment
@@ -763,14 +761,8 @@ private:
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
-    float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
-    float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
-    float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
-    float                                  m_listenEnvPost = 0.0f, m_listenEnvDiff = 0.0f;
+    pns::ListenDifference                  m_listen;                  // audio thread (PnsListen.h)
     bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
-    int                                    m_appliedMode = -1;        // audio thread: channel mode in use
-    int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
-    bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
     bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
     std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead

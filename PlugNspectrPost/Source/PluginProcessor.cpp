@@ -75,16 +75,11 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_align.reset();
     // Listening starts over from Post: a re-prepare forgets the gain, so the
     // difference must fade in again once the new session fits.
-    m_listenMix = m_listenGate = 0.0f;
-    m_listenCap = 1.0f;
-    m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_listen.prepare();
     m_invalidOut.prepare (sampleRate);
     m_ba.prepare (sampleRate);   // and the match is measured afresh
     m_ba.forgetMatch();
     m_baReadout.store (kNoMatch);
-    m_appliedMode = -1;
-    m_appliedLag  = 0;
-    m_listenHold  = false;
     m_nullLive    = false;
 }
 
@@ -807,10 +802,7 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
     // Before/after's Pre too (#54): it plays the whole programme, not a residual.
-    m_listenHold = (mode != m_appliedMode || alignLag != m_appliedLag)
-                && ((m_listenMix > 0.0f && m_listenGate > 0.0f) || m_ba.preAudible());
-    if (m_listenHold) { mode = m_appliedMode; alignLag = m_appliedLag; }
-    else              { m_appliedMode = mode; m_appliedLag = alignLag; }
+    m_listen.holdMode (mode, alignLag, m_ba.preAudible());
     in.mode = mode;
     in.alignLag = alignLag;
 }
@@ -907,7 +899,7 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
     const bool active = m_nullActive.load();
     if (active && ! m_nullWasActive) m_null.startSession();
     m_nullWasActive = active;
-    if (! active && m_listenMix <= 0.0f)
+    if (! active && m_listen.mix() <= 0.0f)
     {
         std::fill_n (m_anaNull.begin(), numSmp, 0.0f);
         std::fill_n (m_anaGateOk.begin(), numSmp, (uint8_t) 0);
@@ -1102,77 +1094,16 @@ void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<flo
     m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
 }
 
-// Listen to the difference (backlog #53). Every edge we can see coming goes
-// through one of two gains smoothed over kListenFadeMs: the mix (Post ->
-// difference: the Listen switch, the tab, the window) and the gate on the
-// difference (open only while the engine's gain is real: a fit this session;
-// and held at 0 while a channel or lag change waits, see
-// holdModeWhileListening). Stale Pre (a missed block) is seen in the ring
-// `alignLag` samples before it plays, so the gate closes a fade ahead of it
-// and opens again after; the engine plays silence, never Post, on the stale
-// samples themselves. Only a chain with less latency than the fade gets a
-// shorter fade (none at zero latency). Then a safety cap: the difference is
-// never louder than Post's own recent peak, whatever the plugin under test
-// just did (a polarity flip plays 2x Post until the gain re-fits). Never in
-// an offline render: a bounce must be the track.
+// Listen to the difference (backlog #53; PnsListen.h). Never in an offline
+// render: a bounce must be the track.
 void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    const bool  listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
-    const float mixTo  = listen ? 1.0f : 0.0f;
-    const float gateTo = (listen && m_nullLive && ! m_listenHold) ? 1.0f : 0.0f;
-    if (mixTo <= 0.0f && m_listenMix <= 0.0f)
-    {
-        m_listenGate = 0.0f;
-        m_listenCap  = 1.0f;
-        m_listenEnvPost = m_listenEnvDiff = 0.0f;
-        return;
-    }
-    const double sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    const float  step = (float) (1000.0 / (kListenFadeMs * sr));
-    const float  rel  = (float) std::exp (-1.0 / (kListenCapReleaseMs * 1.0e-3 * sr));
-    const float  rise = (float) (1000.0 / (kListenCapReleaseMs * sr));
-    const int outCh = buffer.getNumChannels();
-    for (int i = 0; i < in.numSmp; ++i)
-    {
-        const float d = listenSample (buffer, i, mixTo, gateTo, step, rel, rise);
-        for (int c = 0; c < outCh; ++c)
-        {
-            // A NaN or Inf from the plugin is played as silence (#138).
-            float* x = buffer.getWritePointer (c);
-            const float post = std::isfinite (x[i]) ? x[i] : 0.0f;
-            x[i] = post + m_listenMix * (d - post);
-        }
-    }
-}
-
-// One sample of the difference to play: the mix and gate moved one step, the
-// capped difference returned.
-float PlugNspectrPostProcessor::listenSample (const juce::AudioBuffer<float>& buffer, int i, float mixTo,
-                                              float gateTo, float step, float rel, float rise)
-{
-    auto toward = [step] (float v, float to) { return v + juce::jlimit (-step, step, to - v); };
-    m_listenMix  = toward (m_listenMix,  mixTo);
-    // On stale Pre the difference is silence anyway: shut the gate there, so
-    // the way back always fades in from 0.
-    m_listenGate = m_anaReal[(size_t) i] ? toward (m_listenGate, m_anaGateOk[(size_t) i] ? gateTo : 0.0f)
-                                         : 0.0f;
-    // A NaN or Inf from the plugin counts as silence (#138): one Inf would
-    // hold the envelopes at Inf, and the cap open, for good.
-    const float n = m_anaNull[(size_t) i];
-    const float d = std::isfinite (n) ? m_listenGate * n : 0.0f;
-    // Peak envelopes, instant attack: Post's loudest channel, and the
-    // difference. The cap drops at once, recovers slowly.
-    float pk = 0.0f;
-    for (int c = 0; c < buffer.getNumChannels(); ++c)
-    {
-        const float x = buffer.getReadPointer (c)[i];
-        if (std::isfinite (x)) pk = juce::jmax (pk, std::abs (x));
-    }
-    m_listenEnvPost = juce::jmax (pk, m_listenEnvPost * rel);
-    m_listenEnvDiff = juce::jmax (std::abs (d), m_listenEnvDiff * rel);
-    const float capTo = m_listenEnvDiff > m_listenEnvPost ? m_listenEnvPost / m_listenEnvDiff : 1.0f;
-    m_listenCap = juce::jmin (capTo, m_listenCap + rise);
-    return juce::jlimit (-1.0f, 1.0f, d * m_listenCap);
+    const bool   listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
+    const double sr     = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    // Nothing to play (and so nothing written): the buffer isn't touched.
+    const bool   quiet  = ! listen && m_listen.mix() <= 0.0f;
+    m_listen.play (quiet ? nullptr : buffer.getArrayOfWritePointers(), buffer.getNumChannels(), in.numSmp, m_anaNull.data(),
+                   m_anaReal.data(), m_anaGateOk.data(), listen, m_nullLive, sr);
 }
 
 // The loudness of Post's own output (before any listening) and of the
@@ -1198,16 +1129,14 @@ void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer
     const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), pns::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
-                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listenHold);
+                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listen.held());
 }
 
 void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     // Host bypass passes Post's input through. Listening starts over from
     // Post when it comes back, faded, instead of jumping to the difference.
-    m_listenMix = m_listenGate = 0.0f;
-    m_listenCap = 1.0f;
-    m_listenEnvPost = m_listenEnvDiff = 0.0f;
+    m_listen.startFromPost();
     m_ba.reset();
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
 }
