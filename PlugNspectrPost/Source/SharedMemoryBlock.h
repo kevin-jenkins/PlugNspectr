@@ -18,6 +18,10 @@
 */
 
 #pragma once
+// A classic guard as well: one translation unit (Scope's processor) reaches
+// this header by two include spellings, and #pragma once goes by the path.
+#ifndef PNS_SHARED_MEMORY_BLOCK_H
+#define PNS_SHARED_MEMORY_BLOCK_H
 
 #include <atomic>
 #include <cstdint>
@@ -607,3 +611,5 @@ inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs)
 }
 
 } // namespace pns
+
+#endif // PNS_SHARED_MEMORY_BLOCK_H

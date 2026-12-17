@@ -1,6 +1,5 @@
-// Shared-memory ABI guard. Pre and Post are separate processes mapping the same
-// SharedHeader; these checks pin the invariants the layout depends on and verify
-// the two copies of the header stay byte-identical.
+// Shared-memory ABI guard. Pre and Post may be separate processes mapping the
+// same SharedHeader; these checks pin the invariants the layout depends on.
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
 
