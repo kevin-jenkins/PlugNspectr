@@ -53,7 +53,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(PlugNspectr VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
+          # -Aax: the Pro Tools plugin compiles too (unsigned; only the AAX release signs it).
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE" -Aax
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-release.ps1 -Version $v -OutDir "$env:RUNNER_TEMP"
           if ($LASTEXITCODE -ne 0) { exit 1 }

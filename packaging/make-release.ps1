@@ -15,6 +15,14 @@
     Biltroy Scope VST3 bundle plus
     INSTALL.txt, rendered from packaging/INSTALL.txt.
 
+    -Aax <path to Biltroy Scope.aaxplugin> adds the Pro Tools plugin, as given:
+    the bundle packaging/aax/sign-aax.ps1 signed (PACE and Authenticode in one
+    wraptool run). It is never signed here, which would replace the signature
+    wraptool wrapped. It is refused unless its DLL's Authenticode signature is
+    valid and timestamped and its file version is -Version. PACE's own signature
+    can be checked only where wraptool is installed (sign-aax.ps1 did).
+    -RequireAax (a release) refuses to package without -Aax.
+
     The licence wording lives in that tracked template - never inline here and
     never hand-typed at release time - so it cannot silently drift out of sync
     with LICENSE (which is exactly how the zips shipped a stale "GPLv3" line).
@@ -25,7 +33,9 @@
 param(
     [Parameter(Mandatory = $true)][string] $Version,
     [string] $OutDir = $env:TEMP,
-    [string] $BuildDir = 'build-release'
+    [string] $BuildDir = 'build-release',
+    [string] $Aax = '',
+    [switch] $RequireAax
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +54,40 @@ $zipPath  = Join-Path $OutDir "$name.zip"
 $bundles = @(
     @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope';   Cid = 'ABCDEF019182FAEB42696C7442536370' }
 )
+
+# ---- The signed AAX, checked before anything is staged ------------------
+if ($RequireAax -and -not $Aax) { throw "-RequireAax and no -Aax: a release carries the signed AAX" }
+# Given but empty is a broken variable in the caller, never "no AAX".
+if ($PSBoundParameters.ContainsKey('Aax') -and [string]::IsNullOrWhiteSpace($Aax)) { throw "-Aax is empty: give the signed bundle's path, or leave -Aax out" }
+if ($Aax) {
+    if (-not (Test-Path -LiteralPath $Aax -PathType Container)) { throw "-Aax: no bundle at $Aax" }
+    $Aax = (Resolve-Path -LiteralPath $Aax).Path
+    if ((Split-Path $Aax -Leaf) -ne 'Biltroy Scope.aaxplugin') { throw "-Aax must be 'Biltroy Scope.aaxplugin', not '$(Split-Path $Aax -Leaf)'" }
+    $aaxDll = Join-Path $Aax 'Contents\x64\Biltroy Scope.aaxplugin'
+    if (-not (Test-Path -LiteralPath $aaxDll -PathType Leaf)) { throw "-Aax has no DLL at $aaxDll" }
+    $sig = Get-AuthenticodeSignature -LiteralPath $aaxDll
+    if ($sig.Status -ne 'Valid') { throw "the AAX's Authenticode signature is $($sig.Status) - sign it with packaging/aax/sign-aax.ps1" }
+    if (-not $sig.TimeStamperCertificate) { throw "the AAX's Authenticode signature has no timestamp" }
+    $aaxVer = (Get-Item -LiteralPath $aaxDll).VersionInfo.FileVersion
+    if ($aaxVer -ne $Version) { throw "the AAX is file version $aaxVer, not $Version" }
+    if ($Aax -match '\\signed-trial\\') { throw "-Aax is a trial (sign-aax.ps1 -AllowStale): not for a release" }
+    # sign-aax.ps1 leaves the build's record beside the signed bundle: when it is there, the
+    # AAX must be this checkout's commit, built clean (as the VST3 packaged with it).
+    $record = "$Aax.built-from"
+    if (Test-Path -LiteralPath $record) {
+        $builtSha, $state = (Get-Content -LiteralPath $record -TotalCount 1).Trim() -split ' '
+        $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
+        if ($builtSha -ne $head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $head, clean" }
+        Write-Host "AAX built from $builtSha (clean), this checkout's commit"
+    } elseif ($RequireAax) {
+        throw "no $record beside the AAX: a release packages only an AAX whose commit it can check (sign-aax.ps1 writes it)"
+    } else {
+        Write-Host "AAX: no .built-from beside it; its commit is the caller's to vouch for"
+    }
+    Write-Host "AAX: $Aax (Authenticode $($sig.SignerCertificate.GetNameInfo('SimpleName', $false)), file version $aaxVer)"
+} else {
+    Write-Host "AAX: not included"
+}
 
 # ---- Stage the built VST3 bundles ---------------------------------------
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
@@ -77,12 +121,17 @@ foreach ($b in $bundles) {
 
     Copy-Item $bundle (Join-Path $staging "$p.vst3") -Recurse
 }
+if ($Aax) { Copy-Item -LiteralPath $Aax (Join-Path $staging 'Biltroy Scope.aaxplugin') -Recurse }
 
 # ---- Render INSTALL.txt from the tracked template -----------------------
 $template = Join-Path $repoRoot 'packaging\INSTALL.txt'
 if (-not (Test-Path $template)) { throw "Missing template: $template" }
-(Get-Content $template -Raw).Replace('{VERSION}', $Version) |
-    Set-Content (Join-Path $staging 'INSTALL.txt') -Encoding utf8
+# Lines marked {AAX} are kept (unmarked) only when the AAX is in the zip.
+$formats = if ($Aax) { 'VST3 and AAX' } else { 'VST3' }
+$text = (Get-Content $template -Raw).Replace('{VERSION}', $Version).Replace('{FORMATS}', $formats)
+$text = if ($Aax) { $text -replace '(?m)^\{AAX\}', '' } else { $text -replace '(?m)^\{AAX\}.*(\r?\n|$)', '' }
+if ($text -match '\{[A-Z_]+\}') { throw "INSTALL.txt still has a placeholder: $($Matches[0])" }
+$text | Set-Content (Join-Path $staging 'INSTALL.txt') -Encoding utf8 -NoNewline
 
 # ---- Zip ----------------------------------------------------------------
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
@@ -110,6 +159,21 @@ try {
     $bad = @($zip.Entries | Where-Object { $_.FullName.Contains('\') -or -not $_.FullName.StartsWith("$name/") })
     if ($bad.Count -gt 0) { throw "Zip entry not under $name/ with '/' separators: $($bad[0].FullName)" }
 } finally { $zip.Dispose() }
+
+# The AAX in the zip is the one given, byte for byte (Authenticode lives inside the DLL).
+if ($Aax) {
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $entry = $zip.GetEntry("$name/Biltroy Scope.aaxplugin/Contents/x64/Biltroy Scope.aaxplugin")
+        if (-not $entry) { throw "the zip has no AAX DLL" }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $st = $entry.Open()
+        try { $inZip = [BitConverter]::ToString($sha.ComputeHash($st)) } finally { $st.Dispose() }
+        $given = (Get-FileHash -LiteralPath $aaxDll -Algorithm SHA256).Hash
+        if (($inZip -replace '-', '') -ne $given) { throw "the AAX DLL in the zip differs from the one given" }
+    } finally { $zip.Dispose() }
+    Write-Host "AAX in the zip: the signed DLL as given"
+}
 
 $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
 Write-Host "Created $zipPath ($mb MB)"
