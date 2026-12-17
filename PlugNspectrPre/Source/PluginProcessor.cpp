@@ -39,8 +39,10 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
 
 void PlugNspectrPreProcessor::releaseResources()
 {
+    // Give up the claim, so another Pre can take over at once, but keep the
+    // segment mapped: a host may call this off the message thread while the
+    // editor reads the link status from it (#127). The destructor unmaps it.
     m_ipc.releasePre (m_instanceId);
-    m_ipc.close();
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations

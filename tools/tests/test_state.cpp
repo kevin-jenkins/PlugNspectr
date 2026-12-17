@@ -2,6 +2,8 @@
 // Post processor's own settings and the editor's tree survive a round trip,
 // foreign or broken data is ignored, and a newer version still loads.
 #include "doctest.h"
+#include <atomic>
+#include <thread>
 #include "helpers.h"
 #include "PluginProcessor.h"
 #include "PnsState.h"
@@ -172,4 +174,28 @@ TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
         CHECK_FALSE (pns::state::decodeFloats (pns::state::encodeFloats (v), o, 3));
         CHECK (o.size() == 1);                           // untouched
     }
+}
+
+//==============================================================================
+// #127: as Pre, release keeps the segment mapped for the editor's reads.
+TEST_CASE ("Post (#127): releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 256);
+    REQUIRE (p.ipcOpenForTest());
+    p.releaseResources();
+    CHECK (p.ipcOpenForTest());
+
+    std::atomic<bool> stop { false };
+    std::atomic<int> reads { 0 };
+    std::thread ui ([&] { while (! stop.load()) { (void) p.isPreActive(); (void) p.isSecondPreActive(); ++reads; } });
+    while (reads.load() == 0) std::this_thread::yield();   // the reads run across every release
+    for (int i = 0; i < 200; ++i)
+    {
+        p.releaseResources();
+        p.prepareToPlay (48000.0, 256);
+    }
+    stop = true;
+    ui.join();
+    CHECK (p.ipcOpenForTest());
 }

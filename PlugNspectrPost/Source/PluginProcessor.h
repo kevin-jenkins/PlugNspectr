@@ -457,6 +457,7 @@ public:
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
+    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).

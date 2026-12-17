@@ -331,3 +331,16 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     INFO ("worst " << worst << " dB");
     CHECK (worst < 0.2);
 }
+
+//==============================================================================
+// #127: Scope releases both of its processors; both keep their segments.
+TEST_CASE ("Scope (#127): releaseResources keeps both roles' IPC segments mapped")
+{
+    BiltroyScopeProcessor s;
+    s.prepareToPlay (48000.0, 256);
+    REQUIRE (s.preProcessor().ipcOpenForTest());
+    REQUIRE (s.postProcessor().ipcOpenForTest());
+    s.releaseResources();
+    CHECK (s.preProcessor().ipcOpenForTest());
+    CHECK (s.postProcessor().ipcOpenForTest());
+}

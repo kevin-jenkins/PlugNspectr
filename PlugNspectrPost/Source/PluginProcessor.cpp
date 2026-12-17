@@ -126,7 +126,9 @@ bool PlugNspectrPostProcessor::isStale (int64_t pos) const noexcept { return sta
 
 void PlugNspectrPostProcessor::releaseResources()
 {
-    m_ipc.close();
+    // The segment stays mapped: a host may call this off the message thread
+    // while the editor reads the link status from it (#127). Post's
+    // heartbeat stops with its blocks; the destructor unmaps it.
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
