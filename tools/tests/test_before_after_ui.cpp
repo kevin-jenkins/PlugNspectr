@@ -191,3 +191,92 @@ TEST_CASE ("Before/after UI (#54): an offline render or the difference playing i
     p->setNonRealtime (false);
     CHECK (e->replacingAudio());
 }
+
+TEST_CASE ("Before/after UI (#54): a project loaded into an open window stops the comparison, as it stops the difference")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    p->setLoudnessMatchOn (false);
+    const auto unmatched = stateOf (*p);
+    p->setLoudnessMatchOn (true);
+    click (e->beforeButtonForTest());
+    REQUIRE (p->isBeforeAfterOn());
+    p->setStateInformation (unmatched.getData(), (int) unmatched.getSize());
+    e->tickForTest();
+    CHECK_FALSE (p->isBeforeAfterOn());   // not Before at its own level, unasked
+    CHECK_FALSE (lit (e->beforeButtonForTest()));
+    CHECK_FALSE (lit (e->matchButtonForTest()));
+    CHECK_FALSE (e->replacingAudio());
+}
+
+TEST_CASE ("Before/after UI (#54): a click leaves the keyboard to the host, Tab still reaches the buttons")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    for (auto* b : { &e->beforeButtonForTest(), &e->afterButtonForTest(), &e->matchButtonForTest() })
+    {
+        CHECK_FALSE (b->getMouseClickGrabsKeyboardFocus());
+        CHECK (b->getWantsKeyboardFocus());
+    }
+}
+
+TEST_CASE ("Before/after UI (#54): with no Pre sending, Before says it is silent")
+{
+    auto p = prepared();
+    p->setTestPreActive (false);
+    auto e = openPostUi (*p);
+    click (e->matchButtonForTest());   // even unmatched: there is nothing to play
+    click (e->beforeButtonForTest());
+    CHECK (e->replacingAudio());
+    CHECK (e->headlineText().question.contains ("Hearing before: silent"));
+}
+
+TEST_CASE ("Before/after UI (#54): the question line follows the match as it arrives")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    click (e->beforeButtonForTest());
+    e->tickForTest();
+    CHECK (e->shownQuestionForTest().contains ("silent until the loudness is measured"));
+    play (*p, 0.5f);
+    e->tickForTest();
+    CHECK (e->shownQuestionForTest().contains ("turned down 6.0 dB"));
+}
+
+TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing Scope, is not before/after's amber")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    click (e->beforeButtonForTest());
+    REQUIRE (e->replacingAudio());
+    p->setNullActive (true);
+    p->setNullListen (true);   // the difference wins in the engine
+    CHECK_FALSE (e->beforeAfterHeard());
+    p->setNullListen (false);
+    p->setNullActive (false);
+    REQUIRE (e->beforeAfterHeard());
+    bool bypassed = true;
+    e->hostBypassed = [&] { return bypassed; };
+    CHECK_FALSE (e->replacingAudio());
+    bypassed = false;
+    CHECK (e->replacingAudio());
+}
+
+TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the amber agree: no -0.0, no amber for a turn too small to show")
+{
+    CHECK (E::shownDbForTest (-0.04f) == 0.0f);
+    CHECK_FALSE (std::signbit (E::shownDbForTest (-0.04f)));
+    CHECK (E::shownDbForTest (0.04f) == 0.0f);
+    CHECK (E::shownDbForTest (0.06f) == doctest::Approx (0.1f));
+    CHECK (E::shownDbForTest (-6.04f) == doctest::Approx (-6.0f));
+    // Through the window: the same programme both sides reads 0.0 dB, After untouched.
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    play (*p, 1.0f);
+    e->tickForTest();
+    CHECK (e->matchTextForTest() == "0.0 dB");
+    click (e->afterButtonForTest());
+    CHECK_FALSE (e->replacingAudio());
+    click (e->beforeButtonForTest());
+    CHECK (e->headlineText().question.contains ("at the same loudness as after"));
+}

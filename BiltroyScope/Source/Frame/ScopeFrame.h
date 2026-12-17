@@ -142,6 +142,8 @@ public:
     juce::TextButton&            afterButtonForTest()        { return m_afterBtn; }
     juce::TextButton&            matchButtonForTest()        { return m_matchBtn; }
     const juce::String&          matchTextForTest() const    { return m_matchText; }
+    const juce::String&          shownQuestionForTest() const { return m_shownQuestion; }
+    static float                 shownDbForTest (float db)   { return shownDb (db); }
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
@@ -174,7 +176,8 @@ private:
     void refreshTestPanel();   // the same tab's panel changed: rebuilt if its knobs did, else their values
     void syncChannelButtons();
     void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
-    void syncBeforeAfter();          // the buttons and the readout, from the engine
+    void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
+    static float shownDb (float db); // the match to 0.1 dB, as shown
     void updateChannelEnable();
     void updateSetupWarning();
     void paintHeadline (juce::Graphics&);
@@ -194,7 +197,8 @@ private:
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
     juce::TextButton          m_beforeBtn { "Before" }, m_afterBtn { "After" }, m_matchBtn { "Match" };   // #54
-    juce::String              m_matchText;   // the readout beside Match
+    juce::String              m_matchText;      // the readout beside Match
+    juce::String              m_shownQuestion;  // the question line as last painted
     SnapshotButton            m_snapBtn;
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;

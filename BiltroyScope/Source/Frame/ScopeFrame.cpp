@@ -292,11 +292,13 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     {
         m_proc.setLoudnessMatchOn (! m_proc.isLoudnessMatchOn());
         syncBeforeAfter();
+        repaint();   // the readout's brightness, the question line, the amber frame
         projectEdited();   // saved with the project
     };
     for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn })
     {
         b->setLookAndFeel (&m_controlsLaf);
+        b->setMouseClickGrabsKeyboardFocus (false);   // a click leaves Space and Enter to the host
         addAndMakeVisible (*b);
     }
     syncBeforeAfter();
@@ -496,6 +498,10 @@ void ScopeFrame::chooseSnapshot (int itemId)
 void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
+    // A load is a fresh session, as it is for the difference: the comparison
+    // stops, or a project with Match off would play Before at its own level (#54).
+    m_proc.setBeforeAfterOn (false);
+    syncBeforeAfter();
     m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
     rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
@@ -646,7 +652,15 @@ bool ScopeFrame::beforeAfterHeard() const
         return false;
     if (m_proc.isHearingBefore()) return true;
     float db = 0.0f;   // After is touched only when it is the louder, matched
-    return m_proc.isLoudnessMatchOn() && m_proc.getLoudnessMatchDb (db) && db > 0.05f;
+    return m_proc.isLoudnessMatchOn() && m_proc.getLoudnessMatchDb (db) && shownDb (db) > 0.0f;
+}
+
+// The match as the readout shows it, to 0.1 dB, so the readout, the headline
+// and the amber agree: under 0.05 dB is 0.0, never "-0.0".
+float ScopeFrame::shownDb (float db)
+{
+    const float r = std::round (db * 10.0f) / 10.0f;
+    return r == 0.0f ? 0.0f : r;
 }
 
 void ScopeFrame::chooseSide (bool before)
@@ -669,13 +683,21 @@ void ScopeFrame::syncBeforeAfter()
     m_afterBtn.setToggleState (on && ! before, juce::dontSendNotification);
     m_matchBtn.setToggleState (m_proc.isLoudnessMatchOn(), juce::dontSendNotification);
     float db = 0.0f;
-    const auto text = m_proc.getLoudnessMatchDb (db)
-        ? (db >= 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
-        : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
+    const bool valid = m_proc.getLoudnessMatchDb (db);
+    db = shownDb (db);
+    const auto text = valid ? (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
+                            : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
     if (text != m_matchText)
     {
         m_matchText = text;
         repaint (m_layout.matchDb);
+    }
+    // The question line follows the match as it comes, moves and goes.
+    const auto question = headlineText().question;
+    if (question != m_shownQuestion)
+    {
+        m_shownQuestion = question;
+        repaint (0, 0, getWidth(), tk::size::plotTop);
     }
 }
 
@@ -729,16 +751,19 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
         {
             float db = 0.0f;
             const bool matched = m_proc.getLoudnessMatchDb (db);
+            db = shownDb (db);
             const auto dB = juce::String (std::abs (db), 1) + " dB";
             if (! m_proc.isHearingBefore())
                 t.question = dot + "Hearing after, turned down " + dB + kDot + "to the same loudness as before";
+            else if (! m_proc.isPreActive())
+                t.question = dot + "Hearing before: silent" + kDot + "no Scope before your plugin is sending";
             else if (! m_proc.isLoudnessMatchOn())
                 t.question = dot + "Hearing before: your plugin bypassed" + kDot + "at its own level, not matched";
             else if (! matched)
                 t.question = dot + "Hearing before: your plugin bypassed" + kDot + "silent until the loudness is measured";
             else
                 t.question = dot + "Hearing before: your plugin bypassed" + kDot
-                           + (db < -0.05f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
+                           + (db < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
         }
         else
             t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
