@@ -9,7 +9,11 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <random>
+#include <thread>
 
 
 using P = PlugNspectrPostProcessor;
@@ -294,4 +298,116 @@ TEST_CASE ("Capture ring: a host block larger than the analysis piece arrives wh
     CHECK (outPost.getSample (0, 4095) == 4095.0f);
     CHECK (outPost.getSample (0, 4096) == 4096.0f);
     CHECK (outPost.getSample (0, N - 1) == (float) (N - 1));
+}
+
+// The audio side never waits for a reader (#139): a reader stopped half way
+// through a read, holding whatever it holds, while the writer laps the ring.
+// The read then returns nothing it copied (every sample of it was
+// overwritten), and the cursor still lands where the write stood.
+TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without waiting for it")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    constexpr int kStep = 4096;
+    int64_t wrote = 0;
+    for (; wrote < 3 * kStep; wrote += kStep) writeChunk (proc, wrote, kStep, kStep);
+    const int64_t before = wrote;
+
+    std::atomic<bool> paused { false }, release { false };
+    proc.setCaptureReadPauseForTest ([&]
+    {
+        paused = true;
+        while (! release) std::this_thread::yield();
+    });
+    uint64_t pos = 0;
+    int got = -1;
+    juce::AudioBuffer<float> outPre, outPost;
+    std::thread reader ([&] { got = proc.readCaptureSince (pos, outPre, outPost); });
+    while (! paused) std::this_thread::yield();
+
+    std::atomic<bool> writerDone { false };
+    std::thread writer ([&]
+    {
+        for (int64_t w = before; w < before + kRing + 2 * kStep; w += kStep) writeChunk (proc, w, kStep, kStep);
+        writerDone = true;
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    while (! writerDone && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    CHECK (writerDone.load());   // it lapped the ring while the reader held its read
+    release = true;
+    writer.join();
+    reader.join();
+    proc.setCaptureReadPauseForTest ({});
+
+    CHECK (got == 0);                         // all it copied was overwritten
+    CHECK (pos == (uint64_t) before);         // and the loss shows in the cursor
+    wrote = before + kRing + 2 * kStep;
+    const int n = proc.readCaptureSince (pos, outPre, outPost);
+    CHECK (n == kRing);
+    CHECK (outPost.getSample (0, n - 1) == expected (0, wrote - 1));
+}
+
+// An audio-thread writer and a UI reader hammering the ring for seconds
+// (#139): every sample a read returns is the one written at that position,
+// on every channel, however often the writer overtakes the reader.
+TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or overrun sample")
+{
+    P proc;
+    proc.prepareToPlay (pnst::kSR, 512);
+    static constexpr int64_t kWrap = 1 << 22;   // positions written mod this, exact in a float
+    auto value = [] (int ch, int64_t idx) { return expected (ch, idx % kWrap); };
+    auto writeAt = [&] (int64_t from, int n)
+    {
+        juce::AudioBuffer<float> pre (kCh, n), post (kCh, n);
+        for (int c = 0; c < kCh; ++c)
+            for (int i = 0; i < n; ++i)
+            {
+                post.setSample (c, i, value (c, from + i));
+                pre .setSample (c, i, -value (c, from + i));
+            }
+        proc.injectTestCapture (pre, post, -12.0f, -12.0f);
+    };
+    // Widen the window a read can be overtaken in.
+    std::atomic<int> readsPaused { 0 };
+    proc.setCaptureReadPauseForTest ([&] { if ((readsPaused++ % 3) == 0) std::this_thread::sleep_for (std::chrono::microseconds (200)); });
+
+    std::atomic<bool> stop { false };
+    std::thread writer ([&]
+    {
+        std::mt19937 rng (7);
+        int64_t at = 0;
+        while (! stop)
+        {
+            const int n = 1 + (int) (rng() % 4096);
+            writeAt (at, n);
+            at += n;
+        }
+    });
+    uint64_t pos = 0;
+    juce::AudioBuffer<float> outPre, outPost;
+    int64_t reads = 0, samples = 0, bad = 0, lostReads = 0;
+    std::mt19937 rng (11);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
+    while (std::chrono::steady_clock::now() < end)
+    {
+        const uint64_t before = pos;
+        const int n = proc.readCaptureSince (pos, outPre, outPost);
+        ++reads;
+        samples += n;
+        if (pos - before > (uint64_t) n) ++lostReads;
+        const int64_t first = (int64_t) pos - n;
+        for (int c = 0; c < kCh; ++c)
+            for (int i = 0; i < n; ++i)
+                if (outPost.getSample (c, i) != value (c, first + i) || outPre.getSample (c, i) != -value (c, first + i))
+                    ++bad;
+        if (rng() % 4 == 0) std::this_thread::sleep_for (std::chrono::microseconds (rng() % 2000));
+    }
+    stop = true;
+    writer.join();
+    proc.setCaptureReadPauseForTest ({});
+    INFO ("reads " << reads << ", samples " << samples << ", reads that lost audio " << lostReads);
+    CHECK (bad == 0);
+    CHECK (reads > 20);
+    CHECK (samples > 0);
+    CHECK (lostReads > 0);   // the writer did overtake the reader
 }
