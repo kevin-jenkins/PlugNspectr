@@ -95,7 +95,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_listenEnvPost = m_listenEnvDiff = 0.0f;
     m_ba.prepare (sampleRate);   // and the match is measured afresh
     m_ba.forgetMatch();
-    m_baMatchDb.store (std::numeric_limits<float>::quiet_NaN());
+    m_baReadout.store (kNoMatch);
     m_appliedMode = -1;
     m_appliedLag  = 0;
     m_listenHold  = false;
@@ -1324,7 +1324,9 @@ void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float
     const float* postL = buffer.getReadPointer (0);
     const float* postR = outCh > 1 ? buffer.getReadPointer (1) : postL;
     m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
-    m_baMatchDb.store (m_ba.matchValid() ? m_ba.matchDb() : std::numeric_limits<float>::quiet_NaN());
+    const float none = std::numeric_limits<float>::quiet_NaN();
+    m_baReadout.store ({ m_ba.matchValid()   ? m_ba.matchDb() : none,
+                         m_ba.matchInForce() ? m_ba.matchDb() : none });
 }
 
 void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)

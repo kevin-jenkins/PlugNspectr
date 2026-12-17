@@ -307,7 +307,21 @@ public:
     bool  isLoudnessMatchOn () const   { return m_baMatch.load(); }
     // How much louder Post is than Pre, dB; false until both have been heard
     // for 3 s above BS.1770's absolute gate.
-    bool  getLoudnessMatchDb (float& db) const { db = m_baMatchDb.load(); return ! std::isnan (db); }
+    bool  getLoudnessMatchDb (float& db) const { db = m_baReadout.load().validDb; return ! std::isnan (db); }
+    // The match the gains use, Post minus Pre in dB: the valid one, or after
+    // a drop (the plugin's level changed) the last one, so After doesn't jump
+    // while a new one is measured. False, with NaN, until a first match.
+    // With the match on, the louder side is turned down by it (never up):
+    // db > 0 turns After down, db < 0 Before. In force and not valid: a drop.
+    bool  getMatchInForceDb (float& db) const { db = m_baReadout.load().inForceDb; return ! std::isnan (db); }
+    // Both at once, from one read, so a drop is never seen half-published.
+    // Each NaN when there is none.
+    void  getMatchReadout (float& validDb, float& inForceDb) const
+    {
+        const auto r = m_baReadout.load();
+        validDb = r.validDb;
+        inForceDb = r.inForceDb;
+    }
     // The engine, for tests (audio thread's).
     const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
     // Test seam: drive the engine directly, no IPC or editor required.
@@ -711,7 +725,10 @@ private:
     pns::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
     std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { true };
-    std::atomic<float>                     m_baMatchDb { std::numeric_limits<float>::quiet_NaN() };   // NaN: no match yet
+    struct BaReadout { float validDb, inForceDb; };   // NaN: none
+    static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
+    static_assert (std::atomic<BaReadout>::is_always_lock_free);
     float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
     float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
     float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
