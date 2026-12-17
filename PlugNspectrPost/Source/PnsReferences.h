@@ -91,6 +91,10 @@ public:
             for (auto& v : data)
                 if (! std::isfinite (v))
                     v = std::isnan (v) ? 0.0f : std::copysign (std::numeric_limits<float>::max(), v);
+        // Encoded once, here, outside the lock: a save copies the text (a
+        // 64k L/R EQ curve is about 1.4 MB of it), never re-encodes it.
+        Encoded enc;
+        for (const auto& [key, data] : c.series) enc[key] = pns::state::encodeFloats (data);
         {
             const juce::ScopedLock sl (m_lock);
             auto& v = m_tabs[(size_t) t];
@@ -98,6 +102,7 @@ public:
             c.name = cleanName (c.name);
             if (c.name.isEmpty()) c.name = freeName (v);
             v.push_back (std::move (c));
+            m_enc[(size_t) t].push_back (std::move (enc));
         }
         changed();
         return true;
@@ -109,6 +114,7 @@ public:
             auto& v = m_tabs[(size_t) t];
             if (i < 0 || i >= (int) v.size()) return false;
             v.erase (v.begin() + i);
+            m_enc[(size_t) t].erase (m_enc[(size_t) t].begin() + i);
         }
         changed();
         return true;
@@ -131,6 +137,7 @@ public:
         {
             const juce::ScopedLock sl (m_lock);
             for (auto& v : m_tabs) v.clear();
+            for (auto& v : m_enc) v.clear();
         }
         changed();
     }
@@ -160,18 +167,19 @@ public:
             if (m_tabs[(size_t) t].empty()) continue;
             juce::ValueTree tab ("Tab");
             tab.setProperty ("key", tabKey ((Tab) t), nullptr);
-            for (const auto& c : m_tabs[(size_t) t])
+            for (size_t i = 0; i < m_tabs[(size_t) t].size(); ++i)
             {
+                const auto& c = m_tabs[(size_t) t][i];
                 juce::ValueTree cv ("Curve");
                 cv.setProperty ("name", c.name, nullptr);
                 juce::ValueTree st ("Settings");
                 for (const auto& s : c.settings) st.setProperty (s.name, s.value, nullptr);
                 cv.appendChild (st, nullptr);
-                for (const auto& [key, data] : c.series)
+                for (const auto& [key, text] : m_enc[(size_t) t][i])
                 {
                     juce::ValueTree sv ("Series");
                     sv.setProperty ("key", key, nullptr);
-                    sv.setProperty ("data", pns::state::encodeFloats (data), nullptr);
+                    sv.setProperty ("data", text, nullptr);   // shared, not copied
                     cv.appendChild (sv, nullptr);
                 }
                 tab.appendChild (cv, nullptr);
@@ -184,6 +192,7 @@ public:
     void fromTree (const juce::ValueTree& root)
     {
         std::array<std::vector<Curve>, kNumTabs> tabs;
+        std::array<std::vector<Encoded>, kNumTabs> encs;
         std::array<bool, kNumTabs> legacy {};
         const auto pending = juce::StringArray::fromTokens (root["legacy"].toString(), ",", "");
         for (int t = 0; t < kNumTabs; ++t) legacy[(size_t) t] = pending.contains (tabKey ((Tab) t));
@@ -198,6 +207,7 @@ public:
             {
                 if (! cv.hasType ("Curve") || (int) tabs[(size_t) t].size() >= kMaxSlots) continue;
                 Curve c;
+                Encoded enc;
                 c.name = cleanName (cv["name"].toString());
                 bool ok = true;
                 for (const auto& child : cv)
@@ -209,18 +219,21 @@ public:
                     {
                         std::vector<float> data;
                         const auto key = child["key"].toString();
-                        ok = ok && key.isNotEmpty() && pns::state::decodeFloats (child["data"].toString(), data);
-                        if (ok) c.series[key] = std::move (data);
+                        const auto text = child["data"].toString();
+                        ok = ok && key.isNotEmpty() && pns::state::decodeFloats (text, data);
+                        if (ok) { c.series[key] = std::move (data); enc[key] = text; }
                     }
                 }
                 if (! ok || c.series.empty()) continue;
                 if (c.name.isEmpty()) c.name = freeName (tabs[(size_t) t]);
                 tabs[(size_t) t].push_back (std::move (c));
+                encs[(size_t) t].push_back (std::move (enc));
             }
         }
         {
             const juce::ScopedLock sl (m_lock);
             m_tabs = std::move (tabs);
+            m_enc  = std::move (encs);
             m_legacy = legacy;
         }
         ++m_rev;   // a load is not an edit: the host already has this state
@@ -243,6 +256,13 @@ public:
         const bool was = m_legacy[(size_t) t];
         m_legacy[(size_t) t] = false;
         return was;
+    }
+    // The editor has loaded every tab: whatever wasn't taken had nothing to
+    // bring in, and the permission goes.
+    void closeLegacy()
+    {
+        const juce::ScopedLock sl (m_lock);
+        m_legacy.fill (false);
     }
 
     static juce::String cleanName (const juce::String& s)
@@ -267,8 +287,11 @@ private:
         if (onChanged) onChanged();
     }
 
+    using Encoded = std::map<juce::String, juce::String>;   // a curve's series as saved
+
     juce::CriticalSection m_lock;
     std::array<std::vector<Curve>, kNumTabs> m_tabs;
+    std::array<std::vector<Encoded>, kNumTabs> m_enc;   // m_tabs' series, encoded: slot for slot
     std::array<bool, kNumTabs> m_legacy {};
     std::atomic<uint32_t> m_rev { 0 };
 };

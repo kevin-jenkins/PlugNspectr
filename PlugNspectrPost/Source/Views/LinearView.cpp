@@ -463,22 +463,32 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 
     // The stored curves first, dashed, each slot in its own pattern; then the
     // live curves over them.
-    int slot = 0;
-    for (const auto& ref : m_slots.slots())
+    auto& cache = m_refPaths[(size_t) q];
+    if (cache.rev != m_slots.revision() || cache.rect != p.rect() || cache.curves != m_curves
+        || cache.top != top || cache.lo != vMin || cache.hi != vMax)
     {
-        const int dash = slot++;
-        if (! shown (ref)) continue;
-        const int    N  = (int) ref.settings.getWithDefault ("fftSize", 0);
-        const double sr = (double) ref.settings.getWithDefault ("sampleRate", 0.0);
-        for (int i = 0; i < nCurves; ++i)
+        cache = {};
+        cache.rev = m_slots.revision(); cache.rect = p.rect(); cache.curves = m_curves;
+        cache.top = top; cache.lo = vMin; cache.hi = vMax;
+        int slot = 0;
+        for (const auto& ref : m_slots.slots())
         {
-            const juce::String k (i);
-            const auto* v   = ref.get (qKey + k);
-            const auto* coh = ref.get ("coh" + k);
-            if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
-            p.strokeReference (g, buildPath (*v, N, coh, sr), storedColour (i), dash);
+            const int dash = slot++;
+            if (! shown (ref)) continue;
+            const int    N  = (int) ref.settings.getWithDefault ("fftSize", 0);
+            const double sr = (double) ref.settings.getWithDefault ("sampleRate", 0.0);
+            for (int i = 0; i < nCurves; ++i)
+            {
+                const juce::String k (i);
+                const auto* v   = ref.get (qKey + k);
+                const auto* coh = ref.get ("coh" + k);
+                if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
+                cache.paths.push_back ({ buildPath (*v, N, coh, sr), i, dash });
+            }
         }
     }
+    for (const auto& e : cache.paths)
+        p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.

@@ -459,3 +459,13 @@ TEST_CASE ("Harmonics (#55): no tone yet, nothing to store")
     none.v->storeForTest();
     CHECK_FALSE (none.v->hasStored());
 }
+
+TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at, not the one set since")
+{
+    HarmRig r;
+    r.v->setToneFreq (440.0);   // changed after the 1 kHz reading
+    r.v->storeForTest();
+    const auto c = r.p.references().slot (pns::refs::Tab::Harmonics, 0);
+    REQUIRE (c.has_value());
+    CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
+}

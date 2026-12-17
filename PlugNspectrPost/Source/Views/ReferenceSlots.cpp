@@ -12,9 +12,13 @@ ReferenceSlots::ReferenceSlots (pns::refs::Store& s, pns::refs::Tab t, int first
     m_slotsBtn.setTooltip ("The stored curves: rename or clear them");
     m_slotsBtn.onClick = [this]
     {
-        juce::Component::SafePointer<ReferenceSlots> safe (this);   // the view can go while the menu is open
+        // The view can go while the menu is open, and a host load can swap
+        // the slots under it: a choice then names a slot that isn't there.
+        juce::Component::SafePointer<ReferenceSlots> safe (this);
+        const auto rev = m_store.revision();
         menu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m_slotsBtn),
-                              [safe] (int id) { if (safe != nullptr && id != 0) safe->choose (id); });
+                              [safe, rev] (int id)
+                              { if (safe != nullptr && id != 0) safe->chooseAt (id, rev); });
     };
     addChildComponent (m_slotsBtn);
 
@@ -52,7 +56,9 @@ void ReferenceSlots::refresh (bool canStore)
     m_storeBtn.setVisible (! full);
     m_slotsBtn.setVisible (any);
     m_slotsBtn.setButtonText (slotsText());
-    if (m_renaming >= n) endRename (false);   // the slot went from under the editor
+    // The slots changed under the editor (a clear, a host load): the name
+    // typed was for a slot that may not be the one now at its place.
+    if (m_renaming >= 0 && changed) endRename (false);
     if (layout) resized();
     if (changed && onChanged) onChanged();
 }
@@ -71,12 +77,16 @@ void ReferenceSlots::resized()
     m_editor.setBounds (m_slotsBtn.getBounds().withLeft (juce::jmax (0, m_slotsBtn.getRight() - kEditW)));
 }
 
-std::vector<pns::plot::LegendItem> ReferenceSlots::legend (juce::Colour colour, const juce::String& suffix) const
+std::vector<pns::plot::LegendItem> ReferenceSlots::legend (juce::Colour colour,
+                                                           std::function<bool (const pns::refs::Curve&)> shows) const
 {
     std::vector<pns::plot::LegendItem> items;
     int i = 0;
     for (const auto& c : m_cache)
-        items.push_back ({ c.name + suffix, colour, true, dashOf (i++) });
+    {
+        const int dash = dashOf (i++);
+        if (! shows || shows (c)) items.push_back ({ c.name, colour, true, dash });
+    }
     return items;
 }
 
@@ -98,6 +108,12 @@ juce::PopupMenu ReferenceSlots::menu() const
         m.addItem (kClearAll, i > 1 ? "Clear all" : "Clear");
     }
     return m;
+}
+
+void ReferenceSlots::chooseAt (int id, uint32_t rev)
+{
+    if (m_store.revision() == rev) choose (id);
+    else refresh (m_storeBtn.isEnabled());
 }
 
 void ReferenceSlots::choose (int id)
@@ -125,6 +141,7 @@ void ReferenceSlots::beginRename (int slot)
     const auto c = m_store.slot (m_tab, slot);
     if (! c) return;
     m_renaming = slot;
+    m_renameRev = m_store.revision();
     m_editor.setText (c->name, false);
     m_editor.selectAll();
     m_editor.setVisible (true);
@@ -137,6 +154,7 @@ void ReferenceSlots::endRename (bool keep)
     if (m_renaming < 0) return;
     const int slot = std::exchange (m_renaming, -1);   // first: hiding it loses focus, which calls back here
     m_editor.setVisible (false);
-    if (keep) m_store.rename (m_tab, slot, m_editor.getText());
+    if (keep && m_store.revision() == m_renameRev)   // the same slots it began on
+        m_store.rename (m_tab, slot, m_editor.getText());
     refresh (m_storeBtn.isEnabled());
 }

@@ -202,6 +202,20 @@ private:
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves (#55)
+    // The stored curves' paths per panel, built when the slots, the panel,
+    // the mode or the top frequency change: up to 4 slots of 32k bins each
+    // would otherwise be walked on every frame. Each path with its curve and
+    // its slot's pattern.
+    struct RefPaths
+    {
+        uint32_t rev = 0xffffffffu;
+        juce::Rectangle<float> rect;
+        int curves = -1;
+        double top = -1.0, lo = 0.0, hi = 0.0;
+        struct Entry { juce::Path path; int curve, dash; };
+        std::vector<Entry> paths;
+    };
+    mutable std::array<RefPaths, 3> m_refPaths;   // by Quantity
     juce::TextButton m_curveBtn[3] { juce::TextButton { "One curve" }, juce::TextButton { "L / R" },
                                      juce::TextButton { "M / S" } };
     juce::TextButton m_sizeBtn[3]  { juce::TextButton { "16k" }, juce::TextButton { "32k" },

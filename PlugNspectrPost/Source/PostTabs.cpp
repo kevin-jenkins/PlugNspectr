@@ -126,6 +126,11 @@ juce::ValueTree PostTabs::applyHostState()
     m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
     m_transferView.loadState (ui.getChildWithName ("Compression"));
     m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+    // Every tab that had an old frozen curve has brought it in (#55): the
+    // rest had none, so the permission goes, unless another load has come
+    // in since this tree was read (its own permission is its own).
+    if (m_proc.stateGeneration() == m_stateGen)
+        m_proc.references().closeLegacy();
 
     int tab = m_activeTab;
     for (int i = 0; i < TabCount; ++i)

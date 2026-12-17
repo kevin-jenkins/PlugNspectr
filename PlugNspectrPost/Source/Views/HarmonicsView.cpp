@@ -260,7 +260,7 @@ pns::plot::Plot HarmonicsView::plot() const
 std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
 {
     std::vector<pns::plot::LegendItem> items { { kPreName, m_style.pre }, { kPostName, m_style.post } };
-    const auto refs = m_slots.legend (m_style.reference);
+    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
 }
@@ -286,7 +286,7 @@ std::optional<pns::refs::Curve> HarmonicsView::captureCurve() const
         db.push_back (ok ? relDb (m_res.post, h) : 0.0f);
         valid.push_back (ok ? 1.0f : 0.0f);
     }
-    c.settings.set ("toneHz", m_toneFreq);
+    c.settings.set ("toneHz", m_res.toneHz);   // the tone it was measured at, not the one set now
     c.settings.set ("thdnBand", shownBand());
     return c;
 }
@@ -296,9 +296,9 @@ std::optional<pns::refs::Curve> HarmonicsView::captureCurve() const
 juce::Path HarmonicsView::storedPath (const pns::plot::Plot& p, const pns::refs::Curve& c) const
 {
     juce::Path path;
+    if (! drawable (c)) return path;
     const auto* db = c.get ("db");
     const auto* valid = c.get ("valid");
-    if (db == nullptr || valid == nullptr || db->size() != (size_t) kNumH || valid->size() != (size_t) kNumH) return path;
     bool joined = false;
     for (int h = 1; h < kNumH; ++h)
     {
@@ -482,7 +482,7 @@ void HarmonicsView::paint (juce::Graphics& g)
         if (! hasResult())
         {
             drawStored (g, p);
-            p.drawLegend (g, m_slots.legend (m_style.reference));
+            p.drawLegend (g, m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); }));
         }
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);

@@ -119,6 +119,12 @@ private:
     std::optional<pns::refs::Curve> captureCurve() const;
     bool storable() const;
     juce::Path storedPath (const pns::plot::Plot&, const pns::refs::Curve&) const;
+    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per harmonic
+    {
+        const auto* db = c.get ("db");
+        const auto* valid = c.get ("valid");
+        return db != nullptr && valid != nullptr && db->size() == (size_t) kNumH && valid->size() == (size_t) kNumH;
+    }
     void drawStored    (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBars      (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBarLabels (juce::Graphics&, const pns::plot::Plot&) const;

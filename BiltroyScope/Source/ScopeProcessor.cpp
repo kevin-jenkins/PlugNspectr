@@ -42,6 +42,7 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    m_post->addListener (&m_innerChanges);
     const juce::ScopedLock sl (liveLock());
     liveInstances().add (this);
 }
@@ -83,6 +84,7 @@ BiltroyScopeProcessor::~BiltroyScopeProcessor()
     }
     m_detect.release();
     m_roleRegion.close();
+    m_post->removeListener (&m_innerChanges);
 }
 
 bool BiltroyScopeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

@@ -101,6 +101,20 @@ private:
 
     std::unique_ptr<PlugNspectrPreProcessor>  m_pre;
     std::unique_ptr<PlugNspectrPostProcessor> m_post;
+    // Post saves state of its own (the editor's tree, the stored curves) and
+    // tells its own listeners when it changes; Scope is what the host sees,
+    // so it passes that on (#55).
+    struct InnerChanges : juce::AudioProcessorListener
+    {
+        explicit InnerChanges (BiltroyScopeProcessor& o) : owner (o) {}
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged)
+                owner.updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+        }
+        BiltroyScopeProcessor& owner;
+    } m_innerChanges { *this };
 
     pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
     scope::RoleDetector m_detect;

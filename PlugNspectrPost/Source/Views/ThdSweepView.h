@@ -120,6 +120,12 @@ private:
     // values, its name and its slot's dash pattern.
     struct Stored { std::vector<float> hz, thd; juce::String name; int dash = 0; };
     std::vector<Stored> stored() const;
+    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: two or more points, each a level
+    {
+        const auto* hz = c.get ("hz");
+        const auto* thd = c.get ("thd");
+        return hz != nullptr && thd != nullptr && hz->size() >= 2 && hz->size() == thd->size();
+    }
     std::optional<pns::refs::Curve> captureCurve() const;
     void syncButtons();
     void selectLength (int index);

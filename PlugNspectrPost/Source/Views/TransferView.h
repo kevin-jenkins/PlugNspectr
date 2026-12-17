@@ -128,6 +128,12 @@ private:
     // valid bins, and its slot's dash pattern.
     struct Stored { std::array<float, kBins> out {}; std::array<bool, kBins> valid {}; int dash = 0; };
     std::vector<Stored> stored() const;
+    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per bin
+    {
+        const auto* out = c.get ("out");
+        const auto* valid = c.get ("valid");
+        return out != nullptr && valid != nullptr && out->size() == (size_t) kBins && valid->size() == (size_t) kBins;
+    }
     bool storable() const;
     std::optional<pns::refs::Curve> captureCurve() const;
     pns::TransferFit fit() const;

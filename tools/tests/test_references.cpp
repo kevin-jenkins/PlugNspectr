@@ -50,6 +50,12 @@ TEST_CASE ("References (#55): four named slots per tab, a fifth refused")
     CHECK (s.remove (refs::Tab::Eq, 1));
     CHECK (s.add (refs::Tab::Eq, curve ({}, 5.0f)));
     CHECK (s.slot (refs::Tab::Eq, 3)->name == "Curve 2");   // the one freed
+    // Saved after the removal, each slot keeps its own data (the saved form
+    // is kept beside each curve, slot for slot).
+    refs::Store back;
+    back.fromTree (s.toTree());
+    for (int i = 0; i < refs::Store::kMaxSlots; ++i)
+        CHECK (*back.slot (refs::Tab::Eq, i)->get ("a") == *s.slot (refs::Tab::Eq, i)->get ("a"));
     CHECK_FALSE (s.remove (refs::Tab::Eq, 4));
     CHECK_FALSE (s.remove (refs::Tab::Eq, -1));
 

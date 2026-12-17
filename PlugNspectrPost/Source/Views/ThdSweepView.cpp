@@ -203,10 +203,8 @@ std::vector<ThdSweepView::Stored> ThdSweepView::stored() const
     for (const auto& c : m_slots.slots())
     {
         const int dash = m_slots.dashOf (slot++);
-        const auto* hz = c.get ("hz");
-        const auto* thd = c.get ("thd");
-        if (hz == nullptr || thd == nullptr || hz->size() < 2 || hz->size() != thd->size()) continue;
-        curves.push_back ({ *hz, *thd, c.name, dash });
+        if (! drawable (c)) continue;
+        curves.push_back ({ *c.get ("hz"), *c.get ("thd"), c.name, dash });
     }
     return curves;
 }
@@ -309,7 +307,7 @@ std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
     std::vector<pns::plot::LegendItem> items;
     if (m_dist.valid)
         items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, { kThdName, m_style.post } };
-    const auto refs = m_slots.legend (m_style.reference);
+    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
 }

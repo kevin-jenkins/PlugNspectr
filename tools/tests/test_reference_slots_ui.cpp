@@ -198,3 +198,79 @@ TEST_CASE ("References (#55): a host load with the editor open shows the project
         juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     CHECK (s.slots().size() == 1u);
 }
+
+TEST_CASE ("References (#55): storing, renaming and clearing a curve tell the host the project changed")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+        }
+    } watch;
+    Rig r;
+    r.p->addListener (&watch);   // Scope, the processor the host sees
+    auto& s = r.tabs().thdView().slotsForTest();
+    s.capture = [] { return std::optional<refs::Curve> (someCurve (1.0f)); };
+    s.storeForTest();
+    CHECK (watch.changes == 1);
+    s.beginRename (0);
+    s.renameEditorForTest()->setText ("Mine", false);
+    s.renameEditorForTest()->onReturnKey();
+    CHECK (watch.changes == 2);
+    s.choose (ReferenceSlots::kClear + 0);
+    CHECK (watch.changes == 3);
+    r.p->removeListener (&watch);
+}
+
+TEST_CASE ("References (#55): a host load while the menu or a rename is open leaves the new project's curves alone")
+{
+    // The project the host loads: two curves on Distortion.
+    juce::MemoryBlock blob;
+    {
+        Rig other;
+        other.store().add (refs::Tab::Distortion, [] { auto c = someCurve (1.0f); c.name = "Theirs A"; return c; }());
+        other.store().add (refs::Tab::Distortion, [] { auto c = someCurve (2.0f); c.name = "Theirs B"; return c; }());
+        other.p->getStateInformation (blob);
+    }
+    Rig r;
+    auto& s = r.tabs().thdView().slotsForTest();
+    r.store().add (refs::Tab::Distortion, someCurve (5.0f));
+    r.store().add (refs::Tab::Distortion, someCurve (6.0f));
+    s.refresh (true);
+
+    // The menu opened on the old slots; the choice lands after the load.
+    const auto rev = r.store().revision();
+    r.p->setStateInformation (blob.getData(), (int) blob.getSize());
+    s.chooseAt (ReferenceSlots::kClear + 1, rev);
+    CHECK (r.store().count (refs::Tab::Distortion) == 2);
+
+    // A rename begun before a load, committed before the view has seen it.
+    s.beginRename (0);
+    s.renameEditorForTest()->setText ("Mine", false);
+    r.p->setStateInformation (blob.getData(), (int) blob.getSize());
+    s.renameEditorForTest()->onReturnKey();
+    CHECK (r.store().slot (refs::Tab::Distortion, 0)->name == "Theirs A");
+
+    // ...or once it has: the editor closes, the name typed goes.
+    s.refresh (true);
+    s.beginRename (1);
+    r.p->setStateInformation (blob.getData(), (int) blob.getSize());
+    s.refresh (true);
+    CHECK (s.renameEditorForTest() == nullptr);
+    CHECK (r.store().slot (refs::Tab::Distortion, 1)->name == "Theirs B");
+}
+
+TEST_CASE ("References (#55): a slot a tab can't draw is counted and can be cleared, but isn't named in the legend")
+{
+    Rig r;
+    auto& v = r.tabs().thdView();
+    REQUIRE (r.store().add (refs::Tab::Distortion, someCurve (1.0f)));   // not a THD curve
+    v.slotsForTest().refresh (true);
+    CHECK (v.slotsForTest().slotsButtonForTest().getButtonText() == "Stored 1");
+    for (const auto& i : v.legendForTest()) CHECK_FALSE (i.dashed);
+    v.slotsForTest().choose (ReferenceSlots::kClearAll);
+    CHECK (r.store().count (refs::Tab::Distortion) == 0);
+}

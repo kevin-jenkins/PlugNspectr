@@ -111,10 +111,9 @@ std::vector<TransferView::Stored> TransferView::stored() const
     for (const auto& c : m_slots.slots())
     {
         const int dash = m_slots.dashOf (slot++);
+        if (! drawable (c)) continue;   // not this tab's shape: nothing to draw
         const auto* out = c.get ("out");
         const auto* valid = c.get ("valid");
-        if (out == nullptr || valid == nullptr || out->size() != (size_t) kBins || valid->size() != (size_t) kBins)
-            continue;   // not this tab's shape: nothing to draw
         Stored s;
         s.dash = dash;
         for (int b = 0; b < kBins; ++b)
@@ -467,7 +466,7 @@ std::vector<TransferView::Series> TransferView::shownSeries() const
 std::vector<pns::plot::LegendItem> TransferView::legendItems (const std::vector<Series>& series) const
 {
     std::vector<pns::plot::LegendItem> legend;
-    const auto refs = m_slots.legend (m_style.reference);
+    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
     if (series.empty() && refs.empty()) return legend;
     legend.push_back ({ "No change", m_style.reference, true });
     legend.insert (legend.end(), refs.begin(), refs.end());

@@ -39,14 +39,21 @@ public:
     const std::vector<pns::refs::Curve>& slots() const noexcept { return m_cache; }
     int dashOf (int slot) const noexcept          { return m_firstDash + slot; }
     bool any() const                              { return m_store.count (m_tab) > 0; }   // the store's, now
+    uint32_t revision() const noexcept            { return m_seenRev; }   // slots()'s: moves when they change
 
-    // The legend entries for the slots, each in its slot's pattern.
-    std::vector<pns::plot::LegendItem> legend (juce::Colour colour, const juce::String& suffix = {}) const;
+    // The legend entries for the slots the tab draws (shows; all if none
+    // given), each in its slot's pattern. A slot it can't draw (a damaged
+    // or foreign curve) stays in the menu, to be cleared, but isn't named.
+    std::vector<pns::plot::LegendItem> legend (juce::Colour colour,
+                                               std::function<bool (const pns::refs::Curve&)> shows = {}) const;
 
     // Menu item ids: rename slot i is kRename + i, clear it kClear + i.
     enum { kRename = 100, kClear = 200, kClearAll = 300 };
     juce::PopupMenu menu() const;
     void choose (int itemId);   // what a menu choice does
+    // A menu choice made on the slots as they were at revision `rev`: dropped
+    // if they have changed since (a host load while the menu was open).
+    void chooseAt (int itemId, uint32_t rev);
     void beginRename (int slot);
 
     // Test seams.
@@ -71,6 +78,7 @@ private:
     juce::TextButton  m_storeBtn { kStoreText }, m_slotsBtn;
     juce::TextEditor  m_editor;   // shown over "Stored N" while a name is edited
     int m_renaming = -1;
+    uint32_t m_renameRev = 0;   // the store's revision when the rename began
     uint32_t m_seenRev = 0xffffffffu;
     std::vector<pns::refs::Curve> m_cache;
 
