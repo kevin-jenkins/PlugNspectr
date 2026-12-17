@@ -285,7 +285,7 @@ TEST_CASE ("Before/after: an offline render never plays it")
 TEST_CASE ("Before/after: a bounce started while listening to Before is the track from its first sample")
 {
     // No fade out of the monitor into an offline render: it would be printed.
-    const auto x = programme (48000 * 5, 25), y = scaled (x, 0.5f);
+    const auto x = programme (48000 * 5, 25), y = scaled (trebleBoost (x, 1.0f), 0.3f);
     auto p = monitoringProcessor();
     p->setBeforeAfterOn (true);
     p->setHearBefore (true);
@@ -560,4 +560,97 @@ TEST_CASE ("Before/after: a mono Post hears stereo Pre as its mid, and matches i
     // Before is the mid, turned down to Post: Post itself.
     const size_t from = blockAt (4);
     CHECK (rmsOf (out, from, n - 512) == doctest::Approx (0.5f * rmsOf (mid, from, n - 512)).epsilon (0.01));
+}
+
+TEST_CASE ("Before/after: Before comes in at the match from its first sample, not gliding down to it")
+{
+    // A -30 dB plugin: Pre 30 dB louder, turned down by the match.
+    const auto x = programme (48000 * 8, 37), y = scaled (x, 0.0316f);
+    const size_t win = 48000 / 5;   // 200 ms
+    auto loudness = [&] (const std::vector<float>& v, size_t from) { return 20.0 * std::log10 (rmsOf (v, from, from + win) + 1e-12); };
+    SUBCASE ("Before chosen before there was a match")
+    {
+        auto p = monitoringProcessor();
+        p->setBeforeAfterOn (true);
+        p->setHearBefore (true);
+        float db = 0.0f;
+        size_t valid = 0;
+        const auto out = run (*p, x, y, [&] (size_t s) { if (valid == 0 && p->getLoudnessMatchDb (db)) valid = s; });
+        REQUIRE (valid > 0);
+        CHECK (loudness (out, valid - 512) < loudness (y, valid - 512) + 1.0);
+    }
+    SUBCASE ("Before already chosen when before/after is turned on")
+    {
+        auto p = monitoringProcessor();
+        p->setHearBefore (true);
+        const size_t onAt = blockAt (5);
+        const auto out = run (*p, x, y, [&] (size_t s) { p->setBeforeAfterOn (s >= onAt); });
+        CHECK (loudness (out, onAt) < loudness (y, onAt) + 1.0);
+    }
+}
+
+TEST_CASE ("Before/after: a match the plugin has left behind is dropped, and Before goes silent")
+{
+    // Matched at 0 dB, then the plugin's output trim is pulled down 50 dB
+    // (or it mutes): the old match would play Pre 50 dB over Post.
+    const size_t n = 48000 * 10, at = 48000 * 5;
+    const auto x = programme (n, 39);
+    for (float g : { 0.00316f, 0.0f })
+    {
+        CAPTURE (g);
+        std::vector<float> y (x);
+        for (size_t i = at; i < n; ++i) y[i] *= g;
+        auto p = monitoringProcessor();
+        const size_t beforeAt = blockAt (9);
+        float db = 0.0f;
+        const auto out = run (*p, x, y, [&] (size_t s) {
+            if (s == blockAt (4.5)) CHECK (p->getLoudnessMatchDb (db));
+            p->setBeforeAfterOn (s >= beforeAt);
+            p->setHearBefore (true);
+        });
+        CHECK_FALSE (p->getLoudnessMatchDb (db));
+        CHECK (maxAbs (out, beforeAt + kFade, n - 512) == 0.0f);
+    }
+}
+
+TEST_CASE ("Before/after: a plugin's tail over Pre's own noise floor doesn't move the match")
+{
+    // As the tail test, but Pre ends in hiss at about -60 dBFS (tape, a
+    // room), above the -70 LUFS gate, and the tail is a 2 s reverb (RT60:
+    // 60 dB in 2 s), which outlasts the music in Pre's window and rings
+    // above the hiss for a second more.
+    const size_t music = 48000 * 5, n = 48000 * 9;
+    const auto x = programme (music, 41);
+    std::vector<float> pre (x), post = scaled (x, 0.5f);
+    pre.resize (n, 0.0f);
+    post.resize (n, 0.0f);
+    std::mt19937 rng (8);
+    std::uniform_real_distribution<float> d (-1.0f, 1.0f);
+    const float tail = 0.5f * rmsOf (x, 0, music) * 0.316f * std::sqrt (3.0f);
+    for (size_t i = music; i < n; ++i)
+    {
+        const float hiss = 0.0017f * d (rng);
+        pre[i]  = hiss;
+        post[i] = 0.5f * hiss + tail * d (rng) * std::exp (-(float) (i - music) / (2.0f * 48000.0f / 6.9f));
+    }
+    auto p = monitoringProcessor();
+    run (*p, pre, post);
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    CHECK (std::abs (db + 6.02f) < 0.2f);
+}
+
+TEST_CASE ("Before/after: music 30 dB quieter than the last is matched again after a while")
+{
+    // The noise-floor hold must not freeze the match for good.
+    const size_t loud = 48000 * 5, n = 48000 * 45;
+    const auto x = programme (n, 43);
+    std::vector<float> pre (x), post (n);
+    for (size_t i = loud; i < n; ++i) pre[i] *= 0.0316f;
+    for (size_t i = 0; i < n; ++i) post[i] = pre[i] * (i < loud ? 0.5f : 0.25f);
+    auto p = monitoringProcessor();
+    run (*p, pre, post);
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    CHECK (std::abs (db + 12.04f) < 0.05f);
 }

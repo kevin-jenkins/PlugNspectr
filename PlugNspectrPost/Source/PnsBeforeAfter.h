@@ -39,7 +39,9 @@ namespace beforeafter
 {
     constexpr double kFadeMs     = 10.0;   // Before <-> After, and the stale-Pre gate
     constexpr double kGainMs     = 50.0;   // the match gain's smoothing
-    constexpr double kMaxMatchDb = 40.0;   // a bigger difference is not matched: the last match holds
+    constexpr double kMaxMatchDb = 40.0;   // a bigger difference is not matched: Before goes silent
+    constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
+    constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
 }
 
 class BeforeAfter
@@ -70,16 +72,27 @@ public:
         m_matchValid = false;
         m_matchDb = 0.0f;
         m_seen = 0;
+        m_preRef = -200.0;
     }
 
     // Post's own output (before the monitor) and Pre aligned to it. `preReal`
     // false: some of this Pre is stale, and the block is left out. `monoOut`:
     // Post plays one channel, so Pre is heard (and measured) as (L + R) / 2.
     //
-    // The match moves only while the newest 100 ms of both sides are above
-    // the gate: when the music stops, Pre goes quiet first while a plugin's
+    // The match moves only while both sides are playing: the newest 100 ms
+    // above the gate and within kStoppingDb of the 3 s window. When the music
+    // stops, Pre falls to silence or its noise floor first while a plugin's
     // tail (a reverb, a delay) still sounds in Post, and those last windows
-    // would read Post as louder than it is. They are held instead.
+    // would read Post as louder than it is. They are held instead, and so is
+    // everything while Pre is more than kStoppingDb under the music the
+    // match was made on (its noise floor, a room, under a tail still
+    // ringing). That reference relaxes 1 dB a second, so quieter music gets
+    // matched again in its turn.
+    //
+    // While Pre plays on, a Post whose whole window is under the gate, or
+    // more than kMaxMatchDb from Pre, is no longer the sound the match was
+    // made on (a trim pulled right down, a mute): the match is dropped, and
+    // Before goes silent until there is a new one.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
                   bool preReal, bool monoOut = false)
     {
@@ -88,11 +101,21 @@ public:
         m_pre .push (preL,  preR, n, monoOut);
         if (m_post.segments() == m_seen || ! m_post.ready() || ! m_pre.ready()) return;
         m_seen = m_post.segments();
-        if (m_post.lastSegmentLufs() < loudness::kSilentLufs || m_pre.lastSegmentLufs() < loudness::kSilentLufs)
-            return;   // held
         const double post = m_post.lufs(), pre = m_pre.lufs();
-        if (post < loudness::kSilentLufs || pre < loudness::kSilentLufs) return;
-        if (std::abs (post - pre) > beforeafter::kMaxMatchDb) return;
+        auto playing = [] (double window, double newest)
+        {
+            return window >= loudness::kSilentLufs && newest >= loudness::kSilentLufs
+                && newest >= window - beforeafter::kStoppingDb;
+        };
+        m_preRef = std::max (pre, m_preRef - beforeafter::kRelaxDbPerSegment);
+        if (! playing (pre, m_pre.lastSegmentLufs()) || pre < m_preRef - beforeafter::kStoppingDb)
+            return;   // held: silence, the music stopping, or only Pre's noise floor
+        if (post < loudness::kSilentLufs || std::abs (post - pre) > beforeafter::kMaxMatchDb)
+        {
+            m_matchValid = false;
+            return;
+        }
+        if (! playing (post, m_post.lastSegmentLufs())) return;
         m_matchDb = (float) (post - pre);
         m_matchValid = true;
     }
@@ -128,10 +151,14 @@ public:
         auto toward = [this] (float v, float to) { return v + std::clamp (to - v, -m_step, m_step); };
         for (int i = 0; i < n; ++i)
         {
+            // A side that isn't heard yet takes its gain at once: gliding
+            // there over kGainMs as it fades in would play it unmatched.
+            if (m_mix * m_gate <= 0.0f) m_preGain = preTo;
+            else                        m_preGain += m_gainCoef * (preTo - m_preGain);
+            if (m_mix >= 1.0f)          m_postGain = postTo;
+            else                        m_postGain += m_gainCoef * (postTo - m_postGain);
             m_mix  = toward (m_mix, mixTo);
             m_gate = (real != nullptr && real[i]) ? toward (m_gate, gateOk[i] && ! gateShut ? 1.0f : 0.0f) : 0.0f;
-            m_preGain  += m_gainCoef * (preTo  - m_preGain);
-            m_postGain += m_gainCoef * (postTo - m_postGain);
             const float l = preL != nullptr ? preL[i] : 0.0f;
             const float r = preR != nullptr ? preR[i] : l;
             for (int c = 0; c < numOut; ++c)
@@ -166,5 +193,6 @@ private:
     float m_matchDb = 0.0f;
     bool  m_matchValid = false;
     uint64_t m_seen = 0;
+    double   m_preRef = -200.0;   // Pre's loudness while the music played, LUFS
 };
 } // namespace pns
