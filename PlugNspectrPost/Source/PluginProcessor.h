@@ -423,6 +423,7 @@ public:
     bool isPreActive() const
     {
         if (m_testPreActive) return true;   // forced on by the offline render harness
+        if (m_testPreAbsent) return false;  // forced off: a test that must not see a real Pre
         return m_ipc.isPreAlive (pns::kHeartbeatTimeoutMs);
     }
 
@@ -505,6 +506,9 @@ public:
                             const juce::AudioBuffer<float>& post,
                             float preDb, float postDb);
     void setTestPreActive (bool active) { m_testPreActive = active; }
+    // Test seam: no Pre, whatever is running on this machine (another
+    // session's Pre heartbeats into the same named segment).
+    void setTestPreAbsent (bool absent) { m_testPreAbsent = absent; }
     // Runs the full per-block analysis on recorded audio: `pre` as if it came
     // from PlugNspectrPre, `post` as this plugin's input. Any length.
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
@@ -573,6 +577,7 @@ private:
                            const float* preDerived,  const float* preL,  const float* preR,
                            int n, int preN);
     bool                          m_testPreActive = false;   // forced by render harness
+    bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };

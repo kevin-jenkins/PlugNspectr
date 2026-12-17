@@ -64,7 +64,7 @@ inline pns::plot::PlotStyle plotStyle()
     s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
     s.gainChange  = colour (pal.postAverage);            // the cut trace and cut pills: paler than Post's own line
     s.ceiling     = colour (pal.reference);              // the ceiling (clip) line
-    s.warn        = colour (tk::colour::accent::warning);   // a result worth acting on
+    s.warn        = colour (tk::colour::text::primary);   // a result worth acting on: bright, not amber (#95)
     s.panel       = colour (tk::colour::surface::tooltip);
     s.panelBorder = colour (tk::colour::surface::hairline);
     s.panelRadius = (float) tk::size::radiusWell;
