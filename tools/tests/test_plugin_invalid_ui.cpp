@@ -86,47 +86,95 @@ TEST_CASE ("Plugin output UI (#138): the headline says the plugin is outputting 
 
 #include "Views/DynamicsView.h"
 
-TEST_CASE ("Plugin output UI (#138): Dynamics' average cut and scale hold while the plugin puts out NaN or a runaway level")
+namespace
+{
+// Post at half of Pre (a steady 6 dB cut) into a Dynamics view, drained the
+// way PostTabs drains it; `spoil` puts the plugin's output at `bad`.
+struct DynFeed
+{
+    std::unique_ptr<P> p = prepared();
+    std::unique_ptr<DynamicsView> v;
+    uint64_t pos = 0;
+    int k = 0;
+    float bad;
+    static inline uint32_t now = 5000;
+
+    explicit DynFeed (float badValue) : bad (badValue)
+    {
+        p->setMsClockForTest ([] { return now; });
+        v = std::make_unique<DynamicsView> (*p);
+        v->setSize (1000, 600);
+        v->setVisible (true);   // the scale is worked out only while the tab shows
+        v->setLagSamples (0, true);
+    }
+    // `blocks` host blocks; the view drains every `perDrain` of them (0: not at all).
+    void play (int blocks, bool spoil, int perDrain = 4)
+    {
+        constexpr int blk = 512;
+        for (int b = 0; b < blocks; ++b, ++k)
+        {
+            juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < blk; ++i)
+                {
+                    const float x = 0.4f * (float) std::sin (0.031 * (k * blk + i)) * (0.6f + 0.4f * (float) std::sin (0.0007 * (k * blk + i)));
+                    pre.setSample (c, i, x);
+                    post.setSample (c, i, spoil ? bad : 0.5f * x);
+                }
+            p->injectProgramBlock (pre, post);
+            now += 11;
+            if (perDrain > 0 && (b + 1) % perDrain == 0) drain();
+        }
+    }
+    void drain()
+    {
+        CaptureChunk cap;
+        const uint64_t before = pos;
+        cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
+        cap.elapsed = pos - before;
+        cap.endPos = pos;
+        if (cap.n > 0) v->update (cap);
+    }
+    static int blocksFor (double seconds) { return (int) (seconds * pnst::kSR / 512); }
+};
+} // namespace
+
+TEST_CASE ("Plugin output UI (#138): Dynamics' readings hold while the plugin puts out NaN or a runaway level, past the 30 s average")
 {
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
     {
         CAPTURE (bad);
-        auto p = prepared();
-        static uint32_t now = 1000;
-        p->setMsClockForTest ([] { return now; });
-        auto v = std::make_unique<DynamicsView> (*p);
-        v->setSize (1000, 600);
-        v->setVisible (true);   // the scale is worked out only while the tab shows
-        v->setLagSamples (0, true);
-        uint64_t pos = 0;
-        int k = 0;
-        // Programme at 0.5 (a steady 6 dB cut), or with Post all bad.
-        auto play = [&] (int blocks, bool spoil)
-        {
-            constexpr int blk = 512;
-            for (int b = 0; b < blocks; ++b, ++k)
-            {
-                juce::AudioBuffer<float> pre (2, blk), post (2, blk);
-                for (int c = 0; c < 2; ++c)
-                    for (int i = 0; i < blk; ++i)
-                    {
-                        const float x = 0.4f * (float) std::sin (0.031 * (k * blk + i)) * (0.6f + 0.4f * (float) std::sin (0.0007 * (k * blk + i)));
-                        pre.setSample (c, i, x);
-                        post.setSample (c, i, spoil ? bad : 0.5f * x);
-                    }
-                p->injectProgramBlock (pre, post);
-                CaptureChunk cap;
-                cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
-                cap.elapsed = (uint64_t) cap.n;
-                if (cap.n > 0) v->update (cap);
-            }
-        };
-        play ((int) (5.0 * pnst::kSR / 512), false);
-        const float avg = v->avgGrForTest(), scale = v->waveScaleForTest();
+        DynFeed f (bad);
+        f.play (DynFeed::blocksFor (5.0), false);
+        const float avg = f.v->avgGrForTest(), cut = f.v->cutNowForTest(), scale = f.v->waveScaleForTest();
         REQUIRE (avg == doctest::Approx (-6.02f).epsilon (0.05));
-        play ((int) (2.0 * pnst::kSR / 512), true);   // two seconds of it
-        CHECK (v->avgGrForTest() == doctest::Approx (avg).epsilon (0.01));
-        CHECK (v->waveScaleForTest() == scale);
+        REQUIRE (cut < -5.0f);
+        f.play (DynFeed::blocksFor (35.0), true);   // stuck: longer than the average spans
+        CHECK (f.v->avgGrForTest() == doctest::Approx (avg).epsilon (0.01));
+        CHECK (f.v->cutNowForTest() == cut);
+        CHECK (f.v->waveScaleForTest() == scale);
+        // And the readings move again once the plugin recovers.
+        f.play (DynFeed::blocksFor (3.0), false);
+        CHECK (f.v->cutNowForTest() < -5.0f);
+    }
+}
+
+TEST_CASE ("Plugin output UI (#138): Dynamics drained late, after the warning has cleared, still doesn't read the bad stretch as a cut")
+{
+    for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
+    {
+        CAPTURE (bad);
+        DynFeed f (bad);
+        f.play (DynFeed::blocksFor (5.0), false);
+        const float avg = f.v->avgGrForTest(), cut = f.v->cutNowForTest();
+        // A stall (or an offline bounce): a quarter second of it, then good
+        // audio past the hold, all before the view drains again.
+        f.play (DynFeed::blocksFor (0.25), true, 0);
+        f.play (DynFeed::blocksFor (0.75), false, 0);
+        REQUIRE_FALSE (f.p->pluginOutputInvalid());
+        f.drain();
+        CHECK (f.v->avgGrForTest() == doctest::Approx (avg).epsilon (0.01));
+        CHECK (f.v->cutNowForTest() == cut);
     }
 }
 
@@ -162,6 +210,7 @@ TEST_CASE ("Plugin output UI (#138): a runaway level while Dynamics calibrates i
             CaptureChunk cap;
             cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
             cap.elapsed = (uint64_t) cap.n;
+            cap.endPos = pos;
             if (cap.n > 0) v->update (cap);
         }
         return v->waveScaleForTest();

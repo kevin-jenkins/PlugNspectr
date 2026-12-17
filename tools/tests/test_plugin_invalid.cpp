@@ -270,6 +270,13 @@ TEST_CASE ("Plugin output (#138): the capture ring writes NaN and Inf as silence
     CHECK (outPost.getSample (2, 5) == 1.0e20f);
     CHECK (outPost.getSample (0, 1) == doctest::Approx (0.2f));
     CHECK (outPre .getSample (2, 7) == doctest::Approx (0.7f));
+    CHECK (p->captureInvalidEnd() == 6);   // just past the 1e20 at 5, the last bad one
+    p->injectTestCapture (pre, post, -12.0f, -12.0f);
+    CHECK (p->captureInvalidEnd() == 14);
+    juce::AudioBuffer<float> good (3, 8);
+    good.clear();
+    p->injectTestCapture (good, good, -12.0f, -12.0f);
+    CHECK (p->captureInvalidEnd() == 14);  // clean samples leave it where it was
 }
 
 TEST_CASE ("Plugin output (#138): through the THD sweep, a cycle holding NaN or a runaway level is never filed")

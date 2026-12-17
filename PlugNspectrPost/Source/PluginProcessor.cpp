@@ -1466,6 +1466,20 @@ void PlugNspectrPostProcessor::writeCaptureRing (
     put (m_capRingPre,  kCapL, preL,        preN);
     put (m_capRingPre,  kCapR, preR,        preN);
 
+    // Where the last invalid sample went, before the write position that
+    // publishes it (#138).
+    int lastBad = -1;
+    for (const auto* src : { postDerived, postL, postR })
+        if (src != nullptr)
+            for (int i = n - 1; i > lastBad; --i)
+                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
+    for (const auto* src : { preDerived, preL, preR })
+        if (src != nullptr)
+            for (int i = preN - 1; i > lastBad; --i)
+                if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
+    if (lastBad >= 0)
+        m_capInvalidEnd.store (w + (uint64_t) lastBad + 1, std::memory_order_relaxed);
+
     m_capWritePos.store (w + (uint64_t) n, std::memory_order_release);
 }
 

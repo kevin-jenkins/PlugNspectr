@@ -509,6 +509,7 @@ void PostTabs::drainCapture()
     const uint64_t before = m_capReadPos;
     m_cap.n       = m_proc.readCaptureSince (m_capReadPos, m_cap.pre, m_cap.post);
     m_cap.elapsed = m_capReadPos - before;
+    m_cap.endPos  = m_capReadPos;
     m_oscView.consumeCapture (m_cap);
     m_stereoView.consumeCapture (m_cap);
 }

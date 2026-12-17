@@ -214,15 +214,21 @@ void DynamicsView::update (const CaptureChunk& cap)
             }
             measured = pns::analysis::gainReduction (m_alignPre.data(), m_alignPost.data(), len, W);
         }
-        // While the plugin puts out NaN, Inf or a runaway level, the ring
-        // holds silence in its place: not a full cut, so nothing is read and
-        // the averages and the auto-restart hold (#138).
-        const bool  audible   = measured.audible && m_lagSettled && ! m_proc.pluginOutputInvalid();
+        const bool  audible   = measured.audible && m_lagSettled;
         const float currentGr = measured.meanDb;
         const float deepestGr = audible ? measured.minDb : 0.0f;
 
         const auto rms = m_proc.getRms();
         m_preConnected = rms.preValid;
+
+        // Samples the plugin put out as NaN, Inf or a runaway level are held
+        // as silence, which would read as a full cut: while the window
+        // reaches any (Pre read back by the lag too), every reading holds
+        // where it was, the lane and its clock included (#138). By position
+        // in the ring, not by the warning, so a late drain is caught too.
+        const uint64_t reach = (uint64_t) len + (uint64_t) m_lagSamples;
+        if (m_proc.captureInvalidEnd() > (cap.endPos > reach ? cap.endPos - reach : 0))
+            return;
 
         if (rms.preValid)
         {

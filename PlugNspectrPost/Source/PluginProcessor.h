@@ -157,6 +157,10 @@ public:
     int readCaptureSince (uint64_t& readPos,
                           juce::AudioBuffer<float>& outPre,
                           juce::AudioBuffer<float>& outPost) const;
+    // The ring position just past the last NaN, Inf or runaway sample written
+    // (#138), 0 for none: a reader skips a reading whose samples reach past
+    // it, whatever pluginOutputInvalid() says by the time it reads.
+    uint64_t captureInvalidEnd() const { return m_capInvalidEnd.load (std::memory_order_acquire); }
     // Test seam: run between a read's copy and its check for being overtaken.
     void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
 
@@ -705,6 +709,7 @@ private:
     // kCaptureChannels x kCaptureRingLen, sized once at construction (a
     // reader may run any time): 0 = derived analysis signal, 1 = L, 2 = R.
     juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
+    std::atomic<uint64_t>         m_capInvalidEnd { 0 };   // see captureInvalidEnd()
     std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
     std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
     std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
