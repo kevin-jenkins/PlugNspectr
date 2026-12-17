@@ -75,8 +75,10 @@ function Fail([string]$why) { Write-Host "sign-aax: $why" -ForegroundColor Red; 
 if ($WrapConfig -cnotmatch '^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$') {
     Fail "-WrapConfig '$WrapConfig' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)."
 }
-# Another Biltroy product's wrap configuration (the one most likely to be synced here too).
-if ($WrapConfig -eq "7464B940-F521-11F1-A62F-005056920FF7") { Fail "-WrapConfig is another product's, not Biltroy Scope's." }
+# Another Biltroy product's wrap configuration (the one most likely to be synced here too),
+# by its SHA-256, so its identifier is not published here.
+$wcHash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($WrapConfig.ToUpperInvariant())) | ForEach-Object { $_.ToString("x2") })
+if ($wcHash -eq "7fa2217bc4bb1d0969a55945a407000918ee5bc97b0c85c6966c482b51a7347d") { Fail "-WrapConfig is another product's, not Biltroy Scope's." }
 $missing = @()
 foreach ($s in @(@("Account", "PACE_ACCOUNT"), @("SigningEndpoint", "SIGNING_ENDPOINT"), @("SigningAccount", "SIGNING_ACCOUNT"),
                  @("SigningProfile", "SIGNING_PROFILE"), @("WindowsSigner", "SIGNING_SUBJECT"))) {
@@ -148,6 +150,7 @@ if (-not $AllowStale) {
     if ($LASTEXITCODE -ne 0 -or $now) { Fail "$($sources -join ', ') has uncommitted changes since the build (or -AllowStale)." }
 }
 
+$recordLine = if ($AllowStale) { "$(git -C $repo rev-parse HEAD 2>$null) stale" } else { (Get-Content -LiteralPath "$Plugin.built-from" -TotalCount 1).Trim() }
 if ($InPlace) {
     $dest = $Plugin
 } else {
@@ -251,10 +254,10 @@ try {
         }
         Fail "could not put the signed bundle in place ($why); nothing was replaced."
     }
-    # What it was built from goes with it (make-release.ps1 checks it): the build's record,
-    # or none for a trial.
-    Remove-Item -LiteralPath "$dest.built-from" -Force -ErrorAction SilentlyContinue
-    if (-not $AllowStale) { Copy-Item -LiteralPath "$Plugin.built-from" -Destination "$dest.built-from" }
+    # What it was built from goes with it (make-release.ps1 checks it): the build's record
+    # ($recordLine, read before anything moved: with -InPlace it is this very file), or
+    # "<sha> stale" for a trial, which no release packages.
+    [IO.File]::WriteAllText("$dest.built-from", "$recordLine`n", [Text.Encoding]::ASCII)
     if ($hadDest) {
         Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
         if (Test-Path $old) { Write-Host "sign-aax: the previous bundle could not be deleted: $old (the next run removes it)" -ForegroundColor Yellow }

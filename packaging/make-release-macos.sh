@@ -178,6 +178,8 @@ check_aax() {
     head=$(git -C "$REPO_ROOT" rev-parse HEAD)
     [ "$rec" = "$head clean" ] || die "AAX_BUNDLE was built from '$rec', not this checkout's $head, clean"
     echo "$product AAX: built from $head (clean), this checkout's commit"
+  elif [ "${REQUIRE_AAX:-}" = "1" ]; then
+    die "no $b.built-from beside AAX_BUNDLE: a release packages only an AAX whose commit it can check (sign_aax.sh writes it)"
   else
     echo "$product AAX: no .built-from beside it; its commit is the caller's to vouch for"
   fi
@@ -198,8 +200,12 @@ render_install() {
   # Lines marked {AAX} are kept (unmarked) only when the AAX is in the package.
   local formats="VST3 and Audio Unit" aax_lines='/^{AAX}/d'
   if [ -n "$AAX_BUNDLE" ]; then formats="VST3, Audio Unit and AAX"; aax_lines='s/^{AAX}//'; fi
+  # {SIGNED} lines for a release that is signed and notarized (REQUIRE_SIGNING=1: the
+  # workflow notarizes the .pkg next), {UNSIGNED} lines otherwise.
+  local signed_lines='/^{SIGNED}/d; s/^{UNSIGNED}//'
+  if [ -n "${SIGN_PLUGIN:-}" ] && [ "${REQUIRE_SIGNING:-}" = "1" ]; then signed_lines='/^{UNSIGNED}/d; s/^{SIGNED}//'; fi
   sed -e "s/{VERSION}/$VERSION/g" -e "s/{MIN_MACOS}/$MIN_MACOS/g" -e "s/{FORMATS}/$formats/g" \
-      -e "$aax_lines" "$mac" | tr -d '\r' > "$1"
+      -e "$aax_lines" -e "$signed_lines" "$mac" | tr -d '\r' > "$1"
   ! grep -q '{[A-Z_]*}' "$1" || die "INSTALL.txt still has a placeholder: $(grep -o '{[A-Z_]*}' "$1" | head -1)"
 }
 
@@ -320,11 +326,10 @@ if [ -n "$AAX_BUNDLE" ]; then
   pkgutil --expand-full "$PKG" "$check"
   packed="$(find "$check" -path "*/Payload/$product.aaxplugin" -prune -type d | head -1)"
   [ -n "$packed" ] || die "no AAX in $PKG"
-  # Its component installs at the standard AAX folder, and holds the bundle at its top.
+  # Its component (the bundle at the top of its payload) installs at the standard AAX folder.
   comp="$(dirname "$(dirname "$packed")")"
   grep -qF "install-location=\"$AAX_DIR\"" "$comp/PackageInfo" \
     || die "the AAX's component in $PKG does not install at $AAX_DIR"
-  [ "$packed" = "$comp/Payload/$product.aaxplugin" ] || die "the AAX sits at $packed inside $PKG, not at its component's top"
   codesign --verify --deep --strict "$packed" || die "the AAX inside $PKG does not pass codesign --verify"
   [ "$(cdhash_of "$packed")" = "$AAX_CDHASH" ] || die "the AAX inside $PKG has another CDHash than AAX_BUNDLE's"
   rm -rf "$check"

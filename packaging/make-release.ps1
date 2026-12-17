@@ -79,6 +79,8 @@ if ($Aax) {
         $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
         if ($builtSha -ne $head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $head, clean" }
         Write-Host "AAX built from $builtSha (clean), this checkout's commit"
+    } elseif ($RequireAax) {
+        throw "no $record beside the AAX: a release packages only an AAX whose commit it can check (sign-aax.ps1 writes it)"
     } else {
         Write-Host "AAX: no .built-from beside it; its commit is the caller's to vouch for"
     }
