@@ -10,7 +10,7 @@
                   one big number at right
       toolbar     a short status note at left, the tab's controls at right
       plot area   the tab's own plots
-      dock        the tabs, and the tone knobs with Test Tone at bottom right
+      dock        the tabs; on a TEST tab, its knobs and Measure at bottom right
 
     Only the plot area grows with the window: every band above it and the
     dock keep their design heights, so text never scales past its design size.
@@ -48,7 +48,8 @@ struct Layout
     Rect headline, question, finding, subline, hero, heroLabel, heroValue;
     Rect toolbar, status, toolbarControls;
     Rect plot;
-    Rect dock, tabs, toneFreq, toneLevel, measure;
+    Rect dock, tabs, measure;
+    std::array<Rect, 2> knob {};   // the TEST tab's knob columns; [1] is beside Measure
     std::array<Rect, kTabCount> tab {};
     int  dockDividerX = 0;   // between the LISTEN and TEST groups
 };
@@ -161,8 +162,8 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         L.measure   = row.removeFromRight (sz::measureW).withY (L.dock.getY() + (sz::dock - sz::measureH) / 2)
                                                         .withHeight (sz::measureH);
         row.removeFromRight (sz::gap);
-        L.toneLevel = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
-        L.toneFreq  = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
+        L.knob[1] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
+        L.knob[0] = row.removeFromRight (kKnobColumnW).withY (y).withHeight (sz::tabH);
         row.removeFromRight (sz::gap * 2);
         L.tabs = row.withY (y).withHeight (sz::tabH);
 

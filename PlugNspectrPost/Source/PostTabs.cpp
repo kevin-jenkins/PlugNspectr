@@ -211,6 +211,81 @@ bool PostTabs::isStimulusActive() const
     return false;
 }
 
+PostTabs::TestPanel PostTabs::testPanel (int tab)
+{
+    // The shared tone's knobs, as each tab that uses them shows them.
+    auto toneKnob = [this]
+    {
+        auto r = toneHzRange();
+        r.setSkewForCentre (1000.0);
+        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); },
+                          [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
+                                               : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
+                                                              : juce::String (juce::roundToInt (f)) + " Hz"; } };
+    };
+    auto levelKnob = [this]
+    {
+        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); },
+                          [] (double db) { return juce::String (db, 1) + " dB"; } };
+    };
+    switch (tab)
+    {
+        case TabHarmonics: return { "Sine",        { toneKnob(), levelKnob() } };
+        case TabLinear:    return { "Pink noise",  {} };
+        case TabTransfer:  return { "Level ramp",  {} };
+        case TabEnvelope:  return { "Tone bursts", {} };
+        case TabThd:       return { "Sine sweep",  { levelKnob() } };
+        default:           return {};
+    }
+}
+
+bool PostTabs::measureActive() const
+{
+    switch (m_activeTab)
+    {
+        case TabHarmonics: return m_toneActive;
+        case TabLinear:    return m_linearView  .isMeasureActive();
+        case TabTransfer:  return m_transferView.isMeasureActive();
+        case TabEnvelope:  return m_envelopeView.isMeasureActive();
+        case TabThd:       return m_thdView     .isMeasureActive();
+        default:           return false;
+    }
+}
+
+void PostTabs::setMeasureActive (bool on)
+{
+    switch (m_activeTab)
+    {
+        case TabHarmonics: setToneActive (on);              break;
+        case TabLinear:    m_linearView  .setMeasure (on);  break;
+        case TabTransfer:  m_transferView.setMeasure (on);  break;
+        case TabEnvelope:  m_envelopeView.setMeasure (on);  break;
+        case TabThd:       m_thdView     .setMeasure (on);  break;
+        default:                                            break;
+    }
+}
+
+void PostTabs::stopMeasure (int tab)
+{
+    switch (tab)
+    {
+        case TabHarmonics: if (m_toneActive) setToneActive (false); break;
+        case TabLinear:    m_linearView  .setMeasure (false);       break;
+        case TabTransfer:  m_transferView.setMeasure (false);       break;
+        case TabEnvelope:  m_envelopeView.setMeasure (false);       break;
+        case TabThd:       m_thdView     .setMeasure (false);       break;
+        default:                                                    break;
+    }
+}
+
+void PostTabs::setViewMeasureButtonsShown (bool on)
+{
+    m_linearView  .setOwnMeasureShown (on);
+    m_transferView.setOwnMeasureShown (on);
+    m_envelopeView.setOwnMeasureShown (on);
+    m_thdView     .setOwnMeasureShown (on);
+}
+
 bool PostTabs::disarmAllStimuli()
 {
     bool changed = false;

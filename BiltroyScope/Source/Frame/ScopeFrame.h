@@ -25,10 +25,12 @@ class AboutOverlay;
 namespace scope
 {
 // A dock tab: the selected one sits on a lift with a short bar along its top.
+// An icon over its name; arrow keys move between tabs, Enter or Space selects.
 class FrameTab : public juce::Button
 {
 public:
-    explicit FrameTab (const juce::String& label) : juce::Button (label) {}
+    // `iconSvgPath`: a 24 x 24 SVG path, drawn as a stroke.
+    FrameTab (const juce::String& label, const char* iconSvgPath);
     void setActive (bool on) { if (on != m_active) { m_active = on; repaint(); } }
     bool isActive() const noexcept { return m_active; }
     // The label's font: the design size times the scale the frame shares
@@ -44,11 +46,36 @@ public:
     static constexpr int   kLabelBreath = 8;   // air either side of a label, inside its padding
     int labelWidth() const;                    // the label's width at design size, selected weight
     void paintButton (juce::Graphics&, bool over, bool down) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void focusGained (FocusChangeType) override { repaint(); }
+    void focusLost   (FocusChangeType) override { repaint(); }
+
+    std::function<void (int step)> onArrow;   // -1 left, +1 right: the frame moves focus
+    static constexpr int kIconSize = 22;
+    static constexpr int kIconGap  = 2;        // between icon and label
+    const juce::Path& iconForTest() const noexcept { return m_icon; }
 
 private:
     juce::Font scaled (juce::Font f, float s) const;
+    juce::Path m_icon;
     bool  m_active = false;
     float m_scale  = 1.0f;
+};
+
+// The TEST tabs' one way to start and stop a test signal: "Measure" with the
+// signal's name under it and a play icon; while measuring it fills amber,
+// reads "Measuring" and shows a stop icon.
+class MeasureButton : public juce::Button
+{
+public:
+    MeasureButton() : juce::Button ("Measure") {}
+    void setSignal (const juce::String& s) { if (s != m_signal) { m_signal = s; repaint(); } }
+    const juce::String& signal() const noexcept { return m_signal; }
+    juce::String label() const { return getToggleState() ? "Measuring" : "Measure"; }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    juce::String m_signal;
 };
 
 class ScopeFrame : public juce::Component,
@@ -84,9 +111,8 @@ public:
     PostTabs&                    contentForTest()            { return m_content; }
     const frame::Layout&         layoutForTest() const       { return m_layout; }
     FrameTab&                    tabForTest (int i)          { return *m_tabs[i]; }
-    juce::Slider&                toneFreqForTest()           { return m_toneFreq; }
-    juce::Slider&                toneLevelForTest()          { return m_toneLevel; }
-    juce::TextButton&            toneButtonForTest()         { return m_toneBtn; }
+    juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
+    MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     juce::Button&                channelButtonForTest (int i);
     juce::Component&             aboutButtonForTest();
     void                         tickForTest()               { timerCallback(); }
@@ -97,6 +123,9 @@ private:
     void componentVisibilityChanged (juce::Component&) override;
     void onTabChanged();
     void onStimulusChanged();
+    void moveTabFocus (int from, int step);
+    const PostTabs::TestKnob* knobSpec (int slot) const;   // the knob in this slot, or none
+    void syncKnobs();
     void syncChannelButtons();
     void updateChannelEnable();
     void updateSetupWarning();
@@ -110,8 +139,10 @@ private:
     frame::Layout             m_layout;
 
     juce::OwnedArray<FrameTab> m_tabs;
-    juce::Slider              m_toneFreq, m_toneLevel;
-    juce::TextButton          m_toneBtn { "Test Tone" };
+    static constexpr int kKnobSlots = PostTabs::kMaxTestKnobs;
+    std::array<juce::Slider, kKnobSlots> m_knobs;   // the TEST tab's knobs, right-aligned to Measure
+    PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
+    MeasureButton             m_measureBtn;
     juce::TextButton          m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
     std::unique_ptr<InfoButton>   m_infoBtn;
     std::unique_ptr<AboutOverlay> m_about;
@@ -119,6 +150,7 @@ private:
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
     int          m_tick = 0;
+    int          m_shownTab = -1;   // the tab the dock last showed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };
