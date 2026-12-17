@@ -3,7 +3,6 @@
 #include "NullHeadline.h"
 #include "../PnsPowerColumns.h"
 
-#include <climits>
 #include <cmath>
 
 namespace
