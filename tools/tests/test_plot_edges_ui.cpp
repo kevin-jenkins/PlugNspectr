@@ -35,11 +35,12 @@ int row (const juce::Image& img, int y, int x0, int w, const we::Is& is)
     return n;
 }
 
-// kHidePre: fillFlatForTest puts Pre on the same floor as Post, and its line is
-// drawn over Post's, so its 1 px would cover Post's edge row: what showed of
-// Post was one whole row and one ~40% antialiased one, which passed or failed
-// with the renderer (Direct2D on a GPU, or on WARP on a hosted runner). With
-// Pre's line hidden, Post's stroke is checked on its own whole rows.
+// kHidePre: fillFlatForTest puts Pre on the same floor as Post, and Pre's line
+// (1.6 px, inside the well as Post's 2.4) is drawn over Post's: it covered
+// Post's edge row and most of the next. What showed of Post was one row at
+// about 40%, just over the colour threshold or not, with the renderer
+// (Direct2D on a GPU, or on WARP on a hosted runner). With Pre's line hidden,
+// Post's stroke is checked on its own whole rows.
 
 // A curve run along the well's top (or bottom) edge, `width` thick: nothing of
 // it past the edge, and its whole stroke inside, on the edge row and the one in.
