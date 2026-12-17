@@ -158,20 +158,23 @@ private:
 // A curve's path from samples at x values: points that land in one pixel
 // column become one (or two, for MinMax) points, so a 64k-point curve costs
 // a few thousand segments. A weight under minWeight breaks the line there.
+// inset: the stroke's width, so a curve on the axis's end (clamped to it, or
+// on a zoomed axis's edge) is drawn whole, half its width inside the well
+// (yInWell, #153); past a zoomed edge, it runs on and the well clips it.
 template <typename XOf, typename VOf, typename WOf>
 juce::Path curvePath (const Plot& p, int count, XOf&& xValueOf, VOf&& valueOf, WOf&& weightOf,
-                      Reduce mode, double minWeight = -1.0)
+                      Reduce mode, double minWeight = -1.0, float inset = 0.0f)
 {
     juce::Path path;
     bool started = false;
     const auto& ya = p.yAxis();
     const double vlo = juce::jmin (ya.lo, ya.hi), vhi = juce::jmax (ya.lo, ya.hi);
-    const float  top = p.rect().getY(), bottom = p.rect().getBottom();
     ColumnReducer r;
     auto emit = [&] (float x, double v, double w)
     {
         // On a zoomed level axis the line runs on past the well, which clips it.
-        const float yy = ya.clamp ? juce::jlimit (top, bottom, p.y (juce::jlimit (vlo, vhi, v))) : p.y (v);
+        const float yy = ya.clamp          ? p.yInWell (p.y (juce::jlimit (vlo, vhi, v)), inset)
+                       : v >= vlo && v <= vhi ? p.yInWell (p.y (v), inset) : p.y (v);
         if (w < minWeight) started = false;
         else if (! started) { path.startNewSubPath (x, yy); started = true; }
         else                  path.lineTo (x, yy);

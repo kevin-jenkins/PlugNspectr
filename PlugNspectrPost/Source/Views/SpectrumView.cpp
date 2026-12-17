@@ -484,6 +484,14 @@ void SpectrumView::paint (juce::Graphics& g)
     auto freqToX = [&] (float f) -> float  { return plot.x (f); };
     auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
     auto dbToY   = [&] (float db) -> float { return plot.y (db); };
+    // A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
+    // its width inside the well (#153); past a zoomed edge the well clips it.
+    auto keepIn  = [&] (float db, float width) -> float
+    {
+        const auto& ya = plot.yAxis();
+        const float y = dbToY (db);
+        return db >= juce::jmin (ya.lo, ya.hi) && db <= juce::jmax (ya.lo, ya.hi) ? plot.yInWell (y, width) : y;
+    };
 
     // ── Background, well and dotted grid (the shared plot component) ─────
     g.fillAll (m_style.background);
@@ -523,13 +531,13 @@ void SpectrumView::paint (juce::Graphics& g)
 
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_post[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (db, m_style.postStroke);
             if (!postStarted) { postPath.startNewSubPath (x, y); postStarted = true; }
             else               postPath.lineTo (x, y);
         }
         {
             const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_pre[k]));
-            const float y  = dbToY (db);
+            const float y  = keepIn (db, m_style.preStroke);
             if (!preStarted) { prePath.startNewSubPath (x, y); preStarted = true; }
             else              prePath.lineTo (x, y);
         }
@@ -539,7 +547,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // into the frequency-label strip below or the margins around the plot.
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-    if (plot.zoomed()) plot.clipToWell (g);   // zoomed (#57), the averages run past the ends too
+    plot.clipToWell (g);   // the rounded well's corners (#153); zoomed (#57), past the ends too
 
     // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
@@ -556,6 +564,8 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Average EQ curves (5-bin smoothed rolling average) ────────────────
     if (m_showAvg)
     {
+        constexpr float kAvgStroke = 1.5f;
+
         std::vector<juce::Point<float>> postPts, prePts;
         postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
         prePts .reserve (PlugNspectrPostProcessor::kNumSpecBins);
@@ -571,7 +581,7 @@ void SpectrumView::paint (juce::Graphics& g)
                 if (freq > kMaxFreq) break;
                 const float db = magToDb (smoothedAvg (avgBuf, k));
                 pts.push_back ({ freqToX (freq),
-                                 dbToY (juce::jlimit (kMinDb, kMaxDb, db)) });
+                                 keepIn (juce::jlimit (kMinDb, kMaxDb, db), kAvgStroke) });
             }
         };
 
@@ -602,7 +612,7 @@ void SpectrumView::paint (juce::Graphics& g)
             for (size_t i = 1; i < pts.size(); ++i)
                 avgPath.lineTo (pts[i]);
             g.setColour (colour.withAlpha (m_style.averageAlpha));
-            g.strokePath (avgPath, juce::PathStrokeType (1.5f));
+            g.strokePath (avgPath, juce::PathStrokeType (kAvgStroke));
         };
 
         drawAvgLine (prePts,  m_style.preAverage);
@@ -638,7 +648,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
             // Dot Y: on the Post average line, smoothed as it is drawn
             const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
-            const float dotY = dbToY (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_avgPost, cBin))));
+            const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_avgPost, cBin))), 6.0f);   // whole, on the floor too
             if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
 
             juce::String lbl = (displayFreq >= 1000.0f)
@@ -769,7 +779,7 @@ void SpectrumView::paint (juce::Graphics& g)
         // Intersection dots on each curve
         auto drawDot = [&] (float dotDb, juce::Colour colour)
         {
-            const float cy = juce::jlimit (py, py + ph, dbToY (juce::jlimit (kMinDb, kMaxDb, dotDb)));
+            const float cy = juce::jlimit (py, py + ph, keepIn (juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
             g.setColour (colour.withAlpha (0.30f));
             g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
             g.setColour (colour);

@@ -412,6 +412,11 @@ void OscilloscopeView::paint (juce::Graphics& g)
             const int i0 = zx ? juce::jlimit (0, n - 1, (int) std::floor (juce::jmin (p.xAxis().lo, p.xAxis().hi) * perMs)) : 0;
             const int i1 = zx ? juce::jlimit (0, n - 1, (int) std::ceil  (juce::jmax (p.xAxis().lo, p.xAxis().hi) * perMs)) : n - 1;
             const int m  = i1 - i0 + 1;
+            // On the well's top or bottom (full scale, or a zoom's edge) a trace
+            // keeps half its stroke inside (#153); past a zoomed edge it runs on
+            // and the well clips it. Never past ±range: not an Inf sample either.
+            const float inset = juce::jmax (m_style.preStroke, m_style.postStroke);
+            const float ylo = (float) juce::jmin (p.yAxis().lo, p.yAxis().hi), yhi = (float) juce::jmax (p.yAxis().lo, p.yAxis().hi);
             auto trace = [&] (const std::vector<float>& held, float k)
             {
                 const float* buf = held.data() + first;
@@ -421,7 +426,8 @@ void OscilloscopeView::paint (juce::Graphics& g)
                 {
                     const float x = zx ? p.x ((double) i / perMs)
                                        : pr.getX() + pr.getWidth() * (float) i / (float) (n - 1);
-                    const float y = p.y (juce::jlimit (-range, range, buf[i] * k));
+                    const float a = juce::jlimit (-range, range, buf[i] * k);
+                    const float y = a >= ylo && a <= yhi ? p.yInWell (p.y (a), inset) : p.y (a);
                     if (! started) { path.startNewSubPath (x, y); started = true; }
                     else             path.lineTo (x, y);
                 };
