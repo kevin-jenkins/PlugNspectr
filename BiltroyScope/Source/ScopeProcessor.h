@@ -91,7 +91,8 @@ public:
     // Test seams: detection over caller-owned memory instead of the named
     // segment, and the clock and cycle stamp a block uses.
     void attachRoleForTest (scope::RoleShared* shared) { m_roleRegion.close(); m_detect.attach (shared); m_roleAttachedForTest = true; }
-    void setBlockClockForTest (uint32_t nowMs, uint64_t stamp) { m_testNowMs = nowMs; m_testStamp = stamp; m_testClock = true; }
+    // The block clock a test sets; the IPC's heartbeats run on it too (#150).
+    void setBlockClockForTest (uint32_t nowMs, uint64_t stamp);
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
