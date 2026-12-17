@@ -4,17 +4,19 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
 
-static juce::Rectangle<float> envPlot (juce::Component& c)
+namespace
 {
-    auto a = c.getLocalBounds().toFloat().reduced (8.0f);
-    a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    return { a.getX() + 42.0f, a.getY() + 16.0f, a.getWidth() - 54.0f, a.getHeight() - 36.0f };
-}
+const char* const kPostName = "Your plugin";
 
-//==============================================================================
-// EnvelopeView — measured attack/release (gain reduction vs time)
+float textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+} // namespace
+
 //==============================================================================
 EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
@@ -30,24 +32,69 @@ EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p) : m_proc (p)
     addAndMakeVisible (m_measureBtn);
 }
 
+// The row above the plot: its title at left, Measure (where the view shows
+// its own) at right.
+juce::Rectangle<float> EnvelopeView::titleRow() const
+{
+    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+}
+
 void EnvelopeView::resized()
 {
-    m_measureBtn.setBounds (getWidth() - 90, PnsTheme::kPaddingSmall,
-                            78, PnsTheme::kButtonHeight);
+    auto row = titleRow().toNearestInt();
+    m_measureBtn.setBounds (row.removeFromRight (kButtonW));
 }
 
 void EnvelopeView::update()
 {
     m_proc.getEnvelope (m_env);
-    float hi = 0.0f;
+    rescale();
+}
+
+// The cut's range, from a ladder of round ranges, each with its tick step:
+// the smallest at least 20 % past the most it cut. It moves only when the
+// cut no longer fits, or fills under half of it, so a live reading near an
+// edge doesn't make the axis jump from tick to tick.
+const std::array<EnvelopeView::Range, 15>& EnvelopeView::ranges()
+{
+    static const std::array<Range, 15> r { { { 6, 2 }, { 8, 2 }, { 10, 2 }, { 12, 3 }, { 15, 3 }, { 20, 5 },
+                                             { 25, 5 }, { 30, 5 }, { 40, 10 }, { 50, 10 }, { 60, 10 },
+                                             { 80, 20 }, { 100, 20 }, { 120, 20 }, { 160, 40 } } };
+    return r;
+}
+
+void EnvelopeView::rescale()
+{
+    float peak = 0.0f;
     for (int b = 0; b < kBins; ++b)
-        if (m_env.valid[(size_t) b]) hi = juce::jmax (hi, m_env.grDb[(size_t) b]);
-    m_grHi = juce::jmax (6.0f, hi * 1.2f);
+        if (m_env.valid[(size_t) b]) peak = juce::jmax (peak, m_env.grDb[(size_t) b]);
+    const float want = peak * 1.2f;
+    const auto& r = ranges();
+    if (want <= m_range.span && want >= 0.5f * m_range.span) return;
+    if (want <= m_range.span && m_range.span == r.front().span) return;
+    m_range = r.back();
+    for (const auto& c : r)
+        if (c.span >= want) { m_range = c; break; }
+}
+
+std::vector<pns::plot::Tick> EnvelopeView::gainTicks() const
+{
+    std::vector<pns::plot::Tick> t;
+    for (float v = -m_range.span; v <= m_range.step + 0.01f; v += m_range.step)
+        t.push_back ({ (double) v, juce::String (juce::roundToInt (v)) });
+    return t;
+}
+
+int EnvelopeView::validBins() const
+{
+    int n = 0;
+    for (int b = 0; b < kBins; ++b) n += readable (b) ? 1 : 0;
+    return n;
 }
 
 void EnvelopeView::mouseMove (const juce::MouseEvent& e)
 {
-    if (m_cursor.move (e.position, envPlot (*this).contains (e.position))) repaint();
+    if (m_cursor.move (e.position, plot().contains (e.position))) repaint();
 }
 
 void EnvelopeView::mouseExit (const juce::MouseEvent&)
@@ -57,125 +104,206 @@ void EnvelopeView::mouseExit (const juce::MouseEvent&)
 
 void EnvelopeView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, envPlot (*this).contains (e.position))) repaint();
+    if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
+}
+
+//==============================================================================
+// Time across the cycle; the gain as a cut below 0 dB, on round steps, with
+// a step of headroom over 0.
+pns::plot::Plot EnvelopeView::plot() const
+{
+    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
+    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
+    geo.zeroLabelBright = false;
+    return { m_style, geo, area, pns::plot::Axis::linear (0.0, kCycleMs),
+             pns::plot::Axis::linear (-m_range.span, m_range.step) };
+}
+
+std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
+{
+    if (validBins() < 2) return {};
+    return { { kPostName, m_style.post } };
+}
+
+EnvelopeView::Times EnvelopeView::times() const
+{
+    Times t;
+    const int half = kBins / 2;
+    for (int b = 0; b < half; ++b)
+        if (m_env.valid[(size_t) b]) { t.peak = juce::jmax (t.peak, m_env.grDb[(size_t) b]); ++t.nValid; }
+    for (int b = 0; b < half; ++b)                       // 90% of the full reduction
+        if (m_env.valid[(size_t) b] && m_env.grDb[(size_t) b] >= 0.9f * t.peak) { t.att = b; break; }
+    const float startGr = m_env.valid[(size_t) half] ? m_env.grDb[(size_t) half] : t.peak;
+    for (int b = half; b < kBins; ++b)                   // back down to 10% of where it started
+        if (m_env.valid[(size_t) b] && m_env.grDb[(size_t) b] <= 0.1f * startGr) { t.rel = b; break; }
+    return t;
+}
+
+// A level step: the plot's dashed mark, named to its right at the name's
+// own width (the plot's mark label is a fixed 100 px, too short here).
+void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float ms, const char* name) const
+{
+    p.drawMark (g, ms, {});
+    const auto r = p.rect();
+    const float gx = p.x (ms);
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.markText);
+    g.drawText (name, juce::Rectangle<float> (gx + 4.0f, r.getY() + 4.0f, textWidth (m_style.legendFont, name) + 2.0f, 14.0f),
+                juce::Justification::centredLeft, false);
+}
+
+// The gain through the cycle, joined across bins not read: at some rates
+// the window never ends in some bins, so they stay empty every cycle.
+juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
+{
+    juce::Path path;
+    bool started = false;
+    for (int b = 0; b < kBins; ++b)
+    {
+        if (! readable (b)) continue;
+        const float x = p.x (binMs (b));
+        const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -m_env.grDb[(size_t) b]));
+        if (! started) { path.startNewSubPath (x, y); started = true; }
+        else             path.lineTo (x, y);
+    }
+    return path;
+}
+
+void EnvelopeView::drawCurve (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    if (validBins() < 2) return;
+    const auto path = curve (p);
+    juce::Graphics::ScopedSaveState clip (g);
+    p.clipToWell (g);
+    p.strokePost (g, path);
+}
+
+juce::String EnvelopeView::attackLabel() const
+{
+    const auto t = times();
+    if (t.nValid < 2 || t.peak < 0.5f) return {};
+    return "Attack " + juce::String (juce::roundToInt (binMs (t.att))) + " ms";
+}
+
+// Where it reached 90 % of the cut: a dot on the curve, named beside it.
+void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    const auto label = attackLabel();
+    if (label.isEmpty()) return;
+    const auto t = times();
+    const auto r = p.rect();
+    const float ax = p.x (binMs (t.att));
+    const float ay = juce::jlimit (r.getY(), r.getBottom(), p.y (-m_env.grDb[(size_t) t.att]));
+    g.setColour (m_style.post);
+    g.fillEllipse (ax - 3.5f, ay - 3.5f, 7.0f, 7.0f);
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
+    const auto box = juce::Rectangle<float> (ax + 8.0f, ay - 7.0f, textWidth (m_style.legendFont, label) + 4.0f, 14.0f)
+                         .constrainedWithin (r);
+    g.drawText (label, box, juce::Justification::centredLeft, false);
+}
+
+// The readout at the cursor's time: the time, then the gain reduction in
+// its bin.
+// The gain reduction the curve shows at a time: on the line it draws
+// between the read bins either side (joined over bins never read; some
+// rates leave bins empty every cycle). Within the last bin read, that bin's;
+// before the first read or past the last, nothing. onAxis takes each bin
+// as the curve draws it, held to the axis, for the cursor's dot; the
+// readout gives the value itself.
+std::optional<float> EnvelopeView::grAt (float ms, bool onAxis) const
+{
+    auto gr = [&] (int bin)
+    {
+        const float v = m_env.grDb[(size_t) bin];
+        return onAxis ? juce::jlimit (-m_range.step, m_range.span, v) : v;
+    };
+    const int b = juce::jlimit (0, kBins - 1, (int) (ms / kCycleMs * kBins));
+    int lo = b, hi = b + 1;
+    while (lo >= 0 && ! readable (lo)) --lo;
+    while (hi < kBins && ! readable (hi)) ++hi;
+    if (lo < 0) return std::nullopt;
+    if (hi >= kBins) return lo == b ? std::optional<float> (gr (lo)) : std::nullopt;
+    const float t = juce::jlimit (0.0f, 1.0f, (ms - binMs (lo)) / (binMs (hi) - binMs (lo)));
+    return gr (lo) + t * (gr (hi) - gr (lo));
+}
+
+juce::StringArray EnvelopeView::readoutRows (float ms) const
+{
+    const auto gr = grAt (ms, false);
+    if (! gr) return {};
+    juce::StringArray rows;
+    rows.add (juce::String (juce::roundToInt (ms)) + " ms");
+    rows.add ("GR " + juce::String (*gr, 2) + " dB");
+    return rows;
+}
+
+void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    if (validBins() < 2 || m_cursor.x < 0.0f) return;
+    const auto r = p.rect();
+    const float cx = juce::jlimit (r.getX(), r.getRight(), m_cursor.x);
+    const float ms = (float) p.xValueAt (cx);
+    const auto gr = grAt (ms, true);
+    if (! gr) return;
+    const float dotY = p.y (-*gr);
+    p.drawCursorLine (g, cx, { { dotY, m_style.post } });
+    const auto rows = readoutRows (ms);
+    float w = 0.0f;
+    for (const auto& row : rows) w = juce::jmax (w, textWidth (m_style.cursorFont, row));
+    p.drawCursorBox (g, cx, r.getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, r.getRight());
+}
+
+juce::String EnvelopeView::wellMessage() const
+{
+    if (validBins() >= 2) return {};
+    return juce::String (PnsNames::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts";
 }
 
 void EnvelopeView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
-
-    auto area = getLocalBounds().toFloat().reduced (8.0f);
-    area.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-
-    constexpr float kML = 42.0f, kMR = 12.0f, kMT = 16.0f, kMB = 20.0f;
-    const float px = area.getX() + kML, py = area.getY() + kMT;
-    const float pw = area.getWidth() - kML - kMR, ph = area.getHeight() - kMT - kMB;
-    if (pw <= 0 || ph <= 0) return;
-
-    auto X = [&] (float ms) { return px + pw * ms / 1000.0f; };
-    auto Y = [&] (float gr) { return py + ph * (m_grHi - gr) / m_grHi; };
-
-    PnsTheme::drawPanelTitle (g, area.withHeight (13.0f), "HOW FAST IT GRABS AND LETS GO",
-                              "gain reduction vs time, ms");
-
-    PnsTheme::drawPlotCard (g, { px, py, pw, ph });
-
-    for (int i = 0; i <= 4; ++i)
+    g.fillAll (m_style.background);
+    const auto p = plot();
+    if (! p.isValid()) return;
+    p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
+    p.drawWell (g);
+    p.drawYGrid (g, gainTicks());
+    std::vector<pns::plot::Tick> ticks;
+    for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
+        ticks.push_back ({ (double) ms, juce::String (ms) });
+    p.drawXGrid (g, ticks);
+    if (validBins() >= 2)   // empty, the well says what the steps are
     {
-        const float gr = m_grHi * (float) i / 4.0f;
-        const float gy = Y (gr);
-        g.setColour (i == 0 ? PnsTheme::kZeroLine : PnsTheme::kGridLine);
-        g.drawHorizontalLine (juce::roundToInt (gy), px, px + pw);
-        g.setColour (PnsTheme::kGridLabel);
-        g.drawText (juce::String (gr, 1), (int) area.getX(), juce::roundToInt (gy) - 6,
-                    (int) kML - 4, 12, juce::Justification::centredRight);
+        drawStep (g, p, 0.0f, kStepUp);
+        drawStep (g, p, kStepDownMs, kStepDown);
     }
-    for (int ms = 0; ms <= 1000; ms += 100)
+    drawCurve (g, p);
+    drawAttack (g, p);
+    p.drawLegend (g, legend());
+    drawCursor (g, p);
+    p.drawOutline (g);
+
+    if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
-        const float gx = X ((float) ms);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawVerticalLine (juce::roundToInt (gx), py, py + ph);
-        g.setColour (PnsTheme::kGridLabel);
-        g.drawText (juce::String (ms), juce::roundToInt (gx) - 16, juce::roundToInt (py + ph) + 2,
-                    32, 11, juce::Justification::centred);
-    }
-
-    // Step markers: attack onset at 0 ms, release onset at 500 ms.
-    g.setColour (PnsTheme::kAccentPrimary.withAlpha (0.6f));
-    g.drawVerticalLine (juce::roundToInt (X (0.0f)),   py, py + ph);
-    g.drawVerticalLine (juce::roundToInt (X (500.0f)), py, py + ph);
-    g.setColour (PnsTheme::kAccentPrimary);
-    g.setFont (PnsTheme::fontLabel());
-    g.drawText ("attack",  juce::roundToInt (X (4.0f)),   (int) py + 2, 60, 11, juce::Justification::centredLeft);
-    g.drawText ("release", juce::roundToInt (X (504.0f)), (int) py + 2, 60, 11, juce::Justification::centredLeft);
-
-    juce::Path path;
-    bool started = false;
-    int  nValid = 0;
-    for (int b = 0; b < kBins; ++b)
-    {
-        if (! m_env.valid[(size_t) b]) continue;
-        const float ms = (float) b / (float) kBins * 1000.0f;
-        const float gr = juce::jlimit (0.0f, m_grHi, m_env.grDb[(size_t) b]);
-        const float x = X (ms), y = Y (gr);
-        if (! started) { path.startNewSubPath (x, y); started = true; }
-        else             path.lineTo (x, y);
-        ++nValid;
-    }
-    if (nValid > 1)
-        PnsTheme::drawGlowLine (g, path, PnsTheme::kColorPost, 1.5f);
-
-    // Cursor readout — time → gain reduction.
-    if (nValid > 1 && m_cursor.x >= 0.0f)
-    {
-        const float cx = juce::jlimit (px, px + pw, m_cursor.x);
-        const float ms = (cx - px) / pw * 1000.0f;
-        const int b = juce::jlimit (0, kBins - 1, (int) (ms / 1000.0f * kBins));
-        if (m_env.valid[(size_t) b])
-        {
-            const float gr = m_env.grDb[(size_t) b];
-            juce::StringArray rows;
-            rows.add (juce::String (juce::roundToInt (ms)) + " ms");
-            rows.add ("GR " + juce::String (gr, 2) + " dB");
-            drawCursorChip (g, { px, py, pw, ph }, cx, Y (juce::jlimit (0.0f, m_grHi, gr)),
-                            PnsTheme::kColorPost, rows, m_cursor.locked);
-        }
-    }
-
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (px, py, pw, ph, 1.0f);
-
-    if (nValid < 2)
-    {
-        g.setFont (PnsTheme::fontPrimary());
-        g.setColour (PnsTheme::kTextSecondary);
-        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts",
-                    getLocalBounds().reduced (20), juce::Justification::centred);
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
+        g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
     }
 }
 
 PnsTheme::Summary EnvelopeView::summary() const
 {
-    auto ms = [] (int b) { return (float) b / (float) kBins * 1000.0f; };
-    const int half = kBins / 2;
-    float peak = 0.0f; int nValid = 0;
-    for (int b = 0; b < half; ++b)
-        if (m_env.valid[(size_t) b]) { peak = juce::jmax (peak, m_env.grDb[(size_t) b]); ++nValid; }
-    if (nValid < 2)
+    const auto t = times();
+    if (t.nValid < 2)
         return { "Press Measure  -  Pre steps the level up and down to time how fast your plugin reacts." };
-    if (peak < 0.5f)
+    if (t.peak < 0.5f)
         return { "The test step didn't trigger any gain reduction  -  try a lower threshold." };
 
-    int att = 0;                                   // 90% of the full reduction
-    for (int b = 0; b < half; ++b)
-        if (m_env.valid[(size_t) b] && m_env.grDb[(size_t) b] >= 0.9f * peak) { att = b; break; }
-    const float startGr = m_env.valid[(size_t) half] ? m_env.grDb[(size_t) half] : peak;
-    int rel = -1;                                  // back down to 10% of where it started
-    for (int b = half; b < kBins; ++b)
-        if (m_env.valid[(size_t) b] && m_env.grDb[(size_t) b] <= 0.1f * startGr) { rel = b; break; }
-
-    juce::String s = "Grabs in about " + juce::String (juce::roundToInt (ms (att))) + " ms";
-    s << ",  lets go in " << (rel < 0 ? juce::String ("more than 500 ms")
-                                      : "about " + juce::String (juce::roundToInt (ms (rel) - 500.0f)) + " ms");
-    return { s, false, "Attack", juce::String (juce::roundToInt (ms (att))), "ms" };
+    juce::String s = "Grabs in about " + juce::String (juce::roundToInt (binMs (t.att))) + " ms";
+    s << ",  lets go in " << (t.rel < 0 ? juce::String ("more than 500 ms")
+                                        : "about " + juce::String (juce::roundToInt (binMs (t.rel) - kStepDownMs)) + " ms");
+    s << "  -  " << juce::String (t.peak, 1) << " dB of gain reduction on the step";
+    return { s, false, "Attack", juce::String (juce::roundToInt (binMs (t.att))), "ms" };
 }
