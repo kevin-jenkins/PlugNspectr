@@ -214,6 +214,14 @@ TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same he
     const float envTop = c.envelopeView().plotRectForTest().getY();
     CHECK (distTop == harmTop);
     CHECK (distTop == envTop);
+    // Laid out, not all at 0: under the row's top gap, the row and its gap.
+    CHECK (distTop >= 44.0f);
+
+    // At Scope's smallest window the Harmonics readouts' panel still fits whole.
+    r.e->setSize (biltroy::theme::size::windowMinW, biltroy::theme::size::windowMinH);
+    r.frame().tabForTest (PostTabIds::TabHarmonics).onClick();
+    CHECK (c.harmonicsView().panelForTest().getHeight() == HarmonicsView::kPanelH);
+    CHECK (c.harmonicsView().panelForTest().getBottom() <= c.harmonicsView().getHeight());
 }
 
 TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own (#110, #125)")
