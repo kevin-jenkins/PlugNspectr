@@ -17,7 +17,7 @@
 #include "PluginProcessor.h"
 #include "PostTabs.h"
 
-// (logo is embedded in PnsLogoData.h — no Projucer BinaryData dependency)
+// (logo is embedded in PnsLogoData.h — no BinaryData dependency)
 
 //==============================================================================
 // InfoButton — a small circled "i" that opens the About modal.

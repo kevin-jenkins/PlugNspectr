@@ -461,7 +461,7 @@ The right end of the dock holds the test-tone controls:
 
 ### Cross-platform build (CMake) — recommended
 
-The top-level `CMakeLists.txt` builds **both plugins** for the current OS — **VST3** everywhere, **AU** additionally on macOS, as a **universal** (arm64 + x86_64) binary on Mac. The editor is BinaryData-free, so no Projucer step is needed:
+The top-level `CMakeLists.txt` builds **both plugins** for the current OS — **VST3** everywhere, **AU** additionally on macOS, as a **universal** (arm64 + x86_64) binary on Mac. The editor is BinaryData-free, so CMake is the whole build:
 
 ```bash
 cmake -B build -DJUCE_DIR="/path/to/JUCE"
@@ -482,20 +482,11 @@ powershell -File packaging/make-release.ps1 -Version 1.3.0
 
 `build-release.ps1` builds Biltroy Scope and PlugNspectr Pre and Post (VST3, x64, Release) into `build-release/`. `make-release.ps1` checks each bundle's version and VST3 class ID and makes `PlugNspectr-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin targets miss fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on each VST3, and its artifact is the zip.
 
-### Windows (Projucer / Visual Studio) — local only
-
-The `.jucer` projects are kept for local Windows work. Releases don't use them, and they list their sources by hand, so they can fall behind CMake:
-
-1. Open each `.jucer` in **Projucer** and click **Save Project** once (generates the git-ignored `JuceLibraryCode/` + `BinaryData`).
-2. Open each `Builds/VisualStudio2026/*.sln`, build **Release | x64**, then copy the `.vst3` folders to `C:\Program Files\Common Files\VST3\`.
-
-> Re-saving the `.jucer` regenerates the build files — avoid it unless necessary; the CMake build above is the simpler cross-platform path.
-
 ### Development tooling (CMake)
 
-`tools/render-harness/` builds, via CMake against your JUCE install, two extra targets that never touch the Projucer projects:
+`tools/render-harness/` builds, via CMake against your JUCE install, extra targets beside the plugins:
 
-- **`RenderHarness`** — a headless console app that drives the real Post editor with synthetic audio and dumps PNG frames (used to generate this README's screenshots and to eyeball UI changes without a DAW). Needs the plugin's `BinaryData` generated once first.
+- **`RenderHarness`** — a headless console app that drives the real Post editor with synthetic audio and dumps PNG frames (used to generate this README's screenshots and to eyeball UI changes without a DAW).
   The README's screenshots are made with its **`program-render`** mode, which plays a real recording through a small built-in "plugin" (compressor, saturator, EQ, widener, or a test tone through a saturator) and drives the real analysis and editor:
 
   ```bash
@@ -516,7 +507,7 @@ cmake --build tools/render-harness/build --config Release --target RenderHarness
 
 ### Tests
 
-`tools/tests/` holds [doctest](https://github.com/doctest/doctest) unit suites that validate the measurement DSP against closed-form references — **editor-free**, so they build straight from the processor sources with no Projucer/BinaryData needed:
+`tools/tests/` holds [doctest](https://github.com/doctest/doctest) unit suites that validate the measurement DSP against closed-form references — **editor-free**, so they build straight from the processor sources:
 
 ```powershell
 powershell -File tools/tests/run-tests.ps1
