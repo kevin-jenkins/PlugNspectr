@@ -297,7 +297,7 @@ TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its ow
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
     StereoView v (p);
-    // Post: left only. Pre: mono at a different level. One chunk, constant.
+    // Post: left only. Pre: more left than right. One chunk, constant.
     using P = PlugNspectrPostProcessor;
     constexpr int n = 64;
     CaptureChunk c;
@@ -307,8 +307,8 @@ TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its ow
     for (int i = 0; i < n; ++i)
     {
         c.post.setSample (P::kCapL, i, 0.5f);
-        c.pre .setSample (P::kCapL, i, 0.2f);
-        c.pre .setSample (P::kCapR, i, 0.2f);
+        c.pre .setSample (P::kCapL, i, 0.3f);
+        c.pre .setSample (P::kCapR, i, 0.1f);
     }
     c.n = n; c.elapsed = n;
     v.consumeCapture (c);
@@ -318,7 +318,7 @@ TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its ow
     REQUIRE (g.fill() == n);
     CHECK (g.xPost()[0] == doctest::Approx (0.5f * kRot));   // left only: a diagonal
     CHECK (g.yPost()[0] == doctest::Approx (0.5f * kRot));
-    CHECK (g.xPre()[0] == doctest::Approx (0.0f));            // mono: on the vertical
+    CHECK (g.xPre()[0] == doctest::Approx (0.2f * kRot));     // left of centre: L - R
     CHECK (g.yPre()[0] == doctest::Approx (0.4f * kRot));
     CHECK (g.peak() == 0.5f);                                 // the gain follows Post
     // The queue is spent: a second update adds nothing.
