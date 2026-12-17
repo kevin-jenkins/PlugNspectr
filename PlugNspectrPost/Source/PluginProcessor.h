@@ -21,6 +21,7 @@
 #include "PnsNull.h"
 #include "PnsBeforeAfter.h"
 #include "PnsInvalidOutput.h"
+#include "PnsWakeSemaphore.h"
 
 #include <cmath>
 #include <limits>
@@ -418,6 +419,15 @@ public:
     // Test seam: EQ frames processed on the worker, and on any other thread
     // (the inject* seams; the live path must never add to this one).
     int eqFramesOnWorkerForTest() const { return m_eqFramesOnWorker.load(); }
+    // Test seams (#156): run by the worker each time it wakes, before it
+    // takes its jobs; set before prepareToPlay starts the worker. And how
+    // many times the worker has been woken.
+    void setEqWorkerHookForTest (std::function<void()> f)
+    {
+        jassert (m_eqWorker == nullptr);   // the worker reads it unguarded
+        m_eqWorkHookForTest = std::move (f);
+    }
+    int eqWakePostsForTest() const { return m_eqWake.posts(); }
     int eqFramesElsewhereForTest() const { return m_eqFramesElsewhere.load(); }
     // Test seam: the locks the EQ worker and the UI take; the audio thread never does.
     const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
@@ -925,7 +935,10 @@ private:
         PlugNspectrPostProcessor& m_p;
     };
     std::unique_ptr<EqWorker>            m_eqWorker;
-    juce::WaitableEvent                  m_eqWake;
+    // The audio thread sets a job's ready flag and posts this; a post never
+    // blocks (#156: juce::WaitableEvent::signal locks a mutex).
+    pns::WakeSemaphore                   m_eqWake;
+    std::function<void()>                m_eqWorkHookForTest;   // set before prepareToPlay
     juce::CriticalSection                m_eqWorkLock;
     std::vector<float>                   m_eqJobMono[2], m_eqJobSt[4];   // m_eqN each
     std::atomic<bool>                    m_eqJobMonoReady { false }, m_eqJobStReady { false };
