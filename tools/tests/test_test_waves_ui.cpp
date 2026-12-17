@@ -4,7 +4,10 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
+#include "../../PlugNspectrPre/Source/PnsTestWave.h"
 
+#include <cmath>
+#include <numeric>
 #include <memory>
 #include <utility>
 
@@ -295,4 +298,197 @@ TEST_CASE ("Test waves in Scope's window (#67): a click of WAVE tells the host o
     r.waveKnob().setValue (2, juce::sendNotificationSync);   // a click or a wheel step: no drag
     CHECK (told == 1);
     CHECK (seen == "saw");
+}
+
+namespace
+{
+// Pre's wave on both sides of a plugin that delays it `delay` samples (and
+// flips it, if asked), a UI tick's audio at a time, as a fresh session hears
+// it: nothing before the wave to find the delay from.
+void playThrough (WaveRig& r, uint32_t shape, double hz, double db, int delay, double seconds, float gain = 1.0f)
+{
+    const double sr = 48000.0;
+    const int tick = 800;
+    pns::TestWaveGenerator g;
+    float none = 0.0f;
+    g.render (&none, 0, shape, hz, sr, 1.0);
+    g.build();
+    const double amp = std::pow (10.0, db / 20.0);
+    std::vector<float> history ((size_t) delay, 0.0f);   // what the plugin holds
+    for (int t = 0; t < (int) (seconds * sr / tick); ++t)
+    {
+        juce::AudioBuffer<float> a (2, tick), b (2, tick);
+        g.render (a.getWritePointer (0), tick, shape, hz, sr, amp);
+        a.copyFrom (1, 0, a, 0, 0, tick);
+        for (int i = 0; i < tick; ++i)
+        {
+            history.push_back (a.getSample (0, i));
+            const float out = gain * history.front();
+            history.erase (history.begin());
+            b.setSample (0, i, out);
+            b.setSample (1, i, out);
+        }
+        r.p->injectProgramBlock (a, b);
+        r.e->tickForTest();
+        auto& v = r.tabs().oscilloscopeView();
+        v.rescanNowForTest();   // the tab's refresh, which real time would have reached
+        v.update();
+    }
+}
+// Music-like audio (noise in bursts) through the same plugin, so the
+// delay tracker can find the delay from it.
+void playMusic (WaveRig& r, int delay, double seconds)
+{
+    const int tick = 800;
+    juce::Random rng (7);
+    std::vector<float> history ((size_t) delay, 0.0f);
+    for (int t = 0; t < (int) (seconds * 48000.0 / tick); ++t)
+    {
+        juce::AudioBuffer<float> a (2, tick), b (2, tick);
+        const float burst = (t / 6) % 2 == 0 ? 0.5f : 0.1f;
+        for (int i = 0; i < tick; ++i)
+        {
+            const float x = burst * (rng.nextFloat() * 2.0f - 1.0f);
+            a.setSample (0, i, x); a.setSample (1, i, x);
+            history.push_back (x);
+            const float out = history.front();
+            history.erase (history.begin());
+            b.setSample (0, i, out); b.setSample (1, i, out);
+        }
+        r.p->injectProgramBlock (a, b);
+        r.e->tickForTest();
+    }
+}
+} // namespace
+
+TEST_CASE ("Test waves in Scope's window (#67): a delay found from music before the wave stays, and the wave is shown by it")
+{
+    WaveRig r;
+    playMusic (r, 200, 6.0);
+    REQUIRE (r.tabs().lagTrackerForTest().locked());
+    REQUIRE (r.tabs().lagTrackerForTest().lagSamples() == 200);
+    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWaveFreq (440.0);
+    r.measure (true);
+    playThrough (r, pns::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
+    CHECK (r.tabs().lagTrackerForTest().locked());
+    CHECK (r.tabs().lagTrackerForTest().lagSamples() == 200);   // the wave didn't move it
+    auto& v = r.tabs().oscilloscopeView();
+    REQUIRE (v.hasSnapshot());
+    const auto pre = v.shownForTest (false), post = v.shownForTest (true);
+    float worst = 0.0f;
+    for (size_t i = 0; i < pre.size(); ++i) worst = std::max (worst, std::abs (pre[i] - post[i]));
+    CHECK (worst < 0.01f);
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): on a fresh session the Waveform tab shows the wave, Post beside the Pre that made it")
+{
+    for (uint32_t shape : { (uint32_t) pns::ToneSquare, (uint32_t) pns::ToneSaw, (uint32_t) pns::ToneTriangle })
+        for (double hz : { 100.0, 440.0, 1000.0 })
+        {
+            CAPTURE (shape); CAPTURE (hz);
+            WaveRig r;
+            r.tabs().setWave (shape);
+            r.tabs().setWaveFreq (hz);
+            r.measure (true);
+            REQUIRE (r.tabs().measureActive());
+            playThrough (r, shape, hz, r.tabs().waveLevel(), 96, 3.0);
+            // 96, or 96 less whole repeats of the wave: the same picture, never before it began.
+            const int repeat = 48000 / std::gcd (48000, (int) hz);
+            CHECK (r.tabs().waveLagForTest() >= 0);
+            CHECK (r.tabs().waveLagForTest() <= 96);
+            CHECK ((96 - r.tabs().waveLagForTest()) % repeat == 0);
+            CHECK_FALSE (r.tabs().lagTrackerForTest().locked());   // a steady wave never locks the music tracker
+            CHECK (r.tabs().delayNote().contains ("found from the test wave"));
+            auto& v = r.tabs().oscilloscopeView();
+            REQUIRE (v.hasSnapshot());
+            const auto pre = v.shownForTest (false), post = v.shownForTest (true);
+            REQUIRE (pre.size() == post.size());
+            REQUIRE (pre.size() > 100);
+            float worst = 0.0f;
+            for (size_t i = 0; i < pre.size(); ++i) worst = std::max (worst, std::abs (pre[i] - post[i]));
+            CHECK (worst < 0.01f);   // lined up: a clean plugin's Post on its Pre
+            CHECK_FALSE (v.summary().warn);
+        }
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): the wave's LEVEL stops at -1 dBFS, so a clean plugin never reads as clipping")
+{
+    WaveRig r;
+    r.e->knobForTest (2).setValue (0.0, juce::sendNotificationSync);
+    CHECK (r.tabs().waveLevel() == -1.0);
+    r.tabs().setWaveLevel (5.0);
+    CHECK (r.tabs().waveLevel() == -1.0);
+    r.tabs().setWave (pns::ToneSquare);
+    r.measure (true);
+    playThrough (r, pns::ToneSquare, 100.0, r.tabs().waveLevel(), 96, 3.0);
+    auto& v = r.tabs().oscilloscopeView();
+    REQUIRE (v.hasSnapshot());
+    CHECK_FALSE (v.summary().text.contains ("clipping"));
+    CHECK_FALSE (v.summary().warn);
+}
+
+namespace
+{
+float worstPair (OscilloscopeView& v, float sign)
+{
+    const auto pre = v.shownForTest (false), post = v.shownForTest (true);
+    if (pre.size() < 100 || pre.size() != post.size()) return 1.0e9f;
+    float worst = 0.0f;
+    for (size_t i = 0; i < pre.size(); ++i) worst = std::max (worst, std::abs (sign * pre[i] - post[i]));
+    return worst;
+}
+} // namespace
+
+TEST_CASE ("Test waves in Scope's window (#67): reopened, with a kept delay not yet confirmed, the wave still lines up and Out vs in draws")
+{
+    WaveRig r;
+    playMusic (r, 200, 6.0);
+    REQUIRE (r.tabs().lagTrackerForTest().locked());
+    r.e.reset();
+    r.e = openPostUi (*r.p);   // the window reopens: the kept delay waits for music to confirm it
+    r.e->selectTabForTest (PostTabs::TabOscilloscope);
+    r.e->tickForTest();
+    REQUIRE_FALSE (r.tabs().lagTrackerForTest().locked());
+    REQUIRE (r.tabs().lagTrackerForTest().aligning());
+    auto& v = r.tabs().oscilloscopeView();
+    v.displayButtonForTest (1).triggerClick();   // Out vs in
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    REQUIRE ((int) v.display() == 1);
+    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWaveFreq (440.0);
+    r.measure (true);
+    playThrough (r, pns::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
+    CHECK (r.tabs().waveLagForTest() == 200);
+    CHECK (r.tabs().waveLagShown());
+    CHECK (worstPair (v, 1.0f) < 0.01f);
+    CHECK (v.curveReady());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): a turn of TONE or WAVE keeps the delay found; it is the plugin's")
+{
+    WaveRig r;
+    r.tabs().setWave (pns::ToneSaw);
+    r.measure (true);
+    playThrough (r, pns::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0);
+    REQUIRE (r.tabs().waveLagForTest() == 96);
+    r.tabs().setWaveFreq (110.0);
+    CHECK (r.tabs().waveLagForTest() == 96);
+    CHECK (r.tabs().waveLagShown());
+    r.tabs().setWave (pns::ToneSquare);
+    CHECK (r.tabs().waveLagForTest() == 96);
+    r.measure (false);   // stopped: found again next time
+    CHECK (r.tabs().waveLagForTest() == -1);
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): a plugin that flips the wave over is lined up flipped")
+{
+    WaveRig r;
+    r.tabs().setWave (pns::ToneSaw);
+    r.measure (true);
+    playThrough (r, pns::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0, -1.0f);
+    CHECK (r.tabs().waveLagForTest() == 96);
+    auto& v = r.tabs().oscilloscopeView();
+    REQUIRE (v.hasSnapshot());
+    CHECK (worstPair (v, -1.0f) < 0.01f);
 }

@@ -227,13 +227,14 @@ void PostTabs::setWaveFreq (double hz)
 {
     if (! std::isfinite (hz)) return;
     m_waveHz = toneHzRange().snapToLegalValue (hz);
+    m_waveLag.retune();   // a new tone: new windows, the delay found kept
     writeCmdBlock();
 }
 
 void PostTabs::setWaveLevel (double db)
 {
     if (! std::isfinite (db)) return;
-    m_waveDb = toneDbRange().snapToLegalValue (db);
+    m_waveDb = waveDbRange().snapToLegalValue (db);
     writeCmdBlock();
 }
 
@@ -282,6 +283,7 @@ void PostTabs::setWave (uint32_t shape)
     if (! known) shape = pns::ToneSine;
     if (shape == m_wave) return;
     m_wave = shape;
+    m_waveLag.retune();   // a new wave: new windows, the delay found kept
     writeCmdBlock();
     if (onTestPanelChanged) onTestPanelChanged();   // Measure names the wave
 }
@@ -432,7 +434,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
                                   },
                                   [] (double v) { return waveName (kWaves[juce::jlimit (0, kNumWaves - 1, juce::roundToInt (v))]); } },
                        TestKnob { "TONE", hzRange(), [this] { return m_waveHz; }, [this] (double v) { setWaveFreq (v); edited(); }, hzText },
-                       TestKnob { "LEVEL", toneDbRange(), [this] { return m_waveDb; }, [this] (double v) { setWaveLevel (v); edited(); }, dbText } } };
+                       TestKnob { "LEVEL", waveDbRange(), [this] { return m_waveDb; }, [this] (double v) { setWaveLevel (v); edited(); }, dbText } } };
         }
         case TabHarmonics:
             // A twin tone has its standard's frequencies: LEVEL alone.
@@ -580,10 +582,23 @@ void PostTabs::tick()
     drainCapture();
 
     const bool heard = m_cap.n > 0;   // the capture has no channels until audio arrives
-    m_lagTracker.update (heard ? m_cap.pre.getReadPointer (0)  : nullptr,
-                         heard ? m_cap.post.getReadPointer (0) : nullptr, m_cap.n,
+    // The Waveform tab's wave (#67) is no music to find the delay from: a
+    // steady wave can lock the tracker on a delay a cycle or so out. While it
+    // plays the tracker hears nothing and keeps what music gave it; the wave
+    // finds its own (m_waveLag, below).
+    const bool waveOn = m_toneActive && m_toneIsWave;
+    const bool feed   = heard && ! waveOn;
+    m_lagTracker.update (feed ? m_cap.pre.getReadPointer (0)  : nullptr,
+                         feed ? m_cap.post.getReadPointer (0) : nullptr, feed ? m_cap.n : 0,
                          m_proc.getSampleRate(), m_capReadPos);
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
+    // The Waveform tab's wave (#67): its delay from the wave itself, while it plays.
+    if (waveOn)
+        m_waveLag.update (heard ? m_cap.pre.getReadPointer (0)  : nullptr,
+                          heard ? m_cap.post.getReadPointer (0) : nullptr, m_cap.n, m_cap.elapsed,
+                          m_proc.getSampleRate(), m_waveHz);
+    else
+        m_waveLag.reset();
     m_proc.setAlignLag (m_lagTracker.aligning() ? m_lagTracker.lagSamples() : 0);
     syncNullListen();
     if (const auto note = computeDelayNote(); note != m_delayNote)
@@ -628,7 +643,13 @@ void PostTabs::updateViews()
     m_specView.update();
     if (m_activeTab == TabSpectrum) m_specView.repaint();
 
-    m_oscView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.aligning(), m_lagTracker.locked());
+    // The tracker's delay, found from music; while it has none confirmed
+    // (a kept one waits for music to confirm it) and the tab's own wave
+    // plays, the wave's (PnsWaveLag.h), so the wave shows.
+    if (waveLagShown())
+        m_oscView.setLagSamples (m_waveLag.lag(), true, true);
+    else
+        m_oscView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.aligning(), m_lagTracker.locked());
     m_oscView.setToneActive (m_toneActive);
     m_oscView.update();
     if (m_activeTab == TabOscilloscope) m_oscView.repaint();
@@ -696,6 +717,12 @@ juce::String PostTabs::computeDelayNote() const
     const double sr = m_proc.getSampleRate();
     if (! usesAlignment || ! m_proc.isPreActive() || sr <= 0.0) return {};
 
+    if (waveLagShown())
+    {
+        const int lag = m_waveLag.lag();
+        return "lined up for " + juce::String (lag) + " samples (" + juce::String (1000.0 * lag / sr, 1)
+             + " ms) of plugin delay, found from the test wave";
+    }
     if (m_lagTracker.aligning())
     {
         const int lag = m_lagTracker.lagSamples();

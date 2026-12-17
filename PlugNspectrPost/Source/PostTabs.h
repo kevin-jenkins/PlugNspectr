@@ -18,6 +18,7 @@
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
 #include "PnsLagTracker.h"
+#include "PnsWaveLag.h"
 #include "Views/ViewOptions.h"
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
@@ -98,9 +99,18 @@ public:
     void     setWave (uint32_t shape);
     uint32_t wave() const noexcept { return m_wave; }
     void     setWaveFreq  (double hz);   // its own TONE and LEVEL, saved with it
+    // Its LEVEL stops short of 0 dBFS: a clean plugin's output at the top
+    // would read as clipping, the tops cut off at full scale.
+    static juce::NormalisableRange<double> waveDbRange() { return { -48.0, -1.0, 0.5 }; }
     void     setWaveLevel (double db);
     double   waveFreq()  const noexcept { return m_waveHz; }
     double   waveLevel() const noexcept { return m_waveDb; }
+    int      waveLagForTest() const noexcept { return m_waveLag.lag(); }   // -1: none found
+    // The Waveform view is lined up by the wave's own delay: it plays, has
+    // one, and music has confirmed none.
+    bool     waveLagShown() const noexcept
+    { return m_toneActive && m_toneIsWave && ! m_lagTracker.locked() && m_waveLag.lag() >= 0; }
+    const pns::LagTracker& lagTrackerForTest() const noexcept { return m_lagTracker; }
     static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
@@ -211,6 +221,9 @@ private:
     uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape, #67)
     double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
     double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
+    // The plugin's delay found from the wave itself, for the Waveform view
+    // while the delay tracker has none (a steady tone gives it none).
+    pns::analysis::WaveLag m_waveLag;
     // The tone playing is the Waveform tab's wave, not the Harmonics tab's
     // signal: it plays m_wave, and no Harmonics reading or scan takes it.
     bool     m_toneIsWave = false;
