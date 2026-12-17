@@ -9,6 +9,7 @@
 #include "ViewCommon.h"
 #include "../PnsState.h"
 #include "Plot.h"
+#include "ReferenceSlots.h"
 
 #include <array>
 #include <vector>
@@ -39,8 +40,10 @@ public:
                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     void freezeForTest();
-    // Saved state: the ramp settings and the frozen reference, if any.
-    bool hasFrozen() const { return m_hasFrozen; }
+    // Saved state: the ramp settings. The stored curves are the processor's
+    // reference store's (#55).
+    bool hasFrozen() const { return m_slots.any(); }
+    ReferenceSlots& slotsForTest() { return m_slots; }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
@@ -108,7 +111,7 @@ public:
     void clickWayForTest (int i)   { m_wayBtn[(size_t) i].onClick(); }
     void clickSpeedForTest (int i) { m_speedBtn[(size_t) i].onClick(); }
     std::vector<juce::TextButton*> rampButtonsForTest() { return { &m_wayBtn[0], &m_wayBtn[1], &m_speedBtn[0], &m_speedBtn[1] }; }
-    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_freezeBtn };
+    std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_slots.storeButtonForTest() };
                                                              if (m_measureBtn.isVisible()) v.push_back (&m_measureBtn);
                                                              return v; }
     std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
@@ -121,7 +124,18 @@ private:
     using Engine = pns::TransferEngine;
     static constexpr int   kBins = Engine::kBins;
     static constexpr float kLoDb = -60.0f, kHiDb = 0.0f;   // 1.x's plot
-    void doFreeze();
+    // The stored curves, as the view draws them: every window's curve, its
+    // valid bins, and its slot's dash pattern.
+    struct Stored { std::array<float, kBins> out {}; std::array<bool, kBins> valid {}; int dash = 0; };
+    std::vector<Stored> stored() const;
+    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per bin
+    {
+        const auto* out = c.get ("out");
+        const auto* valid = c.get ("valid");
+        return out != nullptr && valid != nullptr && out->size() == (size_t) kBins && valid->size() == (size_t) kBins;
+    }
+    bool storable() const;
+    std::optional<pns::refs::Curve> captureCurve() const;
     pns::TransferFit fit() const;
     bool cursorInPlot (juce::Point<float>) const;
 
@@ -150,12 +164,8 @@ private:
     std::pair<double, double> m_curveRamp { -60.0, 0.0 };   // the ramp m_tr was measured with
     Ramp m_ramp;
 
-    bool m_hasFrozen = false;
-    std::array<float, kBins> m_frozenOut {};   // every window's curve, -100..0 dB
-    std::array<bool,  kBins> m_frozenValid {};
-
     juce::TextButton m_measureBtn { "Measure" };
-    juce::TextButton m_freezeBtn  { "Freeze"  };
+    ReferenceSlots   m_slots;   // the stored curves (#55)
     // Scope's toolbar: the ramp's way back and its speed, as segments.
     std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
     void syncRampButtons();

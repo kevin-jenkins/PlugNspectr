@@ -11,6 +11,7 @@
 #include "SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
 #include "PnsAnalysis.h"
 #include "PnsLagTracker.h"
+#include "PnsReferences.h"
 #include "PnsNoiseLevel.h"
 #include "PnsTransfer.h"
 #include "PnsEnvelope.h"
@@ -111,7 +112,9 @@ public:
     // stateGeneration() moves (the host loaded a state). See PnsState.h for
     // the versioning rules. Stimuli are never saved: a reopened project must
     // not start replacing audio by itself.
-    static constexpr int         kStateVersion = 1;
+    // Version 2 (#55) adds the reference curves; a version-1 state loads
+    // with none, and lets each tab bring its one old frozen curve in.
+    static constexpr int         kStateVersion = 2;
     static constexpr const char* kStateTag     = "PlugNspectrPostState";
     void getStateInformation (juce::MemoryBlock&)    override;
     void setStateInformation (const void*, int)      override;
@@ -442,6 +445,9 @@ public:
     // outlives the editor: closing and reopening the window keeps it. Message
     // thread only, like the editor that drives it.
     pns::LagTracker& lagTracker() { return m_lagTracker; }
+    // The TEST tabs' reference curves (#55), saved with the project.
+    pns::refs::Store&       references()       noexcept { return m_refs; }
+    const pns::refs::Store& references() const noexcept { return m_refs; }
 
     // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
@@ -616,6 +622,7 @@ private:
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
     pns::LagTracker                        m_lagTracker;   // message thread only (lagTracker())
+    pns::refs::Store                       m_refs;
 
     // Null measurement, fed from m_anaPreAligned and m_anaPost.
     pns::NullEngine                        m_null;

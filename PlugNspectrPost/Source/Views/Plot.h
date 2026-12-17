@@ -75,7 +75,10 @@ struct PlotGeometry
     bool  zeroLine = true;          // a 0 tick gets the zero line; off, it is an ordinary grid line
 };
 
-struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; };
+// dash picks one of kNumDashes patterns for a dashed item (0: the reference's
+// own); stored curves in one colour are told apart by it.
+struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; int dash = 0; };
+constexpr int kNumDashes = 5;   // four slots, past a tab's own reference line
 
 class Plot
 {
@@ -119,7 +122,7 @@ public:
     void strokePre       (juce::Graphics&, const juce::Path&) const;
     void strokePost      (juce::Graphics&, const juce::Path&) const;
     void strokeReference (juce::Graphics&, const juce::Path&) const;   // dashed
-    void strokeReference (juce::Graphics&, const juce::Path&, juce::Colour) const;   // dashed, in its own colour
+    void strokeReference (juce::Graphics&, const juce::Path&, juce::Colour, int dash = 0) const;   // dashed, in its own colour and pattern
     void strokeLine      (juce::Graphics&, const juce::Path&, juce::Colour, float width, bool glow) const;
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 

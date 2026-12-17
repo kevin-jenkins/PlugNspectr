@@ -25,7 +25,7 @@
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
   - [Measurement Safety](#measurement-safety)
-  - [Cursor Readouts & Curve Freeze](#cursor-readouts--curve-freeze)
+  - [Cursor Readouts & Stored Curves](#cursor-readouts--stored-curves)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
@@ -210,14 +210,14 @@ The measurement tabs replace your audio with a test signal — dangerous on a ma
 
 Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
-### Cursor Readouts & Curve Freeze
+### Cursor Readouts & Stored Curves
 
 - **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + level/phase/delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
-- **Keep a curve (A/B):** the EQ Curve tab's **+ Store curve** keeps the current curves, drawn dashed under the live measurement (**Clear stored curve** drops them); the Compression and Distortion tabs do the same with **Freeze**. Drop in plugin A, store it, swap to plugin B, and compare directly.
+- **Keep a curve (A/B):** every TEST tab (EQ Curve, Compression, Attack/Rel, Distortion, Harmonics) has **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
 
 ### Saved With Your Project
 
-PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and any **stored** or **frozen** reference curves on EQ Curve, Compression and Distortion. Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
+PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure or Test Tone again yourself.
 
 ---
 

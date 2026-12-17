@@ -152,8 +152,11 @@ TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title,
     auto& seg = r.v->bandButtonForTest (1);
     CHECK (seg.isConnectedOnLeft());
     CHECK (seg.isConnectedOnRight());
-    CHECK (r.v->bandButtonForTest (2).getRight() <= r.v->getWidth());
-    CHECK (r.v->bandButtonForTest (2).getRight() >= r.v->getWidth() - 10);
+    // The stored curves' buttons at the row's right end, the band left of them.
+    const auto& slots = r.v->slotsForTest();
+    CHECK (slots.getRight() <= r.v->getWidth());
+    CHECK (slots.getRight() >= r.v->getWidth() - 10);
+    CHECK (r.v->bandButtonForTest (2).getRight() <= slots.getX());
     CHECK ((float) seg.getBottom() <= r.v->plotRectForTest().getY());
 
     // In Scope the frame's look draws them: the chosen one lifted.
@@ -418,4 +421,51 @@ TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.0
     s = r.v->summary();
     CHECK (s.heroUnit == "%");
     CHECK (s.heroValue == PnsTheme::fmtPct ((float) harmResult().post.thdPct).dropLastCharacters (1));
+}
+
+TEST_CASE ("Harmonics (#55): a stored reading is a dashed line over the plugin's bars, H2 to H8, broken where one wasn't read")
+{
+    HarmRig r;
+    auto style = scope::theme::plotStyle();
+    style.reference = juce::Colour (0xFF00FF7Fu);   // nothing else on the tab
+    r.v->setPlotStyle (style);
+    r.v->storeForTest();
+    REQUIRE (r.v->hasStored());
+    const auto c = r.p.references().slot (pns::refs::Tab::Harmonics, 0);
+    REQUIRE (c.has_value());
+    CHECK ((*c->get ("db"))[1] == doctest::Approx (-38.0f).epsilon (0.001));
+    CHECK ((*c->get ("valid"))[3] == 0.0f);   // the 4th under its floor: not read
+    // The 2nd and 3rd joined; the rest not read, so nothing past them.
+    const auto path = r.v->storedPathForTest (0);
+    int points = 0;
+    for (juce::Path::Iterator it (path); it.next();) ++points;
+    CHECK (points == 2);
+
+    auto names = [&r]
+    {
+        juce::StringArray s;
+        for (const auto& i : r.v->legendForTest()) if (i.dashed) s.add (i.name);
+        return s;
+    };
+    CHECK (names() == juce::StringArray { "Curve 1" });
+    CHECK (countExact (r.snap(), style.reference) > 20);
+}
+
+TEST_CASE ("Harmonics (#55): no tone yet, nothing to store")
+{
+    HarmRig none (false);
+    none.v->update();
+    CHECK_FALSE (none.v->slotsForTest().storeButtonForTest().isEnabled());
+    none.v->storeForTest();
+    CHECK_FALSE (none.v->hasStored());
+}
+
+TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at, not the one set since")
+{
+    HarmRig r;
+    r.v->setToneFreq (440.0);   // changed after the 1 kHz reading
+    r.v->storeForTest();
+    const auto c = r.p.references().slot (pns::refs::Tab::Harmonics, 0);
+    REQUIRE (c.has_value());
+    CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
 }

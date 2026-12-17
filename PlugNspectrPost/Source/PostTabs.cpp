@@ -114,6 +114,7 @@ juce::ValueTree PostTabs::applyHostState()
 
     m_stateGen = m_proc.stateGeneration();
     const auto ui = m_proc.getUiState();
+    m_proc.references().beginApply (m_stateGen);   // the load whose old frozen curves the views may take
 
     if (ui.hasProperty ("toneHz"))
         setToneFreq ((double) ui["toneHz"]);
@@ -126,6 +127,10 @@ juce::ValueTree PostTabs::applyHostState()
     m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
     m_transferView.loadState (ui.getChildWithName ("Compression"));
     m_thdView     .loadState (ui.getChildWithName ("Distortion"));
+    // Every tab that had an old frozen curve has brought it in (#55): the
+    // rest had none, so this load's permission goes. A load that came in
+    // since has its own, which this doesn't touch.
+    m_proc.references().closeLegacy (m_stateGen);
 
     int tab = m_activeTab;
     for (int i = 0; i < TabCount; ++i)

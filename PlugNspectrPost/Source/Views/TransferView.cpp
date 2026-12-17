@@ -22,7 +22,8 @@ juce::String dbText (double db) { return juce::String (juce::roundToInt (db)); }
 //==============================================================================
 // TransferView — measured dynamics transfer curve (output vs input level)
 //==============================================================================
-TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
+TransferView::TransferView (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Compression, 1)   // pattern 0 is "No change"'s
 {
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -35,14 +36,9 @@ TransferView::TransferView (PlugNspectrPostProcessor& p) : m_proc (p)
     };
     addAndMakeVisible (m_measureBtn);
 
-    m_freezeBtn.onClick = [this]
-    {
-        if (m_hasFrozen) m_hasFrozen = false; else doFreeze();
-        m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
-        m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
-        repaint();
-    };
-    addAndMakeVisible (m_freezeBtn);
+    m_slots.capture   = [this] { return captureCurve(); };
+    m_slots.onChanged = [this] { repaint(); };
+    addAndMakeVisible (m_slots);
 
     // The ramp's way back and speed (Scope only): two segments each.
     const char* way[]   { "Up only", "Up and down" };
@@ -84,14 +80,53 @@ void TransferView::setScopeLayout (bool on)
     repaint();
 }
 
-void TransferView::doFreeze()
+// Something to keep: a curve of more than one level.
+bool TransferView::storable() const
 {
-    m_frozenOut   = m_tr.outDb[Engine::AllWindows];
-    m_frozenValid = m_tr.valid[Engine::AllWindows];
-    m_hasFrozen   = true;
+    int n = 0;
+    for (const bool v : m_tr.valid[Engine::AllWindows]) n += v ? 1 : 0;
+    return n > 1;
 }
 
-void TransferView::freezeForTest() { doFreeze(); repaint(); }
+// Every window's curve and which bins it filled, with the ramp it was taken with.
+std::optional<pns::refs::Curve> TransferView::captureCurve() const
+{
+    if (! storable()) return std::nullopt;
+    pns::refs::Curve c;
+    c.settings.set ("rampStartDb", m_curveRamp.first);
+    c.settings.set ("rampEndDb",   m_curveRamp.second);
+    c.settings.set ("rampToneHz",  m_ramp.toneHz);
+    const auto& out = m_tr.outDb[Engine::AllWindows];
+    const auto& valid = m_tr.valid[Engine::AllWindows];
+    c.series["out"].assign (out.begin(), out.end());
+    auto& v = c.series["valid"];
+    for (const bool b : valid) v.push_back (b ? 1.0f : 0.0f);
+    return c;
+}
+
+std::vector<TransferView::Stored> TransferView::stored() const
+{
+    std::vector<Stored> curves;
+    int slot = 0;
+    for (const auto& c : m_slots.slots())
+    {
+        const int dash = m_slots.dashOf (slot++);
+        if (! drawable (c)) continue;   // not this tab's shape: nothing to draw
+        const auto* out = c.get ("out");
+        const auto* valid = c.get ("valid");
+        Stored s;
+        s.dash = dash;
+        for (int b = 0; b < kBins; ++b)
+        {
+            s.out[(size_t) b]   = (*out)[(size_t) b];
+            s.valid[(size_t) b] = (*valid)[(size_t) b] > 0.5f && std::isfinite (s.out[(size_t) b]);
+        }
+        curves.push_back (s);
+    }
+    return curves;
+}
+
+void TransferView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
 //==============================================================================
 TransferView::Ramp TransferView::sanitize (Ramp r)
@@ -151,18 +186,19 @@ void TransferView::resized()
     if (! m_scope)
     {
         m_measureBtn.setBounds (getWidth() - 90, y, 78, h);
-        m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
+        const int w = m_slots.preferredWidth();
+        m_slots.setBounds (getWidth() - 90 - 6 - w, y, w, h);
         return;
     }
     // Right to left along the row, as every TEST tab: Measure (where the view
-    // shows its own), Freeze, then the speed and the way back as segments.
+    // shows its own), the stored curves, then the speed and the way back as segments.
     auto row = titleRow().toNearestInt();
     if (m_measureBtn.isVisible())
     {
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
         row.removeFromRight (kGroupGap);
     }
-    m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
+    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (kGroupGap);
     auto segments = [&] (std::array<juce::TextButton, 2>& b, int w0, int w1)
     {
@@ -183,6 +219,7 @@ void TransferView::update()
 {
     m_proc.getTransfer (m_tr);
     m_curveRamp = m_proc.rampMeasuredDb();
+    m_slots.refresh (storable());
 }
 
 // 1.x reads its -60..0 dB plot; Scope, the bins the curves' ramp filled.
@@ -256,12 +293,12 @@ void TransferView::paintClassic (juce::Graphics& g)
         return path;
     };
 
-    // Frozen reference (dimmed) under the live curve.
-    if (m_hasFrozen)
+    // The stored curves, dashed, under the live curve.
+    for (const auto& s : stored())
     {
         int fc = 0;
-        const juce::Path fp = buildPath (m_frozenOut, m_frozenValid, fc);
-        if (fc > 1) p.strokeLine (g, fp, m_style.reference.withAlpha (0.5f), 1.0f, false);
+        const juce::Path fp = buildPath (s.out, s.valid, fc);
+        if (fc > 1) p.strokeReference (g, fp, m_style.reference, s.dash);
     }
 
     const auto& out   = m_tr.outDb[Engine::AllWindows];
@@ -352,9 +389,9 @@ TransferView::Range TransferView::inRange() const
 {
     const auto r = shownRampDb();
     double from = r.first - pns::kSineRmsUnderPeakDb, to = r.second - pns::kSineRmsUnderPeakDb;
-    if (m_hasFrozen)   // a stored curve keeps its whole range beside a narrower ramp
+    for (const auto& s : stored())   // a stored curve keeps its whole range beside a narrower ramp
         for (int b = 0; b < kBins; ++b)
-            if (m_frozenValid[(size_t) b]) { from = juce::jmin (from, (double) binDb (b)); to = juce::jmax (to, (double) binDb (b)); }
+            if (s.valid[(size_t) b]) { from = juce::jmin (from, (double) binDb (b)); to = juce::jmax (to, (double) binDb (b)); }
     float lo = (float) std::floor (from / 5.0) * 5.0f;
     float hi = (float) std::ceil  (to   / 5.0) * 5.0f;
     hi = juce::jlimit ((float) kRampMinDb + 10.0f, (float) kRampMaxDb, hi);
@@ -377,7 +414,7 @@ TransferView::Range TransferView::gainRange() const
             }
     };
     for (int c = 0; c < Engine::kCurves; ++c) scan (m_tr.outDb[c], m_tr.valid[c]);
-    if (m_hasFrozen) scan (m_frozenOut, m_frozenValid);
+    for (const auto& s : stored()) scan (s.out, s.valid);
     mn = juce::jmax (mn, -60.0f);   // a gate's floor: keep the rest of the curve readable
     mx = juce::jmin (mx,  24.0f);
     const float step = gridStep (juce::jmax (6.0f, mx - mn), { 3.0f, 6.0f, 12.0f });
@@ -429,9 +466,10 @@ std::vector<TransferView::Series> TransferView::shownSeries() const
 std::vector<pns::plot::LegendItem> TransferView::legendItems (const std::vector<Series>& series) const
 {
     std::vector<pns::plot::LegendItem> legend;
-    if (series.empty() && ! m_hasFrozen) return legend;
+    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
+    if (series.empty() && refs.empty()) return legend;
     legend.push_back ({ "No change", m_style.reference, true });
-    if (m_hasFrozen) legend.push_back ({ "Stored", m_style.reference.withAlpha (0.6f), false });
+    legend.insert (legend.end(), refs.begin(), refs.end());
     for (const auto& s : series) legend.push_back ({ s.name, s.colour, false });
     return legend;
 }
@@ -466,6 +504,7 @@ void TransferView::paintScope (juce::Graphics& g)
     const auto grTicks = ticksFor (gainRange());
 
     const auto series = shownSeries();
+    const auto storedNow = stored();
 
     auto pathOf = [&] (const pns::plot::Plot& p, const std::array<float, kBins>& out,
                        const std::array<bool, kBins>& valid, bool gain)
@@ -503,8 +542,8 @@ void TransferView::paintScope (juce::Graphics& g)
             unity.lineTo (p.x (in.hi), p.y (in.hi));
             p.strokeReference (g, unity);
         }
-        if (m_hasFrozen)
-            p.strokeLine (g, pathOf (p, m_frozenOut, m_frozenValid, gain), m_style.reference.withAlpha (0.6f), 1.2f, false);
+        for (const auto& s : storedNow)
+            p.strokeReference (g, pathOf (p, s.out, s.valid, gain), m_style.reference, s.dash);
         for (const auto& s : series)
             p.strokeLine (g, pathOf (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain), s.colour,
                           m_style.postStroke, m_style.glow);
@@ -607,18 +646,10 @@ void TransferView::saveState (juce::ValueTree& v) const
     v.setProperty ("rampSeconds", m_ramp.seconds, nullptr);
     v.setProperty ("rampBack",    m_ramp.back,    nullptr);
 
-    // The frozen curve twice: -60..0 dB under 1.x's keys, so 1.x still
-    // finds it, and -100..0 dB under keys of its own.
-    v.setProperty ("frozen", m_hasFrozen, nullptr);
-    for (const auto* k : { "frozenCurve", "frozenValid", "frozenCurveFull", "frozenValidFull" })
+    // The stored curves are the processor's store's now (#55): the old
+    // frozen-curve keys go, so a cleared curve can't come back from them.
+    for (const auto* k : { "frozen", "frozenCurve", "frozenValid", "frozenCurveFull", "frozenValidFull" })
         v.removeProperty (k, nullptr);
-    if (! m_hasFrozen) return;
-    std::array<bool, kClassicBins> classicValid {};
-    std::copy (m_frozenValid.begin() + kClassicFrom, m_frozenValid.end(), classicValid.begin());
-    v.setProperty ("frozenCurve", pns::state::encodeFloats (m_frozenOut.data() + kClassicFrom, (size_t) kClassicBins), nullptr);
-    v.setProperty ("frozenValid", pns::state::encodeBools (classicValid), nullptr);
-    v.setProperty ("frozenCurveFull", pns::state::encodeFloats (m_frozenOut.data(), m_frozenOut.size()), nullptr);
-    v.setProperty ("frozenValidFull", pns::state::encodeBools (m_frozenValid), nullptr);
 }
 
 void TransferView::loadState (const juce::ValueTree& v)
@@ -646,8 +677,9 @@ void TransferView::loadState (const juce::ValueTree& v)
     r.back    = (bool) v.getProperty ("rampBack", d.back);
     setRamp (r);
 
-    // The frozen curve: -100..0 dB under its own keys, else (1.x's, or the
-    // full one unreadable) 1.x's -60..0 dB.
+    // A project from before the store (#55) kept one frozen curve here:
+    // -100..0 dB under its own keys, else (1.x's, or the full one unreadable)
+    // 1.x's -60..0 dB. It becomes the first slot, once.
     std::array<float, kBins> out {};
     std::array<bool,  kBins> valid {};
     auto read = [&] (const char* curveKey, const char* validKey)
@@ -667,12 +699,16 @@ void TransferView::loadState (const juce::ValueTree& v)
         std::copy (old.begin(), old.end(), valid.begin() + kClassicFrom);
         return true;
     };
-    const bool ok = (bool) v.getProperty ("frozen", false)
-                 && (read ("frozenCurveFull", "frozenValidFull") || read ("frozenCurve", "frozenValid"));
-
-    m_hasFrozen = ok;
-    if (ok) { m_frozenOut = out; m_frozenValid = valid; }
-    m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
-    m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
+    if ((bool) v.getProperty ("frozen", false) && m_proc.references().takeLegacy (pns::refs::Tab::Compression)
+        && (read ("frozenCurveFull", "frozenValidFull") || read ("frozenCurve", "frozenValid")))
+    {
+        pns::refs::Curve c;
+        c.name = "Frozen";
+        c.series["out"].assign (out.begin(), out.end());
+        auto& vs = c.series["valid"];
+        for (const bool b : valid) vs.push_back (b ? 1.0f : 0.0f);
+        m_proc.references().add (pns::refs::Tab::Compression, std::move (c));
+    }
+    m_slots.refresh (storable());
     repaint();
 }

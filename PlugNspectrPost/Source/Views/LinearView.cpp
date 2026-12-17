@@ -16,7 +16,8 @@ static constexpr float kJudgeCoh = 0.9f;
 // LinearView — magnitude / phase / group-delay of the measured transfer function,
 // as one curve (the analysis channel) or two (L and R, or Mid and Side).
 //==============================================================================
-LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
+LinearView::LinearView (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Eq)
 {
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -29,17 +30,10 @@ LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
     };
     addAndMakeVisible (m_measureBtn);
 
-    // Store: keep the current curves as a dashed reference to compare against
-    // (two settings, two plugins); with one stored, the button clears it.
-    m_freezeBtn.onClick = [this]
-    {
-        if (m_hasFrozen) { m_hasFrozen = false; ++m_frozenRev; }
-        else             doFreeze();
-        syncStoreButton();
-        repaint();
-    };
-    addAndMakeVisible (m_freezeBtn);
-    syncStoreButton();
+    // The stored curves (#55): Store keeps the curves in the next slot.
+    m_slots.capture   = [this] { return captureCurve(); };
+    m_slots.onChanged = [this] { repaint(); };
+    addAndMakeVisible (m_slots);
 
     // Curves: one (the header's analysis channel), L / R, or M / S. The two-
     // curve modes send independent noise to L and R and measure both at once.
@@ -77,23 +71,10 @@ LinearView::LinearView (PlugNspectrPostProcessor& p) : m_proc (p)
     syncFromProcessor();
 }
 
-// Nothing stored: an offer, "+ Store curve", dashed. One stored: a plain
-// button, on, that clears it.
-void LinearView::syncStoreButton()
-{
-    syncStoreEnabled();   // first: JUCE leaves a disabled button's toggle alone
-    m_freezeBtn.setToggleState (m_hasFrozen, juce::dontSendNotification);
-    m_freezeBtn.setButtonText (m_hasFrozen ? kStoredText : kStoreText);
-    m_freezeBtn.getProperties().set (kDashedProperty, ! m_hasFrozen);
-    m_freezeBtn.setTooltip (m_hasFrozen ? "Clear the stored curve"
-                                        : "Keep these curves, dashed, to compare a change against");
-    m_freezeBtn.repaint();
-}
-
 // Store has nothing to keep until the curves are trusted; clearing always works.
 void LinearView::syncStoreEnabled()
 {
-    m_freezeBtn.setEnabled (m_hasFrozen || storable());
+    m_slots.refresh (storable());
 }
 
 // Worth keeping when the headline would judge every curve the mode shows,
@@ -147,8 +128,8 @@ void LinearView::selectFftSize (int n)
 {
     if (n != m_proc.getEqFftSize())
     {
-        // A new size restarts the average (the processor clears it). The
-        // frozen reference keeps its own size, so A/B across sizes still works.
+        // A new size restarts the average (the processor clears it). A
+        // stored curve keeps its own size, so A/B across sizes still works.
         m_proc.setEqFftSize (n);
         update();
         repaint();
@@ -162,14 +143,11 @@ void LinearView::selectCurves (int c)
     m_curveBtn[c].setToggleState (true, juce::dontSendNotification);
     if (c == m_curves) return;
     m_curves = c;
-    // A different measurement: start it fresh, and drop a reference taken from
-    // the other kind.
+    // A different measurement: start it fresh.
     m_proc.resetMeasurement();
     m_proc.resetStereoMeasurement();
     m_frames = 0;   // nothing of the new kind yet: no curve, legend or readout from the old one
-    m_hasFrozen = false;
-    ++m_frozenRev;
-    syncStoreButton();
+    syncStoreEnabled();   // stored curves stay: each shows in the mode it was taken in
     if (onMeasureChanged) onMeasureChanged();   // editor re-routes the stimulus
     repaint();
 }
@@ -187,100 +165,83 @@ juce::Colour LinearView::curveColour (int i) const
     return i == 0 ? m_style.post : m_style.second;
 }
 
-void LinearView::doFreeze()
+// The curves this mode shows, as a reference curve: each curve's level,
+// phase, delay and coherence (so its untrusted part breaks), with the FFT
+// size, rate and mode they were taken at. None until storable.
+std::optional<pns::refs::Curve> LinearView::captureCurve() const
 {
-    for (auto& c : m_curve)
-    {
-        c.frozenMag   = c.magDb;
-        c.frozenPhase = c.phaseDeg;
-        c.frozenGroup = c.groupMs;
-        c.frozenCoh   = c.coh;   // so the stored curve's untrusted part breaks as the live one's does
-    }
-    m_frozenN   = m_n;
-    m_frozenSr  = m_sampleRate;
-    // Every curve the mode shows must be complete (one curve can still be
-    // empty right after a switch to L/R or M/S), or the saved freeze would be
-    // refused on load.
+    if (! storable()) return std::nullopt;
+    pns::refs::Curve c;
+    c.settings.set ("fftSize", m_n);
+    c.settings.set ("sampleRate", m_sampleRate);
+    c.settings.set ("curves", m_curves);
     const auto bins = (size_t) (m_n / 2 + 1);
-    const int  n    = (m_curves == CurvesOne) ? 1 : 2;
-    m_hasFrozen = m_frames > 0 && m_n > 0;
-    for (int i = 0; i < n; ++i)
-        m_hasFrozen = m_hasFrozen && m_curve[i].frozenMag.size() == bins
-                   && m_curve[i].frozenPhase.size() == bins && m_curve[i].frozenGroup.size() == bins;
-    ++m_frozenRev;
+    for (int i = 0; i < (m_curves == CurvesOne ? 1 : 2); ++i)
+    {
+        const auto& cv = m_curve[i];
+        if (cv.magDb.size() != bins || cv.phaseDeg.size() != bins || cv.groupMs.size() != bins || cv.coh.size() != bins)
+            return std::nullopt;
+        const juce::String n (i);
+        c.series["mag" + n] = cv.magDb;  c.series["phase" + n] = cv.phaseDeg;
+        c.series["group" + n] = cv.groupMs; c.series["coh" + n] = cv.coh;
+    }
+    return c;
 }
 
-void LinearView::freezeForTest() { doFreeze(); syncStoreButton(); repaint(); }
+// A slot draws in the mode it was taken in: one curve, or its own two.
+bool LinearView::shown (const pns::refs::Curve& c) const
+{
+    return (int) c.settings.getWithDefault ("curves", (int) CurvesOne) == m_curves;
+}
+
+void LinearView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
 void LinearView::saveState (juce::ValueTree& v) const
 {
     v.setProperty ("curves", m_curves == CurvesLR ? "LR" : m_curves == CurvesMS ? "MS" : "One", nullptr);
-    if (m_savedRev != m_frozenRev)
-    {
-        m_savedFrozen = juce::ValueTree ("Frozen");
-        if (m_hasFrozen)
-        {
-            m_savedFrozen.setProperty ("fftSize",    m_frozenN,  nullptr);
-            m_savedFrozen.setProperty ("sampleRate", m_frozenSr, nullptr);
-            const int n = (m_curves == CurvesOne) ? 1 : 2;
-            for (int i = 0; i < n; ++i)
-            {
-                juce::ValueTree c ("Curve");
-                c.setProperty ("mag",   pns::state::encodeFloats (m_curve[i].frozenMag),   nullptr);
-                c.setProperty ("phase", pns::state::encodeFloats (m_curve[i].frozenPhase), nullptr);
-                c.setProperty ("group", pns::state::encodeFloats (m_curve[i].frozenGroup), nullptr);
-                if (! m_curve[i].frozenCoh.empty())   // optional: a project from before it draws its stored curve whole
-                    c.setProperty ("coh", pns::state::encodeFloats (m_curve[i].frozenCoh), nullptr);
-                m_savedFrozen.appendChild (c, nullptr);
-            }
-        }
-        m_savedRev = m_frozenRev;
-    }
-    v.removeChild (v.getChildWithName ("Frozen"), nullptr);
-    if (m_hasFrozen) v.appendChild (m_savedFrozen.createCopy(), nullptr);
+    v.removeChild (v.getChildWithName ("Frozen"), nullptr);   // the store keeps them now
 }
 
 void LinearView::loadState (const juce::ValueTree& v)
 {
     const auto c = v["curves"].toString();
     selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : CurvesOne);
-    if (m_hasFrozen) { m_hasFrozen = false; ++m_frozenRev; }
 
+    // A project from before the store kept one frozen curve here: it becomes
+    // the first slot, once (pns::refs::Store::allowLegacy).
     const auto fz = v.getChildWithName ("Frozen");
-    const int  n  = (m_curves == CurvesOne) ? 1 : 2;
-    const int  N  = (int) fz.getProperty ("fftSize", 0);
-    const double sr = (double) fz.getProperty ("sampleRate", 0.0);
-    bool ok = fz.isValid() && fz.getNumChildren() >= n && sr > 0.0
-           && N >= PlugNspectrPostProcessor::kEqFftMin && N <= PlugNspectrPostProcessor::kEqFftMax;
-    const auto bins = (size_t) (N / 2 + 1);
-    Curve tmp[2];
-    for (int i = 0; ok && i < n; ++i)
+    if (fz.isValid() && m_proc.references().takeLegacy (pns::refs::Tab::Eq))
     {
-        const auto cv = fz.getChild (i);
-        ok = pns::state::decodeFloats (cv["mag"].toString(),   tmp[i].frozenMag,   bins)
-          && pns::state::decodeFloats (cv["phase"].toString(), tmp[i].frozenPhase, bins)
-          && pns::state::decodeFloats (cv["group"].toString(), tmp[i].frozenGroup, bins);
-        if (ok && ! pns::state::decodeFloats (cv["coh"].toString(), tmp[i].frozenCoh, bins))
-            tmp[i].frozenCoh.clear();
-    }
-    if (ok)
-    {
-        for (int i = 0; i < n; ++i)
+        const int  n  = (m_curves == CurvesOne) ? 1 : 2;
+        const int  N  = (int) fz.getProperty ("fftSize", 0);
+        const double sr = (double) fz.getProperty ("sampleRate", 0.0);
+        bool ok = fz.getNumChildren() >= n && sr > 0.0
+               && N >= PlugNspectrPostProcessor::kEqFftMin && N <= PlugNspectrPostProcessor::kEqFftMax;
+        const auto bins = (size_t) (N / 2 + 1);
+        pns::refs::Curve ref;
+        ref.name = "Frozen";
+        ref.settings.set ("fftSize", N);
+        ref.settings.set ("sampleRate", sr);
+        ref.settings.set ("curves", m_curves);
+        for (int i = 0; ok && i < n; ++i)
         {
-            m_curve[i].frozenMag   = std::move (tmp[i].frozenMag);
-            m_curve[i].frozenPhase = std::move (tmp[i].frozenPhase);
-            m_curve[i].frozenGroup = std::move (tmp[i].frozenGroup);
-            m_curve[i].frozenCoh   = std::move (tmp[i].frozenCoh);
+            const auto cv = fz.getChild (i);
+            const juce::String k (i);
+            std::vector<float> mag, phase, group, coh;
+            ok = pns::state::decodeFloats (cv["mag"].toString(),   mag,   bins)
+              && pns::state::decodeFloats (cv["phase"].toString(), phase, bins)
+              && pns::state::decodeFloats (cv["group"].toString(), group, bins);
+            ref.series["mag" + k] = std::move (mag); ref.series["phase" + k] = std::move (phase);
+            ref.series["group" + k] = std::move (group);
+            if (pns::state::decodeFloats (cv["coh"].toString(), coh, bins)) ref.series["coh" + k] = std::move (coh);
         }
-        m_frozenN = N; m_frozenSr = sr; m_hasFrozen = true; ++m_frozenRev;
+        if (ok) m_proc.references().add (pns::refs::Tab::Eq, std::move (ref));
     }
-    syncStoreButton();
+    syncStoreEnabled();
     syncFromProcessor();
     repaint();
 }
 
-// The row above the panels: the delay note at left; at right the FFT size,
-// the curves, the stored curve and (when the window has none) Measure.
 juce::Rectangle<float> LinearView::titleRow() const
 {
     return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
@@ -294,7 +255,7 @@ void LinearView::resized()
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
         row.removeFromRight (kGroupGap);
     }
-    m_freezeBtn.setBounds (row.removeFromRight (kStoreW));
+    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (kGroupGap);
     for (int i = 2; i >= 0; --i)
         m_curveBtn[i].setBounds (row.removeFromRight (kCurveW[i]).withSizeKeepingCentre (kCurveW[i], kSegmentH));
@@ -491,29 +452,50 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             q == QPhase ? pns::plot::Reduce::First : pns::plot::Reduce::Mean,
             coh != nullptr ? 0.5 : -1.0);
     };
-    auto pick = [q] (const Curve& c, bool frozen) -> const std::vector<float>&
+    auto pick = [q] (const Curve& c) -> const std::vector<float>&
     {
-        if (q == QMag)   return frozen ? c.frozenMag   : c.magDb;
-        if (q == QPhase) return frozen ? c.frozenPhase : c.phaseDeg;
-        return                  frozen ? c.frozenGroup : c.groupMs;
+        if (q == QMag)   return c.magDb;
+        if (q == QPhase) return c.phaseDeg;
+        return                  c.groupMs;
     };
+    const char* qKey = q == QMag ? "mag" : q == QPhase ? "phase" : "group";
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
 
-    // The stored curves first, dashed, then the live curves over them.
-    if (m_hasFrozen)
-        for (int i = 0; i < nCurves; ++i)
+    // The stored curves first, dashed, each slot in its own pattern; then the
+    // live curves over them.
+    auto& cache = m_refPaths[(size_t) q];
+    if (cache.rev != m_slots.revision() || cache.rect != p.rect() || cache.curves != m_curves
+        || cache.top != top || cache.lo != vMin || cache.hi != vMax)
+    {
+        cache = {};
+        cache.rev = m_slots.revision(); cache.rect = p.rect(); cache.curves = m_curves;
+        cache.top = top; cache.lo = vMin; cache.hi = vMax;
+        int slot = 0;
+        for (const auto& ref : m_slots.slots())
+        {
+            const int dash = slot++;
+            if (! shown (ref)) continue;
+            const int    N  = (int) ref.settings.getWithDefault ("fftSize", 0);
+            const double sr = (double) ref.settings.getWithDefault ("sampleRate", 0.0);
+            for (int i = 0; i < nCurves; ++i)
             {
-                const auto& fc = m_curve[i].frozenCoh;
-                p.strokeReference (g, buildPath (pick (m_curve[i], true), m_frozenN, fc.empty() ? nullptr : &fc, m_frozenSr),
-                                   storedColour (i));
+                const juce::String k (i);
+                const auto* v   = ref.get (qKey + k);
+                const auto* coh = ref.get ("coh" + k);
+                if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
+                cache.paths.push_back ({ buildPath (*v, N, coh, sr), i, dash });
             }
+        }
+    }
+    for (const auto& e : cache.paths)
+        p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
 
     // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
     if (m_frames > 0)
         for (int i = nCurves - 1; i >= 0; --i)
         {
-            const auto& v = pick (m_curve[i], false);
+            const auto& v = pick (m_curve[i]);
             p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate), curveColour (i).withAlpha (0.3f), 1.0f, false);
             p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate), curveColour (i), 1.5f, m_style.glow);
         }
@@ -548,10 +530,15 @@ std::vector<pns::plot::LegendItem> LinearView::legend() const
         if (m_curves == CurvesOne) items.push_back ({ kPostName, curveColour (0) });
         else for (int i = 0; i < 2; ++i) items.push_back ({ curveName (i), curveColour (i) });
     }
-    if (m_hasFrozen)
+    // Each stored curve this mode shows, in its slot's pattern: in the
+    // reference colour, or with two curves in the legend's own (the live
+    // entries say which colour is which curve).
+    int slot = 0;
+    for (const auto& ref : m_slots.slots())
     {
-        if (m_curves == CurvesOne) items.push_back ({ kStoredName, storedColour (0), true });
-        else for (int i = 0; i < 2; ++i) items.push_back ({ "Stored " + curveName (i), storedColour (i), true });
+        const int dash = slot++;
+        if (shown (ref) && ref.get ("mag0") != nullptr)   // a curve this tab can draw
+            items.push_back ({ ref.name, m_curves == CurvesOne ? m_style.reference : m_style.legendText, true, dash });
     }
     return items;
 }

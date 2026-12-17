@@ -63,8 +63,13 @@ juce::String fmtThd (double pct, bool valid)
 } // namespace
 
 //==============================================================================
-HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p) : m_proc (p)
+HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Harmonics)
 {
+    m_slots.capture   = [this] { return captureCurve(); };
+    m_slots.onChanged = [this] { repaint(); };
+    addAndMakeVisible (m_slots);
+
     for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
     {
         auto& btn = m_bandBtn[(size_t) b];
@@ -124,10 +129,13 @@ juce::Rectangle<int> HarmonicsView::panelBounds() const
     return { getWidth() - kReadoutW, top, kReadoutW - kPanelPad, juce::jmin (kPanelH, getHeight() - top) };
 }
 
-// Right-aligned in the title row: the band's segments, its caption left of them.
+// Right-aligned in the title row: the stored curves, the band's segments,
+// its caption left of them.
 void HarmonicsView::resized()
 {
     auto row = titleRow().toNearestInt();
+    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
+    row.removeFromRight (10);
     for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
         m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW).withSizeKeepingCentre (kBandW, kSegmentH));
 }
@@ -195,6 +203,7 @@ void HarmonicsView::update()
         m_bandBtn[(size_t) m_proc.thdnBand()].setToggleState (true, juce::dontSendNotification);
         repaint();
     }
+    m_slots.refresh (storable());
     if (m_harmonicsPaused || ! m_toneActive) return;
 
     // The FFT (32k points or more, double precision) runs only when the
@@ -250,7 +259,66 @@ pns::plot::Plot HarmonicsView::plot() const
 
 std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
 {
-    return { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    std::vector<pns::plot::LegendItem> items { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
+    items.insert (items.end(), refs.begin(), refs.end());
+    return items;
+}
+
+// Something to keep: the plugin's tone read, and a harmonic over its floor.
+bool HarmonicsView::storable() const
+{
+    if (! hasResult() || ! postRead()) return false;
+    for (int h = 1; h < kNumH; ++h)
+        if (m_res.post.amp[h] > 0.0) return true;
+    return false;
+}
+
+std::optional<pns::refs::Curve> HarmonicsView::captureCurve() const
+{
+    if (! storable()) return std::nullopt;
+    pns::refs::Curve c;
+    auto& db = c.series["db"];
+    auto& valid = c.series["valid"];
+    for (int h = 0; h < kNumH; ++h)
+    {
+        const bool ok = m_res.post.amp[h] > 0.0 && std::isfinite (relDb (m_res.post, h));
+        db.push_back (ok ? relDb (m_res.post, h) : 0.0f);
+        valid.push_back (ok ? 1.0f : 0.0f);
+    }
+    c.settings.set ("toneHz", m_res.toneHz);   // the tone it was measured at, not the one set now
+    c.settings.set ("thdnBand", shownBand());
+    return c;
+}
+
+// Across the tops of where the plugin's bars would be, H2 to H8; a harmonic
+// not read breaks it.
+juce::Path HarmonicsView::storedPath (const pns::plot::Plot& p, const pns::refs::Curve& c) const
+{
+    juce::Path path;
+    if (! drawable (c)) return path;
+    const auto* db = c.get ("db");
+    const auto* valid = c.get ("valid");
+    bool joined = false;
+    for (int h = 1; h < kNumH; ++h)
+    {
+        const float v = (*db)[(size_t) h];
+        if ((*valid)[(size_t) h] < 0.5f || ! std::isfinite (v)) { joined = false; continue; }
+        const auto bar = barRect (p, h, true, v);
+        const juce::Point<float> pt (bar.getCentreX(), juce::jlimit (p.rect().getY(), p.rect().getBottom(), p.y (v)));
+        if (joined) path.lineTo (pt); else path.startNewSubPath (pt);
+        joined = true;
+    }
+    return path;
+}
+
+void HarmonicsView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    juce::Graphics::ScopedSaveState clip (g);
+    p.clipToWell (g);
+    int slot = 0;
+    for (const auto& c : m_slots.slots())
+        p.strokeReference (g, storedPath (p, c), m_style.reference, m_slots.dashOf (slot++));
 }
 
 // A column per harmonic: the tone alone narrow at left, the plugin's wide beside it.
@@ -407,15 +475,22 @@ void HarmonicsView::paint (juce::Graphics& g)
     for (int h = 0; h < kNumH; ++h) ticks.push_back ({ (double) (h + 1), harmonicName (h) });
     p.drawXGrid (g, ticks);
 
-    // Nothing run yet, or no tone to measure against: say so, in the well.
+    // Nothing run yet, or no tone to measure against: say so, in the well,
+    // over any stored curves (which name themselves).
     if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
+        if (! hasResult())
+        {
+            drawStored (g, p);
+            p.drawLegend (g, m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); }));
+        }
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
         g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
         if (! hasResult()) return;
     }
     drawBars (g, p);
+    drawStored (g, p);
     drawFloor (g, p);
     drawBarLabels (g, p);
     p.drawLegend (g, legend());

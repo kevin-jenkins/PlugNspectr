@@ -18,7 +18,8 @@ float textWidth (const juce::Font& f, const juce::String& t)
 } // namespace
 
 //==============================================================================
-EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p) : m_proc (p)
+EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p)
+    : m_proc (p), m_slots (p.references(), pns::refs::Tab::AttackRelease)
 {
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -30,10 +31,29 @@ EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p) : m_proc (p)
         repaint();
     };
     addAndMakeVisible (m_measureBtn);
+
+    m_slots.capture   = [this] { return captureCurve(); };
+    m_slots.onChanged = [this] { rescale(); repaint(); };
+    addAndMakeVisible (m_slots);
+}
+
+// The gain curve with every bin it read, as the store keeps it.
+std::optional<pns::refs::Curve> EnvelopeView::captureCurve() const
+{
+    if (validBins() < 2) return std::nullopt;
+    pns::refs::Curve c;
+    auto& gr = c.series["gr"];
+    auto& valid = c.series["valid"];
+    for (int b = 0; b < kBins; ++b)
+    {
+        gr.push_back (readable (b) ? m_env.grDb[(size_t) b] : 0.0f);
+        valid.push_back (readable (b) ? 1.0f : 0.0f);
+    }
+    return c;
 }
 
 // The row above the plot: its title at left, Measure (where the view shows
-// its own) at right.
+// its own) and the stored curves at right.
 juce::Rectangle<float> EnvelopeView::titleRow() const
 {
     return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
@@ -42,12 +62,18 @@ juce::Rectangle<float> EnvelopeView::titleRow() const
 void EnvelopeView::resized()
 {
     auto row = titleRow().toNearestInt();
-    m_measureBtn.setBounds (row.removeFromRight (kButtonW));
+    if (m_measureBtn.isVisible())
+    {
+        m_measureBtn.setBounds (row.removeFromRight (kButtonW));
+        row.removeFromRight (10);
+    }
+    m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
 }
 
 void EnvelopeView::update()
 {
     m_proc.getEnvelope (m_env);
+    m_slots.refresh (validBins() >= 2);
     rescale();
 }
 
@@ -68,6 +94,9 @@ void EnvelopeView::rescale()
     float peak = 0.0f;
     for (int b = 0; b < kBins; ++b)
         if (m_env.valid[(size_t) b]) peak = juce::jmax (peak, m_env.grDb[(size_t) b]);
+    for (const auto& c : m_slots.slots())   // a stored curve stays in view beside a smaller live one
+        if (const auto* gr = c.get ("gr"); gr != nullptr && gr->size() == (size_t) kBins)
+            for (float v : *gr) if (std::isfinite (v)) peak = juce::jmax (peak, v);
     const float want = peak * 1.2f;
     const auto& r = ranges();
     if (want <= m_range.span && want >= 0.5f * m_range.span) return;
@@ -123,8 +152,19 @@ pns::plot::Plot EnvelopeView::plot() const
 
 std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
 {
-    if (validBins() < 2) return {};
-    return { { kPostName, m_style.post } };
+    std::vector<pns::plot::LegendItem> items;
+    if (validBins() >= 2) items.push_back ({ kPostName, m_style.post });
+    // Each stored curve this tab can draw, in its slot's pattern.
+    int slot = 0;
+    for (const auto& c : m_slots.slots())
+    {
+        const int dash = m_slots.dashOf (slot++);
+        const auto* gr = c.get ("gr");
+        const auto* valid = c.get ("valid");
+        if (gr != nullptr && valid != nullptr && gr->size() == (size_t) kBins && valid->size() == (size_t) kBins)
+            items.push_back ({ c.name, m_style.reference, true, dash });
+    }
+    return items;
 }
 
 EnvelopeView::Times EnvelopeView::times() const
@@ -158,17 +198,40 @@ void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float 
 // the window never ends in some bins, so they stay empty every cycle.
 juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
 {
+    std::vector<float> valid (kBins);
+    for (int b = 0; b < kBins; ++b) valid[(size_t) b] = readable (b) ? 1.0f : 0.0f;
+    return curve (p, m_env.grDb.data(), valid.data());
+}
+
+juce::Path EnvelopeView::curve (const pns::plot::Plot& p, const float* grDb, const float* valid) const
+{
     juce::Path path;
     bool started = false;
     for (int b = 0; b < kBins; ++b)
     {
-        if (! readable (b)) continue;
+        if (valid[b] < 0.5f || ! std::isfinite (grDb[b])) continue;
         const float x = p.x (binMs (b));
-        const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -m_env.grDb[(size_t) b]));
+        const float y = p.y (juce::jlimit (-m_range.span, m_range.step, -grDb[b]));
         if (! started) { path.startNewSubPath (x, y); started = true; }
         else             path.lineTo (x, y);
     }
     return path;
+}
+
+// The stored curves, dashed, under the live one.
+void EnvelopeView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    juce::Graphics::ScopedSaveState clip (g);
+    p.clipToWell (g);
+    int slot = 0;
+    for (const auto& c : m_slots.slots())
+    {
+        const int dash = m_slots.dashOf (slot++);
+        const auto* gr = c.get ("gr");
+        const auto* valid = c.get ("valid");
+        if (gr == nullptr || valid == nullptr || gr->size() != (size_t) kBins || valid->size() != (size_t) kBins) continue;
+        p.strokeReference (g, curve (p, gr->data(), valid->data()), m_style.reference, dash);
+    }
 }
 
 void EnvelopeView::drawCurve (juce::Graphics& g, const pns::plot::Plot& p) const
@@ -279,6 +342,7 @@ void EnvelopeView::paint (juce::Graphics& g)
         drawStep (g, p, 0.0f, kStepUp);
         drawStep (g, p, kStepDownMs, kStepDown);
     }
+    drawStored (g, p);
     drawCurve (g, p);
     drawAttack (g, p);
     p.drawLegend (g, legend());
