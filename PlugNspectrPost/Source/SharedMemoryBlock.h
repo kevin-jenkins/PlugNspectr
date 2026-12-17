@@ -245,6 +245,31 @@ public:
     // at each case's start (#150), so a case never meets the commands,
     // heartbeats or audio an earlier one left in its segment.
     static std::atomic<uint32_t>& testCase() { static std::atomic<uint32_t> n { 0 }; return n; }
+
+    // What a test build adds to a name: "-t<pid>-c<case>", both in base 36,
+    // so names stay inside macOS's limit on shared memory names (PSHMNAMLEN,
+    // 31 bytes with the '/' and the NUL). The longest, "/BiltroyScopeRole3"
+    // at pid 99999 (macOS's largest) and case 46655, is 29 characters.
+    static juce::String testSuffix (juce::uint64 pid, uint32_t testCaseNumber)
+    {
+        auto base36 = [] (juce::uint64 v)
+        {
+            juce::String s;
+            do { s = juce::String::charToString ("0123456789abcdefghijklmnopqrstuvwxyz"[v % 36]) + s; v /= 36; } while (v != 0);
+            return s;
+        };
+        return "-t" + base36 (pid) + "-c" + base36 (testCaseNumber);
+    }
+
+    // The test runner, as a case starts: the names earlier cases created
+    // go, so a run holds one case's segments, and a run that's killed leaves
+    // only those behind. (A mapping still open keeps working.)
+    static void unlinkEarlierCases()
+    {
+       #if ! JUCE_WINDOWS
+        testNames().unlinkAll();
+       #endif
+    }
    #endif
 
     // The name a segment is opened under. Test builds (PNS_TEST_PRIVATE_SEGMENTS)
@@ -259,27 +284,33 @@ public:
         #else
         const auto pid = (juce::uint64) ::getpid();
         #endif
-        return juce::String (segmentName) + "-t" + juce::String (pid)
-             + "-c" + juce::String (testCase().load (std::memory_order_relaxed));
+        return juce::String (segmentName) + testSuffix (pid, testCase().load (std::memory_order_relaxed));
        #else
         return juce::String (segmentName);
        #endif
     }
 
    #if defined (PNS_TEST_PRIVATE_SEGMENTS) && ! JUCE_WINDOWS
-    // A test process's names are its own, so nothing can use them once it
-    // ends: each one it created is unlinked at exit, though close() keeps
-    // it while the process runs. (Windows frees a
-    // mapping with its last handle.)
+    // A test process's names are its own, so nothing can use them once its
+    // case ends: each one it created is unlinked when the next case starts
+    // (unlinkEarlierCases) and at exit, though close() keeps it while the
+    // case runs. (Windows frees a mapping with its last handle.)
+    struct TestNames
+    {
+        juce::CriticalSection lock;
+        juce::StringArray all;
+        ~TestNames() { unlinkAll(); }
+        void unlinkAll()
+        {
+            const juce::ScopedLock sl (lock);
+            for (const auto& n : all) ::shm_unlink (n.toRawUTF8());
+            all.clear();
+        }
+    };
+    static TestNames& testNames() { static TestNames names; return names; }
     static void unlinkAtExit (const juce::String& name)
     {
-        struct Names
-        {
-            juce::CriticalSection lock;
-            juce::StringArray all;
-            ~Names() { for (const auto& n : all) ::shm_unlink (n.toRawUTF8()); }
-        };
-        static Names names;
+        auto& names = testNames();
         const juce::ScopedLock sl (names.lock);
         names.all.addIfNotAlreadyThere (name);
     }
@@ -439,6 +470,8 @@ public:
     // Test hook: heartbeats and their ages on a test's block clock (#150), as
     // the host's would run, not the wall clock a busy machine stalls. Null:
     // the wall clock.
+    // A heartbeat of 0 is "never", so a test's clock starts past
+    // kHeartbeatTimeoutMs, as the wall clock is after boot.
     void setClockForTest (const uint32_t* nowMs) { m_testNow = nowMs; }
     const uint32_t* clockForTest() const noexcept { return m_testNow; }
 

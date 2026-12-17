@@ -1,6 +1,7 @@
 // Each test case opens its own IPC segments (kevin-jenkins/biltroy-bench-backlog#150):
 // a doctest listener moves the segment names on at every case's start, so no
-// case meets the commands, heartbeats or audio another left behind.
+// case meets the commands, heartbeats or audio another left behind, and on
+// POSIX it unlinks the names earlier cases created.
 #pragma once
 
 #include "doctest.h"
@@ -16,13 +17,20 @@ struct CaseSegments : doctest::IReporter
     void test_run_end (const doctest::TestRunStats&) override {}
     void test_case_start (const doctest::TestCaseData&) override
     {
-        pns::SharedRegion::testCase().fetch_add (1, std::memory_order_relaxed);
+        nextCase();
     }
     // A subcase runs its case again from the top: new segments for it too.
     void test_case_reenter (const doctest::TestCaseData&) override
     {
+        nextCase();
+    }
+    // Unlinks the names earlier cases created (POSIX), then moves on.
+    static void nextCase()
+    {
+        pns::SharedRegion::unlinkEarlierCases();
         pns::SharedRegion::testCase().fetch_add (1, std::memory_order_relaxed);
     }
+
     void test_case_exception (const doctest::TestCaseException&) override {}
     void test_case_end (const doctest::CurrentTestCaseStats&) override {}
     void subcase_start (const doctest::SubcaseSignature&) override {}

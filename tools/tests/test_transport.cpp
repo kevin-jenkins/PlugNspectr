@@ -100,6 +100,8 @@ TEST_CASE ("Transport: heartbeats drive Pre/Post liveness independently")
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
     tx.openForTest (mem.get());
+    uint32_t now = 100000u;   // the test's clock, which no stall moves (#150)
+    tx.setClockForTest (&now);
 
     // Fresh segment: heartbeats are 0, i.e. "ages ago" — neither side is alive.
     CHECK_FALSE (tx.isPreAlive  (500));
@@ -116,9 +118,9 @@ TEST_CASE ("Transport: heartbeats drive Pre/Post liveness independently")
 
     // The timeout window is real: an aged heartbeat falls outside a tight window
     // but stays inside a generous one.
-    juce::Thread::sleep (30);
-    CHECK_FALSE (tx.isPreAlive (10));    // ~30 ms old, 10 ms window -> stale
-    CHECK       (tx.isPreAlive (500));   // still within 500 ms
+    now += 30u;
+    CHECK_FALSE (tx.isPreAlive (30));    // 30 ms old, 30 ms window -> stale
+    CHECK       (tx.isPreAlive (31));    // just inside 31 ms
 }
 
 TEST_CASE ("Transport: block sequence tells a new block from a repeated one")
@@ -169,6 +171,8 @@ TEST_CASE ("Transport: only one Pre owns the segment; a second is turned away")
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
     tx.openForTest (mem.get());
+    uint32_t now = 100000u;   // the test's clock: A stays live however long the thread stalls (#150)
+    tx.setClockForTest (&now);
 
     constexpr uint32_t a = 11u, b = 22u;
     CHECK_FALSE (tx.isPreConflict (1000));
@@ -192,11 +196,12 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
     pns::Transport tx;
     tx.openForTest (mem.get());
 
+    uint32_t now = 100000u;   // the test's clock (#150)
+    tx.setClockForTest (&now);
+
     REQUIRE (tx.claimPre (11u, 500));
-    // Fresh: a generous timeout, so a descheduled test thread can't make the
-    // owner look stale (#150). Then stale against a short one: the sleep
-    // only has to be longer than it, which no stall can break.
-    CHECK_FALSE (tx.claimPre (22u, 60000));
-    juce::Thread::sleep (40);            // owner's heartbeat goes stale
-    CHECK (tx.claimPre (22u, 20));
+    now += 499u;
+    CHECK_FALSE (tx.claimPre (22u, 500));   // just inside the timeout: still the owner's
+    now += 1u;                               // owner's heartbeat goes stale
+    CHECK (tx.claimPre (22u, 500));
 }

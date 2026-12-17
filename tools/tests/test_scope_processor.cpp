@@ -5,6 +5,7 @@
 #include "doctest.h"
 #include "ScopeProcessor.h"
 #include "helpers.h"
+#include "case_segments.h"
 
 #include <cstring>
 #include <memory>
@@ -380,6 +381,30 @@ TEST_CASE ("Test isolation: a test case never meets the IPC state another left")
         REQUIRE (t.readCommand (c));
         CHECK (c.testToneActive == 0u);
         CHECK (t.claimPre (8u, pns::kHeartbeatTimeoutMs));
+    }
+}
+
+// The listener, as doctest calls it when a case starts and when it runs
+// again for a subcase: the names move on, and (POSIX) the names earlier
+// cases created are gone.
+TEST_CASE ("Test isolation: a new test case gets new segment names")
+{
+    const auto* opts = doctest::getContextOptions();
+    REQUIRE (opts->currentTest != nullptr);
+    pnst::CaseSegments listener (*opts);
+    using Event = void (pnst::CaseSegments::*) (const doctest::TestCaseData&);
+    for (Event event : { &pnst::CaseSegments::test_case_start, &pnst::CaseSegments::test_case_reenter })
+    {
+        const auto before = pns::SharedRegion::processName (pns::kSegmentName);
+        pns::Transport t;
+        REQUIRE (t.open());
+        (listener.*event) (*opts->currentTest);
+        CHECK (pns::SharedRegion::processName (pns::kSegmentName) != before);
+       #if ! JUCE_WINDOWS
+        const int fd = ::shm_open (("/" + before).toRawUTF8(), O_RDONLY, 0);
+        CHECK (fd < 0);
+        if (fd >= 0) ::close (fd);
+       #endif
     }
 }
 

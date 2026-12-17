@@ -89,6 +89,20 @@ TEST_CASE ("Segment name: the name and the magic both come from the layout versi
     CHECK (pns::segmentNameFor (12) != pns::segmentNameFor (1));
 }
 
+// macOS caps shared memory names at 31 bytes, the '/' and the NUL included
+// (PSHMNAMLEN); a longer one fails to open. Test builds add a suffix (#150).
+TEST_CASE ("Segment name: test builds' names stay inside macOS's limit")
+{
+    constexpr juce::uint64 kMacMaxPid = 99999;   // kern.maxproc's pid range
+    constexpr uint32_t kCases = 36u * 36u * 36u - 1u;   // three base-36 digits
+    for (const auto* base : { pns::kSegmentName, "BiltroyScopeRole3", "PlugNspectrIPC" })
+        CHECK (("/" + juce::String (base) + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
+    CHECK (("/" + otherVersionName() + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
+    // Distinct for distinct runs and cases.
+    CHECK (pns::SharedRegion::testSuffix (12, 3) != pns::SharedRegion::testSuffix (123, 0));
+    CHECK (pns::SharedRegion::testSuffix (1, 23) != pns::SharedRegion::testSuffix (12, 3));
+}
+
 TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
 {
     OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, 0u);
