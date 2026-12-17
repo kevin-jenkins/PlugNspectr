@@ -234,10 +234,15 @@ TEST_CASE ("IMD (#65): the signal segments sit left of the title, clear of the T
     auto& harm = r.tabs().harmonicsView();
     harm.setToneActive (true);   // the band shows with a result
     const auto seg = harm.shapeSegments().getBounds();
-    CHECK (seg.getWidth() == ToneShapeSegments::preferredWidth());
+    CHECK (seg.getWidth() == harm.shapeSegments().preferredWidth());
     CHECK (seg.getX() < 20);
-    // The band's caption ("THD+N band", 84 px) sits left of its first segment.
-    CHECK (seg.getRight() + 84 < harm.bandButtonForTest (0).getX());
+    // The title, then the badge and the band's caption, sit between them:
+    // the title's room is past the segments and short of the band, and not
+    // empty (the Harmonics test checks it holds the whole title).
+    const auto title = harm.titleAreaForTest();
+    CHECK (title.getX() >= (float) (seg.getRight() + ToneShapeSegments::kGapAfter));
+    CHECK (title.getWidth() > 0.0f);
+    CHECK (title.getRight() < (float) harm.bandButtonForTest (0).getX());
 }
 
 TEST_CASE ("IMD (#65): closing the window holds the reading, as the pure tone's is held")

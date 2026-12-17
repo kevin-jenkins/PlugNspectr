@@ -469,3 +469,37 @@ TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at,
     REQUIRE (c.has_value());
     CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
 }
+
+TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments, at 1000 px and at the smallest window (#65)")
+{
+    // In Scope: its title font, and its controls' font for the segments.
+    ScopeRig s;
+    auto& f = s.frame();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    auto& v = f.contentForTest().harmonicsView();
+    v.setToneActive (true);
+    v.setResultForTest (harmResult());
+    REQUIRE (v.bandButtonForTest (0).isVisible());
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (scope::theme::plotStyle().titleFont, juce::String (HarmonicsView::kPlotTitle).toUpperCase(), 0.0f, 0.0f);
+    const float titleW = ga.getBoundingBox (0, -1, true).getWidth();
+    // 1000 px, and the tab Scope's smallest window leaves (912 x 298).
+    for (auto [w, h] : { std::pair { 1000, 500 }, std::pair { 912, 298 } })
+    {
+        CAPTURE (w);
+        v.setSize (w, h);
+        const auto area = v.titleAreaForTest();
+        CHECK (area.getWidth() >= titleW + 4.0f);   // the plot draws it 2 px in
+        CHECK (area.getX() >= (float) v.shapeSegments().getRight());
+        CHECK (area.getRight() <= (float) v.bandButtonForTest (0).getX());
+        // Each signal segment still fits its label inside the look's inset.
+        for (int i = 0; i < ToneShapeSegments::kNumShapes; ++i)
+        {
+            auto& b = v.shapeSegments().buttonForTest (i);
+            CAPTURE (b.getButtonText());
+            juce::GlyphArrangement lg;
+            lg.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, b.getHeight()), b.getButtonText(), 0.0f, 0.0f);
+            CHECK (lg.getBoundingBox (0, -1, true).getWidth() <= (float) b.getWidth() - 16.0f);
+        }
+    }
+}

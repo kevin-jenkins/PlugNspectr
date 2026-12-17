@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <cmath>
 #include <functional>
 #include "../SharedMemoryBlock.h"   // pns::ToneShape
 
@@ -15,11 +16,13 @@ class ToneShapeSegments : public juce::Component
 {
 public:
     static constexpr int kNumShapes = 3;
-    static constexpr int kSegmentW = 80, kSegmentH = 28, kGapAfter = 12;
+    // A segment is its label's width in the look's font and kTextPad each
+    // side (the look draws text kTextPad - 4 px in), never under kMinSegmentW.
+    static constexpr int kSegmentH = 28, kGapAfter = 12, kTextPad = 12, kMinSegmentW = 48;
 
     ToneShapeSegments()
     {
-        static constexpr const char* kLabels[kNumShapes]   = { "Harmonics", "SMPTE", "CCIF" };
+        static constexpr const char* kLabels[kNumShapes]   = { "Sine", "SMPTE", "CCIF" };
         static constexpr const char* kTooltips[kNumShapes] = {
             "A pure tone: the harmonics your plugin adds",
             "Intermodulation, SMPTE: 60 Hz and 7 kHz at 4:1",
@@ -55,17 +58,36 @@ public:
     }
     std::function<void (uint32_t)> onChange;   // a segment clicked: the shape asked for
 
-    static constexpr int preferredWidth() { return kNumShapes * kSegmentW; }
+    // The segments side by side, each as wide as its label needs: the title
+    // row's other parts (the plot's title first) get the rest.
+    int preferredWidth() const
+    {
+        int w = 0;
+        for (int i = 0; i < kNumShapes; ++i) w += segmentWidth (i);
+        return w;
+    }
     juce::TextButton& buttonForTest (int i) { return m_btn[(size_t) i]; }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        for (auto& b : m_btn)
-            b.setBounds (r.removeFromLeft (kSegmentW).withSizeKeepingCentre (kSegmentW, kSegmentH));
+        for (int i = 0; i < kNumShapes; ++i)
+        {
+            const int w = segmentWidth (i);
+            m_btn[(size_t) i].setBounds (r.removeFromLeft (w).withSizeKeepingCentre (w, kSegmentH));
+        }
     }
 
+
 private:
+    int segmentWidth (int i) const
+    {
+        auto& b = const_cast<juce::TextButton&> (m_btn[(size_t) i]);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText(), 0.0f, 0.0f);
+        return juce::jmax (kMinSegmentW, (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kTextPad);
+    }
+
     static_assert (pns::ToneSine == 0 && pns::ToneSmpte == 1 && pns::ToneCcif == 2,
                    "a segment per shape, in ToneShape's order");
     std::array<juce::TextButton, kNumShapes> m_btn;
