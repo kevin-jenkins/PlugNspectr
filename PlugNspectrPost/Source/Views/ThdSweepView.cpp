@@ -7,9 +7,22 @@
 
 namespace
 {
-// Curve colours: THD in Post's colour, its two main parts beside it.
-const juce::Colour kColH2 = PnsTheme::kColorHarmLow;
-const juce::Colour kColH3 = PnsTheme::kColorHarmHigh;
+// The legend's names: THD through the plugin, over the level the
+// measurement's own noise would read as THD.
+const char* const kThdName   = "Through your plugin";
+const char* const kFloorName = "Measurement floor";
+
+// THD in dB below the tone: 1 % is -40 dB.
+float pctToDb (float pct) { return 20.0f * std::log10 (juce::jmax (pct, 1.0e-5f) / 100.0f); }
+
+juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + " dB"; }
+
+float textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
 
 // 1.3.0's frozen curve (the stepped sweep): kLegacyBins %THD values on a
 // log grid, 50 Hz to 5 kHz, saved as "frozenCurve" and "frozenValid".
@@ -57,13 +70,24 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p) : m_proc (p)
         b.setClickingTogglesState (true);
         b.setRadioGroupId (7201);
         b.setTooltip ("Sweep length: longer reads lower harmonics at the bottom and averages more noise away");
-        b.setColour (juce::TextButton::buttonOnColourId, PnsTheme::kAccentPrimary.withAlpha (0.22f));
-        b.setColour (juce::TextButton::textColourOnId,   PnsTheme::kAccentPrimary);
-        b.setColour (juce::TextButton::textColourOffId,  PnsTheme::kTextSecondary);
         b.onClick = [this, i] { if (m_lengthBtn[(size_t) i].getToggleState()) selectLength (i); };
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                           | (i + 1 < pns::sweep::kNumLengths ? juce::Button::ConnectedOnRight : 0));
         addAndMakeVisible (b);
     }
     syncButtons();
+}
+
+// The plots' look, and the toolbar's where the style has one: the sweep
+// lengths as one segmented group, Freeze as a plain button.
+void ThdSweepView::setPlotStyle (const pns::plot::PlotStyle& s)
+{
+    m_style = s;
+    if (s.toolbar) m_toolbarLook.setStyle (*s.toolbar);
+    auto* look = s.toolbar ? &m_toolbarLook : nullptr;
+    m_freezeBtn.setLookAndFeel (look);
+    for (auto& b : m_lengthBtn) b.setLookAndFeel (look);
+    repaint();
 }
 
 // A new length: the processor drops the capture under way, and Pre must hear
@@ -133,120 +157,84 @@ void ThdSweepView::showFreeze()
     m_freezeBtn.setButtonText (m_hasFrozen ? "Frozen" : "Freeze");
 }
 
+// Right to left along the title row: Measure (where the view shows its own),
+// Freeze, then the sweep lengths as one segmented group.
 void ThdSweepView::resized()
 {
-    const int y = PnsTheme::kPaddingSmall, h = PnsTheme::kButtonHeight;
-    m_measureBtn.setBounds (getWidth() - 90, y, 78, h);
-    m_freezeBtn .setBounds (getWidth() - 90 - 84, y, 78, h);
-    int x = getWidth() - 90 - 84 - 12 - 3 * 44;
-    for (auto& b : m_lengthBtn) { b.setBounds (x, y, 42, h); x += 44; }
+    auto row = titleRow().toNearestInt();
+    if (m_measureBtn.isVisible())
+    {
+        m_measureBtn.setBounds (row.removeFromRight (kButtonW));
+        row.removeFromRight (kGroupGap);
+    }
+    m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
+    row.removeFromRight (kGroupGap);
+    for (int i = pns::sweep::kNumLengths - 1; i >= 0; --i)
+        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW));
 }
 
 //==============================================================================
-float ThdSweepView::Axes::x (double f) const
-{
-    const double t = std::log (juce::jlimit (loHz, hiHz, f) / loHz) / std::log (hiHz / loHz);
-    return plot.getX() + plot.getWidth() * (float) t;
-}
-
-float ThdSweepView::Axes::y (float pct) const
-{
-    const float lv = juce::jlimit (yLo, yHi, std::log10 (juce::jmax (pct, 1.0e-4f)));
-    return plot.getY() + plot.getHeight() * (yHi - lv) / (yHi - yLo);
-}
-
 double ThdSweepView::rateShown() const
 {
     if (m_dist.valid) return m_dist.sampleRate;
     return m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
 }
 
-// 20 Hz to fs/4 across (the grid's 20 kHz above 80 kHz rates); a log-% scale three decades tall, topped one decade
-// above the highest reading (live or frozen) and never above 100%.
-ThdSweepView::Axes ThdSweepView::axes() const
+// The row above the plot: its title at left, the tab's controls at right.
+juce::Rectangle<float> ThdSweepView::titleRow() const
 {
-    auto area = getLocalBounds().toFloat().reduced (8.0f);
-    area.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    constexpr float kML = 54.0f, kMR = 12.0f, kMT = 16.0f, kMB = 20.0f;
-    Axes a;
-    a.plot = { area.getX() + kML, area.getY() + kMT, area.getWidth() - kML - kMR, area.getHeight() - kMT - kMB };
-    a.loHz = pns::sweepdist::kLoHz;
-    a.hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
+    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+}
+
+pns::plot::Plot ThdSweepView::plot() const
+{
+    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
+    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    pns::plot::PlotGeometry geo;
+    geo.marginL = 44.0f; geo.marginR = 4.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
+    geo.zeroLabelBright = false;
+
     float peak = 0.0f;
     for (int i = 0; i < m_dist.size(); ++i)
         if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i], m_dist.thdFloorPct[(size_t) i]);
     if (m_hasFrozen)
         for (float v : m_frozenThd) peak = juce::jmax (peak, v);
-    a.yHi = juce::jlimit (0.0f, 2.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f)));
-    a.yLo = a.yHi - 3.0f;
-    return a;
+    // Topped one decade (20 dB) above the highest reading, never above 100 %.
+    const float top = pctToDb (std::pow (10.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f))));
+    const float hi  = juce::jlimit (-kSpanDb / 2.0f, 0.0f, top);
+    const double hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
+    return { m_style, geo, area, pns::plot::Axis::log (pns::sweepdist::kLoHz, hiHz),
+             pns::plot::Axis::linear (hi - kSpanDb, hi) };
 }
 
-void ThdSweepView::drawGrid (juce::Graphics& g, const Axes& a) const
-{
-    const auto& p = a.plot;
-    PnsTheme::drawPlotCard (g, p);
-    for (int e = (int) a.yLo; e <= (int) a.yHi; ++e)
-    {
-        const float d = std::pow (10.0f, (float) e), gy = a.y (d);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawHorizontalLine (juce::roundToInt (gy), p.getX(), p.getRight());
-        g.setColour (PnsTheme::kGridLabel);
-        const juce::String lbl = d >= 1.0f ? juce::String ((int) d) + "%"
-                                           : juce::String (d, d >= 0.1f ? 1 : (d >= 0.01f ? 2 : 3)) + "%";
-        g.drawText (lbl, (int) p.getX() - 54, juce::roundToInt (gy) - 6, 50, 12, juce::Justification::centredRight);
-    }
-    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
-    {
-        if (f > a.hiHz) break;
-        const float gx = a.x (f);
-        g.setColour (PnsTheme::kGridLine);
-        g.drawVerticalLine (juce::roundToInt (gx), p.getY(), p.getBottom());
-        g.setColour (PnsTheme::kGridLabel);
-        const juce::String lbl = f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f);
-        g.drawText (lbl, juce::roundToInt (gx) - 14, juce::roundToInt (p.getBottom()) + 2, 28, 11, juce::Justification::centred);
-    }
-}
-
-juce::Path ThdSweepView::curve (const Axes& a, const std::vector<double>& hz, const std::vector<float>& pct,
+juce::Path ThdSweepView::curve (const pns::plot::Plot& p, const std::vector<double>& hz, const std::vector<float>& pct,
                                 const std::vector<uint8_t>& ok) const
 {
-    juce::Path path;
-    bool started = false;
-    for (size_t i = 0; i < hz.size(); ++i)
-    {
-        if (! ok.empty() && ! ok[i]) { started = false; continue; }   // a gap where it isn't read
-        if (hz[i] < a.loHz || hz[i] > a.hiHz) { started = false; continue; }   // off the axis (a curve frozen at another rate)
-        const float x = a.x (hz[i]), y = a.y (pct[i]);
-        if (! started) { path.startNewSubPath (x, y); started = true; }
-        else             path.lineTo (x, y);
-    }
-    return path;
+    // Points off the axis (a curve frozen at another rate) are left out; a
+    // point not read breaks the line.
+    return pns::plot::curvePath (p, (int) hz.size(),
+                                 [&] (int i) { return hz[(size_t) i]; },
+                                 [&] (int i) { return (double) pctToDb (pct[(size_t) i]); },
+                                 [&] (int i) { return ok.empty() || ok[(size_t) i] ? 1.0 : 0.0; },
+                                 pns::plot::Reduce::None, 0.5);
 }
 
-void ThdSweepView::drawCurves (juce::Graphics& g, const Axes& a) const
+// The floor under everything, the frozen curve, then THD over its fill.
+void ThdSweepView::drawCurves (juce::Graphics& g, const pns::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (a.plot.toNearestInt());
+    p.clipToWell (g);
+    if (m_dist.valid)
+        p.strokePre (g, curve (p, m_dist.freqHz, m_dist.thdFloorPct, floorShown()));
     if (m_hasFrozen)
     {
         const std::vector<double> hz (m_frozenHz.begin(), m_frozenHz.end());
-        g.setColour (PnsTheme::kTextSecondary.withAlpha (0.5f));
-        g.strokePath (curve (a, hz, m_frozenThd, {}), juce::PathStrokeType (1.0f));
+        p.strokeReference (g, curve (p, hz, m_frozenThd, {}));
     }
     if (! m_dist.valid) return;
-    // The floor: the THD noise alone would read, dashed.
-    juce::Path dashed;
-    const float dashes[] = { 3.0f, 3.0f };
-    juce::PathStrokeType (1.0f).createDashedStroke (dashed, curve (a, m_dist.freqHz, m_dist.thdFloorPct, floorShown()),
-                                                    dashes, 2);
-    g.setColour (PnsTheme::kTextSecondary.withAlpha (0.45f));
-    g.fillPath (dashed);
-    g.setColour (kColH3.withAlpha (0.75f));
-    g.strokePath (curve (a, m_dist.freqHz, m_dist.harmonicPct[1], m_dist.harmonicOk[1]), juce::PathStrokeType (1.0f));
-    g.setColour (kColH2.withAlpha (0.75f));
-    g.strokePath (curve (a, m_dist.freqHz, m_dist.harmonicPct[0], m_dist.harmonicOk[0]), juce::PathStrokeType (1.0f));
-    PnsTheme::drawGlowLine (g, curve (a, m_dist.freqHz, m_dist.thdPct, thdShown()), PnsTheme::kColorPost, 1.5f);
+    const auto thd = curve (p, m_dist.freqHz, m_dist.thdPct, thdShown());
+    p.fillUnder (g, thd, m_style.post, m_style.postFillAlpha);
+    p.strokePost (g, thd);
 }
 
 // The frozen curve's name: one from 1.3.0 measured something else (H2..H8
@@ -257,25 +245,13 @@ juce::String ThdSweepView::frozenLabel() const
     return m_frozenLegacy ? "Frozen (1.3.0, H2-H8)" : "Frozen";
 }
 
-void ThdSweepView::drawLegend (juce::Graphics& g, const Axes& a) const
+std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
 {
-    std::vector<std::pair<juce::String, juce::Colour>> items;
+    std::vector<pns::plot::LegendItem> items;
     if (m_dist.valid)
-        items = { { "THD", PnsTheme::kColorPost }, { "H2", kColH2 }, { "H3", kColH3 } };
-    if (m_hasFrozen) items.push_back ({ frozenLabel(), PnsTheme::kTextSecondary.withAlpha (0.5f) });
-    g.setFont (PnsTheme::fontSized (11.0f, false));
-    float x = a.plot.getRight() - 8.0f;
-    for (const auto& item : items) x -= 26.0f + (float) item.first.length() * 6.0f;
-    const float y = a.plot.getY() + 6.0f;
-    for (const auto& [name, col] : items)
-    {
-        const float w = 10.0f + (float) name.length() * 6.0f;
-        g.setColour (col);
-        g.fillRect (x, y + 5.0f, 12.0f, 2.0f);
-        g.setColour (PnsTheme::kTextSecondary);
-        g.drawText (name, (int) x + 16, (int) y, (int) w, 12, juce::Justification::centredLeft);
-        x += 26.0f + (float) name.length() * 6.0f;
-    }
+        items = { { kFloorName, m_style.pre }, { kThdName, m_style.post } };
+    if (m_hasFrozen) items.push_back ({ frozenLabel(), m_style.reference, true });
+    return items;
 }
 
 // Where the THD line is drawn (read, clear of the floor), and the floor's.
@@ -293,13 +269,15 @@ std::vector<uint8_t> ThdSweepView::floorShown() const
     return v;
 }
 
-// The cursor readout's rows at point i: frequency, THD, H2, H3 ("<fl"
-// under the floor).
+// The cursor readout's rows at point i: frequency, THD (in % and dB below the
+// tone), H2, H3 ("<fl" under the floor).
 juce::StringArray ThdSweepView::readoutRows (int i) const
 {
     juce::StringArray rows;
     rows.add (hzText (m_dist.freqHz[(size_t) i]));
-    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : PnsTheme::fmtPct (m_dist.thdPct[(size_t) i])));
+    const float thd = m_dist.thdPct[(size_t) i];
+    rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl")
+                                                           : PnsTheme::fmtPct (thd) + " (" + dbText (pctToDb (thd)) + ")"));
     for (int n = 2; n <= 3; ++n)
     {
         if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + PnsTheme::fmtPct (m_dist.pct (n, i)));
@@ -316,17 +294,28 @@ juce::String ThdSweepView::thdName (int i) const
     return top <= 2 ? "THD (H2)" : "THD (H2-H" + juce::String (top) + ")";
 }
 
-void ThdSweepView::drawCursor (juce::Graphics& g, const Axes& a) const
+int ThdSweepView::pointAt (double f) const
 {
-    if (! m_dist.valid || m_cursor.x < 0.0f) return;
-    const float cx = juce::jlimit (a.plot.getX(), a.plot.getRight(), m_cursor.x);
-    const double f = a.loHz * std::pow (a.hiHz / a.loHz, (double) (cx - a.plot.getX()) / a.plot.getWidth());
     int i = 0;
     for (int k = 0; k < m_dist.size(); ++k)
         if (std::abs (std::log (m_dist.freqHz[(size_t) k] / f)) < std::abs (std::log (m_dist.freqHz[(size_t) i] / f))) i = k;
+    return i;
+}
+
+void ThdSweepView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    if (! m_dist.valid || m_dist.size() == 0 || m_cursor.x < 0.0f) return;
+    const auto r  = p.rect();
+    const float cx = juce::jlimit (r.getX(), r.getRight(), m_cursor.x);
+    const int i = pointAt (p.xValueAt (cx));
     if (! m_dist.thdOk[(size_t) i]) return;
     const float at = m_dist.thdFl[(size_t) i] ? m_dist.thdFloorPct[(size_t) i] : m_dist.thdPct[(size_t) i];
-    drawCursorChip (g, a.plot, cx, a.y (at), PnsTheme::kColorPost, readoutRows (i), m_cursor.locked);
+    const float dotY = juce::jlimit (r.getY(), r.getBottom(), p.y (pctToDb (at)));
+    p.drawCursorLine (g, cx, { { dotY, m_style.post } });
+    const auto rows = readoutRows (i);
+    float w = 0.0f;
+    for (const auto& row : rows) w = juce::jmax (w, textWidth (m_style.cursorFont, row));
+    p.drawCursorBox (g, cx, r.getY() + kLegendClear, w + 18.0f, rows, m_cursor.locked, r.getRight());
 }
 
 // What the tab is doing, in words: empty when there is a curve and nothing new.
@@ -344,46 +333,55 @@ juce::String ThdSweepView::statusText() const
     return {};
 }
 
-void ThdSweepView::drawStatus (juce::Graphics& g, const Axes& a) const
+// Nothing measured: the message centred in the well. Otherwise the status
+// at the well's top left, and the sweep's progress along its bottom.
+void ThdSweepView::drawStatus (juce::Graphics& g, const pns::plot::Plot& p) const
 {
     const auto text = statusText();
-    if (text.isEmpty()) return;
-    g.setFont (PnsTheme::fontPrimary());
-    g.setColour (PnsTheme::kTextSecondary);
-    if (! m_dist.valid && ! m_proc.isSweepMeasuring() && ! notHearingPre())
+    const auto r = p.rect();
+    if (text.isNotEmpty())
     {
-        g.drawText (text, getLocalBounds().reduced (20), juce::Justification::centred);
-        return;
+        g.setColour (m_style.legendText);
+        if (! m_dist.valid && ! m_proc.isSweepMeasuring() && ! notHearingPre())
+        {
+            g.setFont (m_style.messageFont);
+            g.drawFittedText (text, r.reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
+        }
+        else
+        {
+            g.setFont (m_style.legendFont);
+            g.drawText (text, r.reduced (10.0f, 8.0f).withHeight (14.0f).toNearestInt(), juce::Justification::centredLeft, true);
+        }
     }
-    g.drawText (text, a.plot.reduced (8.0f).withHeight (14.0f).toNearestInt(), juce::Justification::centredLeft);
     if (m_running)
     {
-        g.setColour (PnsTheme::kColorPost.withAlpha (0.6f));
-        g.fillRect (a.plot.getX(), a.plot.getBottom() - 2.0f, a.plot.getWidth() * m_progress, 2.0f);
+        juce::Graphics::ScopedSaveState clip (g);
+        p.clipToWell (g);
+        g.setColour (m_style.post);
+        g.fillRect (r.getX(), r.getBottom() - 2.0f, r.getWidth() * m_progress, 2.0f);
     }
 }
 
 void ThdSweepView::paint (juce::Graphics& g)
 {
-    g.fillAll (PnsTheme::kBgDark);
-    const auto a = axes();
-    if (a.plot.getWidth() <= 0 || a.plot.getHeight() <= 0) return;
-    auto title = getLocalBounds().toFloat().reduced (8.0f);
-    title.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f);
-    PnsTheme::drawPanelTitle (g, title.withHeight (13.0f), "DISTORTION BY FREQUENCY", "THD, H2, H3 - %");
-    drawGrid (g, a);
-    drawCurves (g, a);
-    drawLegend (g, a);
-    drawCursor (g, a);
-    g.setColour (PnsTheme::kBorderSubtle);
-    g.drawRect (a.plot, 1.0f);
-    drawStatus (g, a);
+    g.fillAll (m_style.background);
+    const auto p = plot();
+    if (! p.isValid()) return;
+    p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
+    p.drawWell (g);
+    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
+    p.drawXGrid (g, pns::plot::logTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
+    drawCurves (g, p);
+    p.drawLegend (g, legend());
+    drawCursor (g, p);
+    p.drawOutline (g);
+    drawStatus (g, p);
 }
 
 //==============================================================================
 void ThdSweepView::mouseMove (const juce::MouseEvent& e)
 {
-    if (m_cursor.move (e.position, axes().plot.contains (e.position))) repaint();
+    if (m_cursor.move (e.position, plot().contains (e.position))) repaint();
 }
 
 void ThdSweepView::mouseExit (const juce::MouseEvent&)
@@ -393,7 +391,7 @@ void ThdSweepView::mouseExit (const juce::MouseEvent&)
 
 void ThdSweepView::mouseDown (const juce::MouseEvent& e)
 {
-    if (m_cursor.down (e.position, axes().plot.contains (e.position))) repaint();
+    if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
 }
 
 PnsTheme::Summary ThdSweepView::summary() const

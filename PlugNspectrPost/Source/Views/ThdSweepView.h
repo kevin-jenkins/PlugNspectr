@@ -7,15 +7,18 @@
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "../PnsState.h"
+#include "Plot.h"
 
 #include <array>
 #include <vector>
 
 //==============================================================================
-// Distortion tab: THD and its H2 and H3 against frequency, from the
-// exponential sweep (backlog #61). Measure has Pre play the sweep at the
-// header's tone level; each capture is analysed off the message thread by
-// the processor and drawn here. The view draws and forwards input only.
+// Distortion tab: THD against frequency, from the exponential sweep (backlog
+// #61), over the measurement's own floor, on the shared plot component in the
+// style it is given (backlog #110). The cursor reads THD, H2 and H3 at any
+// frequency. Measure has Pre play the sweep at the tone level; each capture
+// is analysed off the message thread by the processor and drawn here. The
+// view draws and forwards input only.
 //==============================================================================
 class ThdSweepView : public juce::Component
 {
@@ -25,6 +28,7 @@ public:
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    void setPlotStyle (const pns::plot::PlotStyle& s);
 
     bool isMeasureActive() const { return m_proc.isSweepMeasuring(); }
     std::function<void()> onMeasureChanged;
@@ -33,7 +37,7 @@ public:
     void setMeasure (bool on)         { if (on == isMeasureActive()) return;
                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
-    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); }
+    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     bool disarm();
 
     // Saved state: the frozen THD curve, if any.
@@ -50,6 +54,8 @@ public:
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
     void clickMeasureForTest()           { click (m_measureBtn); }
     void clickLengthForTest (int index)  { click (m_lengthBtn[(size_t) index]); }
+    juce::TextButton& lengthButtonForTest (int index) { return m_lengthBtn[(size_t) index]; }
+    juce::TextButton& freezeButtonForTest()           { return m_freezeBtn; }
     const pns::SweepDistortion& resultForTest() const { return m_dist; }
     const std::vector<float>& frozenHzForTest() const  { return m_frozenHz; }
     const std::vector<float>& frozenThdForTest() const { return m_frozenThd; }
@@ -57,30 +63,38 @@ public:
     juce::String frozenLabelForTest() const { return frozenLabel(); }
     juce::String thdNameForTest (int i) const { return thdName (i); }
     juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
-    double axisTopHzForTest() const { return axes().hiHz; }
+    double axisTopHzForTest() const { return plot().xAxis().hi; }
+    juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
+    pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     juce::Path frozenPathForTest() const
     {
         const std::vector<double> hz (m_frozenHz.begin(), m_frozenHz.end());
-        return curve (axes(), hz, m_frozenThd, {});
+        return curve (plot(), hz, m_frozenThd, {});
     }
+    // A result to draw without a capture.
+    void setResultForTest (const pns::SweepDistortion& d) { m_dist = d; repaint(); }
+    juce::String plotTitleForTest() const { return kPlotTitle; }
+    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+
+    static constexpr const char* kPlotTitle = "Distortion by frequency";
+    static constexpr const char* kPlotTech  = "THD, dB below the tone";
+    static constexpr float kSpanDb = 80.0f;   // the level axis: four decades of %
 
 private:
-    // The plot's frame, and its axes for the result shown.
-    struct Axes
-    {
-        juce::Rectangle<float> plot;
-        double loHz = 20.0, hiHz = 12000.0;
-        float  yLo = -3.0f, yHi = 0.0f;   // log10 of %
-        float x (double f) const;
-        float y (float pct) const;
-    };
-    Axes axes() const;
+    // The row above the plot (title, controls) and the gaps round it.
+    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
+    static constexpr int   kRowH = 28, kSegW = 48, kButtonW = 78, kGroupGap = 10;
+    static constexpr float kLegendClear = 28.0f;   // the cursor box starts under the legend
+    // The plot: 20 Hz to fs/4 across (20 kHz at most), the level in dB below
+    // the tone, kSpanDb tall and topped 20 dB above the highest reading.
+    pns::plot::Plot plot() const;
+    juce::Rectangle<float> titleRow() const;
     double rateShown() const;
-    void drawGrid    (juce::Graphics&, const Axes&) const;
-    void drawCurves  (juce::Graphics&, const Axes&) const;
-    void drawLegend  (juce::Graphics&, const Axes&) const;
-    void drawCursor  (juce::Graphics&, const Axes&) const;
-    void drawStatus  (juce::Graphics&, const Axes&) const;
+    void drawCurves  (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawCursor  (juce::Graphics&, const pns::plot::Plot&) const;
+    void drawStatus  (juce::Graphics&, const pns::plot::Plot&) const;
+    std::vector<pns::plot::LegendItem> legend() const;
+    int  pointAt (double hz) const;   // the result's point nearest hz
     juce::String statusText() const;
     juce::String frozenLabel() const;
     juce::String thdName (int i) const;
@@ -89,7 +103,7 @@ private:
     std::vector<uint8_t> floorShown() const;
     // The last capture held mostly noise: Post isn't hearing Pre's sweep.
     bool notHearingPre() const { return m_proc.sweepStatus() == pns::SweepStatus::NotHearingPre; }
-    juce::Path curve (const Axes&, const std::vector<double>& hz, const std::vector<float>& pct,
+    juce::Path curve (const pns::plot::Plot&, const std::vector<double>& hz, const std::vector<float>& pct,
                       const std::vector<uint8_t>& ok) const;
     void doFreeze();
     void syncButtons();
@@ -105,6 +119,7 @@ private:
     }
 
     PlugNspectrPostProcessor& m_proc;
+    pns::plot::PlotStyle m_style = pns::plot::PlotStyle::classic();
     pns::SweepDistortion m_dist;
     uint32_t m_gen = 0;
     float    m_progress = 0.0f;
@@ -115,6 +130,7 @@ private:
     std::vector<float> m_frozenHz, m_frozenThd;   // the THD curve, where it was read
     bool m_frozenLegacy = false;                  // converted from 1.3.0's stepped sweep
 
+    pns::plot::ToolbarLook m_toolbarLook;   // before the buttons: it outlives them
     juce::TextButton m_measureBtn { "Measure" };
     juce::TextButton m_freezeBtn  { "Freeze"  };
     std::array<juce::TextButton, pns::sweep::kNumLengths> m_lengthBtn;
