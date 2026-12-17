@@ -541,9 +541,7 @@ void PlugNspectrPostProcessor::resetStereoMeasurement()
 
 void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
 {
-    db = pns::clampNoiseLevelDb (db);
-    if (m_noiseLevelDb.exchange (db) == db) return;
-    ++m_noiseLevelGen;   // the audio thread waits again, whatever Pre reports next
+    if (! m_asked.askNoiseLevel (db)) return;
     // Start the curves over rather than average two levels into one.
     resetMeasurement();
     resetStereoMeasurement();
@@ -637,13 +635,7 @@ void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
 // echoes) and empty the curves: Post averages again once Pre plays them.
 void PlugNspectrPostProcessor::setRamp (const pns::PNS_CmdBlock& c)
 {
-    const bool same = c.rampStartDb == m_rampAsked.rampStartDb && c.rampEndDb == m_rampAsked.rampEndDb
-                   && c.rampToneHz  == m_rampAsked.rampToneHz  && c.rampSeconds == m_rampAsked.rampSeconds
-                   && c.rampBack    == m_rampAsked.rampBack;
-    if (same) return;
-    m_rampAsked = c;
-    ++m_stimulusId;
-    resetDynamics();
+    if (m_asked.askRamp (c)) resetDynamics();
 }
 
 void PlugNspectrPostProcessor::resetDynamics()
@@ -674,8 +666,8 @@ pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
     const double sr = measSampleRate();
     auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
     m_envelope.read (*curve);
-    const auto shape = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds,
-                                           m_stepAsked.stepToneHz, sr);
+    const auto& step = m_asked.stepAsked();
+    const auto shape = pns::StepShape::of (step.stepLevelDb, step.stepSeconds, step.stepToneHz, sr);
     return pns::fitEnvelope (*curve, shape, sr);
 }
 
@@ -688,16 +680,9 @@ void PlugNspectrPostProcessor::resetEnvelope()
 // echoes) and empty the bins: Post averages again once Pre plays them.
 void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
 {
-    // As Pre will play them, so settings that play the same (a NaN, or two
-    // values past a limit) are no change.
+    // As Pre will play them.
     const double sr = (measSampleRate() > 0.0 ? measSampleRate() : 48000.0);
-    const auto asked = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, sr);
-    const auto now   = pns::StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
-    if (asked == now) return;
-    m_stepAsked = c;
-    m_stepToneHz = asked.toneHz;
-    ++m_stimulusId;
-    resetEnvelope();
+    if (m_asked.askStep (c, sr)) resetEnvelope();
 }
 
 void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
@@ -705,7 +690,7 @@ void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const floa
 {
     const double sr = measSampleRate();
     m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
-                     pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
+                     pns::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
 }
 
 //==============================================================================
@@ -932,8 +917,8 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
         if (resize.isLocked()) frame = m_eqN;
     }
     const double playing = m_preIn.noiseLevelDb;
-    const uint32_t levelGen = m_noiseLevelGen.load();
-    const bool atLevel = m_noiseMatch.accept (playing != pns::kNoNoiseDb, playing, m_noiseLevelDb.load(),
+    const uint32_t levelGen = m_asked.noiseLevelGen();
+    const bool atLevel = m_noiseMatch.accept (playing != pns::kNoNoiseDb, playing, m_asked.noiseLevelDb(),
                                               in.alignLag + frame, measN, levelGen != m_noiseLevelSeen);
     m_noiseLevelSeen = levelGen;
     if (m_linearMeasuring.load() && atLevel)
@@ -972,7 +957,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // Pre has caught up with them (alignLag) and a window has passed;
         // and no stale Pre. The ramp starting (armed again, or after the
         // tone) waits too: until then the aligned Pre is what played before.
-        const uint32_t id = m_stimulusId.load();
+        const uint32_t id = m_asked.stimulusId();
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
                                                in.alignLag + m_transfer.windowLength(), measN,
                                                id != m_stimulusSeen || ! m_rampPlaying);
@@ -995,7 +980,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     if (stepPlays)
     {
         const double   sr = measSampleRate();
-        const uint32_t id = m_stimulusId.load();
+        const uint32_t id = m_asked.stimulusId();
         if (! m_stepPlaying) m_envelope.restartCycle();   // the plugin comes to it from whatever it did
         const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
                                                in.alignLag + pns::EnvelopeEngine::kMaxWin, measN,
@@ -1008,7 +993,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
         m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
-                         asked && real, pns::EnvelopeEngine::windowFor (m_stepToneHz.load(), sr));
+                         asked && real, pns::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
     }
 }
 

@@ -31,6 +31,7 @@
 #include "PnsPostState.h"
 #include "PnsStereoImage.h"
 #include "PnsListen.h"
+#include "PnsStimulusRequests.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -441,7 +442,7 @@ public:
     // The ramp the curves average: the last one Measure sent (peak dBFS).
     // New settings empty the curves only once Measure sends them, so a view
     // reads the curves over this, not over the settings it shows. Message thread.
-    std::pair<double, double> rampMeasuredDb() const { return { m_rampAsked.rampStartDb, m_rampAsked.rampEndDb }; }
+    std::pair<double, double> rampMeasuredDb() const { return { m_asked.rampAsked().rampStartDb, m_asked.rampAsked().rampEndDb }; }
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);
 
@@ -597,7 +598,7 @@ public:
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
         if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
         if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
-        c.stimulusId = m_stimulusId.load();
+        c.stimulusId = m_asked.stimulusId();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
     }
@@ -749,8 +750,7 @@ private:
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
-    std::atomic<double>                    m_noiseLevelDb { pns::kNoiseLevelDefaultDb };   // asked for
-    std::atomic<uint32_t>                  m_noiseLevelGen { 0 };      // bumped on a new level
+    pns::StimulusRequests                  m_asked;                    // what Pre is asked to play (PnsStimulusRequests.h)
     uint32_t                               m_noiseLevelSeen = 0;       // audio thread
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     std::atomic<bool>                      m_nullListen { false };
@@ -894,8 +894,6 @@ private:
     //==========================================================================
     // Dynamics transfer-curve engine (PnsTransfer.h).
     pns::TransferEngine                  m_transfer;
-    pns::PNS_CmdBlock                    m_rampAsked;                // message thread
-    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp or step settings
     uint32_t                             m_stimulusSeen = 0;         // audio thread
     bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
@@ -903,8 +901,6 @@ private:
     //==========================================================================
     // Attack/release envelope engine (PnsEnvelope.h).
     pns::EnvelopeEngine                  m_envelope;
-    pns::PNS_CmdBlock                    m_stepAsked;                // message thread
-    std::atomic<double>                  m_stepToneHz { pns::StepShape {}.toneHz };   // its tone, for the audio thread
     uint32_t                             m_stepSeen = 0;             // audio thread
     bool                                 m_stepPlaying = false;      // audio thread
     pns::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
