@@ -4,9 +4,9 @@
 [![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
-![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU-9cf)
+![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
 
-> A two-plugin signal-chain analyzer for Windows (VST3) and macOS (VST3 + AU).
+> A two-plugin signal-chain analyzer for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
 > Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
 
 > **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The tabs and controls below are Scope's, where Pre and Post are the names of its two roles; the install steps are still 1.3.0's. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
@@ -24,6 +24,7 @@
 - [Setting Up the Signal Chain](#setting-up-the-signal-chain)
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
+  - [Before / After](#before--after)
   - [Measurement Safety](#measurement-safety)
   - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
   - [Plugin CPU](#plugin-cpu)
@@ -70,45 +71,28 @@ Two complementary kinds of analysis:
 ## Requirements
 
 - **OS:** Windows 10 or later (64-bit), or macOS 11+ (Apple Silicon & Intel — universal binary)
-- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro)
+- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro); Pro Tools through AAX on both
 - **Format:** VST3 (Windows & macOS) · Audio Unit (macOS)
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
 
-> **macOS status:** the build is universal and passes [pluginval](https://github.com/Tracktion/pluginval) in CI, but the Mac binaries are **not yet code-signed/notarized** and haven't been confirmed in a Mac DAW end-to-end. Treat macOS as beta for now.
+> **macOS:** the build is universal (Apple Silicon and Intel), passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized. It's tested with Apple's validation tools, but not yet checked in every Mac DAW.
 
 ---
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr Pre and Post; 1.3.0 (`PlugNspectr-1.3.0-Windows-x64.zip`) has both plugins, for Windows only. (Or [build from source](#building-from-source).)
+> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
 
-1. Unzip and copy **both** plugins to your plugin folder:
+**Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy the `Biltroy Scope.aaxplugin` folder from the zip's `AAX` folder to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
-   **Windows** — copy the two `.vst3` folders to:
-   ```
-   C:\Program Files\Common Files\VST3\
-   ```
+**macOS 11 or later (VST3, AU and AAX, Apple Silicon and Intel):** either run `BiltroyScope-<version>-macOS.pkg`, which installs every format for all users in `/Library/Audio/Plug-Ins/VST3/`, `/Library/Audio/Plug-Ins/Components/` and, for Pro Tools, `/Library/Application Support/Avid/Audio/Plug-Ins/`, or copy the bundles from `BiltroyScope-<version>-macOS.zip` to `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/`, and the `.aaxplugin` to `/Library/Application Support/Avid/Audio/Plug-Ins/`. Both are signed and notarized by Apple. Use the `.pkg` or the zip, not both: two copies of a plugin can load the older one.
 
-   **macOS** — either run `PlugNspectr-<version>-macOS.pkg`, which installs every plugin for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`. It isn't signed yet, so macOS blocks it the first time: open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, from the zip, copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
-   `.component` (AU) bundles to `~/Library/Audio/Plug-Ins/Components/`:
-   ```
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPre.vst3
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPost.vst3
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPre.component
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPost.component
-   ```
-   > Since the Mac builds aren't notarized yet, macOS may quarantine the copied bundles — clear it with
-   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them. Use the `.pkg` or the zip, not both:
-   > two copies of a plugin can load the older one.
+Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live, AAX for Pro Tools (it lists Scope with no category; restart Pro Tools to find it).
 
-2. Open your DAW and perform a full plugin rescan.
+> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
 
-3. Both plugins will appear under **Biltroy Audio** in your plugin manager.
-
-> **Upgrading?** Replace both plugins at the same time. Pre and Post only connect when they're the same version, so a 1.3.0 Post won't talk to a 1.2.0 Pre.
-
-> **Both must be on the same track/bus** to communicate (see below). You can install both formats on macOS; use whichever your DAW prefers (AU for Logic, VST3 for Cubase/Reaper, etc.).
+> **Both copies of Scope must be on the same track or bus** to talk to each other (see below).
 
 ---
 
@@ -180,7 +164,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means a test signal is replacing your audio.
+**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
@@ -201,11 +185,19 @@ The top-right **`L+R · L · R · Side`** selector that picks which signal *all*
 
 Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is greyed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
 
+### Before / After
+
+**Before | After** in the title bar, beside the analysis channel, lets you hear your plugin bypassed and engaged, from any tab. **Before** plays what goes into your plugin, lined up for its delay. **After** plays your plugin. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+
+Louder usually sounds better, so **Match** (on by default, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
+
+The comparison never plays in an offline render, and the Null tab's **Listen to difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
+
 ### Measurement Safety
 
 The measurement tabs replace your audio with a test signal — dangerous on a master bus. PlugNspectr makes this impossible to miss:
 
-- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active.
+- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference and for [Before / After](#before--after) whenever it changes what you hear: Before playing, or After turned down to match.
 - The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
@@ -551,7 +543,7 @@ Windows releases build with the same CMake project, so every source file CI comp
 
 ```powershell
 powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
-powershell -File packaging/make-release.ps1 -Version 1.3.0
+powershell -File packaging/make-release.ps1 -Version 2.0.0
 ```
 
 `build-release.ps1` builds Biltroy Scope (VST3, x64, Release) into `build-release/`, and with `-Aax` the AAX too. `make-release.ps1` checks the bundle's version and VST3 class ID and makes `BiltroyScope-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin target misses fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on the VST3, and its artifact is the zip.
@@ -649,17 +641,15 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - About box (info icon → version / format / OS / manual)
 - Resizable window
 - Headless render harness + standalone build + unit-test suites
-- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI (beta; see macOS status above)
+- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI, signed and notarized
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-
-- Since 1.3.0, in Biltroy Scope: one plugin for both roles; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; zoom on every graph; PNG, clipboard and CSV snapshots; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing with a scan for where it starts on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; Out vs in and square, saw and triangle test waves on Waveform; the plugin's processing cost on every tab; your own defaults and colour-blind-safe colours
 
 ### Planned
 - Linear-vs-minimum-phase readout
 - Performance tab — CPU and latency overview
-- macOS: code-signing / notarization + real-DAW (Logic/Cubase) confirmation
 
 ---
 
