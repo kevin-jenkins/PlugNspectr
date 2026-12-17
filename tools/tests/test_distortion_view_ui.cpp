@@ -173,11 +173,39 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (Look::Kind::Segment, false));
     CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, false));
 
+    // Their sizes and their look are the frame's: segments at the segment
+    // height, Freeze at the controls', both drawn by the frame's look, the
+    // lengths' labels fitting inside the look's text inset.
+    CHECK (ThdSweepView::kSegmentH == biltroy::theme::size::segmentHeight);
+    CHECK (ThdSweepView::kControlH == biltroy::theme::size::controlHeight);
+    CHECK (seg.getHeight() == biltroy::theme::size::segmentHeight);
+    CHECK (freeze.getHeight() == biltroy::theme::size::controlHeight);
+    CHECK (seg.getBounds().getCentreY() == freeze.getBounds().getCentreY());
+    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    {
+        auto& b = v.lengthButtonForTest (i);
+        CAPTURE (b.getButtonText());
+        CHECK (dynamic_cast<Look*> (&b.getLookAndFeel()) != nullptr);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, b.getHeight()), b.getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) b.getWidth() - 16.0f);
+    }
+    CHECK (dynamic_cast<const Look*> (&freeze.getLookAndFeel()) != nullptr);
+
     // Frozen, Freeze is on: it fills like a chosen segment.
     v.freezeForTest();
     img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (freeze.getToggleState());
     CHECK (img.getPixelAt (freeze.getBounds().getCentreX(), freeze.getY() + 4) == fillOf (Look::Kind::Plain, true));
+}
+
+TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own (#110, #125)")
+{
+    DistRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+        CHECK (&r.v->lengthButtonForTest (i).getLookAndFeel() == &r.v->getLookAndFeel());
+    CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &r.v->getLookAndFeel());
 }
 
 TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor and the frozen curve (#110)")

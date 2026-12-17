@@ -82,7 +82,7 @@ private:
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.
     static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = 28, kBandW = 64, kBandCaptionW = 84;
+    static constexpr int   kRowH = 28, kBandW = 64, kBandCaptionW = 84;   // kRowH: Scope's size.segmentHeight
     juce::Rectangle<float> titleRow() const;
     juce::Rectangle<int>   panelBounds() const;
     // The bars: one column per harmonic, the tone first; the level in dB below

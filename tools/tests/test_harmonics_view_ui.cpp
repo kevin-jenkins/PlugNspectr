@@ -173,6 +173,26 @@ TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title,
     CHECK (img.getPixelAt (chosen.getBounds().getCentreX(), chosen.getY() + 6) == fillOf (true));
     const auto& other = v.bandButtonForTest (0);
     CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (false));
+    // At the segment height, in the frame's look, each label inside the
+    // look's text inset.
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    {
+        auto& btn = v.bandButtonForTest (b);
+        CAPTURE (btn.getButtonText());
+        CHECK (btn.getHeight() == biltroy::theme::size::segmentHeight);
+        CHECK (dynamic_cast<Look*> (&btn.getLookAndFeel()) != nullptr);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (btn.getLookAndFeel().getTextButtonFont (btn, btn.getHeight()), btn.getButtonText(), 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) btn.getWidth() - 16.0f);
+    }
+}
+
+TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none of their own (#106, #125)")
+{
+    HarmRig r;
+    r.v->setPlotStyle (scope::theme::plotStyle());
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+        CHECK (&r.v->bandButtonForTest (b).getLookAndFeel() == &r.v->getLookAndFeel());
 }
 
 TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's (#106)")
@@ -374,7 +394,7 @@ TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws i
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);
     }
-    // The band's segments in Scope's toolbar look: the chosen one is the segment colour.
+    // The band's segments in Scope's controls look: the chosen one is the segment colour.
     auto& seg = v.bandButtonForTest (v.shownBandForTest());
     CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6).getARGB() == tk::colour::selection::segment);
 }

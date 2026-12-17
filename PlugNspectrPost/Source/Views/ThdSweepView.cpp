@@ -213,7 +213,7 @@ void ThdSweepView::resized()
     m_freezeBtn.setBounds (row.removeFromRight (kButtonW));
     row.removeFromRight (kGroupGap);
     for (int i = pns::sweep::kNumLengths - 1; i >= 0; --i)
-        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW));
+        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW).withSizeKeepingCentre (kSegW, kSegmentH));
 }
 
 //==============================================================================
