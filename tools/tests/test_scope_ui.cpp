@@ -1145,7 +1145,7 @@ float coverage (juce::Colour c, juce::uint32 ink)
     return juce::jlimit (0.0f, 1.0f, (c.getFloatRed() - bar) / (juce::Colour (ink).getFloatRed() - bar));
 }
 
-// Mark geometry, in the 20-unit frame both cuts share (theme/brand/README.md).
+// Mark geometry, in the small cut's 20-unit frame (theme/brand/README.md).
 constexpr float barPitch       = 2.8f;    // bar centre to bar centre
 constexpr float upperCounterY  = 5.2f;    // rows through the B's two counters
 constexpr float lowerCounterY  = 12.7f;
@@ -1172,7 +1172,7 @@ float worstGap (const brand::Mark& m, int height)
     float worst = 0.0f;
     for (int gap = 0; gap < 4; ++gap)
     {
-        const float cx = (wave.getCentreX() + ((float) gap - 1.5f) * barPitch * m.viewBox.getHeight() / 20.0f - m.viewBox.getX()) * s;
+        const float cx = (wave.getCentreX() + ((float) gap - 1.5f) * barPitch * m.viewBox.getHeight() / brand::smallMark().viewBox.getHeight() - m.viewBox.getX()) * s;
         float cleanest = 1.0f;
         for (int x = juce::roundToInt (cx) - 1; x <= juce::roundToInt (cx); ++x)
             cleanest = juce::jmin (cleanest, coverage (img.getPixelAt (x, y), biltroy::theme::colour::accent::brand));
@@ -1181,19 +1181,21 @@ float worstGap (const brand::Mark& m, int height)
     return worst;
 }
 
-// Pixels of a counter's row, inside the B, that are mostly bar colour.
-int counterWidth (const brand::Mark& m, int height, float rowInFrame)
+// How open a counter is along one row: the bar colour, in pixels, between the B's strokes on
+// either side. Fractional, so an edge pixel counts for what it shows, not for a side of a cutoff.
+float counterOpenness (const brand::Mark& m, int height, float rowInFrame)
 {
     const auto img = drawnOnBar (m, height);
-    const float s = (float) height / 20.0f;
-    const int y = juce::roundToInt (rowInFrame * s);
-    const int right = juce::roundToInt ((m.letter.getBounds().getRight() - m.viewBox.getX()) * (float) height / m.viewBox.getHeight());
-    int first = -1, last = -1, open = 0;
+    const float s = (float) height / m.viewBox.getHeight();
+    const int y = juce::roundToInt (rowInFrame * (float) height / brand::smallMark().viewBox.getHeight());
+    const int right = juce::roundToInt ((m.letter.getBounds().getRight() - m.viewBox.getX()) * s);
+    const auto cream = [&] (int x) { return coverage (img.getPixelAt (x, y), biltroy::theme::colour::text::primary); };
+    int first = -1, last = -1;
     for (int x = 0; x <= right; ++x)
-        if (coverage (img.getPixelAt (x, y), biltroy::theme::colour::text::primary) >= 0.5f)
-            { first = first < 0 ? x : first; last = x; }
+        if (cream (x) >= 0.5f) { first = first < 0 ? x : first; last = x; }
+    float open = 0.0f;
     for (int x = first + 1; x < last; ++x)
-        open += coverage (img.getPixelAt (x, y), biltroy::theme::colour::text::primary) < 0.5f ? 1 : 0;
+        open += 1.0f - cream (x);
     return open;
 }
 } // namespace
@@ -1293,7 +1295,7 @@ TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and th
     REQUIRE (small.isValid());
     REQUIRE (master.isValid());
     float smallGaps = 0.0f, masterGaps = 0.0f;
-    int smallCounters = 0, masterCounters = 0;
+    float smallCounters = 0.0f, masterCounters = 0.0f;
     for (int h : { 16, 20, 24 })
     {
         CAPTURE (h);
@@ -1306,11 +1308,11 @@ TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and th
         for (float row : { upperCounterY, lowerCounterY })
         {
             CAPTURE (row);
-            const int sc = counterWidth (small, h, row), mc = counterWidth (master, h, row);
+            const float sc = counterOpenness (small, h, row), mc = counterOpenness (master, h, row);
             CAPTURE (sc);
             CAPTURE (mc);
-            CHECK (sc >= 2);   // open: at least two pixels of bar colour inside the bowl
-            CHECK (sc >= mc);
+            CHECK (sc >= 1.5f);         // open: at least a pixel and a half of bar colour inside the bowl
+            CHECK (sc >= mc - 0.01f);   // the counters are the master's, grown about their centres
             smallCounters += sc;
             masterCounters += mc;
         }
