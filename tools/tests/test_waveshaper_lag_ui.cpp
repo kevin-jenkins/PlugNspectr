@@ -116,8 +116,19 @@ TEST_CASE ("Waveform curve (#68): reopened, the kept delay isn't trusted until i
 
 TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no curve is drawn by the old one")
 {
-    constexpr int kLater = kLatency + 32;   // under the hold's jump band: it takes the tracker seconds to follow
-    Rig r (kLater, 8.0, 24.0);
+    // Each under the hold's jump band, so the tracker takes seconds to follow;
+    // a change just after an estimate and one just before it.
+    int later = 0;
+    double at = 0.0;
+    SUBCASE ("7 samples, at 8.0 s")   { later = kLatency + 7;  at = 8.0; }
+    SUBCASE ("7 samples, at 8.25 s")  { later = kLatency + 7;  at = 8.25; }
+    SUBCASE ("32 samples, at 8.0 s")  { later = kLatency + 32; at = 8.0; }
+    SUBCASE ("32 samples, at 8.25 s") { later = kLatency + 32; at = 8.25; }
+    SUBCASE ("100 samples, at 8.25 s: past the line-up's reach") { later = kLatency + 100; at = 8.25; }
+    CAPTURE (later);
+    CAPTURE (at);
+    const int kLater = later;
+    Rig r (kLater, at, 24.0);
     r.play (0.0, 8.0);
     REQUIRE (r.view().curveReady());
     // From each tick on: a curve drawn is the saturator's, never a loop paired by the old delay.

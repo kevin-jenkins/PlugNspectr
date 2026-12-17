@@ -148,3 +148,65 @@ TEST_CASE ("Waveshaper: the points go in the buffer reserved for them, which nev
         CHECK (pts.data() == before);
     }
 }
+
+namespace
+{
+std::vector<float> noise (int n, unsigned seed)
+{
+    std::vector<float> v ((size_t) n);
+    unsigned s = seed;
+    for (auto& x : v) { s = s * 1664525u + 1013904223u; x = (float) ((s >> 8) & 0xffff) / 32768.0f - 1.0f; }
+    return v;
+}
+std::vector<float> late (const std::vector<float>& x, int d, float (*f) (float))
+{
+    std::vector<float> y (x.size(), 0.0f);
+    for (size_t i = (size_t) std::max (0, d); i < x.size(); ++i) y[i] = f (x[i - (size_t) d]);
+    return y;
+}
+float tanh3 (float x) { return std::tanh (3.0f * x); }
+} // namespace
+
+TEST_CASE ("Waveshaper line-up: a moment's own best shift, within reach, through a saturator")
+{
+    const auto in = noise (960, 7u);
+    for (int d : { 0, 7, -12, 40, kMaxTrim - 1 })
+    {
+        CAPTURE (d);
+        const auto out = late (in, d, tanh3);
+        Correlation acc;
+        addCorrelation (in.data(), out.data(), (int) in.size(), acc);
+        const auto s = bestShift (acc);
+        CHECK (s.lined);
+        CHECK (s.samples == d);
+    }
+}
+
+TEST_CASE ("Waveshaper line-up: a delay past the reach, or no relation at all, doesn't line up")
+{
+    const auto in = noise (960, 7u);
+    Correlation far;
+    const auto out = late (in, 3 * kMaxTrim, tanh3);
+    addCorrelation (in.data(), out.data(), (int) in.size(), far);
+    CHECK_FALSE (bestShift (far).lined);
+    Correlation other;
+    const auto unrelated = noise (960, 99u);
+    addCorrelation (in.data(), unrelated.data(), (int) in.size(), other);
+    CHECK_FALSE (bestShift (other).lined);
+    Correlation silent;
+    const std::vector<float> zeros (960, 0.0f);
+    addCorrelation (zeros.data(), in.data(), 960, silent);
+    CHECK_FALSE (bestShift (silent).lined);
+}
+
+TEST_CASE ("Waveshaper line-up: a steady tone's equal peaks go to the one nearest the delay found")
+{
+    // 1 kHz at 48 kHz: a period of 48 samples, so shifts 0 and +-48 tie.
+    std::vector<float> in (960);
+    for (int i = 0; i < 960; ++i) in[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 1000.0 * i / 48000.0 + 0.3);
+    Correlation acc;
+    addCorrelation (in.data(), in.data(), 960, acc);
+    const auto s = bestShift (acc);
+    CHECK (s.lined);
+    CHECK (s.samples == 0);
+}

@@ -27,7 +27,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <mutex>
 #include <system_error>
@@ -101,11 +100,6 @@ namespace pns
         // The lag to line Pre up by: the locked one, or the one kept from
         // before while reconfirm() waits for a fresh estimate.
         bool aligning()   const { return m_locked || m_confirming; }
-        // The newest estimate is within the hold's scatter band of the lag in
-        // force: false while a changed delay (a lookahead or oversampling
-        // switched) waits for the hold to accept it, when audio paired by
-        // the lag in force is paired wrong.
-        bool latestAgrees() const { return m_lastEstimate >= 0 && std::abs (m_lastEstimate - m_lag) <= m_hold.nearSamples(); }
 
         // The window was closed, and the chain may have changed meanwhile
         // (a plugin swapped, a lookahead changed, Biltroy Scope moved). The
@@ -152,7 +146,6 @@ namespace pns
             m_locked = m_confirming = false;
             m_heardUnlocked = 0;
             m_hold = analysis::LagHold (sampleRate);
-            m_lastEstimate = -1;
         }
 
         // Ring history; straightened into the job's window only when an estimate
@@ -209,7 +202,6 @@ namespace pns
             if (m_confirming && lag != m_lag)
                 m_hold = analysis::LagHold (m_sr);   // the chain changed: start over
             m_confirming = false;
-            m_lastEstimate = lag;
             m_lag = m_hold.offer (lag);
             m_locked = true;
         }
@@ -249,7 +241,6 @@ namespace pns
         bool     m_waitForEstimateForTest = false;
         std::atomic<int> m_estimates { 0 };
         int     m_write = 0, m_filled = 0, m_sinceEstimate = 0, m_lag = 0;
-        int     m_lastEstimate = -1;   // the newest estimate applied (-1: none yet)
         double  m_sr = 0.0;
         analysis::LagHold m_hold { 0.0 };   // rebuilt for the sample rate on the first update
         bool    m_locked = false;

@@ -21,7 +21,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 namespace pns::waveshaper
@@ -60,6 +62,70 @@ inline void pairSamples (const float* pre, const float* post, int n, int trim, s
 {
     points.clear();
     appendPairs (pre, post, n, trim, points);
+}
+
+// Each moment is checked before it is paired: the shift, within kMaxTrim of
+// the delay found, that best lines up its input and output. The delay found
+// is the LagTracker's from audio up to its last estimate; a plugin's latency
+// can change after that (oversampling or lookahead switched), and only the
+// moment itself says whether it still holds.
+inline constexpr double kMinLineUp = 0.5;   // the best shift's correlation, as a coefficient, to count
+
+struct Correlation
+{
+    // Per shift (index kMaxTrim + shift), over the samples both sides have:
+    // the sum of products, and each side's sum of squares. Summed over the
+    // channels added.
+    std::array<double, 2 * kMaxTrim + 1> products {}, preSquares {}, postSquares {};
+    double coefficient (int shift) const
+    {
+        const auto k = (size_t) (shift + kMaxTrim);
+        const double scale = std::sqrt (preSquares[k] * postSquares[k]);
+        return scale > 0.0 ? products[k] / scale : 0.0;
+    }
+};
+
+// Adds post[i] against pre[i - s] for every shift s in -kMaxTrim..kMaxTrim.
+inline void addCorrelation (const float* pre, const float* post, int n, Correlation& acc)
+{
+    if (pre == nullptr || post == nullptr || n <= 0) return;
+    for (int s = -kMaxTrim; s <= kMaxTrim; ++s)
+    {
+        const int first = std::max (0, s), last = std::min (n, n + s);
+        double pq = 0.0, pp = 0.0, qq = 0.0;
+        for (int i = first; i < last; ++i)
+        {
+            const double p = pre[i - s], q = post[i];
+            pq += p * q; pp += p * p; qq += q * q;
+        }
+        const auto k = (size_t) (s + kMaxTrim);
+        acc.products[k] += pq; acc.preSquares[k] += pp; acc.postSquares[k] += qq;
+    }
+}
+
+struct Shift
+{
+    int  samples = 0;
+    bool lined = false;   // a clear best within reach: not at its edge, not silence
+};
+
+// The best shift by correlation coefficient: an output that is its input
+// delayed scores exactly 1 there, and a curve that rises with its input
+// peaks there too. A near-tie (a steady tone's every period) goes to the
+// one nearest the delay found. It lines the moment up only if it isn't at
+// the reach's edge (the delay moved beyond it) and correlates clearly:
+// noise-like audio paired far off peaks anywhere, weakly.
+inline Shift bestShift (const Correlation& acc)
+{
+    double top = 0.0;
+    for (int s = -kMaxTrim; s <= kMaxTrim; ++s) top = std::max (top, acc.coefficient (s));
+    if (! (top > 0.0)) return {};
+    Shift best { kMaxTrim + 1, false };
+    for (int s = -kMaxTrim; s <= kMaxTrim; ++s)
+        if (acc.coefficient (s) >= top - 1.0e-7 && std::abs (s) < std::abs (best.samples))
+            best.samples = s;
+    best.lined = std::abs (best.samples) < kMaxTrim && top >= kMinLineUp;
+    return best;
 }
 
 // Both axes' reach: the smallest power of two from kMinRange that holds every

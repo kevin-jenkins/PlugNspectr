@@ -40,7 +40,10 @@ public:
     int     trim() const noexcept    { return m_trim; }
     // The curve has points to draw: a moment held after the plugin's delay was
     // confirmed, with no gap in it, and an output to draw.
-    bool    curveReady() const { return m_hasDisplay && m_heldForCurve && ! outputSilent() && m_points.size() > 1; }
+    bool    curveReady() const
+    { return m_hasDisplay && m_heldForCurve && m_lineUp.lined && ! outputSilent() && m_points.size() > 1; }
+    // The shift that lined the moment on show up, on top of the delay found.
+    int     lineUpForTest() const noexcept { return m_lineUp.samples; }
     const std::vector<pns::waveshaper::Point>& curvePoints() const noexcept { return m_points; }
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
@@ -187,6 +190,8 @@ private:
     uint64_t m_gapEnd = 0;            // the ring's count just past the last stall's silence
     bool     m_heldForCurve = false;  // the held moment: locked, all of it heard since, no gap
     int      m_heldLag = 0;           // the delay the held moment was paired by
+    pns::waveshaper::Shift m_lineUp;  // the moment's own line-up, within kMaxTrim of it
+    pns::waveshaper::Shift lineUp (int n, int first, bool leftOnly) const;
     uint64_t curveFrom() const noexcept { return std::max (m_lockedSince, m_gapEnd); }
     std::vector<pns::waveshaper::Point> m_points;   // left's pairs, then right's
     size_t   m_rightFrom = 0;         // the first of right's (m_points.size(): none)

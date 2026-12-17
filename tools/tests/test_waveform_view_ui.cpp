@@ -764,17 +764,36 @@ TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired
     CHECK (worstFrom (r.v->curvePoints(), saturate) / fullScale <= 0.01);
 }
 
-TEST_CASE ("Waveform curve (#68): the delay comes from the alignment: a wrong one draws a loop, not the curve")
+TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on the moment itself")
 {
-    ViewRig r;
     constexpr int kLag = 300;
-    r.v->setLagSamples (0, true);   // a delay that isn't the plugin's
     const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
-    r.feed (a.pre, a.post);
-    r.v->update();
-    showCurve (*r.v);
-    REQUIRE (r.v->curveReady());
-    CHECK (worstFrom (r.v->curvePoints(), saturate) > 0.1);
+    SUBCASE ("found 10 samples off (the plugin's delay changed since): the moment lines itself up")
+    {
+        ViewRig r;
+        r.v->setLagSamples (kLag - 10, true);
+        r.feed (a.pre, a.post);
+        r.v->update();
+        showCurve (*r.v);
+        REQUIRE (r.v->curveReady());
+        CHECK (r.v->lineUpForTest() == 10);
+        CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) <= 0.01);
+    }
+    SUBCASE ("found far off: no loop is drawn as the curve; it says so")
+    {
+        // Noise, not a tone: a tone repeats, and a period's shift pairs it just as well.
+        ViewRig r;
+        Audio b { std::vector<float> (a.pre.size()), std::vector<float> (a.pre.size(), 0.0f) };
+        unsigned seed = 5u;
+        for (auto& x : b.pre) { seed = seed * 1664525u + 1013904223u; x = 0.6f * ((float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f); }
+        for (size_t i = (size_t) kLag; i < b.pre.size(); ++i) b.post[i] = saturate (b.pre[i - (size_t) kLag]);
+        r.v->setLagSamples (0, true);
+        r.feed (b.pre, b.post);
+        r.v->update();
+        showCurve (*r.v);
+        CHECK_FALSE (r.v->curveReady());
+        CHECK (r.v->curveMessage() == PnsNames::kCurveMoved);
+    }
 }
 
 TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight 45-degree line")
@@ -905,7 +924,7 @@ TEST_CASE ("Waveform curve (#68): before any audio it asks for some, as over tim
     CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
 }
 
-TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window chosen sets the samples")
+TEST_CASE ("Waveform curve (#68): the trim moves the pairing off the line-up, and the window chosen sets the samples")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -915,10 +934,11 @@ TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window cho
     r.v->update();
     showCurve (*r.v);
     REQUIRE (r.v->curveReady());
-    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.01);
-    r.v->trimSliderForTest().setValue (3.0, juce::sendNotificationSync);   // as a click on its buttons does
-    CHECK (r.v->trim() == 3);
+    CHECK (r.v->lineUpForTest() == 3);
     CHECK (worstFrom (r.v->curvePoints(), unity) < 1.0e-5);
+    r.v->trimSliderForTest().setValue (2.0, juce::sendNotificationSync);   // as a click on its buttons does
+    CHECK (r.v->trim() == 2);
+    CHECK (worstFrom (r.v->curvePoints(), unity) > 0.01);   // two samples off on purpose: the loop it makes
     // A shorter window: fewer samples paired.
     const auto longer = r.v->curvePoints().size();
     click (r.v->windowButtonForTest (0));
@@ -1099,7 +1119,8 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
         for (const auto& s : t.settings) if (s.first == name) return s.second;
         return juce::String();
     };
-    CHECK (setting ("Plugin delay (samples)") == "300");
+    CHECK (setting ("Plugin delay found (samples)") == "300");
+    CHECK (setting ("Lined up by (samples)") == "0");
     CHECK (setting ("Trim (samples)") == "0");
     CHECK (setting ("Samples per point") == "1");
 }
