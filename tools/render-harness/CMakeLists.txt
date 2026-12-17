@@ -75,7 +75,6 @@ set(PNS_UI_TESTS
 set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
-    PNS_NO_PLUGIN_ENTRY=1
     PNS_SCOPE_BUILD=1
     PNS_SHM_KEEP_NAME=1
     PNS_REPO_ROOT="${REPO_ROOT}"
@@ -120,9 +119,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${SCOPE_DIR}/ScopeEditor.cpp"
     "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
-    "${PRE_DIR}/Source/PluginEditor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PluginEditor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")

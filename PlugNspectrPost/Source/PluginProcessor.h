@@ -84,8 +84,9 @@ public:
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     //==========================================================================
-    bool                        hasEditor()    const override { return true; }
-    juce::AudioProcessorEditor* createEditor()       override;
+    // Biltroy Scope wraps this processor and shows it in its own window.
+    bool                        hasEditor()    const override { return false; }
+    juce::AudioProcessorEditor* createEditor()       override { return nullptr; }
 
     //==========================================================================
     const juce::String getName() const override { return JucePlugin_Name; }

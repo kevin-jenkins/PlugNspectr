@@ -5,9 +5,6 @@
 */
 
 #include "PluginProcessor.h"
-#ifndef PNS_HEADLESS_TESTS          // editor-free in the unit-test target
-#include "PluginEditor.h"
-#endif
 
 #include "../../PlugNspectrPost/Source/PnsSweepPlan.h"   // the sweep Post analyses, by path: one plan for both
 
@@ -323,22 +320,3 @@ void PlugNspectrPreProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName (kStateTag)) return;   // not ours: ignore
     m_loadedStateVersion = xml->getIntAttribute ("version", 0);
 }
-
-//==============================================================================
-juce::AudioProcessorEditor* PlugNspectrPreProcessor::createEditor()
-{
-#ifndef PNS_HEADLESS_TESTS
-    return new PlugNspectrPreEditor (*this);
-#else
-    return nullptr;                 // unit-test target links no editor
-#endif
-}
-
-//==============================================================================
-// Entry point called by the host to create the plugin instance.
-#ifndef PNS_NO_PLUGIN_ENTRY   // Biltroy Scope wraps this processor and has its own entry point
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new PlugNspectrPreProcessor();
-}
-#endif
