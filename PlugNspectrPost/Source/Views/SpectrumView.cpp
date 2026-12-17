@@ -748,6 +748,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
+    if (! showHair) { m_hoverPill = {}; m_presence = {}; }   // the next hover starts afresh
     if (showHair)
     {
         const float hx = m_mouseX;
@@ -818,7 +819,8 @@ void SpectrumView::paint (juce::Graphics& g)
         };
 
         // The change pill: up (Post's colour) or down (the gain-change colour).
-        const auto         pill       = changePill (preDb, postDb);
+        m_hoverPill = changePill (preDb, postDb, m_presence);
+        const auto         pill       = m_hoverPill;
         const juce::String deltaStr   = pill.text;
         const bool         showPill   = deltaStr.isNotEmpty();
         const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
@@ -1013,16 +1015,22 @@ SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
     return { magToDb (m_pre[(size_t) bin]), magToDb (m_post[(size_t) bin]) };
 }
 
-SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb)
+SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb, Presence& held)
 {
-    const bool preValid = preDb > kValidFloorDb, postValid = postDb > kValidFloorDb;
-    if (preValid && postValid)
+    auto hold = [] (bool& present, float db)
+    {
+        if (db > kValidFloorDb + kPresentMarginDb)               present = true;
+        else if (db <= kValidFloorDb + 0.5f * kPresentMarginDb)  present = false;
+    };
+    hold (held.pre, preDb);
+    hold (held.post, postDb);
+    if (held.pre && held.post)
     {
         const float deltaDb = postDb - preDb;
         if (std::abs (deltaDb) <= 0.1f) return {};
         return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };
     }
-    if (postValid) return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91")), true };    // content Pre didn't have
-    if (preValid)  return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93")), false };   // content Post lost
+    if (held.post) return { kAddedText, true };     // content Pre didn't have
+    if (held.pre)  return { kRemovedText, false };  // content Post lost
     return {};
 }

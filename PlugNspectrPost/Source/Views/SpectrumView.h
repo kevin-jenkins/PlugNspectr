@@ -67,13 +67,33 @@ public:
     // (#145), in dB.
     struct HoverLevels { float preDb, postDb; };
     HoverLevels hoverLevels (int bin) const;
-    // The change pill for a Pre and Post level: its text, empty for no pill,
-    // and whether it points up (Post's colour) or down. A side under the
-    // floor shows only an arrow: its distance above the floor isn't a change
-    // the plugin made (#145).
+    // The change pill for a Pre and Post level (#145): its text, empty for
+    // no pill, and whether it reads up (Post's colour) or down.
+    //   both sides present   the change, in dB
+    //   only Post present    "added by your plugin"
+    //   only Pre present     "removed by your plugin"
+    //   neither              nothing
+    // A side's height over the floor isn't a change the plugin made, so a
+    // side near the floor gives no figure. A side is present once
+    // kPresentMarginDb over the floor, and stays so until within half that
+    // of it: `held` carries that between readings, so noise at the floor
+    // doesn't make the words come and go. No arrow in it: the boost
+    // markers' up arrow is the only one on the plot.
+    struct Presence { bool pre = false, post = false; };
     struct Pill { juce::String text; bool up = false; };
-    static Pill changePill (float preDb, float postDb);
-    static constexpr float kValidFloorDb = -90.0f;   // a level at or below this reads as silence
+    static Pill changePill (float preDb, float postDb, Presence& held);
+    static constexpr float kValidFloorDb    = -90.0f;   // a level at or below this reads as silence
+    static constexpr float kPresentMarginDb = 6.0f;     // how far over the floor a side must stand to count
+    static constexpr const char* kAddedText   = "added by your plugin";
+    static constexpr const char* kRemovedText = "removed by your plugin";
+    // Test seams: the pill as the hairline last drew it (empty with no
+    // hairline), and every curve flat, Pre and Post at their own magnitudes.
+    Pill hoverPillForTest() const { return m_hoverPill; }
+    void fillLevelsForTest (float preMag, float postMag)
+    {
+        m_pre.fill (preMag); m_avgPre.fill (preMag); m_post.fill (postMag); m_avgPost.fill (postMag);
+        repaint();
+    }
     // Test seam: the long-term average lines shown or hidden.
     void showAverageForTest (bool b) { m_showAvg = b; repaint(); }
 
@@ -206,6 +226,8 @@ private:
         bool  isBoost;     // true when Post has signal but Pre dropped out (plugin adding content)
     };
     std::vector<PeakMarkerState>       m_peakMarkers;
+    Presence m_presence;    // the change pill's sides, held between readings (#145)
+    Pill     m_hoverPill;   // the pill as last drawn
     std::array<int,   kNumPeakMarkers> m_topBins   { -1,-1,-1,-1,-1 };
     std::array<float, kNumPeakMarkers> m_topScores {  0.f, 0.f, 0.f, 0.f, 0.f };
 

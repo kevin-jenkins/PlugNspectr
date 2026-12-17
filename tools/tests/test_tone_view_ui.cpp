@@ -4,6 +4,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 #include "Views/SpectrumView.h"
+#include "post_ui.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,18 +132,17 @@ TEST_CASE ("Tone view: the hairline reads the curves that are drawn")
     CHECK (r.preDb  == doctest::Approx (db (live (bin, false))).epsilon (1.0e-5));
 }
 
-// With one side under the floor the pill shows no dB figure (#145): Post's
-// height above the floor isn't a change the plugin made.
-TEST_CASE ("Tone view: the change pill shows no figure when one side is silent")
+// The change pill (#145): a change in dB only where both sides stand over
+// the floor; in words where one side is missing; never an arrow, which is
+// the boost markers' mark.
+TEST_CASE ("Tone view: the change pill says added or removed in words, with no figure and no arrow")
 {
-    const juce::String up   = juce::CharPointer_UTF8 ("\xe2\x86\x91");
-    const juce::String down = juce::CharPointer_UTF8 ("\xe2\x86\x93");
-    auto pill = [] (float pre, float post) { return SpectrumView::changePill (pre, post); };
-    CHECK (pill (-100.0f, -20.0f).text == up);
+    auto pill = [] (float pre, float post) { SpectrumView::Presence held; return SpectrumView::changePill (pre, post, held); };
+    CHECK (pill (-100.0f, -20.0f).text == "added by your plugin");
     CHECK (pill (-100.0f, -20.0f).up);
-    CHECK (pill (-20.0f, -100.0f).text == down);
+    CHECK (pill (-20.0f, -100.0f).text == "removed by your plugin");
     CHECK_FALSE (pill (-20.0f, -100.0f).up);
-    CHECK (pill (-90.0f, -20.0f).text == up);   // the floor itself reads as silence
+    CHECK (pill (-90.0f, -20.0f).text == "added by your plugin");   // the floor itself reads as silence
     CHECK (pill (-100.0f, -100.0f).text.isEmpty());
     CHECK (pill (-20.0f, -14.0f).text == "+6.0 dB");
     CHECK (pill (-20.0f, -14.0f).up);
@@ -150,4 +150,123 @@ TEST_CASE ("Tone view: the change pill shows no figure when one side is silent")
     CHECK_FALSE (pill (-20.0f, -26.0f).up);
     CHECK (pill (-20.0f, -20.05f).text.isEmpty());   // within the 0.1 dB dead band
     CHECK (pill (-20.0f, -19.5f).text == "+0.5 dB");
+
+    // Never an arrow, whatever the levels.
+    const juce::String up = juce::CharPointer_UTF8 ("\xe2\x86\x91"), down = juce::CharPointer_UTF8 ("\xe2\x86\x93");
+    for (float pre = -120.0f; pre <= 0.0f; pre += 2.5f)
+        for (float post = -120.0f; post <= 0.0f; post += 2.5f)
+        {
+            const auto t = pill (pre, post).text;
+            CHECK_FALSE ((t.contains (up) || t.contains (down)));
+        }
+}
+
+TEST_CASE ("Tone view: a side near the floor gives no figure, and words only once the other is clearly over it")
+{
+    constexpr float floorDb = SpectrumView::kValidFloorDb, margin = SpectrumView::kPresentMarginDb;
+    auto pill = [] (float pre, float post) { SpectrumView::Presence held; return SpectrumView::changePill (pre, post, held); };
+    // Pre a little over the floor, Post loud: not "+50 dB", Pre's height isn't a change.
+    CHECK (pill (floorDb + 2.0f, -40.0f).text == "added by your plugin");
+    CHECK (pill (-40.0f, floorDb + 2.0f).text == "removed by your plugin");
+    // The side that's there only just over the floor: nothing.
+    CHECK (pill (-120.0f, floorDb + 0.5f * margin).text.isEmpty());
+    CHECK (pill (-120.0f, floorDb + margin - 0.1f).text.isEmpty());
+    CHECK (pill (-120.0f, floorDb + margin + 0.1f).text == "added by your plugin");
+    // Both just over the floor: nothing, not a change between two noise floors.
+    CHECK (pill (floorDb + 2.0f, floorDb + 4.0f).text.isEmpty());
+}
+
+TEST_CASE ("Tone view: noise at the floor doesn't make the words come and go")
+{
+    constexpr float floorDb = SpectrumView::kValidFloorDb, margin = SpectrumView::kPresentMarginDb;
+    SpectrumView::Presence held;
+    auto read = [&held] (float post) { return SpectrumView::changePill (-120.0f, post, held).text; };
+    // Rising: on only once clearly over the floor.
+    CHECK (read (floorDb + 0.6f * margin).isEmpty());
+    CHECK (read (floorDb + 0.9f * margin).isEmpty());
+    CHECK (read (floorDb + 1.2f * margin) == "added by your plugin");
+    // Noise in the band between: held on.
+    for (float f : { 0.9f, 0.6f, 0.95f, 0.55f, 1.1f, 0.7f })
+    {
+        CAPTURE (f);
+        CHECK (read (floorDb + f * margin) == "added by your plugin");
+    }
+    // Down to within half the margin: off, and held off through the band.
+    CHECK (read (floorDb + 0.4f * margin).isEmpty());
+    for (float f : { 0.6f, 0.9f, 0.55f, 0.95f })
+    {
+        CAPTURE (f);
+        CHECK (read (floorDb + f * margin).isEmpty());
+    }
+}
+
+namespace
+{
+float magAt (float db) { return std::pow (10.0f, db / 20.0f); }
+
+// Scope's window on the Tone tab, both curves flat, the hairline locked in
+// the middle of the well; `read` draws the window and returns the pill drawn.
+struct ToneRig
+{
+    P p;
+    std::unique_ptr<PostUi> e;
+    ToneRig()
+    {
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        e = openPostUi (p);
+        e->selectTabForTest (PostUi::TabSpectrum);
+    }
+    SpectrumView& view() { return e->content().spectrumView(); }
+    SpectrumView::Pill read (float preDb, float postDb)
+    {
+        auto& v = view();
+        v.fillLevelsForTest (magAt (preDb), magAt (postDb));
+        v.setCursorForTest (v.plotRectForTest().getCentreX());
+        e->createComponentSnapshot (e->getLocalBounds());   // drawn as the window draws it
+        return v.hoverPillForTest();
+    }
+};
+} // namespace
+
+TEST_CASE ("Tone tab in Scope's window: the hairline's pill reads added, removed, a change, or nothing")
+{
+    ToneRig r;
+    CHECK (r.read (-120.0f, -20.0f).text == "added by your plugin");
+    CHECK (r.read (-20.0f, -120.0f).text == "removed by your plugin");
+    CHECK (r.read (-30.0f, -24.0f).text == "+6.0 dB");
+    CHECK (r.read (-120.0f, -88.0f).text.isEmpty());          // only just over the floor
+    CHECK (r.read (-88.0f, -30.0f).text == "added by your plugin");   // no "+58 dB" over a noise floor
+}
+
+TEST_CASE ("Tone tab in Scope's window: a level wavering at the floor keeps the pill steady")
+{
+    ToneRig r;
+    CHECK (r.read (-120.0f, -80.0f).text == "added by your plugin");
+    for (float post : { -86.0f, -84.5f, -86.5f, -85.0f })
+    {
+        CAPTURE (post);
+        CHECK (r.read (-120.0f, post).text == "added by your plugin");
+    }
+    CHECK (r.read (-120.0f, -88.0f).text.isEmpty());
+    for (float post : { -86.0f, -84.5f, -86.5f })
+    {
+        CAPTURE (post);
+        CHECK (r.read (-120.0f, post).text.isEmpty());
+    }
+}
+
+TEST_CASE ("Tone tab in Scope's window: the hairline's pill carries no arrow beside a boost marker's")
+{
+    ToneRig r;
+    r.view().addPeakMarkersForTest();   // a boost marker near 5 kHz: "5.0 kHz" and its up arrow
+    const juce::String up = juce::CharPointer_UTF8 ("\xe2\x86\x91");
+    for (auto [pre, post] : { std::pair { -120.0f, -20.0f }, std::pair { -20.0f, -120.0f }, std::pair { -30.0f, -10.0f } })
+    {
+        const auto pill = r.read (pre, post);
+        CAPTURE (pill.text);
+        CHECK (pill.text.isNotEmpty());
+        CHECK_FALSE (pill.text.contains (up));
+        CHECK_FALSE (pill.text.contains (juce::CharPointer_UTF8 ("\xe2\x86\x93")));
+    }
 }
