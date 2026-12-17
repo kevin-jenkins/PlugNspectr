@@ -3,7 +3,7 @@
     SharedMemoryBlock.h
     Biltroy Scope's cross-platform IPC between its Pre and Post roles.
 
-    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC7") carries both directions:
+    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC8") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
@@ -57,7 +57,7 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 7
+#define PNS_LAYOUT_VERSION 8
 inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
 // 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.

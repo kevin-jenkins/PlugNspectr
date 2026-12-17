@@ -67,10 +67,12 @@ namespace pns::imd
     inline constexpr int kMaxProducts = 2 * kSmpteOrders;
     inline constexpr double kProductClear = 3.1623;   // a product 10 dB over the floor counts
     inline constexpr double kToneClearDb  = 20.0;     // a tone this far over the floor can be measured against
-    // Post within this factor (6 dB) of the tones alone reads "at the floor":
-    // float samples round the tones, which leaves products near -185 dB even
-    // with nothing in between, so the tones alone, not zero, are the floor.
-    inline constexpr double kAtFloorFactor = 2.0;
+    // Float samples round the tones, which leaves products even with nothing
+    // in between: near -165 dB from Pre alone, and a float plugin rounds every
+    // sample again, which puts spurs on other bins and moves them with its
+    // gain. They are deterministic, so averaging doesn't clear them. Below
+    // this (-140 dB of the tones) a reading is float rounding, not IMD.
+    inline constexpr double kFloatRoundingRatio = 1.0e-7;
 
     // The twin tone at a sample rate: both tones on odd bins of an
     // fftSize-point frame, amplitudes as shares of the peak (they sum to 1).
@@ -264,14 +266,9 @@ namespace pns::imd
         int    fftSize = 0;
         int    frames = 0, preFrames = 0;     // Post's and Pre's frames in the averages
 
-        // The IMD Post can't be told apart from: the tones alone (Pre) with
-        // kAtFloorFactor's margin, or Post's own floor, whichever is higher.
-        double floorRatio() const
-        {
-            double b = post.floorRatio;
-            if (pre.valid) b = std::max (b, kAtFloorFactor * std::max (pre.ratio, pre.floorRatio));
-            return b;
-        }
+        // The IMD Post can't be told apart from: its own noise floor, or
+        // float rounding, whichever is higher.
+        double floorRatio() const { return std::max (post.floorRatio, kFloatRoundingRatio); }
         bool postAtFloor() const { return post.valid && post.ratio <= floorRatio(); }
     };
 

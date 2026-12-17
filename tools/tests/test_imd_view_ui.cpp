@@ -126,9 +126,14 @@ TEST_CASE ("IMD (#65): the twin tone plays on the Harmonics tab only")
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
     r.tabs().setMeasureActive (true);
     CHECK (r.p.lastCommandForTest().toneShape == pns::ToneSmpte);
-    r.e->selectTabForTest (E::TabThd);
-    CHECK (r.p.lastCommandForTest().toneShape == pns::ToneSine);
-    CHECK (r.p.lastCommandForTest().testToneActive == 0u);   // leaving a TEST tab stops its signal
+    for (int tab : { (int) E::TabSpectrum, (int) E::TabThd })
+    {
+        r.e->selectTabForTest (E::TabHarmonics);
+        r.tabs().setMeasureActive (true);
+        REQUIRE (r.p.lastCommandForTest().testToneActive == 1u);
+        r.e->selectTabForTest (tab);
+        CHECK (r.p.lastCommandForTest().testToneActive == 0u);   // leaving the tab stops its signal
+    }
 }
 
 TEST_CASE ("IMD (#65): a real measurement reads in the view, the headline and its hero")
@@ -233,6 +238,51 @@ TEST_CASE ("IMD (#65): the signal segments sit left of the title, clear of the T
     CHECK (seg.getX() < 20);
     // The band's caption ("THD+N band", 84 px) sits left of its first segment.
     CHECK (seg.getRight() + 84 < harm.bandButtonForTest (0).getX());
+}
+
+TEST_CASE ("IMD (#65): closing the window holds the reading, as the pure tone's is held")
+{
+    ImdRig r;
+    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setMeasureActive (true);
+    r.play (2, [] (float x) { return x + 0.05f * x * x; });
+    P::ImdResult before;
+    r.p.getImd (before);
+    REQUIRE (before.post.valid);
+
+    r.e.reset();                       // the window closes: the tone stops, the average is held
+    P::ImdResult held;
+    r.p.getImd (held);
+    CHECK (held.frames == before.frames);
+    CHECK (held.post.ratio == doctest::Approx (before.post.ratio));
+
+    r.e = openPostUi (r.p);            // and it is still there when the window opens again
+    CHECK (r.tabs().harmonicsShape() == pns::ToneSmpte);
+    P::ImdResult reopened;
+    r.p.getImd (reopened);
+    CHECK (reopened.frames == before.frames);
+}
+
+TEST_CASE ("IMD (#65): leaving the tab holds the reading, as the pure tone's is held")
+{
+    for (int tab : { (int) E::TabSpectrum, (int) E::TabThd })
+    {
+        CAPTURE (tab);
+        ImdRig r;
+        r.tabs().setHarmonicsShape (pns::ToneSmpte);
+        r.tabs().setMeasureActive (true);
+        r.play (2, [] (float x) { return x + 0.05f * x * x; });
+        P::ImdResult before;
+        r.p.getImd (before);
+        REQUIRE (before.frames == 2);
+
+        r.e->selectTabForTest (tab);
+        r.e->selectTabForTest (E::TabHarmonics);
+        P::ImdResult after;
+        r.p.getImd (after);
+        CHECK (after.frames == before.frames);
+        CHECK (after.post.ratio == doctest::Approx (before.post.ratio));
+    }
 }
 
 TEST_CASE ("IMD (#65): the signal survives save and reopen, and a load never starts it")

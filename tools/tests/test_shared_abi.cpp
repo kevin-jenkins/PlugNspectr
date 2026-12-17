@@ -9,8 +9,8 @@
 
 // Cross-process sharing requires lock-free atomics and POD payloads; the magic
 // is version-stamped so a stale segment from an older build is rejected.
-static_assert (pns::kLayoutVersion == 7, "shared layout version changed: update the pins below with it");
-static_assert (pns::kMagic == 0x504E5337u, "shared-memory magic/version changed");
+static_assert (pns::kLayoutVersion == 8, "shared layout version changed: update the pins below with it");
+static_assert (pns::kMagic == 0x504E5338u, "shared-memory magic/version changed");
 static_assert (std::atomic<uint32_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
 static_assert (std::is_trivially_copyable<pns::AudioPayload>::value, "AudioPayload must be POD");
 static_assert (std::is_trivially_copyable<pns::PNS_CmdBlock>::value, "PNS_CmdBlock must be POD");
@@ -79,7 +79,7 @@ PNS_PIN (offsetof (pns::SharedHeader, reservedTail) + sizeof (pns::SharedHeader:
 
 TEST_CASE ("Shared ABI: layout invariants are pinned")
 {
-    CHECK (pns::kMagic == 0x504E5337u);
+    CHECK (pns::kMagic == 0x504E5338u);
     CHECK (std::atomic<uint32_t>::is_always_lock_free);
     // The audio buffer dominates the segment, which holds both payloads + atomics.
     const size_t audioBytes = (size_t) pns::kMaxChannels * pns::kMaxSamples * sizeof (float);

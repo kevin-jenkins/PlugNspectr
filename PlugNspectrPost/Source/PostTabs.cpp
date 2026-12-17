@@ -42,6 +42,12 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
     m_toneFreq = pns::analysis::kDefaultToneHz;
+    // The signal the processor's averages hold: a window reopened on a twin
+    // tone's reading keeps it rather than restarting it as a new signal.
+    m_harmShape = m_proc.harmonicsShape();
+    m_harmView.shapeSegments().setShape (m_harmShape);
+    m_imdView .shapeSegments().setShape (m_harmShape);
+    m_imdView.setShape (m_harmShape);
 }
 
 PostTabs::~PostTabs()
@@ -50,8 +56,9 @@ PostTabs::~PostTabs()
     m_proc.setSweepMeasuring (false);
     m_proc.postCommand (pns::PNS_CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
-    // silence (or programme) into the held result.
-    m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, false);
+    // silence (or programme) into the held result. Same shape, so a twin
+    // tone's result is held too, not restarted as a new signal.
+    m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, false, m_harmShape);
     // Drop the stereo gate too: otherwise closing the window while the Stereo
     // tab is showing leaves four FFTs per frame running with nothing reading them.
     m_proc.setStereoActive (false);
@@ -180,11 +187,6 @@ void PostTabs::setToneViewActive (bool on)
     else                              m_imdView .setToneActive (on);
 }
 
-uint32_t PostTabs::toneShapePlayed() const
-{
-    return m_activeTab == TabHarmonics ? m_harmShape : (uint32_t) pns::ToneSine;
-}
-
 // A new signal on the Harmonics tab. A tone playing goes on as the new one:
 // the old view holds its last reading, the new one starts measuring.
 void PostTabs::setHarmonicsShape (uint32_t shape)
@@ -213,7 +215,7 @@ void PostTabs::writeCmdBlock()
     // for nothing (#127). The next tick disarms what is armed.
     const bool live = ! m_proc.isReleased();
     const bool toneOn = m_toneActive && live;
-    const uint32_t shape = toneShapePlayed();
+    const uint32_t shape = m_harmShape;
     const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, toneOn, shape);
     if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
 
@@ -605,7 +607,10 @@ void PostTabs::switchTab (int index)
 
     // Entering a tab that doesn't own the tone kills a stray tone so it can't
     // override the measurement stimulus (Pre prioritises the tone otherwise).
-    if (! toneFreqOn (index) && m_toneActive)
+    // A twin tone (IMD) is the Harmonics tab's alone: it stops here, before
+    // the command goes out, so its reading is held, not restarted as a sine.
+    const bool tonePlaysThere = toneFreqOn (index) && (m_harmShape == pns::ToneSine || index == TabHarmonics);
+    if (! tonePlaysThere && m_toneActive)
     {
         m_toneActive = false;
         setToneViewActive (false);

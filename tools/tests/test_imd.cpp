@@ -181,6 +181,27 @@ TEST_CASE ("IMD: a clean plugin reads at the floor, as the twin tone alone does"
     }
 }
 
+TEST_CASE ("IMD: a clean gain reads at the floor, though it rounds the samples anew")
+{
+    // A gain re-rounds every float sample, which puts its own spurs on other
+    // bins than the tones alone have: no intermodulation, but over Pre's.
+    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+        for (double gainDb : { -1.0, -3.0, 0.5, 2.0, 4.5, -9.7 })
+        {
+            CAPTURE (shape);
+            CAPTURE (gainDb);
+            ImdRun r;
+            r.shape = shape;
+            const auto g = (float) levelAmp (gainDb);
+            r.plugin = [g] (float x) { return x * g; };
+            const auto out = run (r);
+            REQUIRE (out.post.valid);
+            CAPTURE (out.post.db());
+            CAPTURE (dbOf (out.floorRatio()));
+            CHECK (out.postAtFloor());
+        }
+}
+
 TEST_CASE ("IMD: a plugin over the tones alone is not at the floor, however small its IMD")
 {
     ImdRun r;

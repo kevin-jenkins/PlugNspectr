@@ -165,7 +165,6 @@ private:
     void setViewVisibility (int index);
     void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known (#53)
     void stimulusChanged();
-    uint32_t toneShapePlayed() const;      // the shape Pre plays now: the twin tone on Harmonics alone
     void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds
 
     PlugNspectrPostProcessor& m_proc;
