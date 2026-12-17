@@ -156,6 +156,32 @@ TEST_CASE ("Scope UI: choosing a role tells the host the project changed")
     r.p.setRoleSetting (Setting::Post);
     e.refreshForTest();
     CHECK (watch.changes == 2);
+    CHECK (e.roleBoxForTest().getSelectedId() == 3);
+    r.p.removeListener (&watch);
+}
+
+TEST_CASE ("Scope UI: a role picked from the menu survives a refresh before its change arrives")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+        }
+    } watch;
+    Rig r;
+    auto& e = r.open();
+    r.p.addListener (&watch);
+    // The popup sets its pick with an asynchronous change, as a host's menu
+    // does; the editor's timer can tick in between (#141).
+    e.roleBoxForTest().setSelectedId (2, juce::sendNotificationAsync);   // Pre
+    e.refreshForTest();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (r.p.roleSetting() == Setting::Pre);
+    CHECK (e.roleBoxForTest().getSelectedId() == 2);
+    CHECK (watch.changes == 1);
     r.p.removeListener (&watch);
 }
 
