@@ -663,7 +663,10 @@ TEST_CASE ("Before/after: a match the plugin has just left is dropped within a s
     // As above, but Before is pressed half a second after the trim is pulled
     // down 50 dB or 22 dB, and in a verse 25 dB under the chorus the match
     // was made on.
-    const size_t n = 48000 * 10, at = blockAt (6);
+    // The verse has run 4 s when the trim is pulled: in its first 3 s, Pre's
+    // window still holds the chorus and the drop is caught only once it
+    // doesn't (a known limit).
+    const size_t n = 48000 * 12, at = blockAt (8);
     for (float trim : { 0.00316f, 0.079f })
     for (float verse : { 1.0f, 0.056f })
     {
@@ -674,7 +677,7 @@ TEST_CASE ("Before/after: a match the plugin has just left is dropped within a s
         std::vector<float> y (x);
         for (size_t i = at; i < n; ++i) y[i] *= trim;
         auto p = monitoringProcessor();
-        const size_t beforeAt = blockAt (6.8);   // the match is dropped by 6.7 s: 500 ms of Post down
+        const size_t beforeAt = blockAt (9.5);   // dropped after 5 of Pre's loud segments: about 1 s
         const auto out = run (*p, x, y, [&] (size_t s) {
             p->setBeforeAfterOn (s >= beforeAt);
             p->setHearBefore (true);
@@ -706,8 +709,8 @@ TEST_CASE ("Before/after: dropping the match while Before plays fades out with n
     CHECK_FALSE (p->getLoudnessMatchDb (db));
     // Never above the matched Before, scaled sample by sample.
     const float g = 0.0316f;
-    for (size_t i = mute; i < mute + 48000 * 7 / 10; ++i) REQUIRE (std::abs (out[i]) <= std::abs (x[i]) * g * 1.02f + 1e-6f);
-    CHECK (maxAbs (out, mute + 48000 * 7 / 10, n - 512) == 0.0f);   // dropped after 500 ms of it
+    for (size_t i = mute; i < mute + 48000 * 3 / 2; ++i) REQUIRE (std::abs (out[i]) <= std::abs (x[i]) * g * 1.02f + 1e-6f);
+    CHECK (maxAbs (out, mute + 48000 * 3 / 2, n - 512) == 0.0f);   // dropped after 5 loud segments of it
 }
 
 namespace
@@ -799,16 +802,19 @@ TEST_CASE ("Before/after: when a match is dropped, After keeps its level until t
 
 TEST_CASE ("Before/after: a gate that takes out the bleed between drum hits leaves Before playing")
 {
-    // Hits of 150 ms every 500 ms, and between them bleed 15 dB under (well
-    // within 20 dB of the window: Pre counts as playing). The gate passes the
-    // hits and takes the bleed out, so Post is far under the match between
-    // hits, but never for 500 ms in a row.
-    const size_t n = 48000 * 10;
+    // Hits of 150 ms and between them bleed 15 dB under (within 20 dB of the
+    // window: Pre counts as playing). The gate passes the hits and takes the
+    // bleed out, so Post is far under the match between hits, for over a
+    // second at a slow backbeat.
+    for (size_t every : { (size_t) 24000, (size_t) 48000, (size_t) 64000 })   // 500 ms, 1 s, 1.33 s
+    {
+    CAPTURE (every);
+    const size_t n = 48000 * 12;
     const auto x = programme (n, 53);
     std::vector<float> pre (n), post (n);
     for (size_t i = 0; i < n; ++i)
     {
-        const bool hit = (i % 24000) < 7200;
+        const bool hit = (i % every) < 7200;
         pre[i]  = hit ? x[i] : 0.18f * x[i];
         post[i] = hit ? 0.5f * x[i] : 0.0f;
     }
@@ -820,9 +826,40 @@ TEST_CASE ("Before/after: a gate that takes out the bleed between drum hits leav
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
     const float g = std::pow (10.0f, db / 20.0f);
-    for (size_t w = blockAt (4.5); w + 24000 < n - 512; w += 24000)
+    for (size_t w = blockAt (4.5); w + every < n - 512; w += every)
     {
         CAPTURE (w);
-        CHECK (rmsOf (out, w, w + 24000) == doctest::Approx (g * rmsOf (pre, w, w + 24000)).epsilon (0.02).scale (0.0));
+        CHECK (rmsOf (out, w, w + every) == doctest::Approx (g * rmsOf (pre, w, w + every)).epsilon (0.02).scale (0.0));
+    }
+    }
+}
+
+TEST_CASE ("Before/after: a tom gate with 2 s of bleed between fills leaves Before playing")
+{
+    // A 1 s fill every 3 s and bleed 15 dB under in between, gated out.
+    // Longer gaps drop the match (a known limit): from the signals alone, a
+    // gate shut for over 3 s can't be told from a trim pulled right down.
+    const size_t n = 48000 * 30, every = 48000 * 3;
+    const auto x = programme (n, 55);
+    std::vector<float> pre (n), post (n);
+    for (size_t i = 0; i < n; ++i)
+    {
+        const bool fill = (i % every) < 48000;
+        pre[i]  = fill ? x[i] : 0.18f * x[i];
+        post[i] = fill ? 0.5f * x[i] : 0.0f;
+    }
+    auto p = monitoringProcessor();
+    const auto out = run (*p, pre, post, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (8));
+        p->setHearBefore (true);
+    });
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    const float g = std::pow (10.0f, db / 20.0f);
+    // The bleed between fills is heard on Before, at the match.
+    for (size_t w = blockAt (10); w + 48000 < n - 512; w += 48000)
+    {
+        CAPTURE (w);
+        CHECK (rmsOf (out, w, w + 48000) == doctest::Approx (g * rmsOf (pre, w, w + 48000)).epsilon (0.02).scale (0.0));
     }
 }

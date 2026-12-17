@@ -43,7 +43,7 @@ namespace beforeafter
     constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
     constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
     constexpr double kDropDb = 20.0;       // Post this far under what the match says...
-    constexpr int    kDropSegments = 5;    // ...for 500 ms of Pre playing: drop it
+    constexpr int    kDropSegments = 5;    // ...on 5 of Pre's loud segments in a row: drop it
 }
 
 class BeforeAfter
@@ -97,11 +97,12 @@ public:
     // made on (a trim pulled right down, a mute): the match is dropped, and
     // Before goes silent until there is a new one. A sudden drop is caught
     // in 100 ms, before the window shows it: Post's newest segment more than
-    // kDropDb under what the match says for Pre's, for kDropSegments in a
-    // row of Pre playing (not in a gap, where a gate or a denoiser rightly
-    // leaves Post far under it). In a row: a gate also takes the bleed
-    // between drum hits far under, but opens again on the next hit, while a
-    // trim pulled down stays down. Only that direction: Post louder makes Before quieter,
+    // kDropDb under what the match says for Pre's, on kDropSegments of Pre's
+    // loud segments in a row (its newest 100 ms at or over its 3 s window:
+    // the music's main content, about half of steady music). A trim pulled
+    // down is low on those too; a gate, an expander or a denoiser is open on
+    // them, and only takes the quiet parts (gaps, bleed between hits) far
+    // under. The quiet segments leave the count as it is. Only that direction: Post louder makes Before quieter,
     // never louder, and a tail is Post louder. A dropped match still sets
     // After's gain, so After doesn't jump while Before waits.
     void measure (const float* postL, const float* postR, const float* preL, const float* preR, int n,
@@ -119,7 +120,7 @@ public:
             return window >= loudness::kSilentLufs && newest >= loudness::kSilentLufs
                 && newest >= window - beforeafter::kStoppingDb;
         };
-        if (playing (pre, preNew))
+        if (pre >= loudness::kSilentLufs && preNew >= pre)
             m_dropRun = postNew - preNew < m_matchDb - beforeafter::kDropDb ? m_dropRun + 1 : 0;
         if (m_matchValid && m_dropRun >= beforeafter::kDropSegments)
         {
