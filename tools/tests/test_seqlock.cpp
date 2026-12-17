@@ -3,6 +3,7 @@
 // no named segment is touched) and asserts the reader never observes a torn
 // snapshot — fields written together must always be read together.
 #include "doctest.h"
+#include "helpers.h"
 #include "SharedMemoryBlock.h"
 
 #include <atomic>
@@ -45,6 +46,12 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
 
     auto outPtr = std::make_unique<pns::AudioPayload>();   // 256 KB: keep it off the stack
     auto& out = *outPtr;
+    // Wait for the writer's first block: reads of the empty header are
+    // nearly free, and a late-starting writer thread would otherwise leave
+    // every read below with nothing to compare (#150).
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    while (! (tx.readBlock (out) && out.numSamples > 0) && juce::Time::getMillisecondCounterHiRes() < deadline)
+        std::this_thread::yield();
     for (int i = 0; i < 300000; ++i)
     {
         if (! tx.readBlock (out)) { misses.fetch_add (1, std::memory_order_relaxed); continue; }

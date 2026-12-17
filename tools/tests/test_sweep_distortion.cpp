@@ -302,7 +302,8 @@ TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it 
     pushCycle (e, Shaper {});
     // A guard against a hang only: a busy machine can leave the thread
     // waiting for seconds (#150).
-    for (int i = 0; i < pnst::kWorkerWaitMs / 10 && a.generation() == 0u; ++i)
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    while (a.generation() == 0u && juce::Time::getMillisecondCounterHiRes() < deadline)
         std::this_thread::sleep_for (std::chrono::milliseconds (10));
     CHECK (a.generation() == 1u);
     a.stop();
