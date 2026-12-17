@@ -54,6 +54,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_drive_family.cpp"
     "${TESTS_DIR}/test_before_after.cpp"
     "${TESTS_DIR}/test_plugin_invalid.cpp"
+    "${TESTS_DIR}/test_lag_tracker.cpp"
 )
 
 # Pre's stimulus generators and state.
