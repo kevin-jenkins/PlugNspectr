@@ -511,7 +511,7 @@ TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the t
         {
             auto& item = it.getItem();
             CHECK (item.itemID == n + 1);
-            CHECK (item.text == labels[n]);
+            CHECK (item.text.startsWith (juce::String (labels[n]) + ": "));
             CHECK (item.isTicked == (n == i));
             CHECK (item.customComponent != nullptr);
             ++n;
@@ -598,7 +598,7 @@ TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen 
     CHECK (h->getTitle() == "Channel: Side");
 }
 
-TEST_CASE ("Scope UI: the channel survives save and reopen, and a 1.x project's loads (#97)")
+TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's saved channel (#97)")
 {
     using P = PlugNspectrPostProcessor;
     juce::MemoryBlock saved;
@@ -617,8 +617,9 @@ TEST_CASE ("Scope UI: the channel survives save and reopen, and a 1.x project's 
         CHECK (r.p.postProcessor().getChannelMode() == P::ChanR);
         CHECK (e.frameForTest()->channelChipForTest().text() == "Right");
     }
-    // Post's own state as PlugNspectr 1.x writes it: the same attribute and
-    // values, so a 1.x project's channel comes through unchanged.
+    // Post's own state with each channel: the attribute Post saves inside
+    // Scope's state (a 1.x project can't open in Scope, which is a
+    // different plugin, so this pins Post's parser, nothing more).
     for (int mode : { (int) P::ChanL, (int) P::ChanSide })
     {
         CAPTURE (mode);
@@ -1703,4 +1704,93 @@ TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value
     knob.setValue (5000.0, juce::sendNotificationSync);
     CHECK (kept == doctest::Approx (1000.0));
     CHECK (knob.getValue() == doctest::Approx (kept));
+}
+
+TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and goes with the chip (#97)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& chip = e.frameForTest()->channelChipForTest();
+    e.setVisible (true);
+    e.addToDesktop (0);
+
+    chip.choose (3);   // Right
+    juce::PopupMenu::dismissAllActiveMenus();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    // Visible desktop windows other than the editor: the menu, when it's up.
+    auto visibleMenus = [&e]
+    {
+        int n = 0;
+        auto& d = juce::Desktop::getInstance();
+        for (int i = 0; i < d.getNumComponents(); ++i)
+            if (auto* c = d.getComponent (i); c != nullptr && c != &e && c->isVisible())
+                ++n;
+        return n;
+    };
+    const int baseline = visibleMenus();
+    CHECK (chip.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));   // the keyboard opens it
+    CHECK (chip.isMenuOpen());
+    // Pressing again while it's open opens no second menu.
+    chip.clicked();
+    CHECK (chip.isMenuOpen());
+    auto h = chip.createAccessibilityHandler();
+    CHECK (h->getCurrentState().isExpanded());
+    h.reset();   // it refers to the chip, which goes before the end
+
+    // Each item says what it does, for a screen reader.
+    auto m = chip.buildMenu();
+    for (juce::PopupMenu::MenuItemIterator it (m); it.next();)
+        CHECK (it.getItem().text.contains (": "));
+
+    // The menu is up (a window of its own); taking the window away closes
+    // it, taking the chip's look off it first, so nothing draws with a look
+    // that's gone.
+    REQUIRE (visibleMenus() > baseline);
+    e.removeFromDesktop();
+    r.e.reset();
+    // At once, not on the menu's own timer: by then it has drawn with a
+    // look that's gone.
+    CHECK (visibleMenus() == baseline);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    CHECK_FALSE (juce::PopupMenu::dismissAllActiveMenus());
+}
+
+TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel chooses nothing (#97)")
+{
+    using P = PlugNspectrPostProcessor;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    auto& f = *e.frameForTest();
+    auto& chip = f.channelChipForTest();
+    REQUIRE (chip.applies());
+    const int before = r.p.postProcessor().getChannelMode();
+    f.tabForTest (PostTabIds::TabStereo).onClick();
+    f.tickForTest();
+    REQUIRE_FALSE (chip.applies());
+    chip.choose (2);   // the menu's answer arrives late
+    CHECK (r.p.postProcessor().getChannelMode() == before);
+    CHECK (chip.text() == "Both channels");
+    (void) P::ChanL;
+}
+
+TEST_CASE ("Scope UI: choosing a channel tells the host the project changed (#97)")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+        }
+    } watch;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    r.p.addListener (&watch);
+    e.frameForTest()->channelChipForTest().choose (2);
+    CHECK (watch.changes == 1);
+    r.p.removeListener (&watch);
 }

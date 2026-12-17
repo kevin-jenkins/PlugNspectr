@@ -68,6 +68,14 @@ public:
         updateText();
     }
 
+    // An open menu is a desktop window of its own that would outlive the
+    // chip, still drawing with the chip's look: close it first (this also
+    // takes the look off it).
+    ~ChannelChip() override
+    {
+        if (m_open) juce::PopupMenu::dismissAllActiveMenus();
+    }
+
     // The channel shown and checked. Doesn't notify.
     void setMode (int mode) { if (mode != m_mode) { m_mode = mode; updateText(); } }
     int  mode() const       { return m_mode; }
@@ -98,7 +106,8 @@ public:
         const auto& cs = channelChoices();
         for (size_t i = 0; i < cs.size(); ++i)
         {
-            juce::PopupMenu::Item item (cs[i].label);
+            // The text is what a screen reader reads (the row draws itself).
+            juce::PopupMenu::Item item (juce::String (cs[i].label) + ": " + cs[i].description);
             item.itemID = (int) i + 1;
             item.isTicked = (cs[i].mode == m_mode);
             item.customComponent = new ChoiceItem (cs[i], item.isTicked);
@@ -112,21 +121,27 @@ public:
     {
         m_open = false;
         repaint();
+        notify (juce::AccessibilityEvent::valueChanged);
         const auto& cs = channelChoices();
-        if (itemId < 1 || itemId > (int) cs.size()) return;
+        // A menu left open while the tab changed to one that uses both
+        // channels chooses nothing.
+        if (! m_applies || itemId < 1 || itemId > (int) cs.size()) return;
         const int mode = cs[(size_t) itemId - 1].mode;
         setMode (mode);
+        notify (juce::AccessibilityEvent::titleChanged);
         if (onChoose) onChoose (mode);
     }
 
     void clicked() override
     {
-        if (! m_applies) return;
+        if (! m_applies || m_open) return;   // one menu at a time
         m_open = true;
         repaint();
-        if (auto* h = getAccessibilityHandler()) h->notifyAccessibilityEvent (juce::AccessibilityEvent::structureChanged);
+        notify (juce::AccessibilityEvent::valueChanged);
         juce::Component::SafePointer<ChannelChip> safe (this);
+        const int current = currentItemId();
         buildMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
+                                                             .withInitiallySelectedItem (current)
                                                              .withMinimumWidth (kMenuW)
                                                              .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards),
                                    [safe] (int r) { if (safe != nullptr) safe->choose (r); });
@@ -248,9 +263,15 @@ private:
             auto tick = area.removeFromRight (16);
             if (on)
             {
+                // A drawn check: no font has to carry the glyph.
+                const auto t = tick.toFloat().removeFromTop (16.0f).reduced (2.0f, 3.0f);
+                juce::Path check;
+                check.startNewSubPath (t.getX(), t.getCentreY());
+                check.lineTo (t.getX() + t.getWidth() * 0.38f, t.getBottom());
+                check.lineTo (t.getRight(), t.getY());
                 g.setColour (colour (tk::colour::accent::brand));
-                g.setFont (theme::font (tk::font::control));
-                g.drawText (juce::String::fromUTF8 ("\xe2\x9c\x93"), tick, juce::Justification::centredTop, false);
+                g.strokePath (check, juce::PathStrokeType (tk::stroke::icon, juce::PathStrokeType::curved,
+                                                           juce::PathStrokeType::rounded));
             }
             g.setColour (colour (tk::colour::text::primary));
             g.setFont (theme::font (tk::font::control));
@@ -268,6 +289,19 @@ private:
         setTooltip (m_applies ? juce::String ("Which channel to analyse: ") + channelChoiceFor (m_mode).description
                               : juce::String ("This tab uses both channels"));
         repaint();
+    }
+
+    // The current channel's item id.
+    int currentItemId() const
+    {
+        const auto& cs = channelChoices();
+        for (size_t i = 0; i < cs.size(); ++i)
+            if (cs[i].mode == m_mode) return (int) i + 1;
+        return 1;
+    }
+    void notify (juce::AccessibilityEvent ev)
+    {
+        if (auto* h = getAccessibilityHandler()) h->notifyAccessibilityEvent (ev);
     }
 
     int  m_mode = PlugNspectrPostProcessor::ChanLR;

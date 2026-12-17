@@ -120,6 +120,8 @@ public:
     // Whether the host is bypassing Scope now (the editor reads it from the
     // Scope processor). Bypassed, the difference isn't heard.
     std::function<bool()> hostBypassed;
+    // A setting saved with the project changed (the editor tells the host).
+    std::function<void()> onProjectChanged;
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }

@@ -263,7 +263,12 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_measureBtn);
 
     // The channel Post analyses, for every tab; the test signals follow it.
-    m_channel.onChoose = [this] (int mode) { m_proc.setChannelMode (mode); m_content.writeCmdBlock(); };
+    m_channel.onChoose = [this] (int mode)
+    {
+        m_proc.setChannelMode (mode);
+        m_content.writeCmdBlock();
+        if (onProjectChanged) onProjectChanged();   // saved with the project: the host should know
+    };
     addAndMakeVisible (m_channel);
 
     m_infoBtn->onClick = [this] { m_about->open (m_infoBtn->hasKeyboardFocus (false)); };
