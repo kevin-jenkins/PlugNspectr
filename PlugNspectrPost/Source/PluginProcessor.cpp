@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -178,7 +179,10 @@ void PlugNspectrPostProcessor::pushSamplesToAccum (
             m_window.multiplyWithWindowingTable (m_fftWorkBuf.data(), kFftSize);
             m_fft.performRealOnlyForwardTransform (m_fftWorkBuf.data(), true);
 
-            juce::ScopedLock sl (m_specLock);
+            // The editor may be copying the spectra: skip publishing this
+            // frame rather than wait for it on the audio thread (#139).
+            const juce::ScopedTryLock sl (m_specLock);
+            if (! sl.isLocked()) continue;
             for (int k = 0; k < kNumSpecBins; ++k)
             {
                 const float re = m_fftWorkBuf[k * 2];
@@ -877,8 +881,11 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
 {
     if (mode == m_specMode) return;
+    // If the editor holds the lock, try again on the next block rather than
+    // wait for it on the audio thread (#139).
+    const juce::ScopedTryLock sl (m_specLock);
+    if (! sl.isLocked()) return;
     m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
-    juce::ScopedLock sl (m_specLock);
     m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
     m_preSpectrum.fill (0.0f);
     m_postSpectrum.fill (0.0f);
@@ -1190,8 +1197,7 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
         preDb   = 20.0f * std::log10 (juce::jmax (preRms, 1.0e-6f));
         preValid = true;
     }
-    juce::ScopedLock sl (m_rmsLock);
-    m_lastRms = { preDb, postDb, preValid };
+    publishRms ({ preDb, postDb, preValid });
 }
 
 // Post's level before the channel is derived: the loudest of its raw
@@ -1432,8 +1438,7 @@ void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>
                           n, preN);
     }
     {
-        juce::ScopedLock sl (m_rmsLock);
-        m_lastRms = { preDb, postDb, true };
+        publishRms ({ preDb, postDb, true });
     }
 }
 
@@ -1459,8 +1464,30 @@ int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& o
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const
 {
-    juce::ScopedLock sl (m_rmsLock);
-    return m_lastRms;
+    return unpackRms (m_lastRms.load (std::memory_order_relaxed));
+}
+
+static_assert (std::atomic<uint64_t>::is_always_lock_free, "the audio thread publishes the levels without a lock");
+
+uint64_t PlugNspectrPostProcessor::packRms (const RmsPair& r) noexcept
+{
+    const float pre = r.preValid ? r.preDb : std::numeric_limits<float>::quiet_NaN();
+    uint32_t a = 0, b = 0;
+    std::memcpy (&a, &pre, sizeof a);
+    std::memcpy (&b, &r.postDb, sizeof b);
+    return (uint64_t) a << 32 | b;
+}
+
+PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t bits) noexcept
+{
+    const auto a = (uint32_t) (bits >> 32), b = (uint32_t) bits;
+    RmsPair r;
+    float pre = 0.0f;
+    std::memcpy (&pre, &a, sizeof pre);
+    std::memcpy (&r.postDb, &b, sizeof r.postDb);
+    r.preValid = ! std::isnan (pre);
+    if (r.preValid) r.preDb = pre;
+    return r;
 }
 
 //==============================================================================

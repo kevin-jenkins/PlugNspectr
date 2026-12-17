@@ -160,6 +160,8 @@ public:
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
+    // The spectra's lock, so a test can hold it as the editor does (#139).
+    const juce::CriticalSection& spectraLockForTest() const { return m_specLock; }
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
@@ -908,9 +910,13 @@ private:
                              std::array<float, kNumSpecBins>& outSpectrum);
 
     //==========================================================================
-    // RMS (dynamics display)
-    RmsPair                       m_lastRms;
-    mutable juce::CriticalSection m_rmsLock;
+    // RMS (dynamics display). Both levels in one word, so the audio thread
+    // publishes them without a lock and a reader never sees two blocks
+    // mixed (#139). A missing Pre is stored as a NaN level.
+    static uint64_t packRms (const RmsPair& r) noexcept;
+    static RmsPair  unpackRms (uint64_t bits) noexcept;
+    void            publishRms (const RmsPair& r) noexcept { m_lastRms.store (packRms (r), std::memory_order_relaxed); }
+    std::atomic<uint64_t> m_lastRms { packRms ({}) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlugNspectrPostProcessor)
 };

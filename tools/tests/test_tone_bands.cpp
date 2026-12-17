@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <string>
+#include <thread>
 
 namespace an = pns::analysis;
 using P = PlugNspectrPostProcessor;
@@ -315,4 +317,37 @@ TEST_CASE ("Processor: Post's input level is reported whatever the channel, so a
     post.clear(); pre.clear();
     proc->injectProgramBlock (pre, post);
     CHECK (proc->getPostInputDb() < -100.0f);       // real silence reads as silence
+}
+
+// The audio thread never waits for the spectra's reader (#139). With the lock
+// held elsewhere, as the editor holds it while it copies, blocks that finish
+// spectrum frames and a block that changes the channel all still return; the
+// channel change lands once the lock is free. Before, each of them waited.
+TEST_CASE ("Processor: the audio thread never waits for the spectra's reader")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setTestPreActive (true);
+    constexpr double kHoldMs = 10000.0;   // far longer than the blocks take
+    std::atomic<bool> held { false }, done { false };
+    std::thread reader ([&]
+    {
+        const juce::ScopedLock sl (proc->spectraLockForTest());
+        held = true;
+        const double until = juce::Time::getMillisecondCounterHiRes() + kHoldMs;
+        while (! done && juce::Time::getMillisecondCounterHiRes() < until) juce::Thread::sleep (1);
+        held = false;
+    });
+    while (! held) std::this_thread::yield();
+    feedPanned (*proc, 2, 0.01f, 5);   // finishes spectrum frames
+    proc->setChannelMode (P::ChanSide);
+    feedPanned (*proc, 1, 0.01f, 6);   // and changes the channel
+    const bool stillHeld = held.load();
+    done = true;
+    reader.join();
+    CHECK (stillHeld);
+
+    feedPanned (*proc, 2, 0.01f, 7);
+    Spec p {}, q {}, ref {};
+    CHECK (proc->getToneSpectra (p, q, ref) == P::ChanSide);
 }
