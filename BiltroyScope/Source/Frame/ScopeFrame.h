@@ -16,6 +16,7 @@
 
 #include <JuceHeader.h>
 #include "FrameLayout.h"
+#include "ScopeChannelMenu.h"
 #include "../../../PlugNspectrPost/Source/PostTabs.h"
 #include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"
 #include "ScopeControls.h"   // the tabs' own controls
@@ -119,6 +120,8 @@ public:
     // Whether the host is bypassing Scope now (the editor reads it from the
     // Scope processor). Bypassed, the difference isn't heard.
     std::function<bool()> hostBypassed;
+    // A setting saved with the project changed (the editor tells the host).
+    std::function<void()> onProjectChanged;
 
     // Test seams.
     PostTabs&                    contentForTest()            { return m_content; }
@@ -128,7 +131,7 @@ public:
     PostTabs::TestPanel&         testPanelForTest()          { return m_panel; }
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
-    juce::Button&                channelButtonForTest (int i);
+    ChannelChip&                 channelChipForTest()        { return m_channel; }
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
@@ -162,7 +165,7 @@ private:
     std::array<juce::Slider, kKnobSlots> m_knobs;   // the TEST tab's knobs, right-aligned to Measure
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
-    juce::TextButton          m_chLR { "L+R" }, m_chL { "L" }, m_chR { "R" }, m_chSide { "Side" };
+    ChannelChip               m_channel;
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;
 
