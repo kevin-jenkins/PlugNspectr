@@ -128,6 +128,13 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     m_lastRole = scope::Role::Unknown;
 }
 
+// The host names the track (#72): Pre and Post on two tracks can't be read
+// as one chain.
+void BiltroyScopeProcessor::updateTrackProperties (const TrackProperties& p)
+{
+    m_trackKey.store (pns::cpu::trackKey (p.name.value_or (juce::String())), std::memory_order_relaxed);
+}
+
 void BiltroyScopeProcessor::releaseResources()
 {
     m_pre->releaseResources();
@@ -162,10 +169,12 @@ scope::Role BiltroyScopeProcessor::onBlock()
 {
     uint32_t nowMs = juce::Time::getMillisecondCounter();
     uint64_t stamp = 0, check = 0;
+    m_cycle = {};
     if (m_testClock)
     {
         nowMs = m_testNowMs;
         stamp = m_testStamp;
+        m_cycle.position = stamp;
     }
     else if (auto* ph = getPlayHead())
     {
@@ -176,6 +185,8 @@ scope::Role BiltroyScopeProcessor::onBlock()
             stamp = scope::cycleStamp (pos->getIsPlaying(), samples.hasValue(), samples.orFallback (0),
                                        hostNs.hasValue(), hostNs.orFallback (0));
             check = scope::checkStamp (pos->getIsPlaying(), hostNs.hasValue(), hostNs.orFallback (0));
+            m_cycle = pns::cpu::cycleFrom (pos->getIsPlaying(), samples.hasValue(), samples.orFallback (0),
+                                           hostNs.hasValue(), hostNs.orFallback (0));
         }
     }
     m_detect.onBlock (nowMs, stamp, check);   // every block, whatever the setting, so the partner can tell
@@ -239,8 +250,10 @@ void BiltroyScopeProcessor::fadeOutPost (juce::AudioBuffer<float>& buffer)
 
 void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    const auto start = m_cpuClock->now();   // first, so Post's time starts as the host's call does
     m_bypassed.store (false, std::memory_order_relaxed);
     const auto role = onBlock();
+    if (role == scope::Role::Post) stampCpuTime (role, start, buffer.getNumSamples());
     leaveRole (role, buffer);
     switch (role)
     {
@@ -257,6 +270,17 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             break;   // pass through untouched
     }
     fadeOutPost (buffer);
+    if (role == scope::Role::Pre) stampCpuTime (role, m_cpuClock->now(), buffer.getNumSamples());   // last
+}
+
+// Pre: the end of its block. Post: the start of its own, against Pre's end.
+void BiltroyScopeProcessor::stampCpuTime (scope::Role role, const pns::cpu::Moment& at, int numSamples)
+{
+    if (role == scope::Role::Pre)
+        m_pre->stampBlockEnd (at, m_cycle, m_trackKey.load (std::memory_order_relaxed));
+    else if (role == scope::Role::Post)
+        m_post->measurePluginTime ({ at, m_cycle, numSamples, m_post->getSampleRate(), m_cpuClock->ticksPerSecond(),
+                                     m_trackKey.load (std::memory_order_relaxed) });
 }
 
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

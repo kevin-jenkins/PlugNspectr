@@ -9,8 +9,8 @@
 
 // Cross-process sharing requires lock-free atomics and POD payloads; the magic
 // is version-stamped so a stale segment from an older build is rejected.
-static_assert (pns::kLayoutVersion == 8, "shared layout version changed: update the pins below with it");
-static_assert (pns::kMagic == 0x504E5338u, "shared-memory magic/version changed");
+static_assert (pns::kLayoutVersion == 9, "shared layout version changed: update the pins below with it");
+static_assert (pns::kMagic == 0x504E5339u, "shared-memory magic/version changed");
 static_assert (std::atomic<uint32_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
 static_assert (std::is_trivially_copyable<pns::AudioPayload>::value, "AudioPayload must be POD");
 static_assert (std::is_trivially_copyable<pns::PNS_CmdBlock>::value, "PNS_CmdBlock must be POD");
@@ -22,7 +22,7 @@ static_assert (pns::kMaxSamples  == 32768, "block size changed");
 // a new build would map an older build's leftover segment as its own. Bump
 // the version and these pins together.
 #define PNS_PIN(expr, value) static_assert ((expr) == (value), "shared layout changed: bump pns::kLayoutVersion")
-PNS_PIN (sizeof (pns::SharedHeader), 262400);
+PNS_PIN (sizeof (pns::SharedHeader), 262464);
 PNS_PIN (offsetof (pns::SharedHeader, magic),         0);
 PNS_PIN (offsetof (pns::SharedHeader, preHeartbeat),  4);
 PNS_PIN (offsetof (pns::SharedHeader, postHeartbeat), 8);
@@ -45,6 +45,14 @@ PNS_PIN (offsetof (pns::AudioPayload, cycleLength),   44);
 PNS_PIN (offsetof (pns::AudioPayload, riseLength),    48);
 PNS_PIN (offsetof (pns::AudioPayload, reserved1),     52);
 PNS_PIN (offsetof (pns::AudioPayload, preData),       56);
+PNS_PIN (sizeof (pns::PreTiming), 48);
+PNS_PIN (offsetof (pns::PreTiming, seq),      0);
+PNS_PIN (offsetof (pns::PreTiming, process),  4);
+PNS_PIN (offsetof (pns::PreTiming, thread),   8);
+PNS_PIN (offsetof (pns::PreTiming, endTicks), 16);
+PNS_PIN (offsetof (pns::PreTiming, hostTimeNs), 24);
+PNS_PIN (offsetof (pns::PreTiming, position), 32);
+PNS_PIN (offsetof (pns::PreTiming, track),    40);
 PNS_PIN (sizeof (pns::PNS_CmdBlock), 144);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneActive),    0);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, testToneFrequency), 8);
@@ -73,13 +81,14 @@ PNS_PIN (offsetof (pns::PNS_CmdBlock, stepToneHz) + sizeof (pns::PNS_CmdBlock::s
 PNS_PIN (offsetof (pns::AudioPayload, reserved0),     28);
 PNS_PIN (offsetof (pns::AudioPayload, preData) + sizeof (pns::AudioPayload::preData), sizeof (pns::AudioPayload));
 PNS_PIN (offsetof (pns::SharedHeader, reserved0),     28);
-PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262376);
+PNS_PIN (offsetof (pns::SharedHeader, preTiming),     262376);
+PNS_PIN (offsetof (pns::SharedHeader, reservedTail),  262424);
 PNS_PIN (offsetof (pns::SharedHeader, reservedTail) + sizeof (pns::SharedHeader::reservedTail), sizeof (pns::SharedHeader));
 #undef PNS_PIN
 
 TEST_CASE ("Shared ABI: layout invariants are pinned")
 {
-    CHECK (pns::kMagic == 0x504E5338u);
+    CHECK (pns::kMagic == 0x504E5339u);
     CHECK (std::atomic<uint32_t>::is_always_lock_free);
     // The audio buffer dominates the segment, which holds both payloads + atomics.
     const size_t audioBytes = (size_t) pns::kMaxChannels * pns::kMaxSamples * sizeof (float);

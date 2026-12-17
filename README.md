@@ -26,6 +26,7 @@
   - [Analysis Channel](#analysis-channel)
   - [Measurement Safety](#measurement-safety)
   - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
+  - [Plugin CPU](#plugin-cpu)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
@@ -225,6 +226,12 @@ The camera button in the title bar works the same on every tab:
 - **Export CSV** saves the numbers behind the graph, for example the frequency with each curve's level change and phase on EQ Curve, each harmonic's level on Harmonics, or the samples into and out of the plugin on Waveform. Stored curves come along as extra columns.
 
 The file name holds the tab's name and the time.
+
+### Plugin CPU
+
+At the right of the row under the headline, on every tab, Scope shows how long your plugin takes per buffer, as a share of the time each buffer has (its length over the sample rate): **typical** (the median) and **worst** (the 99th percentile) over the last 1024 buffers, and the **peak** since you last pressed **Reset**. It is the time from the end of the Scope before your plugin to the start of the Scope after it, so it only works when your host runs the two Scopes and your plugin one after another on one thread, in the same audio cycle. Where Scope can't confirm that, it says *can't measure here* and why (*your host runs this chain in parallel*, *the two Scopes run in separate processes*, *the two Scopes are on different tracks* where your host names its tracks, or *your host's timing can't confirm the order*), and shows no number.
+
+What it counts: anything else your host runs between the two Scopes counts too (other plugins between them, other tracks if the Scopes sit on different tracks, and a little of the host's own work), and work your plugin does on its own background threads isn't counted. The peak includes any moment the host's thread was held up.
 
 ### Saved With Your Project
 

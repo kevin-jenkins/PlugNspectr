@@ -3,10 +3,11 @@
     SharedMemoryBlock.h
     Biltroy Scope's cross-platform IPC between its Pre and Post roles.
 
-    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC8") carries both directions:
+    One named shared segment ("BiltroyScopeIPC" + layout version, e.g. "BiltroyScopeIPC9") carries both directions:
       • audio payload   Pre  -> Post  (seqlock-guarded, single writer/reader)
       • command slot    Post -> Pre   (seqlock-guarded, single writer/reader)
       • two heartbeats  (atomic ms timestamps) for liveness detection
+      • Pre's block end (seqlock-guarded) for the plugin's processing time
 
     All synchronisation is lock-free std::atomics living *inside* the mapped
     region — the only platform-specific code is map/unmap (SharedRegion), so the
@@ -31,6 +32,7 @@
 #include <type_traits>
 #include <utility>
 #include <JuceHeader.h>
+#include "PnsCpuTiming.h"
 
 #if JUCE_WINDOWS
  #ifndef WIN32_LEAN_AND_MEAN
@@ -60,7 +62,7 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 8
+#define PNS_LAYOUT_VERSION 9
 inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
 // 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.
@@ -202,6 +204,20 @@ struct AudioPayload
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
+// Pre's latest block end (pns::cpu::PreEnd), written by Pre's audio thread
+// after its block, read by Post's at the start of its own (#72). `seq` is
+// odd while Pre writes; seq / 2 is how many blocks Pre has stamped.
+struct PreTiming
+{
+    std::atomic<uint32_t> seq;
+    std::atomic<uint32_t> process;   // ThreadKey
+    std::atomic<uint64_t> thread;
+    std::atomic<int64_t>  endTicks;
+    std::atomic<uint64_t> hostTimeNs;   // cpu::Cycle, 0 for none
+    std::atomic<uint64_t> position;
+    std::atomic<uint64_t> track;        // cpu::trackKey, 0 for none
+};
+
 // MSVC warns (C4324) that alignas pads the struct's tail; that padding is
 // intended and identical in both roles.
 #if defined (_MSC_VER)
@@ -222,7 +238,8 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    uint8_t               reservedTail[24];   // up to the 64-byte alignment
+    PreTiming             preTiming;          // #72
+    uint8_t               reservedTail[40];   // up to the 64-byte alignment
 };
 
 #if defined (_MSC_VER)
@@ -230,6 +247,8 @@ struct alignas (64) SharedHeader
 #endif
 
 static_assert (std::atomic<uint32_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
+static_assert (std::atomic<uint64_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
+static_assert (std::atomic<int64_t>::is_always_lock_free,  "atomics must be lock-free in shared memory");
 static_assert (std::is_trivially_copyable<AudioPayload>::value, "AudioPayload must be POD");
 static_assert (std::is_trivially_copyable<PNS_CmdBlock>::value, "PNS_CmdBlock must be POD");
 static_assert (std::is_standard_layout<SharedHeader>::value,    "SharedHeader must be standard-layout");
@@ -594,6 +613,48 @@ public:
             }
         }
         return false;
+    }
+
+    // ---- Pre's block end: Pre writes, Post reads (#72) ----
+    // Only the Pre that owns the segment calls this, after its block. It
+    // never waits: it runs on Pre's audio thread.
+    void writePreEnd (const cpu::Moment& end, const cpu::Cycle& cycle, uint64_t track)
+    {
+        if (! m_ok) return;
+        auto& t = hdr()->preTiming;
+        // From the next even value, so a write a crashed Pre left open closes.
+        const uint32_t s = (t.seq.load (std::memory_order_relaxed) + 1u) & ~1u;
+        t.seq.store (s + 1u, std::memory_order_relaxed);
+        std::atomic_thread_fence (std::memory_order_release);
+        t.process .store (end.thread.process, std::memory_order_relaxed);
+        t.thread  .store (end.thread.thread,  std::memory_order_relaxed);
+        t.endTicks.store (end.ticks,          std::memory_order_relaxed);
+        t.hostTimeNs.store (cycle.hostTimeNs, std::memory_order_relaxed);
+        t.position  .store (cycle.position,   std::memory_order_relaxed);
+        t.track     .store (track,            std::memory_order_relaxed);
+        t.seq.store (s + 2u, std::memory_order_release);
+    }
+
+    // Pre's latest block end. Nothing (count 0) while Pre is writing it, so
+    // Post never reads half of one.
+    cpu::PreEnd readPreEnd() const
+    {
+        cpu::PreEnd out;
+        if (! m_ok) return out;
+        const auto& t = hdr()->preTiming;
+        const uint32_t s1 = t.seq.load (std::memory_order_acquire);
+        if ((s1 & 1u) != 0u) return out;
+        cpu::PreEnd r;
+        r.end.thread.process = t.process .load (std::memory_order_relaxed);
+        r.end.thread.thread  = t.thread  .load (std::memory_order_relaxed);
+        r.end.ticks          = t.endTicks.load (std::memory_order_relaxed);
+        r.cycle.hostTimeNs   = t.hostTimeNs.load (std::memory_order_relaxed);
+        r.cycle.position     = t.position  .load (std::memory_order_relaxed);
+        r.track              = t.track     .load (std::memory_order_relaxed);
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (t.seq.load (std::memory_order_relaxed) != s1) return out;
+        r.count = s1 / 2u;
+        return r;
     }
 
     // ---- command slot: Post writes, Pre reads ----

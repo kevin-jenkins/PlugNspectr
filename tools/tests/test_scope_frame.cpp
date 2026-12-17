@@ -38,7 +38,7 @@ std::vector<std::vector<Named>> siblingGroups (const Layout& L)
           { "matchDb", L.matchDb }, { "channels", L.channels }, { "roleBox", L.roleBox }, { "about", L.about } },
         { { "question", L.question }, { "finding", L.finding }, { "subline", L.subline }, { "hero", L.hero } },
         { { "heroLabel", L.heroLabel }, { "heroValue", L.heroValue } },
-        { { "status", L.status }, { "toolbarControls", L.toolbarControls } },
+        { { "status", L.status }, { "cpu", L.cpu }, { "toolbarControls", L.toolbarControls } },
         tabs };
 }
 

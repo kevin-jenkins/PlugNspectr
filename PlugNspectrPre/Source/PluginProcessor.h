@@ -47,6 +47,14 @@ public:
     // nothing until the other one stops.
     bool isIdle() const { return m_idle.load(); }
 
+    // Audio thread, as the last thing in the host's call: when this block
+    // ended, for the plugin's processing time (#72). Only after a block this
+    // Pre sent to Post.
+    void stampBlockEnd (const pns::cpu::Moment& end, const pns::cpu::Cycle& cycle, uint64_t track)
+    {
+        if (std::exchange (m_sentBlock, false)) m_ipc.writePreEnd (end, cycle, track);
+    }
+
     // For the window. True while this Pre plays a test signal in place of the
     // audio (the last block's command asked for one). Any thread.
     bool isSendingTestSignal() const { return m_sending.load(); }
@@ -109,6 +117,7 @@ private:
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
+    bool               m_sentBlock = false;   // audio thread: this block went to Post (stampBlockEnd)
     std::atomic<bool>  m_sending { false };
     std::atomic<float> m_inputLevel { 0.0f };
     double             m_levelSum = 0.0;   // audio thread: the window so far

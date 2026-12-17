@@ -11,7 +11,7 @@
 
     While the role is not known yet (a lone instance, the first ~2 s, or two
     instances the host doesn't run in a fixed order), audio passes through
-    untouched. Scope pairs use their own IPC segment ("BiltroyScopeIPC8"),
+    untouched. Scope pairs use their own IPC segment ("BiltroyScopeIPC9"),
     apart from PlugNspectr 1.x pairs, so the two products can share a project.
   ==============================================================================
 */
@@ -34,6 +34,7 @@ public:
 
     void prepareToPlay   (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void updateTrackProperties (const TrackProperties&) override;   // any thread the host calls it on
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
     void processBlock         (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -95,6 +96,9 @@ public:
     bool roleSegmentOpenForTest() const { return m_detect.attached(); }
     // The block clock a test sets; the IPC's heartbeats run on it too (#150).
     void setBlockClockForTest (uint32_t nowMs, uint64_t stamp);
+    // The clock and thread the plugin's processing time is read on (#72).
+    // The clock must outlive this processor.
+    void setCpuClockForTest (const pns::cpu::Clock& c) { m_cpuClock = &c; }
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
@@ -124,6 +128,15 @@ private:
     bool     m_testClock = false;
     uint32_t m_testNowMs = 0;
     uint64_t m_testStamp = 0;
+
+    // The plugin's processing time (#72): Pre stamps the end of its block,
+    // Post reads it at the start of its own, both on this clock, with the
+    // host cycle onBlock() found. Under setBlockClockForTest the test's
+    // stamp is the cycle's position witness.
+    const pns::cpu::Clock* m_cpuClock = &pns::cpu::realClock();
+    pns::cpu::Cycle m_cycle;   // audio thread: this block's, from onBlock()
+    std::atomic<uint64_t> m_trackKey { 0 };   // cpu::trackKey of the host's name for this track
+    void stampCpuTime (scope::Role, const pns::cpu::Moment& start, int numSamples);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BiltroyScopeProcessor)
 };

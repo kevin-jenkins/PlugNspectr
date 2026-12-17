@@ -22,6 +22,7 @@
 #include "../../../PlugNspectrPost/Source/PlugNspectrTheme.h"
 #include "ScopeControls.h"   // the tabs' own controls
 #include "ScopeSnapshot.h"
+#include "CpuReadout.h"
 
 namespace scope
 {
@@ -161,6 +162,7 @@ public:
     void chooseSnapshot (int itemId);                // what a menu choice does
     std::function<bool (const juce::Image&)> imageToClipboard = snapshot::copyImage;   // a seam
     SnapshotButton&              snapshotButtonForTest()     { return m_snapBtn; }
+    CpuReadout&                  cpuReadoutForTest()         { return m_cpu; }
 
 private:
     void timerCallback() override;
@@ -207,6 +209,7 @@ private:
     juce::String              m_matchText;      // the readout beside Match
     juce::String              m_shownQuestion;  // the question line as last painted
     SnapshotButton            m_snapBtn;
+    CpuReadout                m_cpu;            // the plugin's processing cost (#72)
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;

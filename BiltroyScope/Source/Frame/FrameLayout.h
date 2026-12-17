@@ -9,7 +9,8 @@
                   About at right
       headline    the tab's question, its finding, a supporting line, and the
                   one big number at right
-      toolbar     a short status note at left, the tab's controls at right
+      toolbar     a short status note at left; at right the tab's controls,
+                  then the plugin's processing cost
       plot area   the tab's own plots
       dock        the tabs; on a TEST tab, its knobs and Measure at bottom right
 
@@ -43,6 +44,9 @@ inline constexpr int kSideGap = 8, kMatchDbGap = 6;
 inline constexpr int kLogoW       = 160;   // monogram and "Scope"
 inline constexpr int kHeroW       = 280;   // the big number's column
 inline constexpr int kToolbarControlsW = 480;
+// The plugin's processing cost (#72), at the toolbar's right: its two lines
+// and Reset.
+inline constexpr int kCpuW = 300;
 inline constexpr int kKnobColumnW = 96;    // knob plus its readout
 inline constexpr int kTabCount    = 10;
 inline constexpr int kListenTabs  = 5;     // the tabs left of the LISTEN | TEST divider
@@ -52,7 +56,7 @@ struct Layout
     Rect titleBar, logo, channels, roleBox, snapshot, about;
     Rect before, after, match, matchDb;   // before/after (#54), left of the channel chip
     Rect headline, question, finding, subline, hero, heroLabel, heroValue;
-    Rect toolbar, status, toolbarControls;
+    Rect toolbar, status, cpu, toolbarControls;
     Rect plot;
     Rect dock, tabs, measure;
     std::array<Rect, 2> knob {};   // the TEST tab's knob columns; [1] is beside Measure
@@ -167,6 +171,10 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
     {
         auto bar = L.toolbar;
         L.toolbarControls = bar.removeFromRight (juce::jmin (kToolbarControlsW, bar.getWidth() / 2));
+        // The plugin's processing cost at the far right, so the status note
+        // keeps its width.
+        L.cpu = L.toolbarControls.removeFromRight (juce::jmin (kCpuW, L.toolbarControls.getWidth() - sz::gap - 1));
+        L.toolbarControls.removeFromRight (sz::gap);
         bar.removeFromRight (sz::gap);
         L.status = bar;
     }

@@ -103,7 +103,7 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // (skipped under test injection so the unit tests never touch the real segment)
     if (! m_testCmd)
     {
-        m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
+        m_sentBlock = m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
                           getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
                           publishedSweepLength(), m_noiseLevelPlaying, m_cmd.stimulusId,
