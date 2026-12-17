@@ -6,7 +6,9 @@
 #include "helpers.h"
 #include "SharedMemoryBlock.h"
 
+#include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -70,4 +72,143 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
     INFO ("compared=" << compared.load() << " misses=" << misses.load() << " torn=" << torn.load());
     CHECK (compared.load() > 0);   // the torn check below checked something
     CHECK (torn.load()  == 0);
+}
+
+// Both writer threads start writing at the same moment, so their writes
+// overlap instead of one thread finishing before the other starts.
+static void startTogether (std::atomic<int>& ready)
+{
+    ready.fetch_add (1);
+    while (ready.load() < 2) std::this_thread::yield();
+}
+
+// Two writers on one slot (#140): two Post instances in separate hosts both
+// send commands, or a Pre that lost the claim is still mid-block. Each write
+// that reports success must move the sequence by exactly 2 and leave it even.
+// A writer that loads the sequence and stores it back loses updates when the
+// two overlap, and can leave it odd, which locks every reader out for good.
+TEST_CASE ("Seqlock: two command writers never share a write")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport a, b;
+    a.openForTest (mem.get());
+    b.openForTest (mem.get());
+
+    constexpr int kWrites = 200000;
+    std::atomic<long> written { 0 };
+    std::atomic<int> ready { 0 };
+    auto hammer = [&] (pns::Transport& tx)
+    {
+        startTogether (ready);
+        pns::PNS_CmdBlock c;
+        for (int i = 0; i < kWrites; ++i)
+        {
+            c.testToneActive = (uint32_t) i;
+            if (tx.writeCommand (c)) written.fetch_add (1, std::memory_order_relaxed);
+        }
+    };
+    std::thread t1 (hammer, std::ref (a)), t2 (hammer, std::ref (b));
+    t1.join(); t2.join();
+
+    const uint32_t seq = mem->cmdSeq.load();
+    INFO ("written=" << written.load() << " seq=" << seq);
+    CHECK (written.load() > 0);
+    CHECK (seq == 2u * (uint32_t) written.load());
+    pns::PNS_CmdBlock out;
+    CHECK (a.readCommand (out));
+}
+
+TEST_CASE ("Seqlock: two audio writers never share a write")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport a, b;
+    a.openForTest (mem.get());
+    b.openForTest (mem.get());
+
+    // Each block carries one value, in every sample and in dynEnvPos, unique
+    // to its writer and its index. A reader running alongside checks that a
+    // block it reads never mixes two writes. Values stay below 2^24, so a
+    // float holds them exactly.
+    constexpr int kWrites = 100000;
+    constexpr int N = 64;
+    std::atomic<long> written { 0 };
+    std::atomic<int> ready { 0 };
+    std::atomic<bool> done { false };
+    auto hammer = [&] (pns::Transport& tx, uint32_t base)
+    {
+        startTogether (ready);
+        std::vector<float> chan ((size_t) N);
+        const float* chans[1] = { chan.data() };
+        for (uint32_t i = 1; i <= (uint32_t) kWrites; ++i)
+        {
+            const uint32_t v = base + i;
+            std::fill (chan.begin(), chan.end(), (float) v);
+            if (tx.writeBlock (chans, 1, N, 48000.0, v, 0u))
+                written.fetch_add (1, std::memory_order_relaxed);
+        }
+    };
+    long reads = 0, torn = 0;
+    std::thread reader ([&]
+    {
+        auto out = std::make_unique<pns::AudioPayload>();
+        while (! done.load())
+        {
+            if (! a.readBlock (*out) || out->numSamples != N) continue;
+            ++reads;
+            const float v = (float) out->dynEnvPos;
+            if (out->preData[0][0] != v || out->preData[0][N - 1] != v) ++torn;
+        }
+    });
+    std::thread t1 (hammer, std::ref (a), 0u), t2 (hammer, std::ref (b), 1000000u);
+    t1.join(); t2.join();
+    done.store (true);
+    reader.join();
+
+    const uint32_t seq = mem->audioSeq.load();
+    INFO ("written=" << written.load() << " seq=" << seq << " reads=" << reads << " torn=" << torn);
+    CHECK (written.load() > 0);
+    CHECK (torn == 0);
+    CHECK (seq == 2u * (uint32_t) written.load());
+    auto out = std::make_unique<pns::AudioPayload>();
+    CHECK (a.readBlock (*out));
+}
+
+// A write in progress (the sequence odd) is left alone: a second writer
+// neither publishes over it nor moves the sequence. The audio writer gives
+// up at once, so the audio thread never waits; the command writer gives up
+// after its short wait. A sequence left odd by a writer that died mid-write
+// isn't recovered here; that is pre-existing and tracked in #140.
+TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    mem->audioSeq.store (7u);
+    mem->cmdSeq.store (9u);
+
+    const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
+    const float* chans[1] = { chan };
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK (mem->audioSeq.load() == 7u);
+    CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
+    CHECK (mem->cmdSeq.load() == 9u);
+}
+
+// One writer alone never drops a write: every block and command lands.
+TEST_CASE ("Seqlock: a single writer never drops a write")
+{
+    auto mem = std::make_unique<pns::SharedHeader>();
+    pns::Transport tx;
+    tx.openForTest (mem.get());
+    const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
+    const float* chans[1] = { chan };
+    int dropped = 0;
+    for (int i = 0; i < 1000; ++i)
+    {
+        if (! tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u)) ++dropped;
+        if (! tx.writeCommand (pns::PNS_CmdBlock {})) ++dropped;
+    }
+    CHECK (dropped == 0);
+    CHECK (mem->audioSeq.load() == 2000u);
+    CHECK (mem->cmdSeq.load() == 2000u);
 }

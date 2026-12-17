@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <type_traits>
 #include <JuceHeader.h>
 
@@ -437,16 +438,17 @@ public:
     }
 
     // ---- audio payload: Pre writes, Post reads ----
-    void writeBlock (const float* const* chans, int numCh, int numSmp,
+    // Returns false, writing nothing, if another writer has the slot open
+    // (#140). It never waits: it runs on Pre's audio thread.
+    bool writeBlock (const float* const* chans, int numCh, int numSmp,
                      double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
                      double noiseLevelDb = kNoNoiseDb, uint32_t stimulusId = 0,
                      uint32_t cycleLength = 0, uint32_t riseLength = 0)
     {
-        if (! m_ok) return;
+        if (! m_ok) return false;
         auto* h = hdr();
-        const uint32_t s = h->audioSeq.load (std::memory_order_relaxed);
-        h->audioSeq.store (s + 1, std::memory_order_relaxed);       // begin (odd)
-        std::atomic_thread_fence (std::memory_order_release);
+        uint32_t s = 0;
+        if (! beginWrite (h->audioSeq, s)) return false;
         auto& a = h->audio;
         a.numChannels   = juce::jmin (numCh, kMaxChannels);
         a.numSamples    = juce::jmin (numSmp, kMaxSamples);
@@ -460,8 +462,8 @@ public:
         a.riseLength    = riseLength;
         for (int ch = 0; ch < a.numChannels; ++ch)
             std::memcpy (a.preData[ch], chans[ch], (size_t) a.numSamples * sizeof (float));
-        std::atomic_thread_fence (std::memory_order_release);
-        h->audioSeq.store (s + 2, std::memory_order_relaxed);       // end (even)
+        endWrite (h->audioSeq, s);
+        return true;
     }
 
     // Copies the newest block. Only the samples in use are copied, not the
@@ -500,16 +502,23 @@ public:
     }
 
     // ---- command slot: Post writes, Pre reads ----
-    void writeCommand (const PNS_CmdBlock& c)
+    // Two Posts in separate hosts can share the slot. A write another one has
+    // open lasts microseconds, so this retries, for kCmdWriteWaitMs at most;
+    // it returns false if the slot stays open that long (#140). Message thread.
+    bool writeCommand (const PNS_CmdBlock& c)
     {
-        if (! m_ok) return;
+        if (! m_ok) return false;
         auto* h = hdr();
-        const uint32_t s = h->cmdSeq.load (std::memory_order_relaxed);
-        h->cmdSeq.store (s + 1, std::memory_order_relaxed);
-        std::atomic_thread_fence (std::memory_order_release);
+        uint32_t s = 0;
+        const double deadline = juce::Time::getMillisecondCounterHiRes() + kCmdWriteWaitMs;
+        while (! beginWrite (h->cmdSeq, s))
+        {
+            if (juce::Time::getMillisecondCounterHiRes() >= deadline) return false;
+            std::this_thread::yield();
+        }
         h->cmd = c;
-        std::atomic_thread_fence (std::memory_order_release);
-        h->cmdSeq.store (s + 2, std::memory_order_relaxed);
+        endWrite (h->cmdSeq, s);
+        return true;
     }
 
     bool readCommand (PNS_CmdBlock& out)
@@ -578,7 +587,29 @@ public:
     SharedHeader* header() const { return hdr(); }
 
 private:
+    static constexpr double kCmdWriteWaitMs = 20.0;   // one Windows time slice, with room
+
     SharedHeader* hdr() const { return m_hdr; }
+
+    // Opens a write: moves `seq` from even to odd in one step, so two writers
+    // can't both open it (#140). Returns false if a write is already open or
+    // another writer takes it first. `s` receives the even value it opened at.
+    static bool beginWrite (std::atomic<uint32_t>& seq, uint32_t& s)
+    {
+        s = seq.load (std::memory_order_relaxed);
+        if ((s & 1u) != 0u
+            || ! seq.compare_exchange_strong (s, s + 1, std::memory_order_acquire,
+                                                        std::memory_order_relaxed))
+            return false;
+        std::atomic_thread_fence (std::memory_order_release);
+        return true;
+    }
+    // Closes the write beginWrite opened at `s`: the payload, then `seq` even.
+    static void endWrite (std::atomic<uint32_t>& seq, uint32_t s)
+    {
+        std::atomic_thread_fence (std::memory_order_release);
+        seq.store (s + 2, std::memory_order_relaxed);
+    }
     static uint32_t age (const std::atomic<uint32_t>& hb)
     { return juce::Time::getMillisecondCounter() - hb.load (std::memory_order_relaxed); }
 
