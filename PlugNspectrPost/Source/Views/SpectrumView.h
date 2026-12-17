@@ -60,10 +60,12 @@ public:
     // (#145), in dB.
     struct HoverLevels { float preDb, postDb; };
     HoverLevels hoverLevels (int bin) const;
-    // The change pill's text for a Pre and Post level, empty for no pill. A
-    // side under the floor shows only an arrow: its distance above the floor
-    // isn't a change the plugin made (#145).
-    static juce::String changePill (float preDb, float postDb);
+    // The change pill for a Pre and Post level: its text, empty for no pill,
+    // and whether it points up (Post's colour) or down. A side under the
+    // floor shows only an arrow: its distance above the floor isn't a change
+    // the plugin made (#145).
+    struct Pill { juce::String text; bool up = false; };
+    static Pill changePill (float preDb, float postDb);
     static constexpr float kValidFloorDb = -90.0f;   // a level at or below this reads as silence
     // Test seam: the long-term average lines shown or hidden.
     void showAverageForTest (bool b) { m_showAvg = b; repaint(); }

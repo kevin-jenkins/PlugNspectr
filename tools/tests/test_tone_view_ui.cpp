@@ -137,10 +137,17 @@ TEST_CASE ("Tone view: the change pill shows no figure when one side is silent")
 {
     const juce::String up   = juce::CharPointer_UTF8 ("\xe2\x86\x91");
     const juce::String down = juce::CharPointer_UTF8 ("\xe2\x86\x93");
-    CHECK (SpectrumView::changePill (-100.0f, -20.0f) == up);
-    CHECK (SpectrumView::changePill (-20.0f, -100.0f) == down);
-    CHECK (SpectrumView::changePill (-100.0f, -100.0f).isEmpty());
-    CHECK (SpectrumView::changePill (-20.0f, -14.0f) == "+6.0 dB");
-    CHECK (SpectrumView::changePill (-20.0f, -26.0f) == "-6.0 dB");
-    CHECK (SpectrumView::changePill (-20.0f, -20.05f).isEmpty());
+    auto pill = [] (float pre, float post) { return SpectrumView::changePill (pre, post); };
+    CHECK (pill (-100.0f, -20.0f).text == up);
+    CHECK (pill (-100.0f, -20.0f).up);
+    CHECK (pill (-20.0f, -100.0f).text == down);
+    CHECK_FALSE (pill (-20.0f, -100.0f).up);
+    CHECK (pill (-90.0f, -20.0f).text == up);   // the floor itself reads as silence
+    CHECK (pill (-100.0f, -100.0f).text.isEmpty());
+    CHECK (pill (-20.0f, -14.0f).text == "+6.0 dB");
+    CHECK (pill (-20.0f, -14.0f).up);
+    CHECK (pill (-20.0f, -26.0f).text == "-6.0 dB");
+    CHECK_FALSE (pill (-20.0f, -26.0f).up);
+    CHECK (pill (-20.0f, -20.05f).text.isEmpty());   // within the 0.1 dB dead band
+    CHECK (pill (-20.0f, -19.5f).text == "+0.5 dB");
 }

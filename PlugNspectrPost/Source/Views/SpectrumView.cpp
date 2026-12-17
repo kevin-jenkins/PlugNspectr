@@ -808,10 +808,10 @@ void SpectrumView::paint (juce::Graphics& g)
         };
 
         // The change pill: up (Post's colour) or down (the gain-change colour).
-        const juce::String deltaStr   = changePill (preDb, postDb);
+        const auto         pill       = changePill (preDb, postDb);
+        const juce::String deltaStr   = pill.text;
         const bool         showPill   = deltaStr.isNotEmpty();
-        const bool         up         = postValid && (! preValid || postDb > preDb);
-        const juce::Colour pillColour = up ? m_style.post : m_style.gainChange;
+        const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
         const float        pillW      = showPill ? strW (deltaStr) + pillPadX * 2.0f : 0.0f;
 
         const juce::String postLine = "Post: " + fmtDb (postDb, postValid);
@@ -977,13 +977,7 @@ pns::exporting::Table SpectrumView::exportTable() const
     column ("Post (dB)", [&] (int k) { return db (m_post[(size_t) k]); });
     if (m_showAvg)
     {
-        auto avg = [&] (const auto& buf, int k)   // as drawn: a 5-bin mean
-        {
-            float sum = 0.0f; int n = 0;
-            for (int j = k - 2; j <= k + 2; ++j)
-                if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins) { sum += buf[(size_t) j]; ++n; }
-            return db (sum / (float) n);
-        };
+        auto avg = [&] (const auto& buf, int k) { return db (smoothedAvg (buf, k)); };   // as drawn
         column ("Pre average (dB)",  [&] (int k) { return avg (m_avgPre,  k); });
         column ("Post average (dB)", [&] (int k) { return avg (m_avgPost, k); });
     }
@@ -1003,21 +997,22 @@ float SpectrumView::smoothedAvg (const std::array<float, PlugNspectrPostProcesso
 
 SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
 {
+    bin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, bin);
     if (m_showAvg)   // the dots sit on the average lines, as drawn
         return { magToDb (smoothedAvg (m_avgPre, bin)), magToDb (smoothedAvg (m_avgPost, bin)) };
     return { magToDb (m_pre[(size_t) bin]), magToDb (m_post[(size_t) bin]) };
 }
 
-juce::String SpectrumView::changePill (float preDb, float postDb)
+SpectrumView::Pill SpectrumView::changePill (float preDb, float postDb)
 {
     const bool preValid = preDb > kValidFloorDb, postValid = postDb > kValidFloorDb;
     if (preValid && postValid)
     {
         const float deltaDb = postDb - preDb;
         if (std::abs (deltaDb) <= 0.1f) return {};
-        return (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB";
+        return { (deltaDb > 0.0f ? "+" : "") + juce::String (deltaDb, 1) + " dB", deltaDb > 0.0f };
     }
-    if (postValid) return juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91"));   // content Pre didn't have
-    if (preValid)  return juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93"));   // content Post lost
+    if (postValid) return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x91")), true };    // content Pre didn't have
+    if (preValid)  return { juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x93")), false };   // content Post lost
     return {};
 }
