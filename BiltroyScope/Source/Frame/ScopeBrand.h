@@ -2,10 +2,10 @@
   ==============================================================================
     Biltroy Scope  -  Frame/ScopeBrand.h
 
-    The Biltroy monogram, drawn from its SVG (BiltroyScope/Resources/
-    biltroy-mark.svg, embedded at build time) as vector paths, so it stays
-    sharp at any size. The SVG's two paths are filled from the theme: the
-    letter in text.primary, the waveform in accent.brand.
+    The Biltroy monogram, drawn from its small-size SVG (theme/brand/
+    biltroy-mark-small.svg, embedded at build time) as vector paths, so it
+    stays sharp at any size. The SVG's two paths are filled from the theme:
+    the letter in text.primary, the waveform in accent.brand.
   ==============================================================================
 */
 
@@ -31,8 +31,8 @@ inline const Mark& mark()
     static const Mark m = []
     {
         Mark k;
-        const auto xml = juce::parseXML (juce::String::fromUTF8 (BiltroyScopeArt::biltroymark_svg,
-                                                                 BiltroyScopeArt::biltroymark_svgSize));
+        const auto xml = juce::parseXML (juce::String::fromUTF8 (BiltroyScopeArt::biltroymarksmall_svg,
+                                                                 BiltroyScopeArt::biltroymarksmall_svgSize));
         if (xml == nullptr) return k;
         const auto vb = juce::StringArray::fromTokens (xml->getStringAttribute ("viewBox"), " ,", "");
         if (vb.size() == 4)

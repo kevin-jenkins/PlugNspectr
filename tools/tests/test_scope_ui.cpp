@@ -1133,29 +1133,86 @@ TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is 
     CHECK (edgeOf (e) != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: the monogram is drawn from its SVG, in the theme's colours (#98)")
+TEST_CASE ("Scope UI: the monogram is drawn from its SVG, in the theme's colours (#98, #100)")
 {
     const auto& m = scope::brand::mark();
     REQUIRE (m.isValid());
-    CHECK (m.viewBox == juce::Rectangle<float> (0.0f, 0.0f, 204.0f, 152.0f));
+    // The small-size mark: 20 units tall, the B and waveform with no margin.
+    CHECK (m.viewBox.getPosition() == juce::Point<float>());
+    CHECK (m.viewBox.getHeight() == 20.0f);
+    CHECK (m.viewBox.getWidth() == doctest::Approx (26.67f));
     CHECK (m.viewBox.contains (m.letter.getBounds()));
     CHECK (m.viewBox.contains (m.wave.getBounds()));
     CHECK (m.letter.getBounds().getRight() < m.wave.getBounds().getX());   // the B, then the waveform
-    CHECK (m.widthFor (20.0f) == doctest::Approx (20.0f * 204.0f / 152.0f));
+    CHECK (m.widthFor (20.0f) == doctest::Approx (m.viewBox.getWidth()));
 
     // At any size it's paths, not a picture: twice as tall, twice as wide.
     CHECK (m.widthFor (40.0f) == doctest::Approx (2.0f * m.widthFor (20.0f)));
 
     // Large, the fills are exactly the theme's: letter cream, waveform orange.
     namespace tk = biltroy::theme;
-    juce::Image img (juce::Image::ARGB, 204, 152, true);
+    constexpr float scale = 8.0f;
+    juce::Image img (juce::Image::ARGB, juce::roundToInt (m.viewBox.getWidth() * scale), 160, true);
     {
         juce::Graphics g (img);
         scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
     }
-    CHECK (img.getPixelAt (30, 75).getARGB()  == tk::colour::text::primary);   // the B's stem
-    CHECK (img.getPixelAt (154, 70).getARGB() == tk::colour::accent::brand);   // the tallest bar
-    CHECK (img.getPixelAt (125, 10).getAlpha() == 0);                          // nothing above the bars
+    const auto at = [&] (float x, float y) { return img.getPixelAt (juce::roundToInt (x * scale), juce::roundToInt (y * scale)); };
+    CHECK (at (3.8f, 9.9f).getARGB()   == tk::colour::text::primary);   // the B's stem
+    CHECK (at (20.33f, 9.3f).getARGB() == tk::colour::accent::brand);   // the tallest bar
+    CHECK (at (16.5f, 1.2f).getAlpha() == 0);                           // nothing above the bars
+}
+
+namespace
+{
+// The mark drawn `height` px tall at 1x on the title bar's colour.
+juce::Image markOnBar (int height)
+{
+    namespace tk = biltroy::theme;
+    const auto& m = scope::brand::mark();
+    juce::Image img (juce::Image::ARGB, juce::roundToInt (std::ceil (m.widthFor ((float) height))), height, true);
+    juce::Graphics g (img);
+    g.fillAll (juce::Colour (tk::colour::surface::bar));
+    scope::brand::drawMark (g, img.getBounds().toFloat(), juce::RectanglePlacement::xLeft);
+    return img;
+}
+
+// Runs of pixels along row y, from x0 to x1, that pass `is`.
+template <typename Pred>
+int runsAlong (const juce::Image& img, int y, int x0, int x1, Pred is)
+{
+    int runs = 0;
+    bool inRun = false;
+    for (int x = x0; x < x1; ++x)
+    {
+        const bool hit = is (img.getPixelAt (x, y));
+        runs += (hit && ! inRun) ? 1 : 0;
+        inRun = hit;
+    }
+    return runs;
+}
+} // namespace
+
+TEST_CASE ("Scope UI: from 16 to 24 px the mark keeps five bars and the B's two counters (#100)")
+{
+    const auto& m = scope::brand::mark();
+    REQUIRE (m.isValid());
+    const auto orange = [] (juce::Colour c) { return c.getRed() > c.getGreen() + 60 && c.getRed() > c.getBlue() + 60; };
+    const auto cream  = [] (juce::Colour c) { return c.getBrightness() > 0.6f && std::abs (c.getRed() - c.getBlue()) < 50; };
+
+    for (int h : { 16, 20, 24 })
+    {
+        CAPTURE (h);
+        const auto img = markOnBar (h);
+        const float s = (float) h / m.viewBox.getHeight();
+        const int waveX = juce::roundToInt (m.wave.getBounds().getX() * s) - 1;
+        CHECK (runsAlong (img, h / 2, waveX, img.getWidth(), orange) == 5);
+
+        // A row through each counter crosses cream, then the counter, then cream.
+        const int letterR = juce::roundToInt (m.letter.getBounds().getRight() * s) + 1;
+        CHECK (runsAlong (img, juce::roundToInt (5.0f * s), 0, letterR, cream) == 2);    // upper bowl
+        CHECK (runsAlong (img, juce::roundToInt (12.5f * s), 0, letterR, cream) == 2);   // lower bowl
+    }
 }
 
 TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)")
