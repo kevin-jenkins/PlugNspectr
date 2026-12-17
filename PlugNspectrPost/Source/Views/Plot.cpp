@@ -374,10 +374,34 @@ void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
     strokeReference (g, p, m_style.reference);
 }
 
+// Each sub-path dashed on its own: createDashedStroke over the whole path
+// can join one sub-path's end to the next's start with a solid line, which
+// would bridge a curve's break (a bin not trusted, a harmonic not read).
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c, int dash) const
 {
-    juce::Path dashed;
-    juce::PathStrokeType (m_style.referenceStroke).createDashedStroke (dashed, p, refDash (dash).d, refDash (dash).n);
+    const juce::PathStrokeType stroke (m_style.referenceStroke);
+    const auto& pat = refDash (dash);
+    juce::Path dashed, part;
+    auto flush = [&]
+    {
+        if (part.isEmpty()) return;
+        juce::Path d;
+        stroke.createDashedStroke (d, part, pat.d, pat.n);
+        dashed.addPath (d);
+        part.clear();
+    };
+    for (juce::Path::Iterator it (p); it.next();)
+    {
+        switch (it.elementType)
+        {
+            case juce::Path::Iterator::startNewSubPath: flush(); part.startNewSubPath (it.x1, it.y1); break;
+            case juce::Path::Iterator::lineTo:          part.lineTo (it.x1, it.y1); break;
+            case juce::Path::Iterator::quadraticTo:     part.quadraticTo (it.x1, it.y1, it.x2, it.y2); break;
+            case juce::Path::Iterator::cubicTo:         part.cubicTo (it.x1, it.y1, it.x2, it.y2, it.x3, it.y3); break;
+            case juce::Path::Iterator::closePath:       part.closeSubPath(); break;
+        }
+    }
+    flush();
     g.setColour (c);
     g.fillPath (dashed);
 }

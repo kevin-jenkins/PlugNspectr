@@ -416,3 +416,29 @@ TEST_CASE ("Plot (#55): each stored curve's dash pattern is its own, in the lege
     }
     CHECK (runOf (pns::plot::kNumDashes + 3) == runOf (pns::plot::kNumDashes - 1));   // past the last: the last
 }
+
+TEST_CASE ("Plot (#55): a stored curve's break stays open, whatever the dash pattern")
+{
+    const auto style = scope::theme::plotStyle();
+    for (int dash = 0; dash < pns::plot::kNumDashes; ++dash)
+    {
+        CAPTURE (dash);
+        juce::Image img (juce::Image::ARGB, 400, 60, true);
+        const Plot p (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                      pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0));
+        const float y = p.y (0.5);
+        {
+            // Two runs on one line, a gap between them.
+            juce::Path two;
+            two.startNewSubPath (60.0f, y);  two.lineTo (150.0f, y);
+            two.startNewSubPath (250.0f, y); two.lineTo (340.0f, y);
+            juce::Graphics g (img);
+            p.strokeReference (g, two, juce::Colours::white, dash);
+        }
+        int lit = 0;
+        for (int x = 160; x < 240; ++x)
+            for (int dy = -3; dy <= 3; ++dy)
+                lit += img.getPixelAt (x, juce::roundToInt (y) + dy).getAlpha() > 0 ? 1 : 0;
+        CHECK (lit == 0);
+    }
+}
