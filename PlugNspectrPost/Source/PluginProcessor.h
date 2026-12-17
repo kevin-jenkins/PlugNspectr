@@ -33,6 +33,7 @@
 #include "PnsListen.h"
 #include "PnsStimulusRequests.h"
 #include "PnsEqFrame.h"
+#include "PnsEqWorker.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -401,21 +402,17 @@ public:
     bool waitForEqWorkerForTest (int timeoutMs);
     // Test seam: EQ frames processed on the worker, and on any other thread
     // (the inject* seams; the live path must never add to this one).
-    int eqFramesOnWorkerForTest() const { return m_eqFramesOnWorker.load(); }
+    int eqFramesOnWorkerForTest() const { return m_eqWorker.framesOnWorkerForTest(); }
     // Test seams (#156): run by the worker each time it wakes, before it
     // takes its jobs; set before prepareToPlay starts the worker. And how
     // many times the worker has been woken.
-    void setEqWorkerHookForTest (std::function<void()> f)
-    {
-        jassert (m_eqWorker == nullptr);   // the worker reads it unguarded
-        m_eqWorkHookForTest = std::move (f);
-    }
-    int eqWakePostsForTest() const { return m_eqWake.posts(); }
-    int eqFramesElsewhereForTest() const { return m_eqFramesElsewhere.load(); }
+    void setEqWorkerHookForTest (std::function<void()> f) { m_eqWorker.setHookForTest (std::move (f)); }
+    int eqWakePostsForTest() const { return m_eqWorker.wakePostsForTest(); }
+    int eqFramesElsewhereForTest() const { return m_eqWorker.framesElsewhereForTest(); }
     // Test seam: the locks the EQ worker and the UI take; the audio thread never does.
     const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
     const juce::CriticalSection& mimoLockForTest()   const { return m_mimoLock; }
-    const juce::CriticalSection& eqWorkLockForTest() const { return m_eqWorkLock; }
+    const juce::CriticalSection& eqWorkLockForTest() const { return m_eqWorker.workLock(); }
     // Test seam: a hook resetStereoMeasurement runs between sizing its new
     // accumulator and swapping it in; the accumulator's bins.
     void setMimoResetPauseForTest (std::function<void()> f) { m_mimoResetPauseForTest = std::move (f); }
@@ -788,23 +785,9 @@ private:
     pns::EqFrame                         m_eqFrame;
     int eqBins() const { return m_eqFrame.bins(); }
 
-    // EQ worker. At 32k-64k one frame's FFTs take milliseconds, more than a
-    // small host buffer leaves, so the audio thread only gathers samples and
-    // hands each finished frame over (one slot per engine; a frame arriving
-    // while the slot is full is dropped). The worker holds m_eqWorkLock while
-    // it processes; setEqFftSize takes it to resize between frames.
-    struct EqWorker : juce::Thread
-    {
-        explicit EqWorker (PlugNspectrPostProcessor& p) : juce::Thread ("PnsEqWorker"), m_p (p) {}
-        void run() override;
-        PlugNspectrPostProcessor& m_p;
-    };
-    std::unique_ptr<EqWorker>            m_eqWorker;
-    // The audio thread sets a job's ready flag and posts this; a post never
-    // blocks (#156: juce::WaitableEvent::signal locks a mutex).
-    pns::WakeSemaphore                   m_eqWake;
-    std::function<void()>                m_eqWorkHookForTest;   // set before prepareToPlay
-    juce::CriticalSection                m_eqWorkLock;
+    // The EQ worker (PnsEqWorker.h): the audio thread hands it finished
+    // frames, one slot per engine.
+    pns::EqWorker                        m_eqWorker { [this] { runEqJobs(); } };
     std::vector<float>                   m_eqJobMono[2], m_eqJobSt[4];   // m_eqN each
     std::atomic<bool>                    m_eqJobMonoReady { false }, m_eqJobStReady { false };
     uint32_t                             m_eqJobMonoGen = 0, m_eqJobStGen = 0;
@@ -812,10 +795,7 @@ private:
     // the worker drops frames gathered before it.
     std::atomic<uint32_t>                m_measGen { 0 }, m_mimoGen { 0 };
     uint32_t                             m_measSeenGen = 0, m_mimoSeenGen = 0;   // audio thread
-    void runEqJobs();
-    std::atomic<int>                     m_eqFramesOnWorker { 0 }, m_eqFramesElsewhere { 0 };
-    void countEqFrame() { if (m_eqWorker != nullptr && juce::Thread::getCurrentThread() == m_eqWorker.get())
-                              ++m_eqFramesOnWorker; else ++m_eqFramesElsewhere; }
+    void runEqJobs();   // on the worker, under its work lock
 
     std::vector<float>                   m_measPreAccum, m_measPostAccum;   // m_eqN
     int                                  m_measPos = 0;

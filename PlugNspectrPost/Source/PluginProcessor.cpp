@@ -35,12 +35,7 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
 {
-    if (m_eqWorker != nullptr)
-    {
-        m_eqWorker->signalThreadShouldExit();
-        m_eqWake.post();
-        m_eqWorker->stopThread (2000);
-    }
+    m_eqWorker.stop();
     m_ipc.close();
 }
 
@@ -53,11 +48,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_null.prepare (sampleRate);
     m_sweep.prepare (sampleRate);
     m_sweepAnalyser.clearStatus();   // the captures it spoke of are gone
-    if (m_eqWorker == nullptr)
-    {
-        m_eqWorker = std::make_unique<EqWorker> (*this);
-        m_eqWorker->startThread();
-    }
+    m_eqWorker.start();
 
     // The ring is a fixed size independent of the host block size — that
     // independence is the point, so there is no samplesPerBlock-derived
@@ -122,7 +113,7 @@ void PlugNspectrPostProcessor::setEqFftSize (int n)
     const int bins = n / 2 + 1;
 
     juce::SpinLock::ScopedLockType resize (m_eqFrame.resizeLock());   // audio thread skips the EQ engines meanwhile
-    juce::ScopedLock work (m_eqWorkLock);                       // and the worker is between frames
+    juce::ScopedLock work (m_eqWorker.workLock());                       // and the worker is between frames
     juce::ScopedLock sl1 (m_measLock), sl2 (m_mimoLock);
     m_eqFrame.resize (n);
     for (auto& v : m_eqJobMono) v.assign ((size_t) n, 0.0f);
@@ -171,7 +162,7 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 
         if (inlineFft)
         {
-            const juce::ScopedLock work (m_eqWorkLock);
+            const juce::ScopedLock work (m_eqWorker.workLock());
             processMeasurementFrame (m_measPreAccum.data(), m_measPostAccum.data(), gen);
         }
         else if (! m_eqJobMonoReady.load (std::memory_order_acquire))
@@ -182,7 +173,7 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
             std::copy (m_measPostAccum.begin(), m_measPostAccum.end(), m_eqJobMono[1].begin());
             m_eqJobMonoGen = gen;
             m_eqJobMonoReady.store (true, std::memory_order_release);
-            m_eqWake.post();   // never blocks
+            m_eqWorker.wake();   // never blocks
         }
         // Keep the newer half as the start of the next frame (50 % overlap).
         std::copy (m_measPreAccum.begin()  + N / 2, m_measPreAccum.end(),  m_measPreAccum.begin());
@@ -192,14 +183,14 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
 }
 
 // One N-point frame of Pre / Post into the averaged spectra. Runs on the EQ
-// worker (or the caller of a test seam) under m_eqWorkLock, never on the
+// worker (or the caller of a test seam) under m_eqWorker.workLock(), never on the
 // audio thread: at 64k it takes several milliseconds.
 void PlugNspectrPostProcessor::processMeasurementFrame (const float* pre, const float* post, uint32_t gen)
 {
     if (gen != m_measGen.load()) return;   // reset or resized since: stale
     const int N = m_eqFrame.size(), bins = eqBins();
     if (! pns::allValid (pre, (size_t) N) || ! pns::allValid (post, (size_t) N)) return;   // #138
-    countEqFrame();
+    m_eqWorker.countFrame();
     // Exponential forgetting — converges in a few seconds while still
     // tracking parameter changes on the plugin under analysis.
     constexpr double kDecay = 0.9;
@@ -339,7 +330,7 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
 
         if (inlineFft)
         {
-            const juce::ScopedLock work (m_eqWorkLock);
+            const juce::ScopedLock work (m_eqWorker.workLock());
             const float* f[4] = { m_mimoAcc[0].data(), m_mimoAcc[1].data(), m_mimoAcc[2].data(), m_mimoAcc[3].data() };
             processStereoFrame (f, gen);
         }
@@ -348,7 +339,7 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
             for (int c = 0; c < 4; ++c) std::copy (m_mimoAcc[c].begin(), m_mimoAcc[c].end(), m_eqJobSt[c].begin());
             m_eqJobStGen = gen;
             m_eqJobStReady.store (true, std::memory_order_release);
-            m_eqWake.post();   // never blocks
+            m_eqWorker.wake();   // never blocks
         }
         for (int c = 0; c < 4; ++c)                          // 50 % overlap, as the mono engine
             std::copy (m_mimoAcc[c].begin() + N / 2, m_mimoAcc[c].end(), m_mimoAcc[c].begin());
@@ -357,13 +348,13 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
 }
 
 // One frame of Pre L/R and Post L/R into the spectral matrices: EQ worker
-// (or a test seam's caller), under m_eqWorkLock.
+// (or a test seam's caller), under m_eqWorker.workLock().
 void PlugNspectrPostProcessor::processStereoFrame (const float* const* frame, uint32_t gen)
 {
     if (gen != m_mimoGen.load()) return;   // reset or resized since: stale
     for (int c = 0; c < 4; ++c)
         if (! pns::allValid (frame[c], (size_t) m_eqFrame.size())) return;   // #138
-    countEqFrame();
+    m_eqWorker.countFrame();
     constexpr double kDecay = 0.9;         // as processMeasurementFrame
     const int N = m_eqFrame.size(), bins = eqBins();
     {
@@ -534,21 +525,9 @@ void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, 
 }
 
 //==============================================================================
-// EQ worker: takes the frames the audio thread hands over and does the FFTs.
-void PlugNspectrPostProcessor::EqWorker::run()
-{
-    while (! threadShouldExit())
-    {
-        m_p.m_eqWake.wait (200);   // a post, or a look now and then
-        if (threadShouldExit()) break;
-        if (m_p.m_eqWorkHookForTest) m_p.m_eqWorkHookForTest();
-        m_p.runEqJobs();
-    }
-}
-
+// EQ worker: the frames the audio thread handed over, under the work lock.
 void PlugNspectrPostProcessor::runEqJobs()
 {
-    const juce::ScopedLock work (m_eqWorkLock);
     if (m_eqJobMonoReady.load (std::memory_order_acquire))
     {
         processMeasurementFrame (m_eqJobMono[0].data(), m_eqJobMono[1].data(), m_eqJobMonoGen);
@@ -570,7 +549,7 @@ bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
         if (juce::Time::getMillisecondCounter() > end) return false;
         juce::Thread::sleep (1);
     }
-    const juce::ScopedLock work (m_eqWorkLock);   // and the last one has finished
+    const juce::ScopedLock work (m_eqWorker.workLock());   // and the last one has finished
     return true;
 }
 
