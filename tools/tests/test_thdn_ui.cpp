@@ -81,6 +81,7 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
     v.setToneActive (true);
     PlugNspectrPostProcessor::HarmResult r;
     r.frames = r.preFrames = 4;
+    for (auto* h : { &r.pre, &r.post }) { h->amp[0] = 0.5; h->floorDb = -150.0; }   // a tone clear of its floor
     r.thdnPostBand[1].valid = true; r.thdnPostBand[1].db = -70.0;
     v.setResultForTest (r);
     v.setToneActive (false);                     // paused
