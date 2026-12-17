@@ -242,6 +242,12 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         auto& k = m_knobs[(size_t) j];
         styleKnob (k);
         addChildComponent (k);
+        k.onDragStart = [this] { m_knobDragging = true; };
+        k.onDragEnd   = [this]
+        {
+            m_knobDragging = false;
+            if (std::exchange (m_editPending, false)) projectEdited();
+        };
         k.onValueChange = [this, j]
         {
             if (auto* spec = knobSpec (j))
@@ -272,10 +278,11 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_channel);
 
     // A setting only the tabs keep (#137): saved now, and the host told.
+    // A knob tells once, as its drag ends, not on every step of it.
     m_content.onEdited = [this]
     {
-        m_content.pushState (getWidth(), getHeight());
-        if (onProjectChanged) onProjectChanged();
+        if (m_knobDragging) { m_editPending = true; return; }
+        projectEdited();
     };
 
     m_infoBtn->onClick = [this]
@@ -350,6 +357,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 ScopeFrame::~ScopeFrame()
 {
     m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
+    m_content.onEdited = nullptr;
     stopTimer();
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
@@ -459,6 +467,7 @@ void ScopeFrame::chooseSnapshot (int itemId)
 void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
+    m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
     syncKnobs();
     // The window size only when the window opens: a preset load must not
@@ -798,3 +807,14 @@ void ScopeFrame::resized()
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope
+
+// A setting only the tabs keep changed (#137): saved now and the host told,
+// unless the host has just loaded a state this window hasn't taken yet (the
+// next tick shows that state, and your change with it is gone). A push that
+// finds nothing new still tells: a tick's own push may have saved the change
+// during a drag.
+void scope::ScopeFrame::projectEdited()
+{
+    m_content.pushState (getWidth(), getHeight());
+    if (! m_content.hostStateChanged() && onProjectChanged) onProjectChanged();
+}

@@ -47,7 +47,12 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
         b.setTooltip ("How much time fits across the plot, centred on the loudest peak");
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
                            | (i + 1 < kNumWindows ? juce::Button::ConnectedOnRight : 0));
-        b.onClick = [this, i] { if (m_windowBtn[(size_t) i].getToggleState()) selectWindow (i); };
+        b.onClick = [this, i]
+        {
+            if (! m_windowBtn[(size_t) i].getToggleState() || i == m_window) return;
+            selectWindow (i);
+            if (onEdited) onEdited();
+        };
         addAndMakeVisible (b);
     }
     const char* levels[] { "Level-matched", "As played" };
@@ -60,7 +65,12 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
         b.setTooltip (i == 0 ? "Post drawn at Pre's loudness, so only a change of shape shows"
                              : "Post drawn at the level it plays");
         b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
-        b.onClick = [this, i] { if (m_levelBtn[(size_t) i].getToggleState()) setMatchLevels (i == 0); };
+        b.onClick = [this, i]
+        {
+            if (! m_levelBtn[(size_t) i].getToggleState() || (i == 0) == m_matchLevels) return;
+            setMatchLevels (i == 0);
+            if (onEdited) onEdited();
+        };
         addAndMakeVisible (b);
     }
     m_freezeBtn.setTooltip ("Hold the picture to study it");

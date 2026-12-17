@@ -10,6 +10,7 @@
 //==============================================================================
 DynamicsView::DynamicsView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    m_options.onEdited = [this] { if (onEdited) onEdited(); };
     m_options.addRow ("History", "How many seconds of audio the graphs show.",
                       { "6 s", "12 s" }, m_zoomSeconds == 6 ? 0 : 1,
                       [this] (int i) { m_zoomSeconds = (i == 0 ? 6 : 12); repaint(); });

@@ -30,8 +30,12 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
                                                              &m_harmView, &m_imdView, &m_linearView, &m_transferView,
                                                              &m_envelopeView, &m_thdView, &m_nullView })
         addAndMakeVisible (v);
-    m_harmView.shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
-    m_imdView .shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
+    auto pickShape = [this] (uint32_t s) { const auto was = m_harmShape; setHarmonicsShape (s); if (m_harmShape != was) edited(); };
+    m_harmView.shapeSegments().onChange = pickShape;
+    m_imdView .shapeSegments().onChange = pickShape;
+    m_specView.onEdited = [this] { edited(); };
+    m_dynView .onEdited = [this] { edited(); };
+    m_oscView .onEdited = [this] { edited(); };
     m_nullView.onListenChanged = [this] { syncNullListen(); };
 
     // Measure toggles re-publish the cmd block (stimulus on/off).
@@ -110,7 +114,7 @@ static const char* const kTabKeys[PostTabIds::TabCount] = {
 static const char* const kShapeKeys[] = { "sine", "smpte", "ccif" };
 static_assert (std::size (kShapeKeys) == (size_t) ToneShapeSegments::kNumShapes, "a key per shape");
 
-void PostTabs::pushState (int windowW, int windowH)
+bool PostTabs::pushState (int windowW, int windowH)
 {
     juce::ValueTree ui ("UI");
     ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
@@ -128,7 +132,7 @@ void PostTabs::pushState (int windowW, int windowH)
     { auto t = child ("Distortion");  m_thdView     .saveState (t); }
     // Refused if a host load arrived since we last applied one (this editor's
     // tree is then stale); the timer applies the load first.
-    m_proc.setUiStateFromEditor (ui, m_stateGen);
+    return m_proc.setUiStateFromEditor (ui, m_stateGen);
 }
 
 bool PostTabs::hostStateChanged() const

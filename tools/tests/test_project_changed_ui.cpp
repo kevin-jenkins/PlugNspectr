@@ -121,3 +121,94 @@ TEST_CASE ("Project changed (#137): switching tabs, resizing and loading a proje
     CHECK (f.content().transferView().ramp().startDb == doctest::Approx (ramp - 10.0));
     CHECK (r.changed == 0);
 }
+
+TEST_CASE ("Project changed (#137): the Harmonics signal and each tab's saved options tell the host too")
+{
+    auto rig = std::make_unique<Rig>();
+    auto& r = *rig;
+    auto& f = *r.ui;
+    auto& c = f.content();
+
+    f.selectTabForTest (PostTabs::TabHarmonics);
+    c.harmonicsView().shapeSegments().onChange (pns::ToneSmpte);
+    CHECK (c.harmonicsShape() == pns::ToneSmpte);
+    CHECK (r.changed == 1);
+    c.imdView().shapeSegments().onChange (pns::ToneSmpte);   // the signal already playing
+    CHECK (r.changed == 1);
+
+    f.selectTabForTest (PostTabs::TabSpectrum);
+    auto& so = c.spectrumView().optionsForTest();
+    so.clickForTest (0, (so.selected (0) + 1) % 2);
+    CHECK (r.changed == 2);
+    so.clickForTest (0, so.selected (0));   // the choice already shown
+    CHECK (r.changed == 2);
+
+    f.selectTabForTest (PostTabs::TabDynamics);
+    auto& dop = c.dynamicsView().optionsForTest();
+    dop.clickForTest (0, (dop.selected (0) + 1) % 2);
+    CHECK (r.changed == 3);
+
+    f.selectTabForTest (PostTabs::TabOscilloscope);
+    auto& ov = c.oscilloscopeView();
+    auto click = [] (juce::TextButton& b) { b.setToggleState (true, juce::dontSendNotification); b.onClick(); };
+    const auto win = ov.windowMs();
+    click (ov.windowButtonForTest (0) .getToggleState() ? ov.windowButtonForTest (1) : ov.windowButtonForTest (0));
+    CHECK (ov.windowMs() != win);
+    CHECK (r.changed == 4);
+    click (ov.levelButtonForTest (1));
+    CHECK (r.changed == 5);
+    click (ov.levelButtonForTest (1));   // as played already
+    CHECK (r.changed == 5);
+}
+
+TEST_CASE ("Project changed (#137): a knob dragged tells the host once, as the drag ends")
+{
+    auto rig = std::make_unique<Rig>();
+    auto& r = *rig;
+    r.ui->selectTabForTest (PostTabs::TabHarmonics);
+    auto& k = r.ui->knobForTest (0);
+    k.onDragStart();
+    for (double hz : { 1200.0, 1500.0, 1900.0, 2400.0 }) r.turn (0, hz);
+    CHECK (r.changed == 0);
+    k.onDragEnd();
+    CHECK (r.changed == 1);
+    CHECK ((double) r.p.getUiState()["toneHz"] == doctest::Approx (r.ui->toneFreqForTest()));
+    k.onDragStart();
+    k.onDragEnd();   // a click that moved nothing
+    CHECK (r.changed == 1);
+
+    // A long drag: the window's own save, every few ticks, keeps the new
+    // tone before the drag ends. The host is still told.
+    k.onDragStart();
+    r.turn (0, 3100.0);
+    for (int i = 0; i < 12; ++i) r.ui->tickForTest();
+    CHECK ((double) r.p.getUiState()["toneHz"] == doctest::Approx (r.ui->toneFreqForTest()));
+    k.onDragEnd();
+    CHECK (r.changed == 2);
+}
+
+TEST_CASE ("Project changed (#137): a change the host's fresh load refuses doesn't mark the project changed")
+{
+    auto rig = std::make_unique<Rig>();
+    auto& r = *rig;
+    r.ui->selectTabForTest (PostTabs::TabHarmonics);
+    r.ui->pushStateForTest();   // the project saved on this tab
+    juce::MemoryBlock state;
+    r.p.getStateInformation (state);
+    r.p.setStateInformation (state.getData(), (int) state.getSize());   // no tick yet: the window hasn't taken it
+    r.turn (0, 1700.0);
+    CHECK (r.changed == 0);
+    r.ui->tickForTest();
+    REQUIRE (r.ui->activeTabForTest() == PostTabs::TabHarmonics);
+
+    // A drag across a load: what it changed before the load went with it.
+    auto& k = r.ui->knobForTest (0);
+    k.onDragStart();
+    r.turn (0, 2200.0);
+    r.p.setStateInformation (state.getData(), (int) state.getSize());
+    r.ui->tickForTest();
+    k.onDragEnd();
+    CHECK (r.changed == 0);
+    r.turn (0, 2900.0);
+    CHECK (r.changed == 1);
+}

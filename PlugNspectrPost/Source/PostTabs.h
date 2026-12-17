@@ -118,7 +118,8 @@ public:
     void   stopNullListening() { m_nullView.stopListening(); }
 
     // ── Saved state (the processor keeps it with the project)
-    void pushState (int windowW, int windowH);
+    // False if refused: the host loaded a state this window hasn't taken yet.
+    bool pushState (int windowW, int windowH);
     bool hostStateChanged() const;
     juce::ValueTree applyHostState();   // returns what was applied, for the window's own settings
 
