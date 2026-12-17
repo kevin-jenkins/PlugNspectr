@@ -132,6 +132,33 @@ TEST_CASE ("Scope UI: the view follows the role switch, both ways")
     CHECK (e.roleBoxForTest().getSelectedId() == 3);
 }
 
+TEST_CASE ("Scope UI: choosing a role tells the host the project changed")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+        }
+    } watch;
+    Rig r;
+    auto& e = r.open();
+    r.p.addListener (&watch);
+    // The role is saved with the project: a host that isn't told may close
+    // it without asking, and the choice is lost (#141).
+    e.roleBoxForTest().setSelectedId (2, juce::sendNotificationSync);   // Pre
+    CHECK (watch.changes == 1);
+    e.roleBoxForTest().setSelectedId (1, juce::sendNotificationSync);   // Auto
+    CHECK (watch.changes == 2);
+    // A setting changed elsewhere (a project load) is not the user's edit.
+    r.p.setRoleSetting (Setting::Post);
+    e.refreshForTest();
+    CHECK (watch.changes == 2);
+    r.p.removeListener (&watch);
+}
+
 TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
 {
     // The frame's tabs turn listening off when they go away; leaving the Post

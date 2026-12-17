@@ -32,6 +32,8 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
     m_roleBox.onChange = [this]
     {
         m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (m_roleBox.getSelectedId() - 1));
+        // Saved with the project: a role chosen here is an edit (#141).
+        m_proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
         timerCallback();
     };
     m_roleBox.setColour (juce::ComboBox::backgroundColourId, colour (tk::colour::surface::control));
