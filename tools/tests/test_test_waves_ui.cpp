@@ -6,6 +6,7 @@
 #include "post_ui.h"
 
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -136,25 +137,52 @@ TEST_CASE ("Test waves in Scope's window (#67): leaving the tab stops the wave, 
         r.waveKnob().setValue (1, juce::sendNotificationSync);
         r.measure (true);
         REQUIRE (r.cmd().testToneActive == 1);
-        r.e->selectTabForTest (to);
+        r.e->tabForTest (to).onClick();   // as the user leaves: through the frame
         r.e->tickForTest();
         CHECK_FALSE (r.tabs().toneActive());
         CHECK (r.cmd().testToneActive == 0);
         CHECK_FALSE (r.e->replacingAudio());
         // Back again: it stays stopped until Measure.
-        r.e->selectTabForTest (PostTabs::TabOscilloscope);
+        r.e->tabForTest (PostTabs::TabOscilloscope).onClick();
         r.e->tickForTest();
         CHECK_FALSE (r.tabs().measureActive());
         CHECK (r.cmd().testToneActive == 0);
     }
     // And the Harmonics tone stops on the way to Waveform: it doesn't play on as a wave.
     WaveRig r;
-    r.e->selectTabForTest (PostTabs::TabHarmonics);
+    r.e->tabForTest (PostTabs::TabHarmonics).onClick();
     r.e->setToneActiveForTest (true);
     REQUIRE (r.cmd().testToneActive == 1);
-    r.e->selectTabForTest (PostTabs::TabOscilloscope);
+    r.e->tabForTest (PostTabs::TabOscilloscope).onClick();
     CHECK (r.cmd().testToneActive == 0);
     CHECK_FALSE (r.tabs().measureActive());
+}
+
+TEST_CASE ("Test waves in Scope's window (#67): the tabs alone keep the wave to Waveform, and Harmonics' tone off it")
+{
+    // PostTabs' own rule, under the frame's: a switch with no frame to stop the measure first.
+    for (int to : { (int) PostTabs::TabSpectrum, (int) PostTabs::TabDynamics, (int) PostTabs::TabHarmonics })
+    {
+        CAPTURE (to);
+        WaveRig r;
+        r.waveKnob().setValue (1, juce::sendNotificationSync);
+        r.measure (true);
+        REQUIRE (r.cmd().testToneActive == 1);
+        const auto frameHears = std::exchange (r.tabs().onTabChanged, nullptr);   // no frame to stop it
+        r.tabs().switchTab (to);
+        r.tabs().onTabChanged = frameHears;
+        CHECK_FALSE (r.tabs().toneActive());
+        CHECK (r.cmd().testToneActive == 0);
+    }
+    WaveRig r;
+    r.tabs().switchTab (PostTabs::TabHarmonics);
+    r.e->setToneActiveForTest (true);
+    REQUIRE (r.cmd().testToneActive == 1);
+    const auto frameHears = std::exchange (r.tabs().onTabChanged, nullptr);
+    r.tabs().switchTab (PostTabs::TabOscilloscope);
+    r.tabs().onTabChanged = frameHears;
+    CHECK_FALSE (r.tabs().toneActive());
+    CHECK (r.cmd().testToneActive == 0);
 }
 
 TEST_CASE ("Test waves in Scope's window (#67): saved with the project, the wave comes back, not playing")

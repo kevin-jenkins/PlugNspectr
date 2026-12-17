@@ -745,7 +745,11 @@ void PostTabs::switchTab (int index)
     // override the measurement stimulus (Pre prioritises the tone otherwise).
     // A twin tone (IMD) is the Harmonics tab's alone: it stops here, before
     // the command goes out, so its reading is held, not restarted as a sine.
-    const bool tonePlaysThere = toneFreqOn (index) && (m_harmShape == pns::ToneSine || index == TabHarmonics);
+    // The Waveform tab's wave (#67) plays on that tab alone, and no other
+    // tab's tone plays on as Waveform's: its Measure would read off.
+    const bool tonePlaysThere = m_toneIsWave
+        ? index == TabOscilloscope
+        : index != TabOscilloscope && toneFreqOn (index) && (m_harmShape == pns::ToneSine || index == TabHarmonics);
     if (! tonePlaysThere && m_toneActive)
     {
         m_toneActive = false;
