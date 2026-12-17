@@ -12,6 +12,7 @@
 #include "Views/OscilloscopeView.h"
 #include "PnsNames.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -541,4 +542,156 @@ TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
     const auto img = r.e->createComponentSnapshot (r.e->getLocalBounds());
     juce::FileOutputStream out (juce::File (dir).getChildFile ("waveform.png"));
     if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (img, out); }
+}
+
+// A closed gate: Pre a 0.3 tone with its loudest burst (0.8) 1 s back, Post at zero.
+Audio closedGate (int lag)
+{
+    auto a = tone ((int) (kSr * 3.0), lag, { { (int) (kSr * 2.0), 0.8f } }, 0.3f);
+    std::fill (a.post.begin(), a.post.end(), 0.0f);
+    return a;
+}
+
+void checkInputMoment (V& v)
+{
+    const auto pre = v.shownForTest (false), post = v.shownForTest (true);
+    const int n = (int) (kSr * v.windowMs() / 1000.0);
+    REQUIRE ((int) pre.size() == n);
+    // Pre's burst in the middle, as Post's would be; Post flat at zero.
+    CHECK (argMaxAbs (pre) == n / 2);
+    CHECK (pre[(size_t) (n / 2)] == doctest::Approx (0.8f));
+    CHECK (std::all_of (post.begin(), post.end(), [] (float x) { return x == 0.0f; }));
+    // It says why there is no output trace, and what it shows instead.
+    const auto s = v.summary();
+    CHECK (s.text.startsWith ("Silent output  -  under -54 dBFS while the input peaks at -1.9 dBFS"));
+    CHECK (s.heroLabel == "Output peak");
+    CHECK (v.titleTechForTest().contains ("the output is silent"));
+}
+
+// The next update() looks again: past the refresh interval.
+void nextTick (V& v)
+{
+    click (v.freezeButtonForTest());
+    click (v.freezeButtonForTest());
+}
+
+TEST_CASE ("Waveform (#135): a plugin that silences a loud input shows the input's loudest moment, and says the output is silent")
+{
+    ViewRig r;
+    constexpr int kLag = 300;
+    r.v->setLagSamples (kLag, true);
+    const auto a = closedGate (kLag);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    checkInputMoment (*r.v);
+}
+
+TEST_CASE ("Waveform (#135): silent from the start, so no delay is ever found: the input's moment all the same")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);   // a mute: the delay can't be found
+    const auto a = closedGate (0);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    checkInputMoment (*r.v);
+}
+
+TEST_CASE ("Waveform (#135): with audio out and the delay unknown, it still waits for the delay")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    const auto b = tone ((int) (kSr * 3.0), 0, { { (int) (kSr * 2.0), 0.8f } });
+    r.feed (b.pre, b.post);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    CHECK (r.v->summary().text == "Lining up Pre and Post first");
+}
+
+TEST_CASE ("Waveform (#135): the gate closing replaces a loud picture; a quiet input turned down a little keeps it")
+{
+    ViewRig r;
+    const int second = (int) kSr;
+    const auto a = tone (second, 0, { { second / 2, 0.5f } });
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    const auto first = r.v->shownForTest (true);
+
+    // A -50 dBFS input, Post 4 dB down (under the silence level): not a
+    // silenced loud input, so the last picture stays.
+    std::vector<float> in ((size_t) (2 * second), 0.003f), out ((size_t) (2 * second), 0.0019f);
+    r.feed (in, out);
+    nextTick (*r.v);
+    r.v->update();
+    CHECK (r.v->shownForTest (true) == first);
+    CHECK_FALSE (r.v->summary().text.startsWith ("Silent output"));
+
+    // The gate closes on a loud input: its moment replaces the picture.
+    const auto g = closedGate (0);
+    r.feed (g.pre, g.post);
+    nextTick (*r.v);
+    r.v->update();
+    checkInputMoment (*r.v);
+}
+
+// One block through the processor at `level` on both raw channels.
+void rawOutput (P& p, float level)
+{
+    p.setTestPreActive (true);
+    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+    for (int i = 0; i < 4800; ++i)
+        for (int c = 0; c < 2; ++c) { pre.setSample (c, i, level); post.setSample (c, i, level); }
+    p.injectProgramBlock (pre, post);
+}
+
+TEST_CASE ("Waveform (#135): an empty analysis channel while the plugin plays is not a silent output, gaps and all")
+{
+    ViewRig r;
+    const auto a = closedGate (0);
+    r.feed (a.pre, a.post);
+    // The plugin's output has audio on its raw channels (Side of mono music is empty).
+    rawOutput (r.p, 0.25f);
+    REQUIRE (r.p.getPostInputDb() > -30.0f);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    CHECK_FALSE (r.v->summary().text.startsWith ("Silent output"));
+    // A gap between notes: the last block is silent, but the output played
+    // within the look-back, so it still isn't a silent output.
+    rawOutput (r.p, 0.0f);
+    REQUIRE (r.p.getPostInputDb() < -100.0f);
+    nextTick (*r.v);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+}
+
+TEST_CASE ("Waveform (#135): unmuted before the delay is found, the silent moment gives way to lining up")
+{
+    ViewRig r;
+    r.v->setLagSamples (0, false);
+    const auto a = closedGate (0);
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    // The plugin plays again; the delay isn't known yet.
+    const auto b = tone ((int) (kSr * 3.0), 0, { { (int) (kSr * 2.0), 0.8f } });
+    r.feed (b.pre, b.post);
+    nextTick (*r.v);
+    r.v->update();
+    CHECK_FALSE (r.v->hasSnapshot());
+    CHECK (r.v->summary().text == "Lining up Pre and Post first");
+}
+
+TEST_CASE ("Waveform (#135): a silenced output's residue is drawn as played, not matched to the input's loudness")
+{
+    ViewRig r;
+    auto a = closedGate (0);
+    for (size_t i = 0; i < a.post.size(); ++i) a.post[i] = (i % 2 == 0 ? 0.0005f : -0.0005f);   // -66 dBFS
+    r.feed (a.pre, a.post);
+    r.v->update();
+    REQUIRE (r.v->hasSnapshot());
+    REQUIRE (r.v->matchesLevels());
+    CHECK (r.v->summary().text.startsWith ("Silent output"));
+    CHECK (r.v->postGainForTest() == 1.0f);
 }
