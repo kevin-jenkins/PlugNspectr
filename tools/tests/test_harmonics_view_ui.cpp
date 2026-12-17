@@ -1,0 +1,308 @@
+// The Harmonics tab on the shared plot component (kevin-jenkins/biltroy-bench-
+// backlog#106): a bar per harmonic in dB below the tone, the tone alone beside
+// what came through the plugin, every colour from the PlotStyle it is given,
+// the THD+N band as segments in the title row, and in Scope the tab's question
+// and the Biltroy theme.
+
+#include "doctest.h"
+#include "Views/Plot.h"
+#include "Views/HarmonicsView.h"
+#include "Theme/ScopePlotStyle.h"
+#include "ScopeProcessor.h"
+#include "ScopeEditor.h"
+#include "Frame/ScopeFrame.h"
+#include "PlugNspectrTheme.h"
+#include "BiltroyThemeTokens.h"
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+namespace
+{
+namespace tk = biltroy::theme;
+
+double belowTone (double tone, double db) { return tone * std::pow (10.0, db / 20.0); }
+
+// A 1 kHz tone at -6 dBFS: the tone alone clean over a -150 dBFS floor; through
+// the plugin the 2nd at -38 dB and the 3rd at -60 dB below it, the 4th under its
+// -130 dBFS floor, the 8th past Nyquist.
+PlugNspectrPostProcessor::HarmResult harmResult (double preFloorDb = -150.0, double postFloorDb = -130.0)
+{
+    PlugNspectrPostProcessor::HarmResult r;
+    r.frames = r.preFrames = 16;
+    r.toneHz = 1000.0;
+    for (auto* h : { &r.pre, &r.post })
+    {
+        h->amp[0] = 0.5;
+        for (auto& b : h->inBand) b = true;
+        h->inBand[7] = false;
+    }
+    r.pre.floorDb  = preFloorDb;
+    r.post.floorDb = postFloorDb;
+    r.post.amp[1] = belowTone (0.5, -38.0);
+    r.post.amp[2] = belowTone (0.5, -60.0);
+    r.post.thdPct = 100.0 * std::hypot (r.post.amp[1], r.post.amp[2]) / 0.5;
+    return r;
+}
+
+struct HarmRig
+{
+    PlugNspectrPostProcessor p;
+    std::unique_ptr<HarmonicsView> v;
+    explicit HarmRig (bool measured = true)
+    {
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        v = std::make_unique<HarmonicsView> (p);
+        v->setSize (1000, 500);
+        if (measured)
+        {
+            v->setToneActive (true);
+            v->setResultForTest (harmResult());
+        }
+    }
+    juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
+};
+
+int countExact (const juce::Image& img, juce::Colour want)
+{
+    int n = 0;
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+            n += img.getPixelAt (x, y) == want ? 1 : 0;
+    return n;
+}
+
+// Pixels whose lit channels match want's: a pure-primary sentinel colour,
+// blended over the well or antialiased, still counts.
+int countHue (const juce::Image& img, juce::Colour want)
+{
+    auto on = [] (juce::uint8 v) { return v > 0x80; };
+    int n = 0;
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+        {
+            const auto c = img.getPixelAt (x, y);
+            const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
+            const int hi = juce::jmax (r, g, b);
+            if (hi < 60) continue;
+            auto lit = [&] (int v) { return v > hi / 2 + 20; };
+            n += (lit (r) == on (want.getRed()) && lit (g) == on (want.getGreen()) && lit (b) == on (want.getBlue())) ? 1 : 0;
+        }
+    return n;
+}
+
+struct ScopeRig
+{
+    scope::RoleShared shared;
+    BiltroyScopeProcessor p;
+    std::unique_ptr<BiltroyScopeEditor> e;
+    ScopeRig()
+    {
+        std::memset ((void*) &shared, 0, sizeof (shared));
+        p.attachRoleForTest (&shared);
+        p.prepareToPlay (48000.0, 512);
+        p.setRoleSetting (BiltroyScopeProcessor::RoleSetting::Post);
+        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
+        REQUIRE (e != nullptr);
+        REQUIRE (e->frameForTest() != nullptr);
+    }
+    scope::ScopeFrame& frame() { return *e->frameForTest(); }
+};
+} // namespace
+
+TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend and the readout panel come from the plot style (#106)")
+{
+    // Each field gets a colour nothing else on the tab uses. A view that went
+    // back to a 1.x constant for any of them would leave its count at zero.
+    HarmRig r;
+    auto style = scope::theme::plotStyle();
+    style.toolbar.reset();   // the band's segments aren't the plot's: counted on their own below
+    const juce::Colour window (0xFF006000u), well (0xFF000060u), pre (0xFFFF00FFu), post (0xFF00FFFFu),
+                       legend (0xFFFF0000u), floorLine (0xFFFFFF00u), panel (0xFF600000u);
+    style.background = window; style.well = well; style.wellBorder = well;
+    style.pre = pre; style.post = post; style.legendText = legend; style.markLine = floorLine;
+    style.panel = panel; style.panelBorder = panel;
+    r.v->setPlotStyle (style);
+
+    const auto img = r.snap();
+    CHECK (img.getPixelAt (2, img.getHeight() - 2) == window);
+    CHECK (countExact (img, well) > 400 * 200);     // the well, round the bars
+    CHECK (countExact (img, pre)  > 10 * 300);      // the tone alone: its own 0 dB bar
+    CHECK (countExact (img, post) > 25 * 300);      // through the plugin: the tone and the 2nd
+    CHECK (countHue (img, floorLine) > 300);        // the plugin's floor, dashed across
+    CHECK (countHue (img, legend) > 50);            // the legend's names, the labels, the badge
+    CHECK (countExact (img, panel) > 100 * 200);    // the readouts' panel
+    // No 1.x colour under the title row (1.x's Post cyan is Scope's too).
+    const auto body = img.getClippedImage (img.getBounds().withTrimmedTop (r.v->panelForTest().getY()));
+    // (1.x's harmonic colours are this test's sentinels: the Scope test checks those.)
+    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine,
+                      PnsTheme::kColorPreAvg })
+    {
+        CAPTURE (old.toDisplayString (true));
+        CHECK (countExact (body, old) == 0);
+    }
+}
+
+TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title, in the toolbar style (#106)")
+{
+    HarmRig r;
+    auto style = scope::theme::plotStyle();
+    REQUIRE (style.toolbar.has_value());
+    const juce::Colour fill (0xFF0000FFu), chosen (0xFFFF00FFu);
+    style.toolbar->fill = fill; style.toolbar->selected = chosen;
+    r.v->setPlotStyle (style);
+    r.v->selectBandForTest (1);
+
+    const auto img = r.snap();
+    auto& seg = r.v->bandButtonForTest (1);
+    CHECK (seg.isConnectedOnLeft());
+    CHECK (seg.isConnectedOnRight());
+    CHECK (r.v->bandButtonForTest (2).getRight() <= r.v->getWidth());
+    CHECK (r.v->bandButtonForTest (2).getRight() >= r.v->getWidth() - 10);
+    CHECK ((float) seg.getBottom() <= r.v->plotRectForTest().getY());
+    CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6) == chosen);
+    const auto& other = r.v->bandButtonForTest (0);
+    CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fill);
+
+    // A style without a toolbar look leaves them to the window's (1.x's) look.
+    r.v->setPlotStyle (pns::plot::PlotStyle::classic());
+    CHECK (countExact (r.snap(), chosen) == 0);
+}
+
+TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's (#106)")
+{
+    HarmRig r;
+    juce::StringArray names;
+    for (const auto& it : r.v->legendForTest()) names.add (it.name);
+    CHECK (names == juce::StringArray { "Test tone alone", "Through your plugin" });
+
+    // Over the plugin's bars: its level below the tone; under the floor, past Nyquist.
+    CHECK (r.v->barLabelForTest (0).isEmpty());
+    CHECK (r.v->barLabelForTest (1) == "-38");
+    CHECK (r.v->barLabelForTest (2) == "-60");
+    CHECK (r.v->barLabelForTest (3) == "<fl");
+    CHECK (r.v->barLabelForTest (7) == "n/a");
+
+    // The plugin's 2nd reaches 38 dB below the top; the tone alone has none there.
+    auto style = pns::plot::PlotStyle::classic();
+    const juce::Colour pre (0xFFFF00FFu), post (0xFF00FFFFu);
+    style.pre = pre; style.post = post;
+    r.v->setPlotStyle (style);
+    const auto img  = r.snap();
+    const auto well = r.v->plotRectForTest();
+    const auto axis = r.v->levelAxisForTest();
+    const float colW = well.getWidth() / 8.0f;
+    auto rowOf = [&] (double db) { return (int) (well.getY() + (axis.hi - db) / (axis.hi - axis.lo) * well.getHeight()); };
+    auto colHas = [&] (int h, juce::Colour c, int y)
+    {
+        for (int x = (int) (well.getX() + colW * (float) h); x < (int) (well.getX() + colW * (float) (h + 1)); ++x)
+            if (img.getPixelAt (x, y) == c) return true;
+        return false;
+    };
+    CHECK (colHas (0, pre,  rowOf (-3.0)));
+    CHECK (colHas (0, post, rowOf (-3.0)));
+    CHECK (colHas (1, post, rowOf (-41.0)));
+    CHECK_FALSE (colHas (1, post, rowOf (-35.0)));
+    CHECK_FALSE (colHas (1, pre, rowOf (-41.0)));
+    CHECK (colHas (2, post, rowOf (-63.0)));
+    CHECK_FALSE (colHas (3, post, rowOf (-100.0)));   // under the floor: no bar
+}
+
+TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the lower floor (#106)")
+{
+    HarmRig r;
+    struct Case { double preFloor, postFloor, lo; };
+    for (auto c : { Case { -150.0, -130.0, -160.0 },   // the tone alone's floor, 144 dB down
+                    Case { -80.0, -80.0, -100.0 },     // never shallower than -100
+                    Case { -260.0, -260.0, -200.0 } }) // never deeper than -200
+    {
+        CAPTURE (c.preFloor);
+        r.v->setResultForTest (harmResult (c.preFloor, c.postFloor));
+        const auto a = r.v->levelAxisForTest();
+        CHECK (a.scale == pns::plot::Scale::Linear);
+        CHECK (a.hi == doctest::Approx (0.0));
+        CHECK (a.lo == doctest::Approx (c.lo));
+    }
+    // Nothing read yet: the default range.
+    r.v->setResultForTest ({});
+    CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-120.0));
+}
+
+TEST_CASE ("Harmonics: hovering a column reads it, both sides, in the style's readout box (#106)")
+{
+    HarmRig r;
+    const auto rows = r.v->readoutForTest (1);
+    REQUIRE (rows.size() == 3);
+    CHECK (rows[0] == "2nd harmonic  2.00 kHz");
+    CHECK (rows[1] == "Through your plugin  -38 dB  (-44 dBFS)");
+    CHECK (rows[2] == "Test tone alone  <fl");
+    CHECK (r.v->readoutForTest (7)[1] == "Through your plugin  n/a");
+
+    auto style = scope::theme::plotStyle();
+    const juce::Colour box (0xFF0000FFu);
+    style.cursorBox = box;
+    r.v->setPlotStyle (style);
+    CHECK (countExact (r.snap(), box) == 0);
+    r.v->hoverForTest (1);
+    CHECK (countExact (r.snap(), box) > 100 * 40);
+}
+
+TEST_CASE ("Harmonics: the readouts keep their values, drawn in the style's fonts (#106)")
+{
+    // The panel's widest value fits beside the at-floor mark in Scope's font too.
+    for (const char* text : { "-300.0 dB", "-151.0 dB", "-24.9 dB" })
+    {
+        CAPTURE (text);
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (HarmonicsView::readoutValueFont (scope::theme::plotStyle()), text, 0.0f, 0.0f);
+        CHECK (ga.getBoundingBox (0, -1, true).getWidth() <= (float) HarmonicsView::kMarkedValueW);
+    }
+    HarmRig r;
+    CHECK (r.v->panelForTest().getRight() <= r.v->getWidth());
+    CHECK ((float) r.v->panelForTest().getX() >= r.v->plotRectForTest().getRight());
+    CHECK (r.v->panelForTest().getBottom() <= r.v->getHeight());
+}
+
+TEST_CASE ("Harmonics: nothing measured says what to do, in the well (#106)")
+{
+    HarmRig r (false);
+    CHECK (r.v->legendForTest().size() == 2);
+    auto style = scope::theme::plotStyle();
+    const juce::Colour text (0xFFFF0000u);
+    style.legendText = text;
+    r.v->setPlotStyle (style);
+    const auto img = r.snap();
+    const auto well = r.v->plotRectForTest().toNearestInt();
+    CHECK (countHue (img.getClippedImage (well), text) > 200);
+    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+        CHECK_FALSE (r.v->bandButtonForTest (b).isVisible());
+}
+
+TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws in the Biltroy theme (#106)")
+{
+    ScopeRig r;
+    auto& f = r.frame();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question.endsWith ("What harmonics does it add?"));
+
+    auto& v = f.contentForTest().harmonicsView();
+    REQUIRE (v.isVisible());
+    v.setToneActive (true);
+    v.setResultForTest (harmResult());
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    CHECK (img.getPixelAt (1, img.getHeight() - 2).getARGB() == tk::colour::surface::window);
+    CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 50000);
+    // 1.x's own: its window and cards, its Pre average and harmonic colours.
+    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kColorPreAvg, PnsTheme::kColorHarmLow,
+                      PnsTheme::kColorHarmHigh, PnsTheme::kBorderSubtle, PnsTheme::kGridLine })
+    {
+        CAPTURE (old.toDisplayString (true));
+        CHECK (countExact (img, old) == 0);
+    }
+    // The band's segments in Scope's toolbar look: the chosen one is the segment colour.
+    auto& seg = v.bandButtonForTest (v.shownBandForTest());
+    CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6).getARGB() == tk::colour::selection::segment);
+}
