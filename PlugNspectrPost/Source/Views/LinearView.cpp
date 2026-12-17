@@ -545,21 +545,22 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
             }
         }
     }
-    for (const auto& e : cache.paths)
-        p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
-
-    // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
-    // bright over it, so a stretch the noise drowns is visibly untrustworthy.
-    if (m_frames > 0)
     {
+        // Stored and live curves inside the rounded well, corners too (#153).
         juce::Graphics::ScopedSaveState inWell (g);
-        p.clipToWell (g);   // the rounded well's corners too (#153)
-        for (int i = nCurves - 1; i >= 0; --i)
-        {
-            const auto& v = pick (m_curve[i]);
-            p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
-            p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
-        }
+        p.clipToWell (g);
+        for (const auto& e : cache.paths)
+            p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
+
+        // Live curves: all of it faint, then the coherent part (coherence >= 0.5)
+        // bright over it, so a stretch the noise drowns is visibly untrustworthy.
+        if (m_frames > 0)
+            for (int i = nCurves - 1; i >= 0; --i)
+            {
+                const auto& v = pick (m_curve[i]);
+                p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
+                p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
+            }
     }
 
     m_zoom.drawBand (g, (size_t) panel, p);
@@ -738,7 +739,7 @@ void LinearView::paint (juce::Graphics& g)
                     if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
                     {
                         const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
-                        dots.push_back ({ ya.clamp ? plot.yInWell (y, pns::plot::Plot::kCursorDot) : y, curveColour (c) });   // whole (#153)
+                        dots.push_back ({ plot.yInWell (y, pns::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside (#153)
                     }
                 }
                 plot.drawCursorLine (g, cx, dots);

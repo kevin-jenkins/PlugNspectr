@@ -120,6 +120,7 @@ TEST_CASE ("Plot edges (#153): a Waveform trace at full scale runs inside the we
     const int x0 = (int) r.getX() + 24, w = (int) r.getWidth() / 3;
     CHECK (row (img, (int) r.getY(), x0, w, green) > w / 2);
     CHECK (row (img, (int) r.getY() + 1, x0, w, green) > w / 2);   // the stroke whole, not half
+    for (int k = 1; k <= 3; ++k) CHECK (row (img, (int) r.getY() - k, x0, w, green) == 0);
     const int bx = (int) r.getRight() - 24 - w, bottom = (int) r.getBottom() - 1;
     CHECK (row (img, bottom, bx, w, green) > w / 2);
     CHECK (row (img, bottom - 1, bx, w, green) > w / 2);
@@ -151,4 +152,108 @@ TEST_CASE ("Plot edges (#153): Spectrum's curves and averages on the floor run i
     CHECK (we::outside (img, we::fromRect (r), s.wellRadius, we::hue (s.postAverage)) == 0);
     CHECK (row (img, bottom + 1, x0, w, we::hue (s.postAverage)) == 0);
     CHECK (row (img, bottom - 1, x0, w, we::hue (s.postAverage)) > 0);
+}
+
+TEST_CASE ("Plot edges (#153): zoomed onto the edge the data sits on, a curve is still drawn whole")
+{
+    SUBCASE ("Spectrum zoomed onto its floor, in silence")
+    {
+        auto p = processor();
+        SpectrumView v (*p);
+        auto s = scope::theme::plotStyle();
+        s.post = juce::Colour (0xff10e020);
+        s.postFillAlpha = s.preFillAlpha = 0.0f;
+        s.glow = false;
+        v.setPlotStyle (s);
+        v.setSize (1100, 520);
+        v.optionsForTest().select (1, 0);
+        v.fillFlatForTest (1.0e-9f);
+        v.zoomForTest().setY (std::make_pair (-90.0, -60.0));   // a band dragged down to the floor
+        const auto r = v.plotRectForTest();
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        alongEdge (img, r, false, s.postStroke, we::hue (s.post));
+    }
+    SUBCASE ("EQ curve's phase zoomed onto ±180°")
+    {
+        auto p = processor();
+        LinearView v (*p);
+        auto s = scope::theme::plotStyle();
+        s.post = juce::Colour (0xff10e020);
+        s.glow = false;
+        v.setPlotStyle (s);
+        v.setSize (1100, 640);
+        v.fillForTest (pnst::kSR, 4096);
+        v.setFlatForTest (0.0f, 180.0f);
+        v.zoomForTest (1).setY (std::make_pair (90.0, 180.0));
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        alongEdge (img, v.phasePlotRectForTest(), true, 1.5f, we::hue (s.post));
+    }
+    SUBCASE ("Waveform zoomed onto a hard clip's flat top")
+    {
+        auto p = processor();
+        OscilloscopeView v (*p);
+        auto s = scope::theme::plotStyle();
+        s.pre = juce::Colour (0xff2040f0); s.post = juce::Colour (0xff10e020);
+        s.preAlpha = 1.0f; s.glow = false;
+        v.setPlotStyle (s);
+        v.setSize (944, 400);
+        const int n = (int) (pnst::kSR * v.windowMs() / 1000.0);
+        std::vector<float> x ((size_t) n);
+        for (int i = 0; i < n; ++i) x[(size_t) i] = i < n / 2 ? 1.0f : -1.0f;   // exactly full scale
+        v.setSnapshotForTest (x, x);
+        v.zoomForTest().setY (std::make_pair (0.5, 1.0));
+        const auto r = v.plotRectForTest();
+        REQUIRE (v.yForTest (1.0f) == doctest::Approx (r.getY()));
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        alongEdge (img, r, true, s.postStroke, we::hue (s.post));
+    }
+}
+
+TEST_CASE ("Plot edges (#153): a stored EQ curve on an edge stays inside the well's corners")
+{
+    auto p = processor();
+    LinearView v (*p);
+    auto s = scope::theme::plotStyle();
+    s.post      = juce::Colour (0xff10e020);
+    s.reference = juce::Colour (0xff2040f0);
+    s.glow = false;
+    v.setPlotStyle (s);
+    v.setSize (1100, 640);
+    v.fillForTest (pnst::kSR, 4096);
+    v.setFlatForTest (-90.0f, -180.0f);   // a high-pass's floor, an inverted polarity
+    v.clickStoreForTest();
+    v.setFlatForTest (0.0f, 0.0f);        // live, mid-well
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    const auto blue = we::hue (s.reference);
+    for (const auto r : { v.magPlotRectForTest(), v.phasePlotRectForTest() })
+    {
+        const int x0 = (int) r.getX() + 24, w = (int) r.getWidth() / 3, bottom = (int) r.getBottom() - 1;
+        int drawn = 0;
+        for (int k = 0; k < 3; ++k) drawn += row (img, bottom - k, x0, w, blue);
+        CHECK (drawn > 0);   // the stored curve is there, on the floor
+        CHECK (we::outside (img, we::fromRect (r), s.wellRadius, blue) == 0);
+    }
+}
+
+TEST_CASE ("Plot edges (#153): Spectrum's hairline dots on the floor are drawn inside the well")
+{
+    auto p = processor();
+    SpectrumView v (*p);
+    auto s = scope::theme::plotStyle();
+    s.post = juce::Colour (0xff10e020);
+    s.pre  = juce::Colour (0xff2040f0);
+    s.preAlpha = 1.0f;
+    s.postFillAlpha = s.preFillAlpha = 0.0f;
+    s.glow = false;
+    v.setPlotStyle (s);
+    v.setSize (1100, 520);
+    v.optionsForTest().select (1, 1);   // the dots mark the averages
+    v.fillFlatForTest (1.0e-9f);
+    const auto r = v.plotRectForTest();
+    const int cx = (int) r.getCentreX();
+    v.setCursorForTest ((float) cx);
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    int out = 0;
+    for (int y = (int) r.getBottom(); y < (int) r.getBottom() + 6; ++y) out += row (img, y, cx - 8, 16, we::hue (s.post)) + row (img, y, cx - 8, 16, we::hue (s.pre));
+    CHECK (out == 0);
 }
