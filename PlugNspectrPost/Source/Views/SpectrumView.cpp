@@ -81,9 +81,11 @@ void SpectrumView::mouseDown (const juce::MouseEvent& e)
     const float my = (float) e.y;
 
     m_zoom.down (e.position, plot());
-    if (mx >= px && mx <= px + pw && my >= py && my <= py + ph)
+    m_lockBefore.reset();
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && mx >= px && mx <= px + pw && my >= py && my <= py + ph)
     {
-        m_lockBefore = { m_mouseLocked, m_mouseX };
+        m_lockBefore = std::make_pair (m_mouseLocked, m_mouseX);
         m_mouseLocked = !m_mouseLocked;
         m_mouseX      = mx;
         m_mouseInPlot = true;
@@ -94,23 +96,39 @@ void SpectrumView::mouseDown (const juce::MouseEvent& e)
 void SpectrumView::mouseDrag (const juce::MouseEvent& e)
 {
     if (! m_zoom.drag (e.position)) return;
-    if (m_zoom.started()) std::tie (m_mouseLocked, m_mouseX) = m_lockBefore;   // a drag, not a click
+    if (m_zoom.started()) undoPress();   // a drag, not a click
     repaint();
+}
+
+void SpectrumView::undoPress()
+{
+    if (m_lockBefore) std::tie (m_mouseLocked, m_mouseX) = *m_lockBefore;
+    m_lockBefore.reset();
 }
 
 void SpectrumView::mouseUp (const juce::MouseEvent& e)
 {
-    if (m_zoom.up (e.position, plot())) repaint();
+    const auto before = plot();
+    if (! m_zoom.up (e.position, before)) return;
+    pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+    repaint();
 }
 
 void SpectrumView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, plot())) repaint();
+    const auto before = plot();
+    if (! m_zoom.wheel (e.position, w, before)) return;
+    pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+    repaint();
 }
 
 void SpectrumView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (m_zoom.doubleClick (e.position, plot())) repaint();
+    undoPress();   // its first press was no click: the lock stays as it was
+    const auto before = plot();
+    if (m_zoom.doubleClick (e.position, before))
+        pns::plot::keepLockedX (m_mouseX, m_mouseLocked, before, plot());
+    repaint();
 }
 
 void SpectrumView::resized()
@@ -474,7 +492,7 @@ void SpectrumView::paint (juce::Graphics& g)
     if (plot.xAxis().clamp)
         plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
     else
-        plot.drawXGrid (g, pns::plot::logTicks (plot.xAxis(), pw, 36.0f));
+        plot.drawXGrid (g, pns::plot::frequencyTicks (plot.xAxis(), pw, 36.0f));
     if (plot.yAxis().clamp)
     {
         std::vector<pns::plot::Tick> dbTicks;
@@ -521,6 +539,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // into the frequency-label strip below or the margins around the plot.
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
+    if (plot.zoomed()) plot.clipToWell (g);   // zoomed (#57), the averages run past the ends too
 
     // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)

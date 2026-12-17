@@ -720,6 +720,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
     // A compressor: never more gain, so 0 dB is the top, and below the
     // threshold the curve runs along it.
     check (comp (-20.0, 4.0), false);
+}
 
 TEST_CASE ("Compression (#57): the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
 {
@@ -727,7 +728,6 @@ TEST_CASE ("Compression (#57): the two plots zoom on one input range; each its o
     p.prepareToPlay (48000.0, 512);
     TransferView v (p);
     v.setPlotStyle (scope::theme::plotStyle());
-    v.setScopeLayout (true);
     v.setSize (1100, 520);
     P::TransferResult t {};
     fill (t, E::AllWindows, -60.0, 0.0, gate (-45.0));

@@ -25,7 +25,9 @@ class Zoom
 {
 public:
     static constexpr float  kDragPx  = 4.0f;     // a press moving less is a click
-    static constexpr double kMinSpan = 1.0e-4;   // of the automatic range, in its units
+    // The narrowest zoom, as a fraction of the automatic range: 500 times
+    // in, where a three-decimal label still tells the ticks apart.
+    static constexpr double kMinSpan = 2.0e-3;
 
     // The axes to draw with, given the plot's own (automatic) ones.
     Axis x (const Axis& autoX) const { m_autoX = autoX; return apply (m_x, autoX); }
@@ -94,8 +96,9 @@ public:
         return band;
     }
 
-    // Each notch in, about 20 % narrower about the pointer; out, wider, back
-    // to the automatic range at most.
+    // Each notch in (a Windows wheel's 0.23), about 20 % narrower about the
+    // pointer; out, wider, back to the automatic range at most. A reversed
+    // wheel (natural scrolling) turns the other way, as JUCE's sliders do.
     bool wheel (juce::Point<float> p, const juce::MouseWheelDetails& w, const Plot& plot)
     {
         if (! plot.isValid() || w.deltaY == 0.0f) return false;
@@ -106,7 +109,8 @@ public:
         const bool xBand = inX && p.y > r.getBottom() && p.y <= a.getBottom();   // the x axis's labels
         const bool yBand = inY && p.x < r.getX()      && p.x >= a.getX();        // the y axis's labels
         if (! (well || xBand || yBand)) return false;
-        const double f = juce::jlimit (0.25, 4.0, std::exp (-(double) w.deltaY * 1.6));
+        const double dy = (double) (w.isReversed ? -w.deltaY : w.deltaY);
+        const double f = juce::jlimit (0.25, 4.0, std::exp (-dy));
         const auto before = std::make_pair (m_x, m_y);
         if ((well || xBand) && ! m_fixX)
             m_x = scaled (plot.xAxis(), m_autoX, plot.xAxis().toUnit (plot.xValueAt (p.x)), f, m_x);
@@ -173,6 +177,16 @@ private:
     bool m_pressed = false, m_band = false, m_started = false, m_fixX = false, m_fixY = false;
     juce::Point<float> m_from, m_to;
 };
+
+//==============================================================================
+// A locked cursor is kept as a pixel: across a zoom change it moves to where
+// its value now is, so its readout stays on what the user locked (#57).
+// before and after are the plot as drawn either side of the change.
+inline void keepLockedX (float& x, bool locked, const Plot& before, const Plot& after)
+{
+    if (locked && x >= 0.0f && before.isValid() && after.isValid())
+        x = after.x (before.xValueAt (x));
+}
 
 //==============================================================================
 // Plots on one x quantity (EQ's two panels, Compression's two plots): a

@@ -436,7 +436,7 @@ void ThdSweepView::paint (juce::Graphics& g)
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
     p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
-    p.drawXGrid (g, pns::plot::logTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
+    p.drawXGrid (g, pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
     {
         const pns::plot::Plot::WellClip clip (p, g);
         drawCurves (g, p);
@@ -461,7 +461,8 @@ void ThdSweepView::mouseExit (const juce::MouseEvent&)
 void ThdSweepView::mouseDown (const juce::MouseEvent& e)
 {
     m_zoom.down (e.position, plot());
-    if (m_cursor.down (e.position, plot().contains (e.position))) repaint();
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, plot().contains (e.position))) repaint();
 }
 
 void ThdSweepView::mouseDrag (const juce::MouseEvent& e)
@@ -473,17 +474,27 @@ void ThdSweepView::mouseDrag (const juce::MouseEvent& e)
 
 void ThdSweepView::mouseUp (const juce::MouseEvent& e)
 {
-    if (m_zoom.up (e.position, plot())) repaint();
+    const auto before = plot();
+    if (! m_zoom.up (e.position, before)) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
 }
 
 void ThdSweepView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, plot())) repaint();
+    const auto before = plot();
+    if (! m_zoom.wheel (e.position, w, before)) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
 }
 
 void ThdSweepView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (m_zoom.doubleClick (e.position, plot())) repaint();
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = plot();
+    if (m_zoom.doubleClick (e.position, before))
+        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, plot());
+    repaint();
 }
 
 PnsTheme::Summary ThdSweepView::summary() const

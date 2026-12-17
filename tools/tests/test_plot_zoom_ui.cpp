@@ -36,7 +36,7 @@ juce::MouseEvent mouseAt (juce::Component& c, float x, float y, int clicks = 1)
 juce::MouseWheelDetails notches (float n)
 {
     juce::MouseWheelDetails w {};
-    w.deltaY = 0.14f * n;
+    w.deltaY = 0.234f * n;   // one notch of a Windows wheel: 0.5 * 120 / 256
     return w;
 }
 
@@ -388,4 +388,105 @@ TEST_CASE ("Zoom (#57): Stereo's lanes zoom in frequency together, their value s
     (void) v->createComponentSnapshot (v->getLocalBounds());
     v->mouseDoubleClick (mouseAt (*v, v->laneAreaForTest (1).getCentreX(), v->laneAreaForTest (1).getCentreY(), 2));
     CHECK_FALSE (v->zoomForTest().zoomed());
+}
+
+TEST_CASE ("Zoom (#57): a locked cursor stays on its value as the zoom changes, and a double-click leaves the lock alone")
+{
+    DistRig r;
+    const auto well = r.v->plotRectForTest();
+    const float lx = well.getX() + 0.3f * well.getWidth();
+    r.v->mouseDown (mouseAt (*r.v, lx, well.getCentreY()));
+    r.v->mouseUp   (mouseAt (*r.v, lx, well.getCentreY()));
+    REQUIRE (r.v->cursorForTest().locked);
+    const double hz = r.v->freqAxisForTest().fromPixel (r.v->cursorForTest().x, well.getX(), well.getRight());
+    auto lockedHz = [&] { return r.v->freqAxisForTest().fromPixel (r.v->cursorForTest().x, well.getX(), well.getRight()); };
+
+    // The wheel, about another point: the locked frequency stays.
+    r.v->mouseWheelMove (mouseAt (*r.v, well.getX() + 0.5f * well.getWidth(), well.getCentreY()), notches (2.0f));
+    REQUIRE (r.v->zoomForTest().zoomed());
+    CHECK (lockedHz() == doctest::Approx (hz).epsilon (1.0e-3));
+    CHECK (r.v->cursorForTest().locked);
+
+    // A double-click elsewhere, as JUCE sends it: down, up, down (2 clicks),
+    // up, double-click. The zoom goes; the lock stays, on its frequency.
+    const float dx = well.getX() + 0.8f * well.getWidth();
+    r.v->mouseDown (mouseAt (*r.v, dx, well.getCentreY(), 1));
+    r.v->mouseUp   (mouseAt (*r.v, dx, well.getCentreY(), 1));
+    r.v->mouseDown (mouseAt (*r.v, dx, well.getCentreY(), 2));
+    r.v->mouseUp   (mouseAt (*r.v, dx, well.getCentreY(), 2));
+    r.v->mouseDoubleClick (mouseAt (*r.v, dx, well.getCentreY(), 2));
+    CHECK_FALSE (r.v->zoomForTest().zoomed());
+    CHECK (r.v->cursorForTest().locked);
+    CHECK (lockedHz() == doctest::Approx (hz).epsilon (1.0e-3));
+
+    // Unlocked and double-clicked: still unlocked.
+    r.v->mouseDown (mouseAt (*r.v, lx, well.getCentreY()));
+    r.v->mouseUp   (mouseAt (*r.v, lx, well.getCentreY()));
+    REQUIRE_FALSE (r.v->cursorForTest().locked);
+    r.v->mouseDown (mouseAt (*r.v, dx, well.getCentreY(), 1));
+    r.v->mouseDown (mouseAt (*r.v, dx, well.getCentreY(), 2));
+    r.v->mouseDoubleClick (mouseAt (*r.v, dx, well.getCentreY(), 2));
+    CHECK_FALSE (r.v->cursorForTest().locked);
+}
+
+TEST_CASE ("Zoom (#57): a zoomed frequency axis always has labels, each different")
+{
+    for (auto [lo, hi] : { std::pair { 2100.0, 4900.0 }, { 1100.0, 1900.0 }, { 120.0, 190.0 }, { 5500.0, 9500.0 },
+                           { 995.0, 1010.0 }, { 20.0, 20000.0 }, { 200.0, 2000.0 } })
+    {
+        CAPTURE (lo);
+        CAPTURE (hi);
+        Axis a = Axis::log (lo, hi);
+        a.clamp = false;
+        const auto t = pns::plot::frequencyTicks (a, 800.0f, 36.0f);
+        CHECK (t.size() >= 2);
+        for (size_t i = 1; i < t.size(); ++i) CHECK (t[i].label != t[i - 1].label);
+    }
+    // The full range is the 1-2-5 ticks it always had.
+    const auto full = pns::plot::frequencyTicks (Axis::frequency(), 800.0f, 36.0f);
+    const auto old  = pns::plot::logTicks (Axis::frequency(), 800.0f, 36.0f);
+    REQUIRE (full.size() == old.size());
+    for (size_t i = 0; i < full.size(); ++i) CHECK (full[i].label == old[i].label);
+}
+
+TEST_CASE ("Zoom (#57): far off a zoomed axis, pixels stay in a renderer's range")
+{
+    Axis a = Axis::linear (-0.02, 0.0);
+    a.clamp = false;
+    CHECK (a.toUnit (-300.0) >= -Axis::kOffAxis);
+    Axis l = Axis::log (1000.0, 1001.0);
+    l.clamp = false;
+    CHECK (l.toUnit (20000.0) <= 1.0 + Axis::kOffAxis);
+    CHECK (l.toUnit (0.0) >= -Axis::kOffAxis);
+}
+
+TEST_CASE ("Zoom (#57): a reversed wheel (natural scrolling) zooms the other way")
+{
+    Bare b;
+    Zoom in, rev;
+    const auto p = b.plot (in);
+    const juce::Point<float> at (p.rect().getCentreX(), p.rect().getCentreY());
+    auto w = notches (1.0f);
+    CHECK (in.wheel (at, w, p));
+    CHECK (in.zoomed());
+    w.isReversed = true;
+    w.deltaY = -w.deltaY;   // the same finger movement, reported reversed
+    CHECK (rev.wheel (at, w, b.plot (rev)));
+    CHECK (b.plot (rev).xAxis().hi / b.plot (rev).xAxis().lo == doctest::Approx (b.plot (in).xAxis().hi / b.plot (in).xAxis().lo));
+}
+
+TEST_CASE ("Zoom (#57): a Stereo drag that starts in the lower lane zooms wherever it ends")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<StereoView> (p);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1100, 600);
+    (void) v->createComponentSnapshot (v->getLocalBounds());
+    const auto lane = v->laneAreaForTest (1);
+    REQUIRE_FALSE (lane.isEmpty());
+    v->mouseDown (mouseAt (*v, lane.getX() + 100.0f, lane.getY() + 30.0f));
+    v->mouseDrag (mouseAt (*v, lane.getX() + 300.0f, lane.getBottom() + 40.0f));
+    v->mouseUp   (mouseAt (*v, lane.getX() + 300.0f, lane.getBottom() + 40.0f));   // below the lanes
+    CHECK (v->zoomForTest().xZoomed());
 }

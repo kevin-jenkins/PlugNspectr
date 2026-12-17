@@ -58,7 +58,8 @@ void NullView::mouseExit (const juce::MouseEvent&)   { if (m_cursor.exit()) repa
 void NullView::mouseDown (const juce::MouseEvent& e)
 {
     m_zoom.down (e.position, nullPlot());
-    if (m_cursor.down (e.position, plotArea().contains (e.position))) repaint();
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, plotArea().contains (e.position))) repaint();
 }
 void NullView::mouseDrag (const juce::MouseEvent& e)
 {
@@ -66,11 +67,27 @@ void NullView::mouseDrag (const juce::MouseEvent& e)
     if (m_zoom.started()) m_cursor.cancelDown();   // a drag, not a click
     repaint();
 }
-void NullView::mouseUp (const juce::MouseEvent& e)        { if (m_zoom.up (e.position, nullPlot())) repaint(); }
-void NullView::mouseDoubleClick (const juce::MouseEvent& e) { if (m_zoom.doubleClick (e.position, nullPlot())) repaint(); }
+void NullView::mouseUp (const juce::MouseEvent& e)
+{
+    const auto before = nullPlot();
+    if (! m_zoom.up (e.position, before)) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
+}
+void NullView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = nullPlot();
+    if (m_zoom.doubleClick (e.position, before))
+        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
+}
 void NullView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, nullPlot())) repaint();
+    const auto before = nullPlot();
+    if (! m_zoom.wheel (e.position, w, before)) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, nullPlot());
+    repaint();
 }
 
 // The well is plotArea() itself; its area, for the wheel on the labels, takes
@@ -113,7 +130,7 @@ void NullView::paint (juce::Graphics& g)
     if (zoomed)   // round ticks for the range shown
     {
         well.drawYGrid (g, pns::plot::linearTicks (well.yAxis(), 6));
-        well.drawXGrid (g, pns::plot::logTicks (well.xAxis(), pw, 36.0f));
+        well.drawXGrid (g, pns::plot::frequencyTicks (well.xAxis(), pw, 36.0f));
     }
     else for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
     {

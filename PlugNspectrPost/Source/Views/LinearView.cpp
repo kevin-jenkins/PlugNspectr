@@ -420,7 +420,8 @@ void LinearView::mouseExit (const juce::MouseEvent&)
 void LinearView::mouseDown (const juce::MouseEvent& e)
 {
     m_zoom.down (e.position, [this] (int i) { return panelPlotOf (i); });
-    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void LinearView::mouseDrag (const juce::MouseEvent& e)
@@ -432,18 +433,28 @@ void LinearView::mouseDrag (const juce::MouseEvent& e)
 
 void LinearView::mouseUp (const juce::MouseEvent& e)
 {
-    if (m_zoom.up (e.position, [this] (int i) { return panelPlotOf (i); })) repaint();
+    const auto before = panelPlotOf (0);   // the cursor's x is the panels' shared frequency
+    if (! m_zoom.up (e.position, [this] (int i) { return panelPlotOf (i); })) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
 }
 
 void LinearView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, [this] (int i) { return panelPlotOf (i); })) repaint();
+    const auto before = panelPlotOf (0);
+    if (! m_zoom.wheel (e.position, w, [this] (int i) { return panelPlotOf (i); })) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
 }
 
 // Back to the full range: the frequency on both panels, the level on this one.
 void LinearView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (m_zoom.doubleClick (e.position, [this] (int i) { return panelPlotOf (i); })) repaint();
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = panelPlotOf (0);
+    if (m_zoom.doubleClick (e.position, [this] (int i) { return panelPlotOf (i); }))
+        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, panelPlotOf (0));
+    repaint();
 }
 
 void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
@@ -467,7 +478,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
             xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     else
-        xTicks = pns::plot::logTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
+        xTicks = pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
     p.drawYGrid (g, yTicks);
     p.drawXGrid (g, xTicks);
 

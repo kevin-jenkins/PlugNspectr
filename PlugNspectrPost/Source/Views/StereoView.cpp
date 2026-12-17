@@ -273,19 +273,19 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
 
     // Frequency gridlines; zoomed, round ones for the range shown.
-    std::vector<double> gridHz { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 };
+    std::vector<pns::plot::Tick> gridHz;
+    for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
+        gridHz.push_back ({ f, f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     if (zoomed)
+        gridHz = pns::plot::frequencyTicks (lane.xAxis(), plot.getWidth(), 36.0f);
+    for (const auto& t : gridHz)
     {
-        gridHz.clear();
-        for (const auto& t : pns::plot::logTicks (lane.xAxis(), plot.getWidth(), 36.0f)) gridHz.push_back (t.value);
-    }
-    for (double f : gridHz)
-    {
+        const double f = t.value;
         const float gx = X (f);
         g.setColour (m_style.grid);
         g.drawVerticalLine (juce::roundToInt (gx), plot.getY(), plot.getBottom());
         g.setColour (m_style.tickLabel);
-        g.drawText (f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f),
+        g.drawText (t.label,
                     juce::roundToInt (gx) - 14, (int) plot.getBottom() + 2, 28, 11,
                     juce::Justification::centred);
     }
@@ -576,9 +576,11 @@ void StereoView::mouseExit (const juce::MouseEvent&)
 
 void StereoView::mouseDown (const juce::MouseEvent& e)
 {
-    if (const int i = laneAt (e.position); i >= 0)
-        m_zoom.down (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f));
-    if (m_cursor.down (e.position, true)) repaint();
+    m_pressLane = laneAt (e.position);
+    if (m_pressLane >= 0)
+        m_zoom.down (e.position, lanePlot (m_laneArea[(size_t) m_pressLane], 0.0f, 1.0f));
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, true)) repaint();
 }
 
 void StereoView::mouseDrag (const juce::MouseEvent& e)
@@ -590,20 +592,31 @@ void StereoView::mouseDrag (const juce::MouseEvent& e)
 
 void StereoView::mouseUp (const juce::MouseEvent& e)
 {
-    const int i = juce::jmax (0, laneAt (e.position));   // the band is clipped to the lane it started in
-    if (m_zoom.up (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) repaint();
+    const int i = std::exchange (m_pressLane, -1);   // the band is clipped to the lane it started in
+    if (i < 0) return;
+    const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);   // the lanes share x: the cursor's
+    if (! m_zoom.up (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+    repaint();
 }
 
 void StereoView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (const int i = laneAt (e.position); i >= 0 && m_zoom.wheel (e.position, w, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f)))
-        repaint();
+    const int i = laneAt (e.position);
+    if (i < 0) return;
+    const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);
+    if (! m_zoom.wheel (e.position, w, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f))) return;
+    pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+    repaint();
 }
 
 void StereoView::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = lanePlot (m_laneArea[0], 0.0f, 1.0f);
     if (const int i = laneAt (e.position); i >= 0 && m_zoom.doubleClick (e.position, lanePlot (m_laneArea[(size_t) i], 0.0f, 1.0f)))
-        repaint();
+        pns::plot::keepLockedX (m_cursor.x, m_cursor.locked, before, lanePlot (m_laneArea[0], 0.0f, 1.0f));
+    repaint();
 }
 
 // A lane's plot; the value range only matters to drawing (the zoom leaves it).

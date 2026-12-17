@@ -417,6 +417,7 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
     if (! postRead()) return;
     const float db = floorRelDb (m_res.post);
     if (db < (float) p.yAxis().lo) return;   // under the axis's bottom: the "<fl" labels say it
+    if (! p.yAxis().clamp && db > (float) p.yAxis().hi) return;   // zoomed (#57) under it: off the top
     const float fy = (float) p.lineRow (p.y (db));
     const auto r = p.rect();
     const float dash[] = { 4.0f, 4.0f };

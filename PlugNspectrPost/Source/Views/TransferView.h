@@ -166,6 +166,7 @@ private:
     // level shared.
     pns::plot::ZoomGroup<2> m_zoom;
     pns::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
+    void keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore);
 
     PlugNspectrPostProcessor& m_proc;
     PlugNspectrPostProcessor::TransferResult m_tr;

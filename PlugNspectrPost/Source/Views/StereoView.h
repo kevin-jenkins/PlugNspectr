@@ -105,6 +105,7 @@ private:
     mutable std::array<juce::Rectangle<float>, 2> m_laneArea;
     pns::plot::Plot lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const;
     int laneAt (juce::Point<float>) const;
+    int m_pressLane = -1;   // the lane a press started in
 
     // Display copies, smoothed over a fractional-octave window. The raw per-bin
     // estimates are far too jagged to compare by eye: the FFT is linearly spaced,

@@ -10,6 +10,7 @@
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "PlotZoom.h"
 #include <tuple>
+#include <optional>
 
 //==============================================================================
 // Spectrum analyzer view
@@ -127,7 +128,10 @@ private:
                  m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
     pns::plot::Zoom m_zoom;   // #57
-    std::pair<bool, float> m_lockBefore { false, 0.0f };   // the lock before a press: a drag puts it back
+    // The lock before the last press that took: a drag, or a double-click,
+    // puts it back (#57).
+    std::optional<std::pair<bool, float>> m_lockBefore;
+    void undoPress();
 
     ViewOptions      m_options;   // smoothing, long-term average, start over
 

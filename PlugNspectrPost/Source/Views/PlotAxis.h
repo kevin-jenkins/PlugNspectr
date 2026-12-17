@@ -33,6 +33,11 @@ struct Axis
     static Axis frequency()                   { return log (20.0, 20000.0); }
 
     // A usable range: finite, not empty, and above zero on a log axis.
+    // How far past its ends an unclamped axis maps, in lengths of it: far
+    // enough to leave the well in any direction, near enough that a pixel
+    // stays in a renderer's fixed-point range.
+    static constexpr double kOffAxis = 1000.0;
+
     bool isValid() const
     {
         return std::isfinite (lo) && std::isfinite (hi) && lo != hi
@@ -47,10 +52,11 @@ struct Axis
         {
             v = clamp ? juce::jlimit (juce::jmin (lo, hi), juce::jmax (lo, hi), v)
                       : juce::jmax (v, juce::jmin (lo, hi) * 1.0e-6);   // 0 and below: far off the low end
-            return std::log10 (v / lo) / std::log10 (hi / lo);
+            const double t = std::log10 (v / lo) / std::log10 (hi / lo);
+            return clamp ? t : juce::jlimit (-kOffAxis, 1.0 + kOffAxis, t);
         }
         const double t = (v - lo) / (hi - lo);
-        return clamp ? juce::jlimit (0.0, 1.0, t) : t;
+        return clamp ? juce::jlimit (0.0, 1.0, t) : juce::jlimit (-kOffAxis, 1.0 + kOffAxis, t);
     }
     double fromUnit (double t) const
     {
@@ -142,6 +148,23 @@ inline std::vector<Tick> linearTicks (const Axis& a, int maxCount, bool signedPl
         out.push_back ({ v, valueLabel (v, step, signedPlus) });
     }
     return out;
+}
+
+// Ticks for a frequency axis at any span (a zoomed one, #57): the 1-2-5
+// ones, or, on a span too narrow to hold two of them, round values on a
+// linear step (a narrow log span is nearly linear), labelled to the step.
+inline std::vector<Tick> frequencyTicks (const Axis& a, float lengthPx, float minSpacingPx)
+{
+    auto t = logTicks (a, lengthPx, minSpacingPx);
+    if (t.size() >= 2 || ! a.isValid()) return t;
+    Axis lin = a;
+    lin.scale = Scale::Linear;
+    t = linearTicks (lin, juce::jmax (2, (int) (lengthPx / (2.0f * minSpacingPx))));
+    const double step = t.size() >= 2 ? t[1].value - t[0].value : std::abs (a.hi - a.lo);
+    for (auto& k : t)
+        k.label = std::abs (k.value) >= 1000.0 ? valueLabel (k.value / 1000.0, step / 1000.0) + "k"
+                                               : valueLabel (k.value, step);
+    return t;
 }
 
 // Ticks at given values (a view that keeps its own, well-known set).

@@ -206,7 +206,8 @@ void TransferView::mouseExit (const juce::MouseEvent&)
 void TransferView::mouseDown (const juce::MouseEvent& e)
 {
     m_zoom.down (e.position, [this] (int i) { return scopePlot (i); });
-    if (m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
+    // The second press of a double-click is mouseDoubleClick's.
+    if (e.getNumberOfClicks() < 2 && m_cursor.down (e.position, cursorInPlot (e.position))) repaint();
 }
 
 void TransferView::mouseDrag (const juce::MouseEvent& e)
@@ -218,17 +219,39 @@ void TransferView::mouseDrag (const juce::MouseEvent& e)
 
 void TransferView::mouseUp (const juce::MouseEvent& e)
 {
-    if (m_zoom.up (e.position, [this] (int i) { return scopePlot (i); })) repaint();
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (! m_zoom.up (e.position, [this] (int i) { return scopePlot (i); })) return;
+    keepCursor (before.first, before.second);
+    repaint();
 }
 
 void TransferView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, [this] (int i) { return scopePlot (i); })) repaint();
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (! m_zoom.wheel (e.position, w, [this] (int i) { return scopePlot (i); })) return;
+    keepCursor (before.first, before.second);
+    repaint();
 }
 
 void TransferView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (m_zoom.doubleClick (e.position, [this] (int i) { return scopePlot (i); })) repaint();
+    m_cursor.cancelDown();   // its first press was no click: the lock stays as it was
+    const auto before = std::make_pair (levelPlot(), gainPlot());
+    if (m_zoom.doubleClick (e.position, [this] (int i) { return scopePlot (i); }))
+        keepCursor (before.first, before.second);
+    repaint();
+}
+
+// A locked cursor stays on its input level across a zoom change: on the plot
+// its x is read from (cursorInputDb's choice), at that level's new x.
+void TransferView::keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore)
+{
+    if (! m_cursor.locked || m_cursor.x < 0.0f) return;
+    const float x = m_cursor.x;
+    auto dist = [x] (juce::Rectangle<float> r) { return x < r.getX() ? r.getX() - x : x > r.getRight() ? x - r.getRight() : 0.0f; };
+    const bool onGain = dist (gpBefore.rect()) < dist (lpBefore.rect());
+    if (onGain) pns::plot::keepLockedX (m_cursor.x, true, gpBefore, gainPlot());
+    else        pns::plot::keepLockedX (m_cursor.x, true, lpBefore, levelPlot());
 }
 
 void TransferView::resized()
@@ -437,7 +460,7 @@ void TransferView::paintScope (juce::Graphics& g)
     {
         std::vector<pns::plot::Tick> t;
         for (float v = std::ceil (r.lo / r.step - 0.001f) * r.step; v <= r.hi + 0.01f; v += r.step)
-            t.push_back ({ (double) v, dbText (v) });
+            t.push_back ({ (double) v, r.step < 1.0f ? pns::plot::valueLabel (v, r.step) : dbText (v) });   // a zoomed 0.5 dB step
         return t;
     };
     // Zoomed (#57), round steps for the range shown.
