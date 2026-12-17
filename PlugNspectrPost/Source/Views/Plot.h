@@ -77,6 +77,7 @@ struct PlotGeometry
     bool  truncateLabelY = false;   // label y from (int) rather than rounding
     bool  zeroLabelBright = true;   // the 0 label in zeroLabel, not tickLabel
     bool  outline = false;          // a square outline over the well, after the curves
+    bool  zeroLine = true;          // a 0 tick gets the zero line; off, it is an ordinary grid line
 };
 
 struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; };
@@ -109,6 +110,10 @@ public:
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
     void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
+    // The same, right-aligned in a row of the caller's (a plot's header, say),
+    // and the width it needs there.
+    void  drawLegend  (juce::Graphics&, const std::vector<LegendItem>&, juce::Rectangle<float> row) const;
+    float legendWidth (const std::vector<LegendItem>&) const;
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
 

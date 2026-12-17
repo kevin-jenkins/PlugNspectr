@@ -1,0 +1,178 @@
+// What the Compression tab reads off its transfer curves (PnsTransferFit.h,
+// kevin-jenkins/biltroy-bench-backlog#108): the knee and ratio, limiting, no
+// compression, and hysteresis between the ramp's ways up and down, over the
+// range the ramp played.
+
+#include "doctest.h"
+#include "PnsTransferFit.h"
+
+#include <cmath>
+#include <functional>
+
+namespace
+{
+using E = pns::TransferEngine;
+
+double binDb (int b) { return E::kMinDb + b * E::kBinW; }
+
+// Fills `curve` from lo to hi dB (input) with out = f(in).
+void fill (E::Curves& c, E::Curve curve, double lo, double hi, const std::function<double (double)>& f)
+{
+    for (int b = 0; b < E::kBins; ++b)
+        if (binDb (b) >= lo - 1e-9 && binDb (b) <= hi + 1e-9)
+        {
+            c.outDb[curve][(size_t) b] = (float) f (binDb (b));
+            c.valid[curve][(size_t) b] = true;
+        }
+}
+
+// A hard-knee compressor.
+std::function<double (double)> comp (double threshold, double ratio, double makeup = 0.0)
+{
+    return [=] (double x) { return makeup + (x <= threshold ? x : threshold + (x - threshold) / ratio); };
+}
+} // namespace
+
+TEST_CASE ("Transfer fit: nothing, or under 3 bins, is not a measurement")
+{
+    E::Curves c {};
+    CHECK_FALSE (pns::fitTransfer (c).measured);
+    fill (c, E::AllWindows, -20.0, -19.5, [] (double x) { return x; });   // 2 bins
+    CHECK_FALSE (pns::fitTransfer (c).measured);
+    fill (c, E::AllWindows, -20.0, -19.0, [] (double x) { return x; });   // 3 bins
+    CHECK (pns::fitTransfer (c).measured);
+}
+
+TEST_CASE ("Transfer fit: a 4:1 compressor at -20 dB reads its knee and ratio")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -60.0, 0.0, comp (-20.0, 4.0));
+    const auto f = pns::fitTransfer (c);
+    REQUIRE (f.measured);
+    CHECK (f.fromDb == doctest::Approx (-60.0));
+    CHECK (f.toDb   == doctest::Approx (0.0));
+    REQUIRE (f.compresses);
+    CHECK (f.kneeDb == doctest::Approx (-19.0));   // the bin before 1 dB of reduction
+    CHECK_FALSE (f.limiting);
+    CHECK (f.ratio == doctest::Approx (4.0).epsilon (0.1));
+    CHECK_FALSE (f.hysteresis);
+}
+
+TEST_CASE ("Transfer fit: make-up gain doesn't read as compression")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -60.0, 0.0, [] (double x) { return x + 6.0; });
+    const auto f = pns::fitTransfer (c);
+    REQUIRE (f.measured);
+    CHECK_FALSE (f.compresses);
+}
+
+TEST_CASE ("Transfer fit: output that stops rising is limiting")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -60.0, 0.0, [] (double x) { return std::min (x, -10.0); });
+    const auto f = pns::fitTransfer (c);
+    REQUIRE (f.compresses);
+    CHECK (f.limiting);
+}
+
+TEST_CASE ("Transfer fit: only the ramp's range counts")
+{
+    // A knee at -20 dB: inside today's -60..0 ramp, above a -90..-30 one.
+    E::Curves c {};
+    fill (c, E::AllWindows, -100.0, 0.0, comp (-20.0, 4.0));
+    auto f = pns::fitTransfer (c, -60.0, 0.0);
+    CHECK (f.fromDb == doctest::Approx (-60.0));
+    CHECK (f.compresses);
+    f = pns::fitTransfer (c, -90.0, -30.0);
+    REQUIRE (f.measured);
+    CHECK (f.fromDb == doctest::Approx (-90.0));
+    CHECK (f.toDb   == doctest::Approx (-30.0));
+    CHECK_FALSE (f.compresses);
+    f = pns::fitTransfer (c, -30.0, -90.0);   // either way round
+    CHECK (f.fromDb == doctest::Approx (-90.0));
+}
+
+TEST_CASE ("Transfer fit: a gate that opens at -40 dB and closes at -50 dB shows hysteresis there")
+{
+    E::Curves c {};
+    auto gate = [] (double threshold) { return [=] (double x) { return x < threshold ? x - 40.0 : x; }; };
+    fill (c, E::AllWindows, -80.0, 0.0, gate (-45.0));
+    fill (c, E::Rising,     -80.0, 0.0, gate (-40.0));
+    fill (c, E::Falling,    -80.0, 0.0, gate (-50.0));
+    const auto f = pns::fitTransfer (c, -80.0, 0.0);
+    REQUIRE (f.hysteresis);
+    CHECK (f.hystFromDb == doctest::Approx (-50.0));
+    CHECK (f.hystToDb   == doctest::Approx (-40.5));
+    CHECK (f.hystMaxDb  == doctest::Approx (40.0));
+}
+
+TEST_CASE ("Transfer fit: ways up and down within 1 dB, or apart in under 3 bins, are not hysteresis")
+{
+    E::Curves c {};
+    fill (c, E::Rising,  -60.0, 0.0, [] (double x) { return x; });
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return x - 0.9; });
+    CHECK_FALSE (pns::fitTransfer (c).hysteresis);
+
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return (x >= -30.0 && x <= -29.5) ? x - 6.0 : x; });   // 2 bins
+    CHECK_FALSE (pns::fitTransfer (c).hysteresis);
+    fill (c, E::Falling, -60.0, 0.0, [] (double x) { return (x >= -30.0 && x <= -29.0) ? x - 6.0 : x; });   // 3 bins
+    CHECK (pns::fitTransfer (c).hysteresis);
+}
+
+TEST_CASE ("Transfer fit: hysteresis outside the ramp's range doesn't count")
+{
+    E::Curves c {};
+    fill (c, E::Rising,  -100.0, 0.0, [] (double x) { return x; });
+    fill (c, E::Falling, -100.0, 0.0, [] (double x) { return x < -70.0 ? x - 10.0 : x; });
+    CHECK (pns::fitTransfer (c, -100.0, 0.0).hysteresis);
+    CHECK_FALSE (pns::fitTransfer (c, -60.0, 0.0).hysteresis);
+}
+
+TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a knee there, with the ratio over the range")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -30.0, 0.0, comp (-40.0, 4.0));
+    CHECK_FALSE (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x's fit: the knee rule alone
+    auto f = pns::fitRamp (c, -27.0, 3.0);
+    CHECK (f.compresses);
+    CHECK (f.fromStart);
+    CHECK (f.kneeDb == doctest::Approx (-30.0));
+    CHECK (f.ratio == doctest::Approx (4.0));
+
+    // Uncompressed at the start (1:1): the knee rule as before.
+    E::Curves d {};
+    fill (d, E::AllWindows, -60.0, 0.0, [] (double x) { return x <= -30.0 ? x : -30.0 + (x + 30.0) / 4.0; });
+    f = pns::fitRamp (d, -57.0, 3.0);
+    CHECK_FALSE (f.fromStart);
+    CHECK (f.kneeDb == doctest::Approx (-29.0));
+}
+
+TEST_CASE ("Transfer fit: a ramp's peak levels read the RMS bins its sine fills")
+{
+    E::Curves c {};
+    fill (c, E::AllWindows, -23.0, -20.5, [] (double x) { return x; });   // -20..-17 dBFS peak
+    CHECK_FALSE (pns::fitTransfer (c, -20.0, -17.0).measured);
+    const auto f = pns::fitRamp (c, -20.0, -17.0);
+    CHECK (f.measured);
+    CHECK (f.fromDb == doctest::Approx (-23.0));
+}
+
+TEST_CASE ("Transfer fit: a floor at the start (a gate's silence, a noise floor) is not compression already")
+{
+    // A gate that outputs silence while closed: the engine reads -140 dB.
+    // (How the knee rule reads a floor is its own question; this pins the
+    // start rule alone, and that 1.x's fit never takes it.)
+    E::Curves g {};
+    fill (g, E::AllWindows, -60.0, 0.0, [] (double x) { return x < -40.0 ? -140.0 : x; });
+    CHECK_FALSE (pns::fitTransfer (g, -60.0, 0.0).fromStart);
+    CHECK_FALSE (pns::fitRamp (g, -57.0, 3.0).fromStart);
+
+    // A 4:1 compressor at -20 over a noise floor at -90, from a ramp at -100:
+    // the slope climbs out of the floor (0.13, then 0.22 dB/dB).
+    auto noisy = [] (double x) { const double y = x <= -20.0 ? x : -20.0 + (x + 20.0) / 4.0;
+                                 return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, -9.0)); };
+    E::Curves n {};
+    fill (n, E::AllWindows, -100.0, 0.0, noisy);
+    CHECK_FALSE (pns::fitRamp (n, -97.0, 3.0).fromStart);
+}

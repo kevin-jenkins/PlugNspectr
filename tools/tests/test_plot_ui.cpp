@@ -351,3 +351,33 @@ TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, 
         differ += in.getPixelAt (45, y) != out.getPixelAt (45, y) ? 1 : 0;
     CHECK (differ > 50);   // the hairline is drawn only in the first
 }
+
+TEST_CASE ("Plot grid: with zeroLine off, a 0 tick is an ordinary grid line (1.x's transfer plot, #108)")
+{
+    auto s = pns::plot::PlotStyle::classic();
+    s.well = juce::Colours::black;
+    s.wellBorder = juce::Colours::transparentBlack;
+    s.grid = juce::Colour (0xff00ff00);       // sentinels
+    s.zeroLine = juce::Colour (0xffff0000);
+    pns::plot::PlotGeometry geo;
+    geo.dottedGrid = false;
+    const std::vector<pns::plot::Tick> ticks { { -60.0, "-60" }, { -30.0, "-30" }, { 0.0, "0" } };
+
+    for (const bool zeroLine : { true, false })
+    {
+        CAPTURE (zeroLine);
+        geo.zeroLine = zeroLine;
+        juce::Image img (juce::Image::ARGB, 400, 300, true);
+        const pns::plot::Plot p (s, geo, { 0.0f, 0.0f, 400.0f, 300.0f },
+                                 pns::plot::Axis::linear (-60.0, 0.0), pns::plot::Axis::linear (-60.0, 0.0));
+        {
+            juce::Graphics g (img);
+            p.drawWell (g);
+            p.drawYGrid (g, ticks);
+        }
+        const int x = (int) p.rect().getCentreX();
+        auto at = [&] (double v) { return img.getPixelAt (x, juce::roundToInt (p.y (v))).getARGB(); };
+        CHECK (at (-30.0) == s.grid.getARGB());
+        CHECK (at (0.0) == (zeroLine ? s.zeroLine : s.grid).getARGB());
+    }
+}

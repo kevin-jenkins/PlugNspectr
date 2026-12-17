@@ -32,6 +32,7 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     // Measure toggles re-publish the cmd block (stimulus on/off).
     m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
+    m_transferView.onRampChanged    = [this] { writeCmdBlock(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
@@ -184,6 +185,12 @@ void PostTabs::writeCmdBlock()
     c.dynMeasureMode    = (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
                                                                                           : 0u;
+    const auto& ramp    = m_transferView.ramp();   // the Compression tab's ramp (#69)
+    c.rampStartDb       = ramp.startDb;
+    c.rampEndDb         = ramp.endDb;
+    c.rampToneHz        = ramp.toneHz;
+    c.rampSeconds       = ramp.seconds;
+    c.rampBack          = ramp.back ? 1u : 0u;
     m_proc.setSweepLevelDb (m_toneLevel);
     m_proc.postCommand (m_activeTab == TabThd ? m_proc.withSweepCommand (c) : c);
 
