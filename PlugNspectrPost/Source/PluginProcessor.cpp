@@ -47,7 +47,8 @@ PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
     if (m_eqWorker != nullptr)
     {
         m_eqWorker->signalThreadShouldExit();
-        m_eqWake.signal();
+        ++m_eqSignalsForTest;
+        m_eqStop.signal();
         m_eqWorker->stopThread (2000);
     }
     m_ipc.close();
@@ -300,8 +301,7 @@ void PlugNspectrPostProcessor::pushMeasurementSamples (const float* pre,
             std::copy (m_measPreAccum .begin(), m_measPreAccum .end(), m_eqJobMono[0].begin());
             std::copy (m_measPostAccum.begin(), m_measPostAccum.end(), m_eqJobMono[1].begin());
             m_eqJobMonoGen = gen;
-            m_eqJobMonoReady.store (true, std::memory_order_release);
-            m_eqWake.signal();
+            m_eqJobMonoReady.store (true, std::memory_order_release);   // the worker looks for it
         }
         // Keep the newer half as the start of the next frame (50 % overlap).
         std::copy (m_measPreAccum.begin()  + N / 2, m_measPreAccum.end(),  m_measPreAccum.begin());
@@ -497,8 +497,7 @@ void PlugNspectrPostProcessor::pushStereoMeasurementSamples (const float* preL, 
         {
             for (int c = 0; c < 4; ++c) std::copy (m_mimoAcc[c].begin(), m_mimoAcc[c].end(), m_eqJobSt[c].begin());
             m_eqJobStGen = gen;
-            m_eqJobStReady.store (true, std::memory_order_release);
-            m_eqWake.signal();
+            m_eqJobStReady.store (true, std::memory_order_release);   // the worker looks for it
         }
         for (int c = 0; c < 4; ++c)                          // 50 % overlap, as the mono engine
             std::copy (m_mimoAcc[c].begin() + N / 2, m_mimoAcc[c].end(), m_mimoAcc[c].begin());
@@ -691,7 +690,13 @@ void PlugNspectrPostProcessor::EqWorker::run()
 {
     while (! threadShouldExit())
     {
-        m_p.m_eqWake.wait (200);
+        if (! m_p.m_eqJobMonoReady.load (std::memory_order_acquire)
+            && ! m_p.m_eqJobStReady.load (std::memory_order_acquire))
+        {
+            if (m_p.m_eqWaitForTest) m_p.m_eqWaitForTest();
+            else                     m_p.m_eqStop.wait (kEqPollMs);
+            continue;
+        }
         m_p.runEqJobs();
     }
 }

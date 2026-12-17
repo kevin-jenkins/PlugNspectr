@@ -418,6 +418,11 @@ public:
     // Test seam: EQ frames processed on the worker, and on any other thread
     // (the inject* seams; the live path must never add to this one).
     int eqFramesOnWorkerForTest() const { return m_eqFramesOnWorker.load(); }
+    // Test seams (#156): run in place of the worker's wait between looks at
+    // its jobs (set it before prepareToPlay starts the worker); and how many
+    // times anything has woken the worker by signal.
+    void setEqWorkerWaitForTest (std::function<void()> f) { m_eqWaitForTest = std::move (f); }
+    int  eqWakeSignalsForTest() const { return m_eqSignalsForTest.load(); }
     int eqFramesElsewhereForTest() const { return m_eqFramesElsewhere.load(); }
     // Test seam: the locks the EQ worker and the UI take; the audio thread never does.
     const juce::CriticalSection& measLockForTest()   const { return m_measLock; }
@@ -925,7 +930,14 @@ private:
         PlugNspectrPostProcessor& m_p;
     };
     std::unique_ptr<EqWorker>            m_eqWorker;
-    juce::WaitableEvent                  m_eqWake;
+    // The audio thread only sets a job's ready flag: signalling an event
+    // locks a mutex (#156). The worker looks at the flags every kEqPollMs,
+    // far inside the shortest live frame (16k at 192 kHz hops every 43 ms);
+    // the event only ends that wait early, when the processor goes.
+    static constexpr int                 kEqPollMs = 5;
+    juce::WaitableEvent                  m_eqStop;
+    std::function<void()>                m_eqWaitForTest;   // in place of the wait, set before prepareToPlay
+    std::atomic<int>                     m_eqSignalsForTest { 0 };
     juce::CriticalSection                m_eqWorkLock;
     std::vector<float>                   m_eqJobMono[2], m_eqJobSt[4];   // m_eqN each
     std::atomic<bool>                    m_eqJobMonoReady { false }, m_eqJobStReady { false };

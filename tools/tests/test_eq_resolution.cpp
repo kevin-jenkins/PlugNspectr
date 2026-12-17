@@ -5,7 +5,10 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 
+#include <atomic>
+#include <chrono>
 #include <complex>
+#include <thread>
 #include <memory>
 #include <vector>
 
@@ -184,4 +187,88 @@ TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
     CHECK (proc->eqFramesOnWorkerForTest() > 0);
     CHECK (proc->eqFramesElsewhereForTest() == 0);
     MESSAGE ("worst callback " << worstMs << " ms");
+}
+
+namespace
+{
+// `frames` frames of 16k noise at a 6 dB cut through the live path, mono and
+// two-channel, in 128-sample callbacks.
+void feedLive (P& proc, int frames)
+{
+    constexpr int blk = 128;
+    juce::AudioBuffer<float> pre (2, blk), post (2, blk);
+    juce::Random rng (5);
+    for (int b = 0; b < frames * 16384 / blk; ++b)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < blk; ++i)
+            {
+                const float x = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
+                pre.setSample (ch, i, x);
+                post.setSample (ch, i, 0.5f * x);
+            }
+        proc.injectProgramBlock (pre, post);
+    }
+}
+
+std::unique_ptr<P> liveEq()
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, 128);
+    proc->setTestPreActive (true);
+    proc->setEqFftSize (16384);
+    proc->setLinearMeasuring (true);
+    proc->setStereoMeasuring (true);
+    return proc;
+}
+} // namespace
+
+TEST_CASE ("EQ worker (#156): the audio thread hands it frames without waking it by signal")
+{
+    // Signalling an event locks a mutex: the audio thread only sets a ready
+    // flag, and the worker finds it by looking.
+    auto proc = liveEq();
+    for (int f = 0; f < 4; ++f)
+    {
+        feedLive (*proc, 1);
+        REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+    }
+    CHECK (proc->eqFramesOnWorkerForTest() >= 4);
+    CHECK (proc->eqFramesElsewhereForTest() == 0);
+    CHECK (proc->eqWakeSignalsForTest() == 0);
+    P::MeasResult m;
+    proc->getMeasurement (m);
+    REQUIRE (m.frames > 0);
+    CHECK (std::abs (m.magDb[(size_t) pnst::binAt (1000.0, m.fftSize)] - (-6.02f)) < 0.5f);
+}
+
+TEST_CASE ("EQ worker (#156): held inside its wait, it holds up no callback, and takes the waiting frame when let go")
+{
+    std::atomic<bool> hold { true };
+    std::atomic<int>  waits { 0 };
+    auto proc = std::make_unique<P>();
+    proc->setEqWorkerWaitForTest ([&]
+    {
+        ++waits;
+        while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    });
+    proc->prepareToPlay (pnst::kSR, 128);
+    proc->setTestPreActive (true);
+    proc->setEqFftSize (16384);
+    proc->setLinearMeasuring (true);
+    proc->setStereoMeasuring (false);
+    for (int i = 0; i < 2000 && waits.load() == 0; ++i)
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    REQUIRE (waits.load() > 0);   // the worker is inside its wait
+
+    // Four frames' worth of callbacks while it stays there: every one
+    // returns, the first frame waits in its slot, the rest are dropped.
+    feedLive (*proc, 4);
+    CHECK (proc->eqFramesOnWorkerForTest() == 0);
+    CHECK_FALSE (proc->waitForEqWorkerForTest (20));
+
+    hold = false;
+    REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+    CHECK (proc->eqFramesOnWorkerForTest() == 1);
+    CHECK (proc->eqWakeSignalsForTest() == 0);
 }
