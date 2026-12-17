@@ -161,6 +161,7 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
     else if (dynRamp)       playLevelRamp (buffer);
     else if (measureActive) playNoise (buffer);
     else                    m_tonePhase = 0.0;
+    if (! toneActive) m_twinTone.reset();   // each start begins both tones at phase 0
 }
 
 // The command's level (dBFS). Post writes it in the same command that starts
@@ -244,6 +245,11 @@ void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
 
 void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 {
+    if (const auto* imdStandard = pns::imd::standardFor (m_cmd.toneShape))
+    {
+        playTwinTone (buffer, *imdStandard);
+        return;
+    }
     const double sr        = getSampleRate();
     const double frequency = m_cmd.testToneFrequency;
     const double freq      = juce::jlimit (20.0, 20000.0, frequency);
@@ -260,6 +266,15 @@ void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
         if (m_tonePhase > juce::MathConstants<double>::twoPi) m_tonePhase -= juce::MathConstants<double>::twoPi;
         ch0[i] = kAmp * (float) std::sin (m_tonePhase);
     }
+    routeStimulus (buffer);
+}
+
+// The twin tone of an intermodulation standard (PnsImd.h), its peak at the
+// command's level; its frequencies follow from the standard and the rate.
+void PlugNspectrPreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, const pns::imd::Standard& s)
+{
+    m_twinTone.render (buffer.getWritePointer (0), buffer.getNumSamples(), s, getSampleRate(),
+                       std::pow (10.0, commandLevelDb() / 20.0));
     routeStimulus (buffer);
 }
 
