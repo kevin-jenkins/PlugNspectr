@@ -117,9 +117,12 @@ public:
     // warn: Scope is changing what you hear (amber). setup: a setup problem to fix.
     struct HeadlineText { juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status; bool warn = false, setup = false; };
     HeadlineText headlineText() const;
-    // A test signal or Null's difference is playing in place of the audio:
-    // the amber frame, the amber question line.
+    // A test signal, Null's difference or the before/after monitor is
+    // changing what you hear: the amber frame, the amber question line.
     bool replacingAudio() const;
+    // Before/after (#54) is changing what you hear: Before plays (the plugin
+    // bypassed, or silence until matched), or After is turned down to match.
+    bool beforeAfterHeard() const;
     // Whether the host is bypassing Scope now (the editor reads it from the
     // Scope processor). Bypassed, the difference isn't heard.
     std::function<bool()> hostBypassed;
@@ -135,6 +138,10 @@ public:
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     ChannelChip&                 channelChipForTest()        { return m_channel; }
+    juce::TextButton&            beforeButtonForTest()       { return m_beforeBtn; }
+    juce::TextButton&            afterButtonForTest()        { return m_afterBtn; }
+    juce::TextButton&            matchButtonForTest()        { return m_matchBtn; }
+    const juce::String&          matchTextForTest() const    { return m_matchText; }
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
@@ -166,6 +173,8 @@ private:
     void rebuildTestPanel();   // the dock's knobs and signal, from the active tab's testPanel()
     void refreshTestPanel();   // the same tab's panel changed: rebuilt if its knobs did, else their values
     void syncChannelButtons();
+    void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
+    void syncBeforeAfter();          // the buttons and the readout, from the engine
     void updateChannelEnable();
     void updateSetupWarning();
     void paintHeadline (juce::Graphics&);
@@ -184,6 +193,8 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
+    juce::TextButton          m_beforeBtn { "Before" }, m_afterBtn { "After" }, m_matchBtn { "Match" };   // #54
+    juce::String              m_matchText;   // the readout beside Match
     SnapshotButton            m_snapBtn;
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
