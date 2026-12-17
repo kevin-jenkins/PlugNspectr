@@ -1,6 +1,6 @@
 name: macOS unit tests
 
-# All five doctest suites on Apple Silicon (macos-15, arm64), through the same
+# Both doctest suites, and the RenderHarness build, on Apple Silicon (macos-15, arm64), through the same
 # tools/tests/run-tests.ps1 as Windows, run with pwsh.
 #
 # Batch gate only, like tests.yml: run by hand on main over a batch of

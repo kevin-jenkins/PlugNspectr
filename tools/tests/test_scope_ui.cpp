@@ -8,6 +8,7 @@
 #include "Frame/ScopeAbout.h"
 #include "Frame/ScopeBrand.h"
 #include "Frame/ScopeControls.h"
+#include "Views/Plot.h"
 #include "Views/ViewOptions.h"
 #include "Theme/ScopeTheme.h"
 #include "PnsNames.h"   // Post's names, Scope's build
@@ -2061,4 +2062,20 @@ TEST_CASE ("Scope UI: with two Scopes after a plugin in one process, Show picks 
     other.p.postProcessor().setTestPreAbsent (true);
     linked.p.postProcessor().setTestPreActive (true);
     CHECK (pre.p.postPartner() == &linked.p);
+}
+
+TEST_CASE ("Scope plots: the cursor readout stays inside a narrow plot (#118)")
+{
+    using pns::plot::Plot;
+    // Room on the right: beside the cursor.
+    auto b = Plot::cursorBoxBounds (100.0f, 10.0f, 120.0f, 3, 600.0f, 40.0f);
+    CHECK (b.getX() == doctest::Approx (110.0f));
+    // No room on the right: flipped to the left of the cursor.
+    b = Plot::cursorBoxBounds (500.0f, 10.0f, 120.0f, 3, 600.0f, 40.0f);
+    CHECK (b.getRight() == doctest::Approx (490.0f));
+    // No room either side (a plot narrower than the box and its gaps): it
+    // starts at the plot's left edge, not past it.
+    b = Plot::cursorBoxBounds (100.0f, 10.0f, 120.0f, 3, 180.0f, 40.0f);
+    CHECK (b.getX() == doctest::Approx (40.0f));
+    CHECK (b.getHeight() == doctest::Approx (8.0f + 3 * 13.0f));
 }

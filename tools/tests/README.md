@@ -1,20 +1,19 @@
-# PlugNspectr unit tests
+# Biltroy Scope unit tests
 
 Deterministic [doctest](https://github.com/doctest/doctest) suites that validate
-the measurement DSP against closed-form references — no DAW, no shared memory.
-Three console executables, built from the same plugin sources that ship in
-the VST3s:
+the measurement DSP against closed-form references, and the editor and views
+through Scope's own window. Two console executables, built from the same
+sources that ship in Biltroy Scope, the way the plugin builds them (Scope's IPC
+segment, Pre and Post in one binary):
 
-| Target         | Covers |
-|----------------|--------|
-| `PnsTests`     | Post engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, and saved state (round trip, foreign data, newer versions). |
-| `PnsTestsPre`  | Pre stimulus generators: sine tone, white noise, level ramp, level step, THD log sweep; Pre's saved state. |
-| `PnsTestsUi`   | Saved state through the real Post editor: set up an editor, close it, save, load into a fresh processor, reopen, and check tab, tone, EQ settings and frozen curves come back. |
+| Target            | Covers |
+|-------------------|--------|
+| `PnsTestsScope`   | Post's engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, saved state (round trip, foreign data, newer versions); Pre's stimulus generators (sine tone, white noise, level ramp, level step, THD log sweep) and saved state; Scope's role detection, wrapper, theme and frame. |
+| `PnsTestsScopeUi` | Scope's editor, frame and dock; Post's tabs and views inside it (`post_ui.h`): saved state through a real window (set up, close, save, load into a fresh processor, reopen), Null, THD+N, the THD sweep, and the shared plot. |
 
-`PnsTests` and `PnsTestsPre` are **editor-free**: they compile only `PluginProcessor.cpp`
-(`PNS_HEADLESS_TESTS` stubs out `createEditor`), so they need neither
-`PluginEditor.cpp` nor JUCE's GUI modules
-beyond what `juce_audio_utils` pulls in.
+`PnsTestsScope` is **editor-free**: `PNS_HEADLESS_TESTS` stubs out `createEditor`.
+The PlugNspectr 1.x Pre and Post plugins, and their own suites, are retired
+(kevin-jenkins/biltroy-bench-backlog#118).
 
 ## Run
 
@@ -32,10 +31,7 @@ Or manually (the targets live in the render-harness CMake project):
 
 ```powershell
 cmake -S tools/render-harness -B tools/render-harness/build -DCMAKE_BUILD_TYPE=Release
-cmake --build tools/render-harness/build --config Release --target PnsTests PnsTestsPre PnsTestsUi PnsTestsScope PnsTestsScopeUi
-./tools/render-harness/build/PnsTests_artefacts/Release/PnsTests.exe
-./tools/render-harness/build/PnsTestsPre_artefacts/Release/PnsTestsPre.exe
-./tools/render-harness/build/PnsTestsUi_artefacts/Release/PnsTestsUi.exe
+cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi
 ./tools/render-harness/build/PnsTestsScope_artefacts/Release/PnsTestsScope.exe
 ./tools/render-harness/build/PnsTestsScopeUi_artefacts/Release/PnsTestsScopeUi.exe
 ```
@@ -62,7 +58,3 @@ Add a `test_*.cpp` under `tools/tests/`, list it in the relevant target in
 `tools/render-harness/CMakeLists.txt`, and use the `inject*Block()` / `get*()`
 seams (Post) or the `setTestCmdBlock()` seam (Pre). Shared helpers (sample rate,
 block size, bin/deg) are in `helpers.h`.
-
-> The legacy `linear` / `dyntest` / `envtest` / `thdtest` modes in the render
-> harness (`tools/render-harness/Main.cpp`) print the same numbers but don't
-> assert — these doctest cases supersede them for gating.
