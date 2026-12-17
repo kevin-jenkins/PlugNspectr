@@ -131,6 +131,12 @@ int Plot::lineRow (float y) const
     return m_style.squareEdge ? row : juce::jmin (row, (int) m_rect.getBottom() - 1);
 }
 
+float Plot::yInWell (float y, float width) const
+{
+    const float lo = m_rect.getY() + 0.5f * width, hi = m_rect.getBottom() - 0.5f * width;
+    return m_style.squareEdge || lo > hi ? y : juce::jlimit (lo, hi, y);
+}
+
 int Plot::lineCol (float x) const
 {
     const int col = juce::roundToInt (x);
@@ -426,7 +432,7 @@ void Plot::drawCursorDots (juce::Graphics& g, float cx, const std::vector<Cursor
     for (const auto& d : dots)
     {
         g.setColour (d.colour);
-        g.fillEllipse (cx - 3.0f, d.y - 3.0f, 6.0f, 6.0f);
+        g.fillEllipse (cx - 0.5f * kCursorDot, d.y - 0.5f * kCursorDot, kCursorDot, kCursorDot);
     }
 }
 

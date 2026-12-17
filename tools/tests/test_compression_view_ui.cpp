@@ -11,6 +11,7 @@
 #include "Theme/ScopeTheme.h"
 #include "Frame/FrameLayout.h"
 #include "Views/TransferView.h"
+#include "well_edges.h"
 
 #include <cstring>
 #include <functional>
@@ -687,4 +688,69 @@ TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under 
     fill (e, E::AllWindows, -100.0, -3.0, [] (double x) { return x < -50.0 ? -50.0 + 2.0 * (x + 50.0) : comp (-20.0, 4.0) (x); });
     s.v->setTransferForTest (e);
     CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  expanding below -50 dB");
+}
+
+TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is drawn whole, inside the well (#134)")
+{
+    namespace we = welledge;
+    P p;
+    p.prepareToPlay (48000.0, 512);
+    TransferView v (p);
+    auto s = scope::theme::plotStyle();
+    s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
+    s.postAverage = juce::Colour (0xffe01090);
+    s.reference = juce::Colour (0xff2040f0);     // the unity line
+    s.glow = false;
+    v.setPlotStyle (s);
+    v.setScopeLayout (true);
+    v.setSize (1100, 520);
+    REQUIRE (s.postStroke >= 2.0f);   // two whole rows of it inside the well
+
+    // Curves over the engine's whole range, so each starts at the left edge,
+    // in a corner; the cursor's dot on the flat stretch, at the edge.
+    auto check = [&] (const std::function<double (double)>& f, bool floor)
+    {
+        P::TransferResult t {};
+        fill (t, E::AllWindows, E::kMinDb, 0.0, f);
+        fill (t, E::Rising,     E::kMinDb, 0.0, f);
+        v.setTransferForTest (t);
+        REQUIRE ((floor ? v.gainAxisForTest().lo : v.gainAxisForTest().hi) == 0.0f);
+        const auto gain = v.gainPlotRectForTest(), level = v.levelPlotRectForTest();
+        const int left = (int) gain.getX() + 12, w = (int) gain.getWidth() / 3;
+        const int top = (int) gain.getY(), bottom = (int) gain.getBottom();
+
+        auto img = v.createComponentSnapshot (v.getLocalBounds());
+        if (floor)
+        {
+            CHECK (countColour (img, s.post, { left, bottom, w, 4 }) == 0);       // nothing under the well
+            CHECK (countColour (img, s.post, { left, bottom - 1, w, 1 }) > 50);   // the last row, the zero line's...
+            CHECK (countColour (img, s.post, { left, bottom - 2, w, 1 }) > 50);   // ...and the one above: the whole stroke
+        }
+        else
+        {
+            CHECK (countColour (img, s.post, { left, top - 4, w, 4 }) == 0);      // nothing above the well
+            CHECK (countColour (img, s.post, { left, top, w, 1 }) > 50);
+            CHECK (countColour (img, s.post, { left, top + 1, w, 1 }) > 50);
+        }
+        // Nor in the corners, where the curves and the unity line start and end.
+        CHECK (we::outside (img, we::fromRect (gain),  s.wellRadius, we::hue (s.post)) == 0);
+        CHECK (we::outside (img, we::fromRect (level), s.wellRadius, we::hue (s.post)) == 0);
+        CHECK (we::outside (img, we::fromRect (level), s.wellRadius, we::hue (s.reference)) == 0);
+
+        v.setCursorForTest (left + 20);
+        img = v.createComponentSnapshot (v.getLocalBounds());
+        const juce::Rectangle<int> past = floor ? juce::Rectangle<int> (left, bottom, w, 4) : juce::Rectangle<int> (left, top - 4, w, 4);
+        int dot = 0;
+        for (int y = past.getY(); y < past.getBottom(); ++y)
+            for (int x = past.getX(); x < past.getRight(); ++x)
+                dot += we::hue (s.post) (img.getPixelAt (x, y)) ? 1 : 0;
+        CHECK (dot == 0);   // the cursor's dot whole, inside
+        v.setCursorForTest (-1);
+    };
+    // Only ever more gain (upward expansion above -30 dB): the gain plot's
+    // floor is 0 dB, and below -30 the curve runs along it.
+    check ([] (double x) { return x < -30.0 ? x : x + 0.3 * (x + 30.0); }, true);
+    // A compressor: never more gain, so 0 dB is the top, and below the
+    // threshold the curve runs along it.
+    check (comp (-20.0, 4.0), false);
 }
