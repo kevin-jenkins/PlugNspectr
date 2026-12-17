@@ -22,6 +22,19 @@ const char* const kTabLabels[PostTabIds::TabCount] = {
     "Tone", "Dynamics", "Waveform", "Stereo", "Null",
     "Harmonics", "EQ curve", "Compression", "Attack/Rel", "Distortion" };
 
+// Each tab's icon: a 24 x 24 stroke, as the design draws it.
+const char* const kTabIcons[PostTabIds::TabCount] = {
+    "M3 17l4-6 4 3 4-8 6 9",                                                  // Tone
+    "M3 12h4l2-5 3 10 2-5h7",                                                 // Dynamics
+    "M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0",                                      // Waveform
+    "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10",  // Stereo
+    "M6 18L18 6M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14",                          // Null
+    "M5 20V6M10 20v-9M14 20v-6M18 20v-4",                                     // Harmonics
+    "M3 15c4 0 5-6 9-6s5 6 9 6",                                              // EQ curve
+    "M4 20L13 11L20 8",                                                       // Compression
+    "M3 18h4l2-12h6l2 12h4",                                                  // Attack/Rel
+    "M3 19c6 0 12-4 18-14" };                                                 // Distortion
+
 const juce::String kDot = juce::String::fromUTF8 ("  \xc2\xb7  ");
 
 int textWidth (const juce::Font& f, const juce::String& t)
@@ -29,14 +42,6 @@ int textWidth (const juce::Font& f, const juce::String& t)
     juce::GlyphArrangement ga;
     ga.addLineOfText (f, t, 0.0f, 0.0f);
     return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-}
-
-// "440 Hz", "1.2 kHz", "15 kHz": as the 1.x dock showed the tone.
-juce::String hzText (double f)
-{
-    if (f >= 10000.0) return juce::String (juce::roundToInt (f / 1000.0)) + " kHz";
-    return f >= 1000.0 ? juce::String (f / 1000.0, 1) + " kHz"
-                       : juce::String (juce::roundToInt (f)) + " Hz";
 }
 
 void styleKnob (juce::Slider& s)
@@ -59,14 +64,75 @@ void styleButton (juce::TextButton& b)
 } // namespace
 
 //==============================================================================
+FrameTab::FrameTab (const juce::String& label, const char* iconSvgPath)
+    : juce::Button (label),
+      m_icon (juce::Drawable::parseSVGPath (iconSvgPath))
+{
+    // Reached with the keyboard only: a mouse click mustn't leave a tab
+    // holding the focus, or it would take Space and the arrows from the host.
+    setWantsKeyboardFocus (true);
+    setMouseClickGrabsKeyboardFocus (false);
+}
+
+bool FrameTab::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::leftKey  && onArrow) { onArrow (-1); return true; }
+    if (k == juce::KeyPress::rightKey && onArrow) { onArrow (+1); return true; }
+    if (k == juce::KeyPress::returnKey || k == juce::KeyPress::spaceKey)
+    {
+        if (onClick) onClick();
+        return true;
+    }
+    return juce::Button::keyPressed (k);
+}
+
+int FrameTab::labelWidth() const
+{
+    return textWidth (scaled (font (tk::font::tabSelected), 1.0f), getName());   // as drawn
+}
+
+juce::Font FrameTab::scaled (juce::Font f, float s) const
+{
+    // One pixel height for every label, bold or not: the tab style's, times
+    // the dock's scale. A point size alone isn't enough: each weight of a
+    // typeface turns points into pixels by its own metrics, and on macOS the
+    // bold label came out 2 px taller than the rest at the same 12 pt.
+    const float h = font (tk::font::tab).getHeight() * juce::jmin (1.0f, s);
+    return f.withHeight (juce::jmax (kMinLabelHeight, h));
+}
+
+bool FrameTab::labelFitsAt (float s) const
+{
+    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * kLabelPad;
+}
+
+float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
+{
+    // The largest scale at which every label fits its tab. Text width isn't
+    // exactly linear in height (hinting, rounding), so step down until each
+    // one really fits.
+    float scale = 1.0f;
+    for (auto* t : tabs)
+    {
+        const int room = t->getWidth() - 2 * kLabelPad;
+        const int need = t->labelWidth();
+        if (need > room && need > 0)
+            scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
+    }
+    for (int step = 0; step < 32; ++step)
+    {
+        bool fits = true;
+        for (auto* t : tabs)
+            fits = fits && t->labelFitsAt (scale);
+        if (fits) break;
+        scale *= 0.98f;
+    }
+    return scale;
+}
+
 juce::Font FrameTab::labelFont() const
 {
-    auto f = font (m_active ? tk::font::tabSelected : tk::font::tab);
-    const int room = getWidth() - 2 * kLabelPad;
-    const int need = textWidth (f, getName());
-    if (need > room && room > 0)
-        f = f.withHeight (juce::jmax (kMinLabelHeight, f.getHeight() * (float) room / (float) need));
-    return f;
+    return scaled (font (m_active ? tk::font::tabSelected : tk::font::tab), m_scale);
 }
 
 void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
@@ -79,10 +145,80 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
         g.setColour (colour (tk::colour::accent::brand));
         g.fillRect (b.withHeight (tk::size::tabBar));
     }
+
+    // The icon over the name, the pair centred in the tab.
+    const auto f = labelFont();
+    const int labelH = (int) std::ceil (f.getHeight());
+    const int blockH = kIconSize + kIconGap + labelH;
+    auto block = b.withSizeKeepingCentre (b.getWidth(), blockH);
+    const auto iconBox = block.removeFromTop (kIconSize).withSizeKeepingCentre (kIconSize, kIconSize).toFloat();
+    block.removeFromTop (kIconGap);
+
+    const auto iconInk = m_active ? tk::colour::accent::brand
+                       : over     ? tk::colour::text::primary
+                                  : tk::colour::text::secondary;
+    g.setColour (colour (iconInk));
+    auto icon = m_icon;
+    icon.applyTransform (juce::AffineTransform::scale (kIconSize / 24.0f).translated (iconBox.getX(), iconBox.getY()));
+    g.strokePath (icon, juce::PathStrokeType (tk::stroke::icon * kIconSize / 24.0f,
+                                              juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
     const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
     g.setColour (colour (ink));
-    g.setFont (labelFont());
-    g.drawText (getName(), b.reduced (kLabelPad, 0), juce::Justification::centred, false);
+    g.setFont (f);
+    g.drawText (getName(), block.reduced (kLabelPad, 0), juce::Justification::centredTop, false);
+
+    // Keyboard focus shows as a ring inside the tab.
+    if (hasKeyboardFocus (false))
+    {
+        g.setColour (colour (tk::colour::text::cursor));
+        g.drawRoundedRectangle (b.toFloat().reduced (1.5f), (float) tk::size::radiusSegment, (float) tk::size::hairline);
+    }
+}
+
+void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto b = getLocalBounds().toFloat();
+    const bool on = getToggleState();
+    const float r = (float) tk::size::radiusControl;
+    const auto fill = on ? tk::colour::accent::warning : tk::colour::surface::control;
+    const auto ink  = on ? tk::colour::text::onWarning : tk::colour::text::primary;
+    g.setColour (colour (fill));
+    g.fillRoundedRectangle (b, r);
+    if (! on)
+    {
+        const auto edge = over ? tk::colour::text::secondary : tk::colour::surface::hairline;
+        g.setColour (colour (edge));
+        g.drawRoundedRectangle (b.reduced (0.5f), r, (float) tk::size::hairline);
+    }
+
+    // A play triangle, or a stop square while measuring, then the two lines.
+    const auto lf = font (tk::font::measure);
+    const auto sf = font (tk::font::measureSignal);
+    const auto words = label();
+    const int  textW = juce::jmax (textWidth (lf, words), textWidth (sf, m_signal));
+    constexpr float kIcon = 12.0f, kGap = 8.0f;
+    const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
+    const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
+    g.setColour (colour (ink));
+    if (on)
+        g.fillRect (iconBox.reduced (1.5f));
+    else
+    {
+        juce::Path tri;
+        tri.addTriangle (iconBox.getX() + 2.0f, iconBox.getY() + 1.0f,
+                         iconBox.getRight() - 1.0f, iconBox.getCentreY(),
+                         iconBox.getX() + 2.0f, iconBox.getBottom() - 1.0f);
+        g.fillPath (tri);
+    }
+
+    const float tx = iconBox.getRight() + kGap;
+    const float lh = lf.getHeight(), sh = sf.getHeight();
+    const float ty = b.getCentreY() - (lh + 1.0f + sh) / 2.0f;
+    g.setFont (lf);
+    g.drawText (words, juce::Rectangle<float> (tx, ty, (float) textW + 2.0f, lh), juce::Justification::centredLeft, false);
+    g.setFont (sf);
+    g.drawText (m_signal, juce::Rectangle<float> (tx, ty + lh + 1.0f, (float) textW + 2.0f, sh), juce::Justification::centredLeft, false);
 }
 
 //==============================================================================
@@ -101,35 +237,34 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 
     for (int i = 0; i < TabCount; ++i)
     {
-        auto* t = m_tabs.add (new FrameTab (kTabLabels[i]));
+        auto* t = m_tabs.add (new FrameTab (kTabLabels[i], kTabIcons[i]));
         t->setTooltip (PostTabs::tabQuestion (i));
         t->onClick = [this, i] { m_content.switchTab (i); };
+        t->onArrow = [this, i] (int step) { moveTabFocus (i, step); };
         addAndMakeVisible (t);
     }
 
+    for (int j = 0; j < kKnobSlots; ++j)
     {
-        const auto r = PostTabs::toneHzRange();
-        m_toneFreq.setRange (r.start, r.end, r.interval);
-        m_toneFreq.setSkewFactorFromMidPoint (1000.0);
+        auto& k = m_knobs[(size_t) j];
+        styleKnob (k);
+        addChildComponent (k);
+        k.onValueChange = [this, j]
+        {
+            if (auto* spec = knobSpec (j))
+            {
+                spec->set (m_knobs[(size_t) j].getValue());
+                repaint (m_layout.dock);
+            }
+        };
     }
-    {
-        const auto r = PostTabs::toneDbRange();
-        m_toneLevel.setRange (r.start, r.end, r.interval);
-    }
-    for (auto* s : { &m_toneFreq, &m_toneLevel })
-    {
-        styleKnob (*s);
-        addAndMakeVisible (*s);
-    }
-    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
-    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
-    m_toneFreq .onValueChange = [this] { m_content.setToneFreq  (m_toneFreq.getValue());  repaint (m_layout.dock); };
-    m_toneLevel.onValueChange = [this] { m_content.setToneLevel (m_toneLevel.getValue()); repaint (m_layout.dock); };
 
-    styleButton (m_toneBtn);
-    m_toneBtn.setClickingTogglesState (false);
-    m_toneBtn.onClick = [this] { m_content.setToneActive (! m_content.toneActive()); };
-    addAndMakeVisible (m_toneBtn);
+    // The dock's Measure stands in for each TEST view's own.
+    m_content.setViewMeasureButtonsShown (false);
+    m_measureBtn.setClickingTogglesState (false);
+    m_measureBtn.setMouseClickGrabsKeyboardFocus (false);   // a stray Enter mustn't start a signal
+    m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
+    addAndMakeVisible (m_measureBtn);
 
     {
         using P = PlugNspectrPostProcessor;
@@ -208,8 +343,7 @@ void ScopeFrame::applyHostState()
 {
     const auto ui = m_content.applyHostState();
     syncChannelButtons();
-    m_toneFreq .setValue (m_content.toneFreq(),  juce::dontSendNotification);
-    m_toneLevel.setValue (m_content.toneLevel(), juce::dontSendNotification);
+    syncKnobs();
     // The window size only when the window opens: a preset load must not
     // resize an open window.
     if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
@@ -272,16 +406,61 @@ void ScopeFrame::onTabChanged()
     const int index = m_content.activeTab();
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setActive (i == index);
-    // Hidden rather than greyed: a dimmed control still asks to be touched.
-    m_toneFreq .setVisible (PostTabs::toneFreqOn (index));
-    m_toneLevel.setVisible (PostTabs::toneLevelOn (index));
-    m_toneBtn  .setVisible (PostTabs::toneFreqOn (index));
+    // Leaving a TEST tab stops its signal, as the headline says: none comes
+    // back by itself when the tab shows again.
+    if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
+        m_content.stopMeasure (m_shownTab);
+    m_shownTab = index;
+    // The test-signal panel belongs to the TEST tabs alone, the same on each:
+    // the tab's own knobs, then Measure at the far right. Hidden rather than
+    // greyed: a dimmed control still asks to be touched.
+    const bool isTest = index >= kFirstMeasTab;
+    m_panel = m_content.testPanel (index);
+    jassert ((int) m_panel.knobs.size() <= kKnobSlots);
+    for (int j = 0; j < kKnobSlots; ++j)
+    {
+        auto& k = m_knobs[(size_t) j];
+        if (auto* spec = knobSpec (j))
+        {
+            k.setNormalisableRange (spec->range);
+            k.setTitle (spec->label);
+            k.setVisible (isTest);
+        }
+        else
+            k.setVisible (false);
+    }
+    syncKnobs();
+    m_measureBtn.setVisible (isTest);
+    m_measureBtn.setSignal (m_panel.signal);
+    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
+    if (! isTest && m_content.toneActive())
+        m_content.setToneActive (false);
     onStimulusChanged();
+}
+
+const PostTabs::TestKnob* ScopeFrame::knobSpec (int slot) const
+{
+    // Knobs fill the slots from the right, so the last sits beside Measure.
+    const int i = slot - (kKnobSlots - (int) m_panel.knobs.size());
+    return (i >= 0 && i < (int) m_panel.knobs.size()) ? &m_panel.knobs[(size_t) i] : nullptr;
+}
+
+void ScopeFrame::syncKnobs()
+{
+    for (int j = 0; j < kKnobSlots; ++j)
+        if (auto* spec = knobSpec (j))
+            m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
+}
+
+void ScopeFrame::moveTabFocus (int from, int step)
+{
+    const int to = juce::jlimit (0, TabCount - 1, from + step);
+    if (to != from) m_tabs[to]->grabKeyboardFocus();
 }
 
 void ScopeFrame::onStimulusChanged()
 {
-    m_toneBtn.setToggleState (m_content.toneActive(), juce::dontSendNotification);
+    m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
     updateChannelEnable();
     repaint();   // the question line and the amber frame
 }
@@ -395,7 +574,7 @@ void ScopeFrame::paintDock (juce::Graphics& g)
     g.fillRect (L.dockDividerX, L.tabs.getY() + 8, tk::size::hairline, L.tabs.getHeight() - 16);
 
     // Each knob's name and value, beside it.
-    auto readout = [&] (const juce::Slider& s, juce::Rectangle<int> col, const char* name, const juce::String& value)
+    auto readout = [&] (const juce::Slider& s, juce::Rectangle<int> col, const juce::String& name, const juce::String& value)
     {
         if (! s.isVisible()) return;
         auto text = col.withTrimmedLeft (tk::size::knob + tk::size::gapSmall).withSizeKeepingCentre (
@@ -407,8 +586,9 @@ void ScopeFrame::paintDock (juce::Graphics& g)
         g.setColour (colour (tk::colour::text::primary));
         g.drawText (value, text, juce::Justification::centredLeft, true);
     };
-    readout (m_toneFreq,  L.toneFreq,  "TONE",  hzText (m_content.toneFreq()));
-    readout (m_toneLevel, L.toneLevel, "LEVEL", juce::String (m_content.toneLevel(), 1) + " dB");
+    for (int j = 0; j < kKnobSlots; ++j)
+        if (auto* spec = knobSpec (j))
+            readout (m_knobs[(size_t) j], L.knob[(size_t) j], spec->label, spec->text (spec->get()));
 }
 
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
@@ -423,20 +603,35 @@ void ScopeFrame::paintOverChildren (juce::Graphics& g)
 
 void ScopeFrame::resized()
 {
-    m_layout = frame::layoutFor (getWidth(), getHeight());
+    // Each tab asks for its label's width at design size, in the bolder
+    // (selected) weight so it fits either way; the layout shares the row out.
+    frame::TabNeeds needs;
+    needs.pad = 2 * FrameTab::kLabelPad;
+    needs.air = FrameTab::kLabelBreath;
+    for (int i = 0; i < TabCount; ++i)
+        needs.text[(size_t) i] = m_tabs[i]->labelWidth();
+    m_layout = frame::layoutFor (getWidth(), getHeight(), &needs);
     const auto& L = m_layout;
 
     m_content.setBounds (L.plot);
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setBounds (L.tab[(size_t) i]);
 
+    // One label scale for the whole dock, so labels shrink alike.
+    juce::Array<FrameTab*> tabs;
+    for (int i = 0; i < TabCount; ++i)
+        tabs.add (m_tabs[i]);
+    const float scale = FrameTab::sharedLabelScale (tabs);
+    for (int i = 0; i < TabCount; ++i)
+        m_tabs[i]->setLabelScale (scale);
+
     auto knobIn = [] (juce::Rectangle<int> col)
     {
         return col.withWidth (tk::size::knob).withSizeKeepingCentre (tk::size::knob, tk::size::knob);
     };
-    m_toneFreq .setBounds (knobIn (L.toneFreq));
-    m_toneLevel.setBounds (knobIn (L.toneLevel));
-    m_toneBtn  .setBounds (L.measure);
+    for (int j = 0; j < kKnobSlots; ++j)
+        m_knobs[(size_t) j].setBounds (knobIn (L.knob[(size_t) j]));
+    m_measureBtn.setBounds (L.measure);
 
     auto ch = L.channels;
     const int segW = ch.getWidth() / frame::kChannelCount;

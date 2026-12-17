@@ -6,6 +6,7 @@
 #include "../PnsAnalysis.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
+#include "Plot.h"
 
 //==============================================================================
 // Dynamics view — waveform comparison (top) + GR scrolling meter (bottom)
@@ -25,6 +26,32 @@ public:
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }
+    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    // Test seam: a steady picture without audio. A Pre and a Post envelope
+    // (Post squashed), a cut history from 0 to -4 dB, and the readouts, at
+    // full scale so the clip lines show.
+    void fillForTest()
+    {
+        m_preConnected = true;
+        m_waveScale = 1.0f;
+        m_waveScrollFrac = 0.0f;
+        m_waveColsValid = kWaveCols;
+        for (int c = 0; c < kWaveCols; ++c)
+        {
+            const float pre  = 0.25f + 0.55f * std::abs (std::sin ((float) c * 0.21f));
+            const float post = juce::jmin (pre, 0.45f + 0.1f * (pre - 0.45f));
+            m_wavePreTop[(size_t) c]  = pre;  m_wavePreBot[(size_t) c]  = -pre;
+            m_wavePostTop[(size_t) c] = post; m_wavePostBot[(size_t) c] = -post;
+        }
+        for (int i = 0; i < kGrLen; ++i)
+            m_gr[(size_t) i] = -4.0f * std::abs (std::sin ((float) i * 0.11f));
+        m_grPos = 0;
+        m_grPeakHold = -4.0f;
+        m_instantGr = -2.5f;
+        m_smoothPreDb = -12.0f; m_smoothPostDb = -15.0f;
+        repaint();
+    }
+    void setPreConnectedForTest (bool c) { m_preConnected = c; repaint(); }
     // Post-vs-Pre latency, measured once by the editor's LagTracker. Until it
     // has settled, gain reduction isn't recorded: unaligned transients would
     // read as cuts.
@@ -131,6 +158,7 @@ private:
 
     //──────────────────────────────────────────────────────────────────────────
     PlugNspectrPostProcessor& m_proc;
+    pns::plot::PlotStyle      m_style = pns::plot::PlotStyle::classic();
     bool                      m_preConnected     = false;
 
     void mouseDoubleClick (const juce::MouseEvent&) override;

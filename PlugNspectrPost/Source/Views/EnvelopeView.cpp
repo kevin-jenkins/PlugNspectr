@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "EnvelopeView.h"
 #include "ViewCommon.h"
 
@@ -148,7 +149,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText ("Press Measure (top right) - Pre steps the level up and down to time how fast your plugin reacts",
+        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }

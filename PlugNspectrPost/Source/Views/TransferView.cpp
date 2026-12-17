@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "TransferView.h"
 
 #include <limits>
@@ -229,7 +230,7 @@ void TransferView::paintClassic (juce::Graphics& g)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (m_style.legendText);
-        g.drawText ("Press Measure (top right) - Pre ramps a tone up in level to map how hard your plugin compresses",
+        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre ramps a tone up in level to map how hard your plugin compresses",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }
@@ -489,7 +490,7 @@ void TransferView::paintScope (juce::Graphics& g)
     {
         g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
         g.setColour (m_style.legendText);
-        g.drawText ("Press Measure - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
+        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
                         + " dBFS to map how hard your plugin compresses",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }

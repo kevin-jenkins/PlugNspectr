@@ -77,6 +77,31 @@ public:
     double toneLevel() const noexcept { return m_toneLevel; }
     bool   toneActive() const noexcept { return m_toneActive; }
     bool   isStimulusActive() const;
+    // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
+    // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
+    // from Measure (the last knob sits beside it). The dock draws whatever a
+    // tab describes here; a tab adds a knob by adding it to testPanel().
+    struct TestKnob
+    {
+        juce::String label;                               // "TONE": short, upper case
+        juce::NormalisableRange<double> range;            // its span, step and skew
+        std::function<double()>               get;        // the value now
+        std::function<void (double)>          set;        // a turn of the knob
+        std::function<juce::String (double)>  text;       // the readout: "1.0 kHz"
+    };
+    struct TestPanel
+    {
+        juce::String          signal;   // under Measure: "Pink noise"; empty on a LISTEN tab
+        std::vector<TestKnob> knobs;
+    };
+    static constexpr int kMaxTestKnobs = 2;
+    TestPanel testPanel (int tab);
+    // Measure: the active tab's own signal, started or stopped. A tab with a
+    // signal of its own adds its case to all three.
+    bool   measureActive() const;
+    void   setMeasureActive (bool on);
+    void   stopMeasure (int tab);                  // that tab's own signal, shown or not
+    void   setViewMeasureButtonsShown (bool on);   // false: the dock's Measure stands in for them
     bool   disarmAllStimuli();   // true if anything was playing
     void   writeCmdBlock();      // tell Pre what to play now
     bool   channelChoiceApplies() const;   // the analysis channel means something here
@@ -99,10 +124,11 @@ public:
     StereoView&       stereoView()       noexcept { return m_stereoView; }
     HarmonicsView&    harmonicsView()    noexcept { return m_harmView; }
     // The plots' look, for the views drawn with the shared plot component
-    // (Tone, EQ curve and Compression so far; the other tabs move with their own issues).
+    // (Tone, Dynamics, EQ curve and Compression so far; the other tabs move with their own issues).
     void setPlotStyle (const pns::plot::PlotStyle& s)
     {
         m_specView.setPlotStyle (s);
+        m_dynView.setPlotStyle (s);
         m_linearView.setPlotStyle (s);
         m_transferView.setPlotStyle (s);
     }

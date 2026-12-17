@@ -29,6 +29,12 @@ public:
 
     bool isMeasureActive() const { return m_measureActive; }
     std::function<void()> onMeasureChanged;
+    // Scope's dock Measure drives this in place of the view's own button:
+    // the same path as a click on it, and the view's button hidden.
+    void setMeasure (bool on)         { if (on == isMeasureActive()) return;
+                                        m_measureBtn.setToggleState (on, juce::dontSendNotification);
+                                        if (m_measureBtn.onClick) m_measureBtn.onClick(); }
+    void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); }
     void freezeForTest();
     // Saved state: the ramp settings and the frozen reference, if any.
     bool hasFrozen() const { return m_hasFrozen; }

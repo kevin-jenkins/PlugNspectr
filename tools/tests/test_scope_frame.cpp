@@ -28,8 +28,8 @@ std::vector<std::vector<Named>> siblingGroups (const Layout& L)
 {
     std::vector<Named> tabs;
     for (const auto& t : L.tab) tabs.push_back ({ "tab", t });
-    tabs.push_back ({ "toneFreq", L.toneFreq });
-    tabs.push_back ({ "toneLevel", L.toneLevel });
+    tabs.push_back ({ "knob0", L.knob[0] });
+    tabs.push_back ({ "knob1", L.knob[1] });
     tabs.push_back ({ "measure", L.measure });
     return {
         { { "titleBar", L.titleBar }, { "headline", L.headline }, { "toolbar", L.toolbar },
@@ -138,4 +138,47 @@ TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs 
             else                                CHECK (L.tab[(size_t) i].getX()     >  L.dockDividerX);
         }
     }
+}
+
+TEST_CASE ("Scope frame: dock tabs are sized from their labels: never narrower than a label while the labels fit")
+{
+    using scope::frame::tabWidths;
+    using scope::frame::TabNeeds;
+    const int designW = (int) tk::size::tabW;
+    auto sum = [] (const std::array<int, scope::frame::kTabCount>& a) { int s = 0; for (int v : a) s += v; return s; };
+
+    // Labels 18..72 px wide, with 4 px of pad and 8 px of air each.
+    TabNeeds need;
+    need.text = { 18, 48, 50, 30, 15, 54, 45, 72, 58, 53 };
+    need.pad = 4;
+    need.air = 8;
+
+    // Room to spare: design width each, wider where a label needs it.
+    auto w = tabWidths (900, &need);
+    for (int i = 0; i < scope::frame::kTabCount; ++i) CHECK (w[(size_t) i] == juce::jmax (designW, need.need (i)));
+
+    // Tight: short labels give room to long ones; every label keeps its air; the row fills.
+    w = tabWidths (600, &need);
+    CHECK (sum (w) == 600);
+    for (int i = 0; i < scope::frame::kTabCount; ++i) CHECK (w[(size_t) i] >= need.need (i));
+    CHECK (w[7] > w[4]);   // "Compression" wider than "Null"
+
+    // Too tight even for labels and air: the air goes, each tab keeps its pad, and
+    // every label gets the same room for its width, so one scale fits them all.
+    w = tabWidths (400, &need);
+    CHECK (sum (w) == 400);
+    const double r = (400.0 - 10 * need.pad) / 443.0;   // 443: the labels' total width
+    for (int i = 0; i < scope::frame::kTabCount; ++i)
+    {
+        CAPTURE (i);
+        const double room = w[(size_t) i] - need.pad;
+        CHECK (room >  need.text[(size_t) i] * r - 1.0);        // the shared scale, less rounding
+        CHECK (room <  need.text[(size_t) i] * r + 2.0);        // and no more than rounding
+    }
+
+    // No label widths: ten equal tabs, never wider than the design.
+    w = tabWidths (560, nullptr);
+    for (int v : w) CHECK (v == 56);
+    w = tabWidths (2000, nullptr);
+    for (int v : w) CHECK (v == designW);
 }

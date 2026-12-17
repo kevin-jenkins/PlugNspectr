@@ -1,3 +1,4 @@
+#include "../PnsNames.h"
 #include "LinearView.h"
 #include "ViewCommon.h"
 
@@ -599,8 +600,8 @@ void LinearView::paint (juce::Graphics& g)
     {
         g.setFont (PnsTheme::fontPrimary());
         g.setColour (PnsTheme::kTextSecondary);
-        g.drawText (nCurves == 2 ? "Press Measure (top right) - Pre plays separate noise on L and R to map both curves"
-                                 : "Press Measure (top right) - Pre plays noise through your plugin to map its EQ curve",
+        g.drawText (nCurves == 2 ? juce::String (PnsNames::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
+                                 : juce::String (PnsNames::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }
