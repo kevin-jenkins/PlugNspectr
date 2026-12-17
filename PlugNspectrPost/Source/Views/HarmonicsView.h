@@ -9,6 +9,7 @@
 #include "Plot.h"
 #include "ReferenceSlots.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
+#include "ToneShapeSegments.h"
 
 //==============================================================================
 // Harmonics view: what a pure test tone comes out with, on the processor's
@@ -32,6 +33,8 @@ public:
     // Called by the editor when the user changes the dock's tone controls
     void setToneFreq   (double freq);
     void setToneActive (bool active);
+    // The tab's test signal (pure tone or an IMD twin tone, #65), left of the title.
+    ToneShapeSegments& shapeSegments() noexcept { return m_shapeSeg; }
 
     // Test seams.
     juce::TextButton& bandButtonForTest (int band) { return m_bandBtn[(size_t) band]; }
@@ -133,6 +136,9 @@ private:
     void drawBadge     (juce::Graphics&, const pns::plot::Plot&) const;
     void drawHover     (juce::Graphics&, const pns::plot::Plot&) const;
     void drawBandCaption (juce::Graphics&) const;
+    void drawTitle       (juce::Graphics&, const pns::plot::Plot&) const;   // right of the signal segments
+    float badgeLeft() const;
+    static constexpr float kBadgeW = 140.0f;
     juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
     juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout
@@ -157,6 +163,7 @@ private:
     // THD+N band (backlog #64): the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
     ReferenceSlots m_slots;   // the stored curves (#55)
+    ToneShapeSegments m_shapeSeg;   // the tab's signal; PostTabs acts on a click
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonicsView)
 };

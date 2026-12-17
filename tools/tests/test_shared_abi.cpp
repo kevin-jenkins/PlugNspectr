@@ -68,7 +68,7 @@ PNS_PIN (offsetof (pns::PNS_CmdBlock, stepToneHz),        136);
 // No padding anywhere: each struct ends where its last member does, and the
 // reserved fields fill what would be holes. So a new field can't hide in a
 // hole; it moves an offset or a size above.
-PNS_PIN (offsetof (pns::PNS_CmdBlock, reserved0),     4);
+PNS_PIN (offsetof (pns::PNS_CmdBlock, toneShape),     4);
 PNS_PIN (offsetof (pns::PNS_CmdBlock, stepToneHz) + sizeof (pns::PNS_CmdBlock::stepToneHz), sizeof (pns::PNS_CmdBlock));
 PNS_PIN (offsetof (pns::AudioPayload, reserved0),     28);
 PNS_PIN (offsetof (pns::AudioPayload, preData) + sizeof (pns::AudioPayload::preData), sizeof (pns::AudioPayload));

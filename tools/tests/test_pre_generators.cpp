@@ -85,6 +85,62 @@ TEST_CASE ("Pre: test tone at 0 dBFS plays at 0 dBFS, not the -6 dB default")
     CHECK (std::abs (peakAbs (buf) - 1.0f) < 0.02f);
 }
 
+TEST_CASE ("Pre: twin tones for IMD - the standard's two tones at the command's peak level")
+{
+    // One whole Harmonics frame (the tones repeat once per frame), read with
+    // the 7-term window: each tone at its share of the peak.
+    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+    {
+        CAPTURE (shape);
+        const auto& s = *pns::imd::standardFor (shape);
+        const auto  t = pns::imd::twinTone (s, pnst::kSR);
+        Pre pre;
+        pre.setRateAndBufferSizeDetails (pnst::kSR, t.fftSize);
+        pre.prepareToPlay (pnst::kSR, t.fftSize);
+        pns::PNS_CmdBlock cmd {};
+        cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
+        cmd.toneShape = shape;
+        pre.setTestCommand (cmd);
+        juce::AudioBuffer<float> buf (1, t.fftSize);
+        pump (pre, buf);
+
+        const double amp = std::pow (10.0, -6.0 / 20.0);
+        CHECK (peakAbs (buf) <= amp * 1.0001);
+        CHECK (peakAbs (buf) > amp * 0.98);   // the tones line up within one frame
+        std::vector<double> x ((size_t) t.fftSize), spec;
+        for (int i = 0; i < t.fftSize; ++i) x[(size_t) i] = buf.getSample (0, i);
+        pns::analysis::amplitudeSpectrum (x.data(), t.fftSize, spec);
+        const double binW = pnst::kSR / t.fftSize;
+        CHECK (spec[(size_t) std::lround (t.lowHz  / binW)] == doctest::Approx (amp * t.lowAmp).epsilon (0.001));
+        CHECK (spec[(size_t) std::lround (t.highHz / binW)] == doctest::Approx (amp * t.highAmp).epsilon (0.001));
+        const auto r = pns::imd::measure (spec, t.fftSize, pnst::kSR, s, t);
+        // Float samples round the tones: what that leaves at the products is
+        // under -140 dB, far below anything a plugin is measured at.
+        CHECK (r.valid);
+        CHECK (r.db() < -140.0);
+    }
+}
+
+TEST_CASE ("Pre: CCIF at 32 kHz is silence (21 kHz can't play), and the sine stays the default")
+{
+    Pre pre;
+    pre.setRateAndBufferSizeDetails (32000.0, pnst::kBlk);
+    pre.prepareToPlay (32000.0, pnst::kBlk);
+    pns::PNS_CmdBlock cmd {};
+    cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
+    cmd.toneShape = pns::ToneCcif;
+    pre.setTestCommand (cmd);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    pump (pre, buf);
+    CHECK (peakAbs (buf) == 0.0f);
+
+    cmd.toneShape = 42u;   // not a shape: the sine
+    pre.setTestCommand (cmd);
+    pump (pre, buf);
+    CHECK (peakAbs (buf) > 0.45f);
+    CHECK (pns::PNS_CmdBlock {}.toneShape == pns::ToneSine);
+}
+
 TEST_CASE ("Pre: white-noise stimulus — level and bound")
 {
     Pre pre;

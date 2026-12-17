@@ -105,7 +105,9 @@ struct PNS_CmdBlock
     // field always moves an offset or the size, which the ABI test pins.
     // Turning a reserved field into a real one moves nothing, but it is still
     // a layout change: an older peer leaves it 0. Bump kLayoutVersion.
-    uint32_t reserved0         = 0;
+    // What the test tone is (ToneShape): the sine, or a twin tone for
+    // intermodulation (PnsImd.h), at testToneLevelDb peak.
+    uint32_t toneShape         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
     uint32_t dynMeasureMode    = 0;       // StimMode: off / level ramp / level step / THD sweep / sweep
@@ -153,6 +155,16 @@ enum StimMode : uint32_t
     StimLevelStep = 2,   // 1 kHz, -10 / -40 dBFS steps (Envelope)
     StimThdSweep  = 3,   // reserved: 1.3.0's stepped sine (Distortion); Pre plays nothing for it
     StimSweep     = 4    // exponential sine sweep (PnsSweepPlan.h), back to back
+};
+
+// What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
+// testToneFrequency, or a twin tone for intermodulation, whose frequencies
+// both sides work out from the shape (pns::imd::twinTone, PnsImd.h).
+enum ToneShape : uint32_t
+{
+    ToneSine  = 0,
+    ToneSmpte = 1,   // 60 Hz + 7 kHz at 4:1
+    ToneCcif  = 2    // 19 kHz + 20 kHz, equal
 };
 
 enum StimRouting : uint32_t

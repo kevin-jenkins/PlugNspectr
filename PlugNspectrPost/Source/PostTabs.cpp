@@ -6,6 +6,8 @@
 
 #include "PostTabs.h"
 
+#include <iterator>
+
 //==============================================================================
 PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     : m_proc (p),
@@ -15,6 +17,7 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
       m_oscView  (p),
       m_stereoView (p),
       m_harmView (p),
+      m_imdView (p),
       m_linearView (p),
       m_transferView (p),
       m_envelopeView (p),
@@ -24,9 +27,11 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     // The chain may have changed while no window was open.
     m_lagTracker.reconfirm();
     for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
-                                                             &m_harmView, &m_linearView, &m_transferView,
+                                                             &m_harmView, &m_imdView, &m_linearView, &m_transferView,
                                                              &m_envelopeView, &m_thdView, &m_nullView })
         addAndMakeVisible (v);
+    m_harmView.shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
+    m_imdView .shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
     m_nullView.onListenChanged = [this] { syncNullListen(); };
 
     // Measure toggles re-publish the cmd block (stimulus on/off).
@@ -63,7 +68,7 @@ PostTabs::~PostTabs()
 void PostTabs::resized()
 {
     for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
-                                                             &m_harmView, &m_linearView, &m_transferView,
+                                                             &m_harmView, &m_imdView, &m_linearView, &m_transferView,
                                                              &m_envelopeView, &m_thdView, &m_nullView })
         v->setBounds (getLocalBounds());
 }
@@ -80,12 +85,17 @@ static const char* const kTabKeys[PostTabIds::TabCount] = {
     "spectrum", "dynamics", "waveform", "stereo", "null", "harmonics",
     "eqCurve", "compression", "attackRelease", "distortion" };
 
+// The Harmonics tab's signal, saved by name, as the tabs are.
+static const char* const kShapeKeys[] = { "sine", "smpte", "ccif" };
+static_assert (std::size (kShapeKeys) == (size_t) ToneShapeSegments::kNumShapes, "a key per shape");
+
 void PostTabs::pushState (int windowW, int windowH)
 {
     juce::ValueTree ui ("UI");
     ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
     ui.setProperty ("toneHz", m_toneFreq,  nullptr);
     ui.setProperty ("toneDb", m_toneLevel, nullptr);
+    ui.setProperty ("harmShape", kShapeKeys[m_harmShape], nullptr);
     ui.setProperty ("width",  windowW,  nullptr);
     ui.setProperty ("height", windowH, nullptr);
     auto child = [&ui] (const char* name) { juce::ValueTree t (name); ui.appendChild (t, nullptr); return t; };
@@ -120,6 +130,10 @@ juce::ValueTree PostTabs::applyHostState()
         setToneFreq ((double) ui["toneHz"]);
     if (ui.hasProperty ("toneDb"))
         setToneLevel ((double) ui["toneDb"]);
+    uint32_t shape = pns::ToneSine;   // a project from before IMD: the pure tone
+    for (uint32_t i = 0; i < (uint32_t) std::size (kShapeKeys); ++i)
+        if (ui["harmShape"].toString() == kShapeKeys[i]) shape = i;
+    setHarmonicsShape (shape);
 
     m_specView    .loadState (ui.getChildWithName ("Spectrum"));
     m_dynView     .loadState (ui.getChildWithName ("Dynamics"));
@@ -156,8 +170,38 @@ void PostTabs::setToneActive (bool on)
 {
     m_toneActive = on;
     writeCmdBlock();
-    m_harmView.setToneActive (m_toneActive);
+    setToneViewActive (m_toneActive);
     stimulusChanged();
+}
+
+void PostTabs::setToneViewActive (bool on)
+{
+    if (m_harmShape == pns::ToneSine) m_harmView.setToneActive (on);
+    else                              m_imdView .setToneActive (on);
+}
+
+uint32_t PostTabs::toneShapePlayed() const
+{
+    return m_activeTab == TabHarmonics ? m_harmShape : (uint32_t) pns::ToneSine;
+}
+
+// A new signal on the Harmonics tab. A tone playing goes on as the new one:
+// the old view holds its last reading, the new one starts measuring.
+void PostTabs::setHarmonicsShape (uint32_t shape)
+{
+    shape = (uint32_t) juce::jlimit (0, ToneShapeSegments::kNumShapes - 1, (int) shape);
+    m_harmView.shapeSegments().setShape (shape);
+    m_imdView .shapeSegments().setShape (shape);
+    if (shape == m_harmShape) return;
+    if (m_toneActive) setToneViewActive (false);
+    m_harmShape = shape;
+    m_imdView.setShape (shape);
+    if (m_toneActive) setToneViewActive (true);
+    writeCmdBlock();
+    setViewVisibility (m_activeTab);
+    m_summary = currentSummary();
+    if (onTabChanged) onTabChanged();   // the dock's test panel follows the signal
+    if (onHeadlineChanged) onHeadlineChanged();
 }
 
 void PostTabs::writeCmdBlock()
@@ -169,10 +213,12 @@ void PostTabs::writeCmdBlock()
     // for nothing (#127). The next tick disarms what is armed.
     const bool live = ! m_proc.isReleased();
     const bool toneOn = m_toneActive && live;
-    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, toneOn);
-    m_harmView.setToneFreq (toneHz);
+    const uint32_t shape = toneShapePlayed();
+    const double toneHz = m_proc.setHarmonicsTone (m_toneFreq, m_toneLevel, toneOn, shape);
+    if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
 
     pns::PNS_CmdBlock c;
+    c.toneShape         = shape;
     c.testToneFrequency = toneHz;
     c.testToneLevelDb   = m_toneLevel;
     c.testToneActive    = toneOn ? 1u : 0u;
@@ -248,7 +294,11 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     };
     switch (tab)
     {
-        case TabHarmonics: return { "Sine",        { toneKnob(), levelKnob() } };
+        case TabHarmonics:
+            // A twin tone has its standard's frequencies: LEVEL alone.
+            if (const auto* imdStandard = pns::imd::standardFor (m_harmShape))
+                return { imdStandard->signal, { levelKnob() } };
+            return { "Sine", { toneKnob(), levelKnob() } };
         case TabLinear:    return { "Pink noise",  {} };
         case TabTransfer:
         {
@@ -327,7 +377,7 @@ bool PostTabs::disarmAllStimuli()
     if (m_toneActive)
     {
         m_toneActive = false;
-        m_harmView.setToneActive (false);
+        setToneViewActive (false);
         changed = true;
     }
     changed |= m_linearView  .disarm();
@@ -408,7 +458,8 @@ void PostTabs::updateViews()
     if (m_activeTab == TabStereo) m_stereoView.repaint();
 
     m_harmView.update();
-    if (m_activeTab == TabHarmonics) m_harmView.repaint();
+    m_imdView.update();
+    if (m_activeTab == TabHarmonics) (m_harmShape == pns::ToneSine ? (juce::Component&) m_harmView : m_imdView).repaint();
 
     m_linearView.update();
     if (m_activeTab == TabLinear) m_linearView.repaint();
@@ -494,7 +545,7 @@ PnsTheme::Summary PostTabs::currentSummary() const
         case TabOscilloscope: return m_oscView     .summary();
         case TabStereo:       return m_stereoView  .summary();
         case TabNull:         return m_nullView    .summary();
-        case TabHarmonics:    return m_harmView    .summary();
+        case TabHarmonics:    return m_harmShape == pns::ToneSine ? m_harmView.summary() : m_imdView.summary();
         case TabLinear:       return m_linearView  .summary();
         case TabTransfer:     return m_transferView.summary();
         case TabEnvelope:     return m_envelopeView.summary();
@@ -530,7 +581,8 @@ void PostTabs::setViewVisibility (int index)
     m_dynView     .setVisible (index == TabDynamics);
     m_oscView     .setVisible (index == TabOscilloscope);
     m_stereoView  .setVisible (index == TabStereo);
-    m_harmView    .setVisible (index == TabHarmonics);
+    m_harmView    .setVisible (index == TabHarmonics && m_harmShape == pns::ToneSine);
+    m_imdView     .setVisible (index == TabHarmonics && m_harmShape != pns::ToneSine);
     m_linearView  .setVisible (index == TabLinear);
     m_transferView.setVisible (index == TabTransfer);
     m_envelopeView.setVisible (index == TabEnvelope);
@@ -556,7 +608,7 @@ void PostTabs::switchTab (int index)
     if (! toneFreqOn (index) && m_toneActive)
     {
         m_toneActive = false;
-        m_harmView.setToneActive (false);
+        setToneViewActive (false);
     }
     m_summary = currentSummary();
 

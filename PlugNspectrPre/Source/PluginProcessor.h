@@ -17,6 +17,7 @@
 #include "PnsNoise.h"
 #include "PnsLevelRamp.h"
 #include "PnsLevelStep.h"
+#include "PnsTwinTone.h"
 
 class PlugNspectrPreProcessor  : public juce::AudioProcessor
 {
@@ -116,6 +117,8 @@ private:
 
     // Sine test-tone generator state
     double m_tonePhase = 0.0;
+    // The twin tone the test tone plays for intermodulation (toneShape).
+    pns::TwinToneGenerator m_twinTone;
 
     // White-noise measurement stimulus (PnsNoise.h).
     pns::NoiseGenerator m_noise;
@@ -134,6 +137,7 @@ private:
     void   playLevelRamp (juce::AudioBuffer<float>& buffer);
     void   playNoise     (juce::AudioBuffer<float>& buffer);
     void   playTone      (juce::AudioBuffer<float>& buffer);
+    void   playTwinTone  (juce::AudioBuffer<float>& buffer, const pns::imd::Standard&);
 
     // Level ramp (Compression, PnsLevelRamp.h)
     pns::LevelRamp m_ramp;
