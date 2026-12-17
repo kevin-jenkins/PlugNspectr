@@ -30,14 +30,19 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
                                                              &m_harmView, &m_imdView, &m_linearView, &m_transferView,
                                                              &m_envelopeView, &m_thdView, &m_nullView })
         addAndMakeVisible (v);
-    m_harmView.shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
-    m_imdView .shapeSegments().onChange = [this] (uint32_t s) { setHarmonicsShape (s); };
+    auto pickShape = [this] (uint32_t s) { const auto was = m_harmShape; setHarmonicsShape (s); if (m_harmShape != was) edited(); };
+    m_harmView.shapeSegments().onChange = pickShape;
+    m_imdView .shapeSegments().onChange = pickShape;
+    m_specView.onEdited = [this] { edited(); };
+    m_dynView .onEdited = [this] { edited(); };
+    m_oscView .onEdited = [this] { edited(); };
     m_nullView.onListenChanged = [this] { syncNullListen(); };
 
     // Measure toggles re-publish the cmd block (stimulus on/off).
     m_linearView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
-    m_transferView.onRampChanged    = [this] { writeCmdBlock(); };
+    m_transferView.onRampChanged    = [this] { writeCmdBlock(); edited(); };
+    m_linearView.onCurvesChanged    = [this] { edited(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
 
@@ -109,7 +114,7 @@ static const char* const kTabKeys[PostTabIds::TabCount] = {
 static const char* const kShapeKeys[] = { "sine", "smpte", "ccif" };
 static_assert (std::size (kShapeKeys) == (size_t) ToneShapeSegments::kNumShapes, "a key per shape");
 
-void PostTabs::pushState (int windowW, int windowH)
+bool PostTabs::pushState (int windowW, int windowH)
 {
     juce::ValueTree ui ("UI");
     ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
@@ -127,7 +132,7 @@ void PostTabs::pushState (int windowW, int windowH)
     { auto t = child ("Distortion");  m_thdView     .saveState (t); }
     // Refused if a host load arrived since we last applied one (this editor's
     // tree is then stale); the timer applies the load first.
-    m_proc.setUiStateFromEditor (ui, m_stateGen);
+    return m_proc.setUiStateFromEditor (ui, m_stateGen);
 }
 
 bool PostTabs::hostStateChanged() const
@@ -137,6 +142,7 @@ bool PostTabs::hostStateChanged() const
 
 juce::ValueTree PostTabs::applyHostState()
 {
+    const juce::ScopedValueSetter<bool> applying (m_applying, true);
     // A load must never start a test signal: whatever was armed stops first
     // (a view's Measure stays armed while another tab is showing).
     disarmAllStimuli();
@@ -297,14 +303,14 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     {
         auto r = toneHzRange();
         r.setSkewForCentre (1000.0);
-        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); },
+        return TestKnob { "TONE", r, [this] { return m_toneFreq; }, [this] (double v) { setToneFreq (v); edited(); },
                           [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
                                                : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
                                                               : juce::String (juce::roundToInt (f)) + " Hz"; } };
     };
     auto levelKnob = [this]
     {
-        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); },
+        return TestKnob { "LEVEL", toneDbRange(), [this] { return m_toneLevel; }, [this] (double v) { setToneLevel (v); edited(); },
                           [] (double db) { return juce::String (db, 1) + " dB"; } };
     };
     switch (tab)

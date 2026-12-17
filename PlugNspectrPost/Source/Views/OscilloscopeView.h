@@ -91,6 +91,8 @@ public:
     // The window on show: Pre's or Post's samples.
     std::vector<float> shownForTest (bool post) const;
 
+public:
+    std::function<void()> onEdited;   // the window or levels changed by a click (#137)
 private:
     pns::plot::Zoom m_zoom;
     // The ring: the look-back, plus the longest window, plus the longest lag,

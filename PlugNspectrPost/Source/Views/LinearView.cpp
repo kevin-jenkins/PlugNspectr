@@ -47,7 +47,12 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
         b.setRadioGroupId (7101);
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
         b.setTooltip (tips[i]);
-        b.onClick = [this, i] { if (m_curveBtn[i].getToggleState()) selectCurves (i); };
+        b.onClick = [this, i]
+        {
+            if (! m_curveBtn[i].getToggleState() || i == m_curves) return;
+            selectCurves (i);
+            if (onCurvesChanged) onCurvesChanged();
+        };
         addAndMakeVisible (b);
     }
     m_curveBtn[CurvesOne].setToggleState (true, juce::dontSendNotification);

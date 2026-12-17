@@ -36,6 +36,7 @@ public:
 
     bool isMeasureActive() const { return m_measureActive; }
     std::function<void()> onMeasureChanged;   // editor wires this to writeCmdBlock()
+    std::function<void()> onCurvesChanged;    // you picked other curves (not a load)
     // Scope's dock Measure drives this in place of the view's own button:
     // the same path as a click on it, and the view's button hidden.
     void setMeasure (bool on)         { if (on == isMeasureActive()) return;

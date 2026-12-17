@@ -9,6 +9,7 @@
 //==============================================================================
 SpectrumView::SpectrumView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    m_options.onEdited = [this] { if (onEdited) onEdited(); };
     m_options.addRow ("Smoothing", "How quickly the curves follow the music.",
                       { "Fast", "Medium", "Slow" }, 1,
                       [this] (int i) { setSmoothPreset (i == 0 ? SmoothPreset::Fast
