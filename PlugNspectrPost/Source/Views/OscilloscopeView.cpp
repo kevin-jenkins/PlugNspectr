@@ -260,19 +260,23 @@ bool OscilloscopeView::isHeldFromEarlier() const
 }
 
 // On the tab on show, every kRefreshMs: the longest window centred on Post's
-// loudest sample of the last kLookBackSeconds. Silence keeps the last picture.
+// loudest sample of the last kLookBackSeconds, once the plugin's delay is
+// known. A plugin that silences a loud input (a closed gate, a mute) shows
+// Pre's loudest moment instead, delay known or not: with no output there is
+// no delay to find. Otherwise silence keeps the last picture.
 void OscilloscopeView::update()
 {
-    if (! isVisible() || m_ringAvail == 0 || ! m_aligned) return;
-    if (m_frozen && m_hasDisplay) return;
+    if (! isVisible() || m_ringAvail == 0) return;
     const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    noteRawOutput (nowMs);
+    if (m_frozen && m_hasDisplay) return;
     if (nowMs - m_lastScanMs < kRefreshMs) return;
     m_lastScanMs = nowMs;
 
     const double sr = m_ringRate;
     const int count = (int) std::lround (sr * kWindowsMs[kNumWindows - 1] / 1000.0);
     const int before = count / 2, after = count - before;
-    const int lag = juce::jmin (m_lag, (int) (sr * kMaxLagSeconds));
+    const int lag = m_aligned ? juce::jmin (m_lag, (int) (sr * kMaxLagSeconds)) : 0;
 
     // A peak needs a whole window round it, and Pre's copy of it in the ring.
     if (m_totalWritten < (uint64_t) after) return;
@@ -282,20 +286,55 @@ void OscilloscopeView::update()
     const uint64_t hi = m_totalWritten - (uint64_t) after;   // the last index with a whole window after it
     if (lo > hi) return;
 
-    uint64_t peakAt = lo;
-    float    peak   = -1.0f;
-    int      pos    = ringPos (lo);
-    for (uint64_t i = lo; i <= hi; ++i)
+    auto peak = loudest (m_ringPost, lo, hi, 0);
+    bool fromInput = false;
+    if (peak.level <= kSilentPeak && rawOutputSilent (nowMs))
     {
-        const float v = std::abs (m_ringPost[(size_t) pos]);
-        if (v > peak) { peak = v; peakAt = i; }
-        if (++pos == m_ringLen) pos = 0;
+        const auto in = loudest (m_ringPre, lo, hi, lag);
+        if (in.level >= kLoudInputPeak) { peak = in; fromInput = true; }
     }
-    // Silence (under about -54 dBFS) keeps the last picture.
-    if (peak <= 0.002f) return;
+    if (peak.level <= kSilentPeak) return;
+    if (! m_aligned && ! fromInput)   // the output has audio: wait for its delay
+    {
+        if (outputSilent()) m_hasDisplay = false;   // the silent moment no longer says what plays
+        return;
+    }
 
     m_lag = lag;
-    hold (peakAt, count);
+    hold (peak.at, count);
+}
+
+OscilloscopeView::Peak OscilloscopeView::loudest (const std::vector<float>& ring, uint64_t lo, uint64_t hi, int offset) const
+{
+    Peak peak { lo, -1.0f };
+    int pos = ringPos (lo - (uint64_t) offset);
+    for (uint64_t i = lo; i <= hi; ++i)
+    {
+        const float v = std::abs (ring[(size_t) pos]);
+        if (v > peak.level) peak = { i, v };
+        if (++pos == m_ringLen) pos = 0;
+    }
+    return peak;
+}
+
+bool OscilloscopeView::outputSilent() const
+{
+    return m_hasDisplay && m_shapePost.peak <= kSilentPeak && m_shapePre.peak >= kLoudInputPeak;
+}
+
+// The analysed channel can be empty while the plugin plays (Side of mono, one
+// side of a hard pan): the processor's level of every raw output channel tells.
+// It is one block's, so a tick that heard it holds it for the look-back.
+void OscilloscopeView::noteRawOutput (double nowMs)
+{
+    if (m_proc.getPostInputDb() > juce::Decibels::gainToDecibels (kSilentPeak)) m_rawLoudMs = nowMs;
+}
+
+juce::String OscilloscopeView::titleTech() const
+{
+    if (isHeldFromEarlier()) return "the last loud moment, held: quiet since";
+    if (outputSilent())      return "the input's loudest moment of the last 2 s: the output is silent";
+    return "the loudest moment of the last 2 s";
 }
 
 void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const std::vector<float>& post)
@@ -315,6 +354,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
 // Bounded to ±24 dB so a near-silent output isn't blown up into noise.
 float OscilloscopeView::postGain() const
 {
+    if (outputSilent()) return 1.0f;   // a silenced output's residue isn't blown up to the input's loudness
     return (m_matchLevels && m_shapePost.rms > 1.0e-6f && m_shapePre.rms > 1.0e-6f)
          ? juce::jlimit (1.0f / 16.0f, 16.0f, m_shapePre.rms / m_shapePost.rms) : 1.0f;
 }
@@ -338,8 +378,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
     const float range = shownRange(), gain = postGain();
     const auto  pr = p.rect();
     const juce::String title = "Waveform";
-    const juce::String tech  = isHeldFromEarlier() ? "the last loud moment, held: quiet since"
-                                                   : "the loudest moment of the last 2 s";
+    const juce::String tech  = titleTech();
     p.drawTitle (g, title, tech);
     p.drawWell (g);
 
@@ -498,6 +537,12 @@ PnsTheme::Summary OscilloscopeView::summary() const
     // any change to the shape unmistakable, so say so until the tone is on.
     const juce::String advice = m_toneOn ? juce::String()
         : juce::String (PnsNames::kOscToneTip);
+
+    if (outputSilent())
+        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (kSilentPeak)))
+                     + " dBFS while the input peaks at "
+                     + juce::String (juce::Decibels::gainToDecibels (m_shapePre.peak), 1) + " dBFS" + advice,
+                 false, "Output peak", outPk, "dBFS" };
 
     if (m_shapePost.peak >= 0.999f)
         return { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
