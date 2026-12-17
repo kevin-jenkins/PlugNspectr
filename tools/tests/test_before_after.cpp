@@ -863,3 +863,23 @@ TEST_CASE ("Before/after: a tom gate with 2 s of bleed between fills leaves Befo
         CHECK (rmsOf (out, w, w + 48000) == doctest::Approx (g * rmsOf (pre, w, w + 48000)).epsilon (0.02).scale (0.0));
     }
 }
+
+TEST_CASE ("Before/after: a limiter flattening one loud hit doesn't drop the match")
+{
+    // A 100 ms hit 26 dB over the music, which a limiter holds at the music's
+    // level: one of Pre's loud segments with Post far under the match, which
+    // a trim never gives alone.
+    const size_t n = 48000 * 8, hit = 48000 * 5;   // on a 100 ms segment of the meter
+    const auto x = programme (n, 57);
+    std::vector<float> pre (x), post = scaled (x, 0.5f);
+    for (size_t i = hit; i < hit + 4800; ++i) pre[i] *= 20.0f;
+    auto p = monitoringProcessor();
+    const auto out = run (*p, pre, post, [&] (size_t s) {
+        p->setBeforeAfterOn (s >= blockAt (4));
+        p->setHearBefore (true);
+    });
+    float db = 0.0f;
+    REQUIRE (p->getLoudnessMatchDb (db));
+    const size_t from = blockAt (5.3), to = blockAt (7.5);
+    CHECK (rmsOf (out, from, to) == doctest::Approx (std::pow (10.0f, db / 20.0f) * rmsOf (pre, from, to)).epsilon (0.02).scale (0.0));
+}

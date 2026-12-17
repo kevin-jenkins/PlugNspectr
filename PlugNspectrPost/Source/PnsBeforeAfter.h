@@ -43,7 +43,7 @@ namespace beforeafter
     constexpr double kStoppingDb = 20.0;   // newest 100 ms this far under its 3 s: the music is stopping
     constexpr double kRelaxDbPerSegment = 0.1;   // the music's reference level falls 1 dB a second
     constexpr double kDropDb = 20.0;       // Post this far under what the match says...
-    constexpr int    kDropSegments = 5;    // ...on 5 of Pre's loud segments in a row: drop it
+    constexpr int    kDropSegments = 2;    // ...on 2 of Pre's loud segments in a row: drop it
 }
 
 class BeforeAfter
