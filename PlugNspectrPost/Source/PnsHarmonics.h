@@ -182,7 +182,8 @@ public:
         push (m_post, post, n);
     }
 
-    // Any thread but the audio thread.
+    // Any thread but the audio thread, one reader at a time: its scratch
+    // (m_snapPre/Post, m_readWindow) is the engine's.
     void read (Result& out, double sampleRate) const
     {
         const int n = snapshotAverages (out);
@@ -193,8 +194,8 @@ public:
         out.specPostDb.assign ((size_t) (n / 2 + 1), -300.0f);
         if (n == 0 || sampleRate <= 0.0) return;
         std::vector<double> amp;
-        readAverage (m_snapPre,  out.preFrames, n, out, out.specPreDb,  out.pre,  amp);
-        readAverage (m_snapPost, out.frames,    n, out, out.specPostDb, out.post, amp);
+        readAverage (m_snapPre,  out.preFrames, n, out, out.specPreDb,  out.pre,  m_readWindow, amp);
+        readAverage (m_snapPost, out.frames,    n, out, out.specPostDb, out.post, m_readWindow, amp);
         readThdn (out);
     }
 
@@ -223,7 +224,7 @@ public:
         std::vector<double> amp;
         for (auto& w : got.want)
             for (auto& f : w)
-                if (! f.frame.empty()) analyseFrame (f, got.n, got.sampleRate, amp);
+                if (! f.frame.empty()) analyseFrame (f, got.n, got.sampleRate, amp);   // under m_analyseLock
         if (m_afterAnalyseForTest) m_afterAnalyseForTest();
         publish (got);
     }
@@ -467,10 +468,11 @@ private:
     }
 
     static void readAverage (const std::vector<double>& frame, int frames, int n, const Result& out,
-                             std::vector<float>& db, analysis::Harmonics& h, std::vector<double>& amp)
+                             std::vector<float>& db, analysis::Harmonics& h, analysis::Bh7Window& window,
+                             std::vector<double>& amp)
     {
         if (frames == 0) return;
-        analysis::amplitudeSpectrum (frame.data(), n, amp);   // first n of the max-size buffer
+        analysis::amplitudeSpectrum (frame.data(), n, window, amp);   // first n of the max-size buffer
         for (size_t k = 0; k < amp.size(); ++k)
             db[k] = (float) (20.0 * std::log10 (juce::jmax (amp[k], 1.0e-15)));
         h = analysis::measureHarmonics (amp, n, out.sampleRate, out.toneHz);
@@ -513,7 +515,7 @@ private:
     // One frame's powers in every band, at its own run's tone.
     void analyseFrame (Wanted& w, int n, double sampleRate, std::vector<double>& amp) const
     {
-        analysis::amplitudeSpectrum (w.frame.data(), n, amp);
+        analysis::amplitudeSpectrum (w.frame.data(), n, m_analyseWindow, amp);
         ++m_thdnAnalysed;
         for (int b = 0; b < analysis::kNumThdnBands; ++b)
             w.p[(size_t) b] = analysis::thdnPower (amp, n, sampleRate, w.tone,
@@ -576,6 +578,8 @@ private:
     std::atomic<bool>        m_resetReq  { false };
     std::atomic<uint32_t>    m_gen { 0 };
     mutable std::vector<double> m_snapPre, m_snapPost;   // read() scratch
+    mutable analysis::Bh7Window m_readWindow;            // read()'s, as its scratch is
+    mutable analysis::Bh7Window m_analyseWindow;         // m_analyseLock: the THD+N pass's
     mutable juce::CriticalSection m_lock;
     // THD+N: the cache of analysed frames and the published result
     // (m_thdnCacheLock, taken before m_lock); analysis one at a time.
