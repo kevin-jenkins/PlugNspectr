@@ -17,9 +17,18 @@
 #   - has AU codes (type, manufacturer, subtype) other than the pinned ones.
 #
 # Produces in out-dir (default: the current folder):
-#   BiltroyScope-<Version>-macOS.zip  VST3/ and AU/ folders, plus INSTALL.txt
-#   BiltroyScope-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components},
-#                                    for all users (system domain only)
+#   BiltroyScope-<Version>-macOS.zip  VST3/ and AU/ folders (AAX/ with AAX_BUNDLE), plus INSTALL.txt
+#   BiltroyScope-<Version>-macOS.pkg  installs into /Library/Audio/Plug-Ins/{VST3,Components}
+#                                    (and the AAX into /Library/Application Support/Avid/
+#                                    Audio/Plug-Ins), for all users (system domain only)
+#
+# AAX_BUNDLE=<path to Biltroy Scope.aaxplugin> adds the Pro Tools plugin as given: the bundle
+# packaging/aax/sign_aax.sh made (PACE's wraptool and the Developer ID in one run, notarized
+# and stapled). It is NEVER codesigned here: that would replace the signature wraptool
+# wrapped. It is checked as given (codesign --verify, the team ID, the stapled ticket, the
+# version, universal, the deployment target), and again inside the .pkg (the same CDHash).
+# The team ID is SIGN_PLUGIN's, or EXPECTED_TEAM_ID without it. REQUIRE_AAX=1 (a release)
+# refuses to package without AAX_BUNDLE; set but empty is refused too.
 #
 # Signing: with SIGN_PLUGIN (a "Developer ID Application" identity) and SIGN_PKG
 # (a "Developer ID Installer" one), both or neither, each bundle is signed
@@ -44,6 +53,20 @@ die() { echo "error: $*" >&2; exit 1; }
 [ -z "${SIGN_PLUGIN:-}" ] || [ -n "${SIGN_PKG:-}" ] || die "SIGN_PLUGIN without SIGN_PKG: sign both or neither"
 [ -z "${SIGN_PKG:-}" ] || [ -n "${SIGN_PLUGIN:-}" ] || die "SIGN_PKG without SIGN_PLUGIN: sign both or neither"
 [ -n "${SIGN_PLUGIN:-}" ] || [ "${REQUIRE_SIGNING:-}" != "1" ] || die "REQUIRE_SIGNING=1 and no SIGN_PLUGIN"
+
+# AAX_BUNDLE as the caller wrote it. Set but empty, or "/", is a broken variable (a missing
+# artifact path), never "no AAX".
+if [ -n "${AAX_BUNDLE+set}" ]; then
+  case "$AAX_BUNDLE" in ""|/) die "AAX_BUNDLE is set but '$AAX_BUNDLE': give the signed bundle's path, or unset it";; esac
+  AAX_BUNDLE=${AAX_BUNDLE%/}
+  [ "${AAX_BUNDLE#/}" != "$AAX_BUNDLE" ] || AAX_BUNDLE="$PWD/$AAX_BUNDLE"
+else
+  AAX_BUNDLE=""
+  [ "${REQUIRE_AAX:-}" != "1" ] || die "REQUIRE_AAX=1 and no AAX_BUNDLE"
+fi
+AAX_DIR="/Library/Application Support/Avid/Audio/Plug-Ins"
+team_of()   { codesign --display --verbose=2 "$1" 2>&1 | sed -nE 's/^TeamIdentifier=(.*)$/\1/p' | head -1; }
+cdhash_of() { codesign --display -vvv "$1" 2>&1 | sed -nE 's/^CDHash=(.*)$/\1/p' | head -1; }
 
 # Signs a bundle in place for distribution, then checks it. Retries: the
 # timestamp server is remote and now and then slow.
@@ -126,6 +149,29 @@ check_au() {
   [ "$(plist "$p" AudioComponents:0:subtype)" = "$subtype" ] || die "$product AU subtype is not $subtype"
 }
 
+# The AAX, as given: checked here, before anything is staged, and never signed.
+check_aax() {
+  local b="$1" product="$2" team want_team
+  [ -d "$b" ] || die "AAX_BUNDLE: no bundle at '$b'"
+  [ "$(basename "$b")" = "$product.aaxplugin" ] || die "AAX_BUNDLE must be '$product.aaxplugin', not '$(basename "$b")'"
+  check_version "$b"
+  check_universal "$b/Contents/MacOS/$product"
+  check_min_os "$b/Contents/MacOS/$product"
+  codesign --verify --deep --strict "$b" || die "AAX_BUNDLE does not pass codesign --verify: sign it with packaging/aax/sign_aax.sh"
+  team="$(team_of "$b")"
+  if [ -n "${SIGN_PLUGIN:-}" ]; then
+    want_team="$(printf '%s' "$SIGN_PLUGIN" | sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p')"
+  else
+    want_team="${EXPECTED_TEAM_ID:-}"
+  fi
+  [ -n "$want_team" ] || die "AAX_BUNDLE without SIGN_PLUGIN needs EXPECTED_TEAM_ID (the Developer ID team it was signed with)"
+  [ "$team" = "$want_team" ] || die "AAX_BUNDLE has team ID '$team', not $want_team"
+  xcrun stapler validate "$b" >/dev/null || die "AAX_BUNDLE has no valid stapled notarization ticket"
+  AAX_CDHASH="$(cdhash_of "$b")"
+  [ -n "$AAX_CDHASH" ] || die "AAX_BUNDLE shows no CDHash"
+  echo "$product AAX: version $VERSION, universal, macOS $MIN_MACOS+, team $team, CDHash $AAX_CDHASH (as given, not re-signed)"
+}
+
 # INSTALL.txt comes from the tracked macOS template. Its licence paragraph
 # must match the Windows template's word for word, so the two can't drift.
 render_install() {
@@ -137,7 +183,12 @@ render_install() {
   licence_mac="$(sed -n '/^Licensed under/,$p' "$mac" | tr -d '\r')"
   [ -n "$licence_win" ] || die "no licence paragraph in INSTALL.txt"
   [ "$licence_win" = "$licence_mac" ] || die "the licence text in INSTALL-macOS.txt differs from INSTALL.txt"
-  sed -e "s/{VERSION}/$VERSION/g" -e "s/{MIN_MACOS}/$MIN_MACOS/g" "$mac" > "$1"
+  # Lines marked {AAX} are kept (unmarked) only when the AAX is in the package.
+  local formats="VST3 and Audio Unit" aax_lines='/^{AAX}/d'
+  if [ -n "$AAX_BUNDLE" ]; then formats="VST3, Audio Unit and AAX"; aax_lines='s/^{AAX}//'; fi
+  sed -e "s/{VERSION}/$VERSION/g" -e "s/{MIN_MACOS}/$MIN_MACOS/g" -e "s/{FORMATS}/$formats/g" \
+      -e "$aax_lines" "$mac" | tr -d '\r' > "$1"
+  ! grep -q '{[A-Z_]*}' "$1" || die "INSTALL.txt still has a placeholder: $(grep -o '{[A-Z_]*}' "$1" | head -1)"
 }
 
 # ---- Check and stage -------------------------------------------------------
@@ -147,6 +198,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 ZIP_ROOT="$STAGE/zip/$NAME"
 mkdir -p "$ZIP_ROOT/VST3" "$ZIP_ROOT/AU" "$STAGE/root/vst3" "$STAGE/root/au" "$STAGE/pkgs" "$OUT_DIR"
+[ -z "$AAX_BUNDLE" ] || mkdir -p "$ZIP_ROOT/AAX" "$STAGE/root/aax"
 
 for entry in "${PLUGINS[@]}"; do
   IFS='|' read -r target product cid subtype <<< "$entry"
@@ -174,7 +226,17 @@ for entry in "${PLUGINS[@]}"; do
   ditto "$au"   "$ZIP_ROOT/AU/$product.component"
   ditto "$vst3" "$STAGE/root/vst3/$product.vst3"
   ditto "$au"   "$STAGE/root/au/$product.component"
+  # The AAX: copied (ditto keeps its signatures and stapled ticket), checked, never signed.
+  if [ -n "$AAX_BUNDLE" ]; then
+    check_aax "$AAX_BUNDLE" "$product"
+    for d in "$ZIP_ROOT/AAX" "$STAGE/root/aax"; do
+      ditto "$AAX_BUNDLE" "$d/$product.aaxplugin"
+      codesign --verify --deep --strict "$d/$product.aaxplugin" || die "the staged AAX no longer verifies: $d"
+      [ "$(cdhash_of "$d/$product.aaxplugin")" = "$AAX_CDHASH" ] || die "the staged AAX's CDHash differs from AAX_BUNDLE's"
+    done
+  fi
 done
+if [ -n "$AAX_BUNDLE" ]; then echo "AAX: $AAX_BUNDLE"; else echo "AAX: not included"; fi
 render_install "$ZIP_ROOT/INSTALL.txt"
 
 # ---- Zip -------------------------------------------------------------------
@@ -206,11 +268,16 @@ component_pkg() {
 }
 component_pkg "$STAGE/root/vst3" "$PKG_ID.vst3" /Library/Audio/Plug-Ins/VST3
 component_pkg "$STAGE/root/au"   "$PKG_ID.au"   /Library/Audio/Plug-Ins/Components
+pkg_args=(--package "$STAGE/pkgs/$PKG_ID.vst3.pkg" --package "$STAGE/pkgs/$PKG_ID.au.pkg")
+if [ -n "$AAX_BUNDLE" ]; then
+  component_pkg "$STAGE/root/aax" "$PKG_ID.aax" "$AAX_DIR"
+  pkg_args+=(--package "$STAGE/pkgs/$PKG_ID.aax.pkg")
+fi
 
 # The product: both components, for the whole Mac only. Plug-in folders in a
 # user's home would leave the system ones stale (and hosts scan both).
 DIST="$STAGE/distribution.xml"
-productbuild --synthesize --package "$STAGE/pkgs/$PKG_ID.vst3.pkg" --package "$STAGE/pkgs/$PKG_ID.au.pkg" "$DIST"
+productbuild --synthesize "${pkg_args[@]}" "$DIST"
 sed -i '' 's|<installer-gui-script minSpecVersion="[0-9]*">|&\
     <title>Biltroy Scope '"$VERSION"'</title>\
     <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>|' "$DIST"
@@ -231,6 +298,20 @@ if [ -n "${SIGN_PKG:-}" ]; then
   sig=$(pkgutil --check-signature "$PKG" 2>&1) || die "$PKG: pkgutil --check-signature failed: $sig"
   case "$sig" in *"Developer ID Installer"*) ;; *) die "$PKG is not signed with a Developer ID Installer certificate";; esac
   echo "$PKG: signed as $SIGN_PKG"
+fi
+
+# What the package installs is what was signed: the AAX inside still verifies, with the
+# input's CDHash.
+if [ -n "$AAX_BUNDLE" ]; then
+  check="$STAGE/check"
+  rm -rf "$check"
+  pkgutil --expand-full "$PKG" "$check"
+  packed="$(find "$check" -path "*/Payload/*.aaxplugin" -prune -type d | head -1)"
+  [ -n "$packed" ] || die "no AAX in $PKG"
+  codesign --verify --deep --strict "$packed" || die "the AAX inside $PKG does not pass codesign --verify"
+  [ "$(cdhash_of "$packed")" = "$AAX_CDHASH" ] || die "the AAX inside $PKG has another CDHash than AAX_BUNDLE's"
+  rm -rf "$check"
+  echo "AAX in the package: codesign verifies, CDHash $AAX_CDHASH (as given)"
 fi
 
 echo "Created $ZIP ($(du -h "$ZIP" | cut -f1))"
