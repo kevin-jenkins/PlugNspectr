@@ -71,6 +71,11 @@ public:
     bool hasStored() const { return m_slots.any(); }
     juce::Path storedPathForTest (int slot) const { return storedPath (plot(), m_slots.slots()[(size_t) slot]); }
 
+    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
+    // A last column after H8 (#66): the aliasing, every peak folded back from
+    // over Nyquist, summed, in its own colour; hovered, the loudest of them.
+    static constexpr int kAliasCol = kNumH, kCols = kNumH + 1;
+    static constexpr int kAliasRows = 4;   // peaks the hover lists
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
@@ -84,7 +89,6 @@ public:
     static constexpr const char* kPlotTech  = "dB below the tone";
 
 private:
-    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
 
     // ── Test-tone state (set by the editor's dock) ─────────────────────────────
     bool   m_toneActive     = false;
@@ -157,6 +161,15 @@ private:
     float badgeWidth() const;
     static constexpr float kCaptionGap = 6.0f, kBadgeGap = 8.0f;   // caption to band, badge to caption
     juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
+    juce::String      aliasLabel() const;          // over the aliasing column: "-62", "none", "n/a"
+    static juce::String aliasText (const pns::analysis::Harmonics& s, bool read);   // "-62 dB", "none", "<fl", "n/a", "---"
+    bool              aliases() const;
+    juce::String      blindAdvice() const;
+    // A floor over this (dB re tone) can hide folds too faint to count one
+    // by one: no fold then reads "<fl", not "none". Under kBlindBassHz a
+    // blind tone stays blind for tens of Hz either way.
+    static constexpr float  kAliasFloorRelDb = -130.0f;
+    static constexpr double kBlindBassHz = 300.0;             // the plugin's folds are read, 3 dB over the tone's own
     juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout
     juce::Rectangle<float> barRect (const pns::plot::Plot&, int h, bool post, float db) const;
