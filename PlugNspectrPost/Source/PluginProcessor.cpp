@@ -169,48 +169,6 @@ bool PlugNspectrPostProcessor::isBusesLayoutSupported (const BusesLayout& layout
 }
 
 //==============================================================================
-void PlugNspectrPostProcessor::pushSamplesToAccum (
-    const float* src, int count,
-    std::array<float, kFftSize>& accum,
-    int& pos,
-    std::array<float, kNumSpecBins>& outSpectrum)
-{
-    for (int i = 0; i < count; ++i)
-    {
-        accum[pos++] = src[i];
-
-        if (pos >= kFftSize)
-        {
-            pos = 0;
-
-            std::copy (accum.begin(), accum.end(), m_fftWorkBuf.begin());
-            std::fill (m_fftWorkBuf.begin() + kFftSize, m_fftWorkBuf.end(), 0.0f);
-
-            m_window.multiplyWithWindowingTable (m_fftWorkBuf.data(), kFftSize);
-            m_fft.performRealOnlyForwardTransform (m_fftWorkBuf.data(), true);
-
-            // A channel change still waiting to land, or the editor copying
-            // the spectra: skip publishing this frame rather than label it
-            // wrong or wait for the lock on the audio thread (#139).
-            if (m_specChangePending) continue;
-            // While the plugin's output is invalid (and its hold after), no
-            // spectrum is published, Pre's included: the views' averages and
-            // peaks hold together, never NaN for good or pinned by a blow-up,
-            // and never live Pre against held Post (#138).
-            if (m_invalidOut.holding() || ! allFinite (m_fftWorkBuf.data(), (size_t) (2 * kNumSpecBins))) continue;
-            const juce::ScopedTryLock sl (m_specLock);
-            if (! sl.isLocked()) continue;
-            for (int k = 0; k < kNumSpecBins; ++k)
-            {
-                // In double: a loud enough frame's re * re overflows a float.
-                const double re = m_fftWorkBuf[k * 2];
-                const double im = m_fftWorkBuf[k * 2 + 1];
-                outSpectrum[k] = (float) (std::sqrt (re * re + im * im) / (kFftSize / 2));
-            }
-        }
-    }
-}
-
 //==============================================================================
 // EQ Curve FFT size: reallocate both EQ engines for n points. Message thread.
 void PlugNspectrPostProcessor::setEqFftSize (int n)
@@ -858,10 +816,10 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
     const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
-    dropSpectraOnChannelChange (in.mode);
+    m_tone.setChannel (in.mode);   // a new channel drops the old one's spectra (#29)
     deriveAnalysisChannel (buffer, in);
     writeCaptureBlock (buffer, in);
-    pushSamplesToAccum (m_anaPost.data(), in.numSmp, m_postAccum, m_postAccumPos, m_postSpectrum);
+    m_tone.push (pns::ToneSpectrum::Post, m_anaPost.data(), in.numSmp, m_invalidOut.holding());
     pushHarmonicsBlock (in);
     alignPreBlock (in);
     runNullBlock (in);
@@ -906,33 +864,6 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
     else              { m_appliedMode = mode; m_appliedLag = alignLag; }
     in.mode = mode;
     in.alignLag = alignLag;
-}
-
-// A new channel is a new signal: drop the spectra and part-filled frames of
-// the old one, so the Tone view's averages restart from this channel only
-// (#29). Audio thread owns the accumulators; spectra under the lock.
-void PlugNspectrPostProcessor::dropSpectraOnChannelChange (int mode)
-{
-    if (mode == m_specMode)
-    {
-        // Switched back before a pending change landed: the partial frames
-        // hold the other channel.
-        if (m_specChangePending) m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
-        m_specChangePending = false;
-        return;
-    }
-    // The partial frames are the audio thread's own: restart them now, so no
-    // frame mixes two channels. If the editor holds the lock, the change lands
-    // on a later block and nothing is published until it does, rather than
-    // wait for the lock on the audio thread (#139).
-    m_preAccumPos = m_postAccumPos = m_preRefAccumPos = 0;
-    const juce::ScopedTryLock sl (m_specLock);
-    m_specChangePending = ! sl.isLocked() || m_spectraBusyForTest;
-    if (m_specChangePending) return;
-    m_specMode = mode;   // the audio thread is the only writer, so reading it unlocked above is safe
-    m_preSpectrum.fill (0.0f);
-    m_postSpectrum.fill (0.0f);
-    m_preRefSpectrum.fill (0.0f);
 }
 
 // The analysis channel (L / R / Mid / Side), derived once and fed to every
@@ -1078,9 +1009,9 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
 // With a Pre block: Pre's spectra, then the Pre -> Post measurements.
 void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    pushSamplesToAccum (m_anaPre.data(), in.preSmp, m_preAccum, m_preAccumPos, m_preSpectrum);
+    m_tone.push (pns::ToneSpectrum::Pre, m_anaPre.data(), in.preSmp, m_invalidOut.holding());
     if (in.mode != ChanLR)
-        pushSamplesToAccum (m_anaPreRef.data(), in.preSmp, m_preRefAccum, m_preRefAccumPos, m_preRefSpectrum);
+        m_tone.push (pns::ToneSpectrum::PreRef, m_anaPreRef.data(), in.preSmp, m_invalidOut.holding());
 
     // Linear transfer function: only while the noise stimulus is armed, so
     // pausing Measure holds the last curve instead of drifting onto program.
@@ -1427,11 +1358,7 @@ int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& o
                                               std::array<float, kNumSpecBins>& outPost,
                                               std::array<float, kNumSpecBins>& outPreRef) const
 {
-    juce::ScopedLock sl (m_specLock);
-    outPre  = m_preSpectrum;
-    outPost = m_postSpectrum;
-    if (m_specMode != ChanLR) outPreRef = m_preRefSpectrum;
-    return m_specMode;
+    return m_tone.read (outPre, outPost, outPreRef);
 }
 
 PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const

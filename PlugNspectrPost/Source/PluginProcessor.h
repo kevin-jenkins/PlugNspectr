@@ -26,6 +26,7 @@
 #include "PnsBeforeAfter.h"
 #include "PnsInvalidOutput.h"
 #include "PnsCaptureRing.h"
+#include "PnsToneSpectrum.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -44,6 +45,7 @@ public:
     static constexpr int kFftOrder    = 11;
     static constexpr int kFftSize     = 1 << kFftOrder;   // 2048
     static constexpr int kNumSpecBins = kFftSize / 2 + 1; // 1025
+    static_assert (kFftSize == pns::ToneSpectrum::kSize, "the Tone spectra are kNumSpecBins wide");
 
     // EQ Curve FFT (transfer function H = Post/Pre): selectable, 16k by default
     // (2.9 Hz bins at 48 kHz). Frames overlap by half. Sizes from 4096 are
@@ -177,10 +179,10 @@ public:
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
     // The spectra's lock, so a test can hold it as the editor does (#139).
-    const juce::CriticalSection& spectraLockForTest() const { return m_specLock; }
+    const juce::CriticalSection& spectraLockForTest() const { return m_tone.lockForTest(); }
     // Test seam: a channel change finds the spectra's lock busy, as if the
     // editor held it, while frames still publish (#139).
-    void setSpectraBusyForTest (bool b) { m_spectraBusyForTest = b; }
+    void setSpectraBusyForTest (bool b) { m_tone.setBusyForTest (b); }
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
@@ -693,7 +695,6 @@ private:
     // analyseBlock's stages, in order (audio thread).
     AnaBlock anaBlockInputs (const juce::AudioBuffer<float>&, bool preReady, int preOffset);
     void holdModeWhileListening (AnaBlock&);
-    void dropSpectraOnChannelChange (int mode);
     void deriveAnalysisChannel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void writeCaptureBlock (const juce::AudioBuffer<float>&, const AnaBlock&);
     void pushHarmonicsBlock (const AnaBlock&);
@@ -820,22 +821,8 @@ private:
     juce::dsp::WindowingFunction<float>  m_window { (size_t) kFftSize,
                                          juce::dsp::WindowingFunction<float>::hann };
 
-    std::array<float, kFftSize>          m_postAccum {};
-    std::array<float, kFftSize>          m_preAccum  {};
-    int                                  m_postAccumPos = 0;
-    int                                  m_preAccumPos  = 0;
-    std::array<float, kFftSize>          m_preRefAccum {};
-    int                                  m_preRefAccumPos = 0;
-    std::array<float, 2 * kFftSize>      m_fftWorkBuf {};
-
-    std::array<float, kNumSpecBins>      m_postSpectrum {};
-    std::array<float, kNumSpecBins>      m_preSpectrum  {};
-    std::array<float, kNumSpecBins>      m_preRefSpectrum {};
+    pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (PnsToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
-    int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
-    bool                                 m_specChangePending = false;   // audio thread only: a channel change waits for the lock
-    bool                                 m_spectraBusyForTest = false;
-    mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================
     // Stereo engine — L/R frames → averaged power + cross terms (see StereoResult).
@@ -1028,10 +1015,6 @@ private:
     // The rate the engines measure at: prepareToPlay's, else the host's.
     double measSampleRate() const { const double r = m_measSampleRate.load(); return r > 0.0 ? r : getSampleRate(); }
 
-    void pushSamplesToAccum (const float* src, int count,
-                             std::array<float, kFftSize>& accum,
-                             int& pos,
-                             std::array<float, kNumSpecBins>& outSpectrum);
 
     //==========================================================================
     // RMS (dynamics display). Both levels in one word, so the audio thread
