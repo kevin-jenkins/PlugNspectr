@@ -32,5 +32,5 @@ namespace PnsNames
     inline constexpr const char* kCurveThinnerThanSet = " than at the trim set";
     inline constexpr const char* kCurveNoInput = "Nothing came into your plugin to pair its output with";
     inline constexpr const char* kCurveSilent  = "Your plugin's output is silent: there is no curve to draw";
-    inline constexpr const char* kOscToneTip   = "";   // no test tone on a LISTEN tab
+    inline constexpr const char* kOscToneTip   = "";   // none: the dock offers the test waves (#67)
 }

@@ -28,9 +28,9 @@ struct Rig
         ui = std::make_unique<PostUi> (p);
         ui->onProjectChanged = [this] { ++changed; };
     }
-    // A turn of the dock's knob in `slot`, as a drag ends on `v`.
-    void turn (int slot, double v) { ui->knobForTest (slot).setValue (v, juce::sendNotificationSync); }
-    double knob (int slot) { return ui->knobForTest (slot).getValue(); }
+    // A turn of the dock's knob `slot` of a tab's two (the columns beside Measure), as a drag ends on `v`.
+    void turn (int slot, double v) { ui->knobForTest (slot + 1).setValue (v, juce::sendNotificationSync); }
+    double knob (int slot) { return ui->knobForTest (slot + 1).getValue(); }
     // A click on the EQ curve's curves button `i`.
     void pickCurves (int i)
     {
@@ -166,7 +166,7 @@ TEST_CASE ("Project changed (#137): a knob dragged tells the host once, as the d
     auto rig = std::make_unique<Rig>();
     auto& r = *rig;
     r.ui->selectTabForTest (PostTabs::TabHarmonics);
-    auto& k = r.ui->knobForTest (0);
+    auto& k = r.ui->knobForTest (1);
     k.onDragStart();
     for (double hz : { 1200.0, 1500.0, 1900.0, 2400.0 }) r.turn (0, hz);
     CHECK (r.changed == 0);
@@ -202,7 +202,7 @@ TEST_CASE ("Project changed (#137): a change the host's fresh load refuses doesn
     REQUIRE (r.ui->activeTabForTest() == PostTabs::TabHarmonics);
 
     // A drag across a load: what it changed before the load went with it.
-    auto& k = r.ui->knobForTest (0);
+    auto& k = r.ui->knobForTest (1);
     k.onDragStart();
     r.turn (0, 2200.0);
     r.p.setStateInformation (state.getData(), (int) state.getSize());

@@ -513,6 +513,7 @@ public:
                                levelDb, measuring, measSampleRate());
     }
     uint32_t harmonicsShape() const { return m_harmShape.load(); }
+    bool isHarmonicsMeasuringForTest() const { return m_harm.measuring(); }
     // Intermodulation: the twin tone's products in the Harmonics averages,
     // read by pns::imd::measure. Nothing (no standard) while the shape is the sine.
     using ImdResult = pns::imd::Result;

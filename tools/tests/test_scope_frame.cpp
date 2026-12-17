@@ -30,6 +30,7 @@ std::vector<std::vector<Named>> siblingGroups (const Layout& L)
     for (const auto& t : L.tab) tabs.push_back ({ "tab", t });
     tabs.push_back ({ "knob0", L.knob[0] });
     tabs.push_back ({ "knob1", L.knob[1] });
+    tabs.push_back ({ "knob2", L.knob[2] });
     tabs.push_back ({ "measure", L.measure });
     return {
         { { "titleBar", L.titleBar }, { "headline", L.headline }, { "toolbar", L.toolbar },
@@ -122,8 +123,12 @@ TEST_CASE ("Scope frame: at the smallest window, text still has room (#93)")
     const auto L = layoutFor (tk::size::windowMinW, tk::size::windowMinH);
     CHECK (L.finding.getWidth() >= 560);          // a one-line finding at 30 px
     CHECK (L.plot.getHeight()   >= 280);          // a plot you can still read
+    // Three knob columns (Waveform's test wave, #67) leave the tabs 46 px
+    // each, split evenly. The real frame splits by each label's width, so
+    // "Compression" gets more and every label fits at 75 % or more: the UI
+    // test with real fonts checks that.
     for (const auto& t : L.tab)
-        CHECK (t.getWidth() >= 52);               // "Compression" fits at 12 px, scaled at most to 75 %
+        CHECK (t.getWidth() >= 46);
     CHECK (L.logo.getRight() < L.channels.getX());
     CHECK (L.logo.getRight() + 12 <= L.before.getX());   // before/after clear of the logo (#54)
 }

@@ -253,10 +253,16 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         {
             if (auto* spec = knobSpec (j))
             {
-                spec->set (m_knobs[(size_t) j].getValue());
+                // A copy runs: a set may renew the panel, and with it the
+                // function it is running in (WAVE does, #67).
+                const auto set = spec->set;
+                set (m_knobs[(size_t) j].getValue());
                 // A tab may keep the value to its rules (a ramp's start under
                 // its end): the arc shows what was kept, as the readout does.
-                m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
+                // The set may have renewed the panel (WAVE names Measure's
+                // signal, #67): the knob is read again from the panel now.
+                if (auto* now = knobSpec (j))
+                    m_knobs[(size_t) j].setValue (now->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
             }
         };
@@ -587,14 +593,15 @@ void ScopeFrame::onTabChanged()
     const int index = m_content.activeTab();
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setActive (i == index);
-    // Leaving a TEST tab stops its signal, as the headline says: none comes
-    // back by itself when the tab shows again.
-    if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
+    // Leaving a tab with a test signal (a TEST tab, or Waveform's wave)
+    // stops it, as the headline says: none comes back by itself when the tab
+    // shows again.
+    if (m_shownTab != index && PostTabs::hasTestSignal (m_shownTab))
         m_content.stopMeasure (m_shownTab);
     m_shownTab = index;
     rebuildTestPanel();
-    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
-    if (index < kFirstMeasTab && m_content.toneActive())
+    // Nothing on the other LISTEN tabs starts or stops a test signal, so none plays there.
+    if (! PostTabs::hasTestSignal (index) && m_content.toneActive())
         m_content.setToneActive (false);
     onStimulusChanged();
 }
@@ -605,7 +612,7 @@ void ScopeFrame::onTabChanged()
 void ScopeFrame::rebuildTestPanel()
 {
     const int index = m_content.activeTab();
-    const bool isTest = index >= kFirstMeasTab;
+    const bool isTest = PostTabs::hasTestSignal (index);   // the TEST tabs, and Waveform's test wave
     m_panel = m_content.testPanel (index);
     jassert ((int) m_panel.knobs.size() <= kKnobSlots);
     for (int j = 0; j < kKnobSlots; ++j)

@@ -96,8 +96,8 @@ TEST_CASE ("IMD (#65): the Harmonics tab's signal segments swap in the IMD view,
 
     // The dock: the standard's signal under Measure, LEVEL alone (no TONE).
     CHECK (r.e->testPanelForTest().signal == "60 Hz + 7 kHz");
-    CHECK_FALSE (r.e->knobForTest (0).isVisible());
-    CHECK (r.e->knobForTest (1).isVisible());
+    CHECK_FALSE (r.e->knobForTest (1).isVisible());
+    CHECK (r.e->knobForTest (2).isVisible());
 
     r.tabs().setMeasureActive (true);
     const auto& c = r.p.lastCommandForTest();
@@ -116,7 +116,7 @@ TEST_CASE ("IMD (#65): the Harmonics tab's signal segments swap in the IMD view,
     CHECK (r.p.lastCommandForTest().toneShape == pns::ToneSine);
     CHECK (harm.isVisible());
     CHECK_FALSE (r.imd().isVisible());
-    CHECK (r.e->knobForTest (0).isVisible());
+    CHECK (r.e->knobForTest (1).isVisible());
     CHECK (r.e->testPanelForTest().signal == "Sine");
 }
 
