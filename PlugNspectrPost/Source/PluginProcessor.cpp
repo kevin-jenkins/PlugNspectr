@@ -548,25 +548,34 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // the plugin has had the settle time to release from whatever it
         // played (#188); and no stale Pre. The wait starts again whenever
         // the ramp does: new settings, armed again, after the tone, a new
-        // rate, or a break in Pre's ramp (its position not where its last
-        // block left off: Pre started it again unseen; or more than a window
-        // of Post with no Pre: Pre bypassed or stopped, and the plugin fed
-        // whatever came instead). Counted in Pre's samples, at Pre's rate.
-        // An Up only ramp that starts needs no settle: Pre starts it in its
-        // hold, which Post leaves out.
+        // rate, or a break in Pre's ramp. A break is Pre's position further
+        // on than Post's own time without Pre explains (Pre started it again
+        // unseen), or a stretch of Post with no Pre (Pre bypassed or
+        // stopped, the plugin fed whatever came instead); either past a
+        // window and two of Pre's blocks, so a late or lost block, which
+        // only leaves its windows out, is none. Counted in Pre's samples, at
+        // Pre's rate. An Up only ramp that starts needs no settle: Pre starts
+        // it in its hold, which Post leaves out. A settle under way is never
+        // cut short.
         const uint32_t id = m_asked.stimulusId();
-        const int64_t  rawPos = ((int64_t) m_preIn.dynEnvPos + in.preOffset) % (int64_t) m_preIn.cycleLength;
-        const bool broke = m_rampPlaying && (rawPos != m_rampNextPos || m_samplesWithoutPre > m_transfer.windowLength());
+        const int64_t  cycleLen = m_preIn.cycleLength;
+        const int64_t  rawPos   = ((int64_t) m_preIn.dynEnvPos + in.preOffset) % cycleLen;
+        const int64_t  slack    = m_samplesWithoutPre + 2 * (int64_t) m_preIn.numSamples;
+        const int64_t  jump     = ((rawPos - m_rampNextPos) % cycleLen + cycleLen) % cycleLen;
+        const bool broke = m_rampPlaying && (jump > slack
+                                             || m_samplesWithoutPre > m_transfer.windowLength() + 2 * (int64_t) m_preIn.numSamples);
         const bool again = id != m_stimulusSeen || ! m_rampPlaying || broke;
-        m_rampNextPos = (rawPos + in.preSmp) % (int64_t) m_preIn.cycleLength;
+        m_rampNextPos = (rawPos + in.preSmp) % cycleLen;
         m_samplesWithoutPre = 0;
         if (again)
         {
             const double preRate = m_preIn.sampleRate > 0.0 ? m_preIn.sampleRate : measSampleRate();
-            m_rampSettle = m_asked.rampBack() || broke ? (int) std::lround (pns::kRampSettleSeconds * preRate) : 0;
+            const int    settle  = m_asked.rampBack() || broke ? (int) std::lround (pns::kRampSettleSeconds * preRate) : 0;
+            m_rampSettle = juce::jmax (settle, m_rampWaiting ? m_rampSettle : 0);
         }
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
                                                in.alignLag + m_transfer.windowLength() + m_rampSettle, measN, again);
+        m_rampWaiting = ! asked;
         m_stimulusSeen = id;
         m_rampPlaying  = true;
         const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);

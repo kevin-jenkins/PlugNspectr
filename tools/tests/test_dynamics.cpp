@@ -256,8 +256,10 @@ namespace
 {
 // Pre's own ramp (`settings`) for `seconds`, through `comp`, into Post with
 // its positions, reported as played with the stimulus id Post asked for.
+// Every `loseEvery`th of Pre's blocks (0: none) Post doesn't see: late,
+// or lost between two of Post's reads.
 void rampFromPre (P& proc, pns::LevelRamp& ramp, const pns::LevelRamp::Settings& settings, double seconds,
-                  Releasing& comp, double& phase)
+                  Releasing& comp, double& phase, int loseEvery = 0)
 {
     juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
     const int blocks = (int) (seconds * pnst::kSR) / pnst::kBlk;
@@ -265,6 +267,7 @@ void rampFromPre (P& proc, pns::LevelRamp& ramp, const pns::LevelRamp::Settings&
     {
         ramp.render (pre.getWritePointer (0), pnst::kBlk, pnst::kSR, phase, settings);
         for (int k = 0; k < pnst::kBlk; ++k) post.setSample (0, k, comp (0.0, pre.getSample (0, k)));
+        if (loseEvery > 0 && b % loseEvery == loseEvery - 1) { proc.injectPostOnlyBlockForTest (post); continue; }
         P::PreStimulus stim;
         stim.mode = pns::StimLevelRamp;
         stim.position = ramp.blockStart();
@@ -404,6 +407,51 @@ TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
             CHECK (lowEnd (r).first < 0.5);
         }
     }
+}
+
+// A late or lost Pre block now and then is no break: its windows are left
+// out, and the curve goes on filling, without the settle time each time.
+TEST_CASE ("Compression: a lost Pre block now and then doesn't start the wait again")
+{
+    auto proc = postAsking (true);
+    Releasing comp (400.0);
+    pns::LevelRamp ramp;
+    ramp.park();
+    double phase = 0.0;
+    pns::LevelRamp::Settings upDown;
+    upDown.back = true;
+    rampFromPre (*proc, ramp, upDown, 2.0 * 12.0 + 1.0, comp, phase);   // settled, a second into a rise
+    proc->resetDynamics();
+    rampFromPre (*proc, ramp, upDown, 1.5, comp, phase, 4);            // one block in four lost
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 10);
+    CHECK (lowEnd (r).first < 0.5);
+}
+
+// New settings while a break's settle is under way don't cut it short,
+// though Pre plays them without starting again (they play as before).
+TEST_CASE ("Compression: new settings during a break's wait keep the settle time")
+{
+    auto proc = postAsking (false);
+    Releasing comp (400.0);
+    pns::LevelRamp ramp;
+    ramp.park();
+    double phase = 0.0;
+    const pns::LevelRamp::Settings up;
+    rampFromPre (*proc, ramp, up, 2.0 * 8.0 + 3.5, comp, phase);       // settled, 1.5 s into a rise
+    comp.env = 1.0;                                                    // Pre bypassed: music played
+    juce::AudioBuffer<float> post (1, pnst::kBlk);
+    post.clear();
+    for (int b = 0; b < 5; ++b) proc->injectPostOnlyBlockForTest (post);
+    rampFromPre (*proc, ramp, up, 0.1, comp, phase);                   // back: the wait starts
+    pns::PNS_CmdBlock c {};
+    c.rampEndDb = 5.0;                                                 // plays as 0 dBFS, as before
+    proc->setRamp (c);                                                 // a new id, the curves emptied
+    rampFromPre (*proc, ramp, up, 2.0, comp, phase);
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (lowEnd (r).first < 0.5);
 }
 
 // Post leaves out every window with any of the hold, whatever the plugin
