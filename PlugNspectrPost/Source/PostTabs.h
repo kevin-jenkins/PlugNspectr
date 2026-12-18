@@ -18,6 +18,7 @@
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
 #include "PnsLagTracker.h"
+#include "PnsWaveLag.h"
 #include "Views/ViewOptions.h"
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"
@@ -43,6 +44,9 @@ struct PostTabIds
         TabCount
     };
     static constexpr int kFirstMeasTab = TabHarmonics;   // first tab in the dock's TEST group
+    // A tab whose dock plays a test signal with Measure: every TEST tab, and
+    // the Waveform tab, a LISTEN tab that can also play a test wave (#67).
+    static constexpr bool hasTestSignal (int tab) { return tab >= kFirstMeasTab || tab == TabOscilloscope; }
 };
 
 class PostTabs : public juce::Component,
@@ -87,6 +91,27 @@ public:
     // Saved with the project. The twin tone plays on the Harmonics tab only.
     void     setHarmonicsShape (uint32_t shape);
     uint32_t harmonicsShape() const noexcept { return m_harmShape; }
+    // The Waveform tab's test wave (#67): the sine, or a band-limited square,
+    // saw or triangle (pns::ToneShape), at TONE and LEVEL. Saved with the
+    // project; it plays on the Waveform tab only, while its Measure is on.
+    static constexpr uint32_t kWaves[] = { pns::ToneSine, pns::ToneSquare, pns::ToneSaw, pns::ToneTriangle };
+    static constexpr int kNumWaves = 4;
+    void     setWave (uint32_t shape);
+    uint32_t wave() const noexcept { return m_wave; }
+    void     setWaveFreq  (double hz);   // its own TONE and LEVEL, saved with it
+    // Its LEVEL stops short of 0 dBFS: a clean plugin's output at the top
+    // would read as clipping, the tops cut off at full scale.
+    static juce::NormalisableRange<double> waveDbRange() { return { -48.0, -1.0, 0.5 }; }
+    void     setWaveLevel (double db);
+    double   waveFreq()  const noexcept { return m_waveHz; }
+    double   waveLevel() const noexcept { return m_waveDb; }
+    int      waveLagForTest() const noexcept { return m_waveLag.lag(); }   // -1: none found
+    // The Waveform view is lined up by the wave's own delay: it plays, has
+    // one, and music has confirmed none.
+    bool     waveLagShown() const noexcept
+    { return m_toneActive && m_toneIsWave && ! m_lagTracker.locked() && m_waveLag.lag() >= 0; }
+    const pns::LagTracker& lagTrackerForTest() const noexcept { return m_lagTracker; }
+    static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
     // from Measure (the last knob sits beside it). The dock draws whatever a
@@ -101,10 +126,10 @@ public:
     };
     struct TestPanel
     {
-        juce::String          signal;   // under Measure: "Pink noise"; empty on a LISTEN tab
+        juce::String          signal;   // under Measure: "Pink noise"; empty on a tab with no test signal
         std::vector<TestKnob> knobs;
     };
-    static constexpr int kMaxTestKnobs = 2;
+    static constexpr int kMaxTestKnobs = 3;
     TestPanel testPanel (int tab);
     // Measure: the active tab's own signal, started or stopped. A tab with a
     // signal of its own adds its case to all three.
@@ -193,6 +218,15 @@ private:
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
+    uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape, #67)
+    double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
+    double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
+    // The plugin's delay found from the wave itself, for the Waveform view
+    // while the delay tracker has none (a steady tone gives it none).
+    pns::analysis::WaveLag m_waveLag;
+    // The tone playing is the Waveform tab's wave, not the Harmonics tab's
+    // signal: it plays m_wave, and no Harmonics reading or scan takes it.
+    bool     m_toneIsWave = false;
     bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
 
     PnsTheme::Summary m_summary;

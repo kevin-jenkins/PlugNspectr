@@ -47,6 +47,10 @@ public:
     // The largest scale at which every one of these tabs' labels fits.
     static float sharedLabelScale (const juce::Array<FrameTab*>& tabs);
     static constexpr int kLabelPad = 2;
+    // The pad either side of the label: kLabelPad, or 1 px in a dock that
+    // tightened its spacing for labels that don't fit (FrameLayout).
+    void setLabelPad (int p) { if (p != m_labelPad) { m_labelPad = p; repaint(); } }
+    int  labelPad() const noexcept { return m_labelPad; }
     static constexpr float kMinLabelHeight = 9.0f;
     static constexpr int   kLabelBreath = 8;   // air either side of a label, inside its padding
     int labelWidth() const;                    // the label's width at design size, selected weight
@@ -65,6 +69,7 @@ private:
     juce::Path m_icon;
     bool  m_active = false;
     float m_scale  = 1.0f;
+    int   m_labelPad = kLabelPad;
 };
 
 // The TEST tabs' one way to start and stop a test signal: "Measure" with the

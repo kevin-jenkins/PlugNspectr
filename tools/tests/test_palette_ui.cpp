@@ -73,8 +73,8 @@ TEST_CASE ("Palette (#73): About offers standard and colour-blind-safe colours, 
     REQUIRE (ScopeAbout::paletteChoices().size() == 2);
     for (const auto& c : ScopeAbout::paletteChoices())
         CHECK (UserSettings::find (c.name) != nullptr);   // each a palette the theme has
-    CHECK (a.paletteButton (0).getButtonText() == "Standard colours");
-    CHECK (a.paletteButton (1).getButtonText() == "Colour-blind safe");
+    CHECK (a.paletteButton (0).getButtonText() == "Standard colors");
+    CHECK (a.paletteButton (1).getButtonText() == "Color-blind safe");
     CHECK (a.paletteButton (0).getToggleState());
     CHECK_FALSE (a.paletteButton (1).getToggleState());
     CHECK (w.count (tk::palette::standard.post) > 100);
@@ -103,11 +103,11 @@ TEST_CASE ("Palette (#73): the segments are the tabs' own controls, joined, and 
     CHECK (s0.getY() >= card.getY() + 252);
     CHECK (s0.getBottom() <= a.linkButtonForTest (0).getY() - 12);
     // A screen reader hears what they choose, and the dialog says it has settings.
-    CHECK (s0.getDescription() == "Curve colours");
-    CHECK (s1.getDescription() == "Curve colours");
+    CHECK (s0.getDescription() == "Curve colors");
+    CHECK (s1.getDescription() == "Curve colors");
     const auto h = a.createAccessibilityHandler();
     REQUIRE (h != nullptr);
-    CHECK (h->getDescription().contains ("curve colours"));
+    CHECK (h->getDescription().contains ("curve colors"));
 }
 
 TEST_CASE ("Palette (#73): every open window follows a change, About included")
@@ -195,7 +195,7 @@ TEST_CASE ("Palette (#73): a palette that can't be saved changes this window onl
     one.about().paletteButton (1).triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
     UserSettings::setFileForTest (before);
-    CHECK (one.about().noteForTest() == "Couldn't save the colours: this window only");
+    CHECK (one.about().noteForTest() == "Couldn't save the colors: this window only");
     CHECK (one.count (tk::palette::colourBlindSafe.post) > 100);
     CHECK (two.count (tk::palette::standard.post) > 100);   // not told
     CHECK (two.about().paletteButton (0).getToggleState());

@@ -1,0 +1,227 @@
+# Publish downloads: a published Scope release's files to download.biltroyaudio.com.
+#
+# When Kevin publishes a v<version> release here (the draft that mixalyze's Scope release
+# makes, notes written), this copies its three files to the R2 bucket biltroy-downloads:
+#
+#   scope/<version>/BiltroyScope-<version>-macOS.pkg
+#   scope/<version>/BiltroyScope-<version>-macOS.zip
+#   scope/<version>/BiltroyScope-<version>-Windows-x64.zip
+#   scope/<version>/SHA256SUMS
+#   scope/latest.json                     written last (packaging/scope_feed.py)
+#
+# biltroyaudio.com's /scope buttons link to /dl/scope/latest/<platform>, which follows
+# latest.json. The GitHub release stays as the mirror and gets SHA256SUMS too.
+#
+# Rules:
+# - Only a published release (never a draft or prerelease), tagged on main, whose commit
+#   passed the batch check (packaging/require-batch-pass.sh).
+# - A version's files are uploaded once: the same file again (a re-run) is kept, a
+#   different one under the same name stops the job. Nothing is ever overwritten.
+# - latest.json never goes back to an older version.
+# - Only main's code ever holds the R2 key. A release event runs the workflow from the
+#   tag's commit, which could be any commit someone tagged, so that run ("start") has no
+#   secrets: it only starts this workflow on main for the version. "publish", in the
+#   "release" environment, runs only for a run by hand from main. There is no
+#   pull_request trigger, and the one action used is pinned to a commit.
+#
+# By hand, for a tag made before this workflow existed (v2.0.0) or to finish a failed run:
+#   gh workflow run publish-downloads.yml --ref main -f version=2.0.0
+name: Publish downloads
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The published release to copy, like 2.0.0 (its tag is v2.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-downloads
+  cancel-in-progress: false
+
+jobs:
+  start:
+    # A published v* release: start the publish on main. No secrets, no checkout.
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start "publish" on main for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$ ]] \
+            || { echo "::error::'$TAG' is not v and three numbers like v2.0.0"; exit 1; }
+          gh workflow run publish-downloads.yml -R "$GITHUB_REPOSITORY" --ref main -f "version=$version"
+          echo "Started Publish downloads on main for $version" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    # Only a run on main (by hand, or started by "start"): main's code with the R2 key.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write # SHA256SUMS on the GitHub release
+      actions: read # the batch check's runs
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DOWNLOAD_HOST: https://download.biltroyaudio.com
+      SITE: https://biltroyaudio.com
+      # R2 speaks the S3 API. The AWS CLI's newer default checksums are not all accepted
+      # there, so they are sent only when an operation needs one (as Mixalyze's release).
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ENDPOINT: https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: The release - published, tagged on main, batch-checked
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::No R2 key in the release environment"; exit 1; }
+          [ "$R2_ENDPOINT" != "https://.r2.cloudflarestorage.com" ] || { echo "::error::No R2_ACCOUNT_ID variable in the release environment"; exit 1; }
+          [ "$R2_BUCKET" = "biltroy-downloads" ] || { echo "::error::R2_BUCKET is '$R2_BUCKET', not biltroy-downloads"; exit 1; }
+          version="$INPUT_VERSION"
+          tag="v$version"
+          # scope_feed.py's VERSION (the site Worker's): three numbers, no leading zeros.
+          # [[ =~ ]] matches the whole value, a newline included; grep would match one line.
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$ ]] \
+            || { echo "::error::'$version' is not three numbers like 2.0.0"; exit 1; }
+          read -r draft pre url < <(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url \
+            --jq '"\(.isDraft) \(.isPrerelease) \(.url)"') || { echo "::error::There is no release $tag"; exit 1; }
+          [ "$draft" = "false" ] || { echo "::error::$tag is still a draft: publish it first"; exit 1; }
+          [ "$pre" = "false" ] || { echo "::error::$tag is a prerelease: the downloads are for releases only"; exit 1; }
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status)
+          case "$status" in identical|ahead) echo "$tag ($sha) is on main" ;;
+            *) echo "::error::$tag ($sha) is not on main ($status)"; exit 1 ;; esac
+          bash packaging/require-batch-pass.sh "$sha"
+          { echo "TAG=$tag"; echo "VERSION=$version"; echo "NOTES=$url"; } >> "$GITHUB_ENV"
+
+      - name: Feed tests (packaging/test_scope_feed.py)
+        # Run as a file: "-m unittest packaging/..." would import the PyPI "packaging"
+        # module where the runner has it, not this folder.
+        run: python3 packaging/test_scope_feed.py -v
+
+      - name: The files, latest.json and SHA256SUMS (packaging/scope_feed.py)
+        run: |
+          set -euo pipefail
+          mkdir out
+          for p in macOS.pkg macOS.zip Windows-x64.zip; do
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D out -p "BiltroyScope-$VERSION-$p"
+          done
+          ls -l out
+          python3 packaging/scope_feed.py make --version "$VERSION" --notes "$NOTES" --dir out
+          (cd out && sha256sum -c SHA256SUMS)
+
+      - name: R2 - the files, each read back from its public address
+        run: |
+          set -euo pipefail
+          r2() { aws --endpoint-url "$R2_ENDPOINT" "$@"; }
+          for name in $(cut -d' ' -f3 out/SHA256SUMS) SHA256SUMS; do
+            key="scope/$VERSION/$name"
+            want=$(sha256sum "out/$name" | cut -d' ' -f1)
+            # Uploaded once: the same file again is kept, another under the same name stops
+            # the job. Any object there counts, one with no checksum (put by hand) too.
+            if r2 s3api head-object --bucket "$R2_BUCKET" --key "$key" >/dev/null 2>head.err; then
+              have=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "$key" --query 'Metadata.sha256' --output text)
+              [ "$have" = "$want" ] || { echo "::error::$key exists with another checksum ($have); a released file is never replaced."; exit 1; }
+              echo "$key: already uploaded"
+            else
+              grep -q "(404)" head.err || { cat head.err; echo "::error::could not ask R2 about $key"; exit 1; }
+              case "$name" in
+                *.zip) type=application/zip ;;
+                *.pkg) type=application/octet-stream ;;
+                *) type="text/plain; charset=utf-8" ;;
+              esac
+              r2 s3 cp "out/$name" "s3://$R2_BUCKET/$key" --content-type "$type" \
+                --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want" --only-show-errors
+              echo "$key: uploaded"
+            fi
+            # The query skips an edge-cached 404 from a request made before the upload.
+            got=$(curl -fsSL --retry 5 --retry-all-errors "$DOWNLOAD_HOST/$key?check=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
+            [ "$got" = "$want" ] || { echo "::error::$DOWNLOAD_HOST/$key serves another file ($got)"; exit 1; }
+          done
+
+      - name: GitHub - SHA256SUMS on the release (the mirror)
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS; then
+            mkdir held
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D held -p SHA256SUMS
+            cmp -s held/SHA256SUMS out/SHA256SUMS || { echo "::error::$TAG has another SHA256SUMS; it is never replaced"; exit 1; }
+            echo "SHA256SUMS: already on $TAG"
+          else
+            gh release upload "$TAG" out/SHA256SUMS -R "$GITHUB_REPOSITORY"
+            echo "SHA256SUMS: added to $TAG"
+          fi
+
+      - name: R2 - latest.json, last
+        run: |
+          set -euo pipefail
+          r2() { aws --endpoint-url "$R2_ENDPOINT" "$@"; }
+          # Read from the bucket, never the public address: only a 404 means no feed yet.
+          live=-
+          if ! r2 s3api head-object --bucket "$R2_BUCKET" --key scope/latest.json >/dev/null 2>head.err; then
+            grep -q "(404)" head.err || { cat head.err; echo "::error::could not read scope/latest.json from R2"; exit 1; }
+          else
+            r2 s3 cp "s3://$R2_BUCKET/scope/latest.json" live.json --only-show-errors
+            live=live.json
+          fi
+          python3 packaging/scope_feed.py guard "$live" "$VERSION"
+          r2 s3 cp out/latest.json "s3://$R2_BUCKET/scope/latest.json" \
+            --content-type "application/json" --cache-control "no-cache" --only-show-errors
+          echo "scope/latest.json: $VERSION"
+
+      - name: Live - latest.json and the site's download links
+        run: |
+          set -euo pipefail
+          # The site's Worker keeps a feed a minute, so a new version can take that long.
+          for i in $(seq 1 12); do
+            ok=1
+            got=$(curl -fsSL "$DOWNLOAD_HOST/scope/latest.json?check=$GITHUB_RUN_ID-$i" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || ok=0
+            [ "$got" = "$VERSION" ] || ok=0
+            for p in macos macos-zip windows-x64; do
+              want=$(python3 -c 'import json,sys; print([f["url"] for f in json.load(open("out/latest.json"))["files"] if f["platform"]==sys.argv[1]][0])' "$p")
+              # A HEAD is redirected without being counted (the Worker's rule).
+              loc=$(curl -sS -o /dev/null -I -w '%{redirect_url}' "$SITE/dl/scope/latest/$p") || loc=
+              [ "$loc" = "$want" ] || { ok=0; echo "$p: $SITE/dl/scope/latest/$p -> '${loc}' (waiting for $want)"; }
+            done
+            [ "$ok" = 1 ] && { echo "Live: latest.json is $VERSION and the three /dl links lead to its files"; break; }
+            [ "$i" = 12 ] && { echo "::error::latest.json or the site's /dl links don't show $VERSION after 3 minutes"; exit 1; }
+            sleep 15
+          done
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Biltroy Scope ${VERSION:-?} downloads"
+            echo
+            if [ -f out/SHA256SUMS ]; then
+              echo "Files: $DOWNLOAD_HOST/scope/$VERSION/ - see the steps above for how far it got."
+              echo
+              echo '```'
+              cat out/SHA256SUMS
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

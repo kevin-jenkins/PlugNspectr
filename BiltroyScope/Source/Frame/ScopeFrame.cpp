@@ -50,9 +50,8 @@ void styleKnob (juce::Slider& s)
 {
     s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    s.setColour (juce::Slider::rotarySliderFillColourId,    colour (tk::colour::control::knobArc));
-    s.setColour (juce::Slider::rotarySliderOutlineColourId, colour (tk::colour::control::knobTrack));
-    s.setColour (juce::Slider::thumbColourId,               colour (tk::colour::control::knobArc));
+    // Its colours are the look's own (ControlsLookAndFeel::drawRotarySlider).
+    s.setRotaryParameters (ControlsLookAndFeel::kKnobStart, ControlsLookAndFeel::kKnobEnd, true);
 }
 
 } // namespace
@@ -97,7 +96,7 @@ juce::Font FrameTab::scaled (juce::Font f, float s) const
 
 bool FrameTab::labelFitsAt (float s) const
 {
-    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * kLabelPad;
+    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * m_labelPad;
 }
 
 float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
@@ -108,7 +107,7 @@ float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
     float scale = 1.0f;
     for (auto* t : tabs)
     {
-        const int room = t->getWidth() - 2 * kLabelPad;
+        const int room = t->getWidth() - 2 * t->labelPad();
         const int need = t->labelWidth();
         if (need > room && need > 0)
             scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
@@ -160,7 +159,7 @@ void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
     const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
     g.setColour (colour (ink));
     g.setFont (f);
-    g.drawText (getName(), block.reduced (kLabelPad, 0), juce::Justification::centredTop, false);
+    g.drawText (getName(), block.reduced (m_labelPad, 0), juce::Justification::centredTop, false);
 
     // Keyboard focus shows as a ring inside the tab.
     if (hasKeyboardFocus (false))
@@ -242,6 +241,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     {
         auto& k = m_knobs[(size_t) j];
         styleKnob (k);
+        k.setLookAndFeel (&m_controlsLaf);   // drawn by the theme, not JUCE's stock rotary
         addChildComponent (k);
         k.onDragStart = [this] { m_knobDragging = true; };
         k.onDragEnd   = [this]
@@ -253,10 +253,16 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         {
             if (auto* spec = knobSpec (j))
             {
-                spec->set (m_knobs[(size_t) j].getValue());
+                // A copy runs: a set may renew the panel, and with it the
+                // function it is running in (WAVE does, #67).
+                const auto set = spec->set;
+                set (m_knobs[(size_t) j].getValue());
                 // A tab may keep the value to its rules (a ramp's start under
                 // its end): the arc shows what was kept, as the readout does.
-                m_knobs[(size_t) j].setValue (spec->get(), juce::dontSendNotification);
+                // The set may have renewed the panel (WAVE names Measure's
+                // signal, #67): the knob is read again from the panel now.
+                if (auto* now = knobSpec (j))
+                    m_knobs[(size_t) j].setValue (now->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
             }
         };
@@ -391,6 +397,7 @@ ScopeFrame::~ScopeFrame()
     // to say so: it stops with the window, as the test signals do (#54).
     m_proc.setBeforeAfterOn (false);
     for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
+    for (auto& k : m_knobs) k.setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
@@ -560,7 +567,7 @@ void ScopeFrame::updateSetupWarning()
             ? juce::String (PnsNames::kTwoPres)
       : m_proc.isHostBlockTooLarge()
             ? "The host buffer is over " + juce::String (pns::kMaxSamples)
-              + " samples, so part of each block isn't analysed. Use a smaller buffer."
+              + " samples, so part of each block isn't analyzed. Use a smaller buffer."
       : m_proc.pluginOutputInvalid()
             ? juce::String (PnsNames::kPluginOutputInvalid)
             : juce::String();
@@ -587,14 +594,15 @@ void ScopeFrame::onTabChanged()
     const int index = m_content.activeTab();
     for (int i = 0; i < TabCount; ++i)
         m_tabs[i]->setActive (i == index);
-    // Leaving a TEST tab stops its signal, as the headline says: none comes
-    // back by itself when the tab shows again.
-    if (m_shownTab != index && m_shownTab >= kFirstMeasTab)
+    // Leaving a tab with a test signal (a TEST tab, or Waveform's wave)
+    // stops it, as the headline says: none comes back by itself when the tab
+    // shows again.
+    if (m_shownTab != index && PostTabs::hasTestSignal (m_shownTab))
         m_content.stopMeasure (m_shownTab);
     m_shownTab = index;
     rebuildTestPanel();
-    // Nothing on a LISTEN tab starts or stops a test signal, so none plays there.
-    if (index < kFirstMeasTab && m_content.toneActive())
+    // Nothing on the other LISTEN tabs starts or stops a test signal, so none plays there.
+    if (! PostTabs::hasTestSignal (index) && m_content.toneActive())
         m_content.setToneActive (false);
     onStimulusChanged();
 }
@@ -605,7 +613,7 @@ void ScopeFrame::onTabChanged()
 void ScopeFrame::rebuildTestPanel()
 {
     const int index = m_content.activeTab();
-    const bool isTest = index >= kFirstMeasTab;
+    const bool isTest = PostTabs::hasTestSignal (index);   // the TEST tabs, and Waveform's test wave
     m_panel = m_content.testPanel (index);
     jassert ((int) m_panel.knobs.size() <= kKnobSlots);
     for (int j = 0; j < kKnobSlots; ++j)
@@ -944,7 +952,10 @@ void ScopeFrame::resized()
 
     m_content.setBounds (L.plot);
     for (int i = 0; i < TabCount; ++i)
+    {
         m_tabs[i]->setBounds (L.tab[(size_t) i]);
+        m_tabs[i]->setLabelPad (L.dockTight ? frame::kTightTabPad / 2 : FrameTab::kLabelPad);
+    }
 
     // One label scale for the whole dock, so labels shrink alike.
     juce::Array<FrameTab*> tabs;
