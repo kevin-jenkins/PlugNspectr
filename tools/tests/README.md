@@ -74,5 +74,5 @@ local setting, so each clone opts in once — `.git/hooks` itself isn't tracked.
 
 Add a `test_*.cpp` under `tools/tests/`, list it in the relevant target in
 `tools/render-harness/CMakeLists.txt`, and use the `inject*Block()` / `get*()`
-seams (Post) or the `setTestCmdBlock()` seam (Pre). Shared helpers (sample rate,
+seams (Post) or the `setTestCommand()` seam (Pre). Shared helpers (sample rate,
 block size, bin/deg) are in `helpers.h`.
