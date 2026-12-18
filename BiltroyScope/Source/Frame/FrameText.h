@@ -126,6 +126,13 @@ inline bool beforeAfterHeard (const Monitor& m)
     return m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f);
 }
 
+// Null's difference is what you hear: asked for, on its tab, in real time,
+// the host not bypassing Scope. Null's Solo button fills amber on it (#166).
+inline bool differenceHeard (const Monitor& m)
+{
+    return m.nullListening && m.nullActive && ! m.nonRealtime && ! m.bypassed;
+}
+
 // What is heard, not only what was asked for: a test signal plays only while
 // a Pre is there to play it, and the difference only while the null runs, in
 // real time, with the host not bypassing Scope. These replace your audio:
@@ -134,8 +141,7 @@ inline bool beforeAfterHeard (const Monitor& m)
 inline bool replacingAudio (const Monitor& m)
 {
     const bool signal = m.stimulusActive && m.preActive;
-    const bool diff   = m.nullListening && m.nullActive && ! m.nonRealtime && ! m.bypassed;
-    return signal || diff;
+    return signal || differenceHeard (m);
 }
 
 // Before/after is on and plays (#177): in real time, the difference not

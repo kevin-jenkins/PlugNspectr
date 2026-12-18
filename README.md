@@ -203,7 +203,7 @@ While you compare, the line above the headline says so and what you hear, for ex
 
 Louder usually sounds better, so **Match** (on by default, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
 
-The comparison never plays in an offline render, and the Null tab's **Listen to difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
+The comparison never plays in an offline render, and the Null tab's **Solo difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
 
 ### Measurement Safety
 
@@ -378,7 +378,7 @@ The two lanes are mathematically linked — both derive from the same measuremen
 What the plugin changed, as Post minus Pre, with Pre matched to Post in delay and level first. The graph shows the difference by frequency, relative to Pre.
 
 - **The headline** gives how deep the two null: *Nulls to −90 dB* means Post is identical to Pre, below −60 dB is practically no change, and *Nulls only to −12 dB* means the plugin clearly changes the sound. It names the level match or polarity flip it applied, and the band that changed most (lows below 250 Hz, mids, or highs above 4 kHz).
-- **Listen to difference** turns Post's output into the difference, so you hear only what the plugin adds or takes away. It works once the plugin's delay is known, and turns itself off if the delay is lost.
+- **Solo difference** (the headphones) turns Post's output into the difference, so you hear only what the plugin adds or takes away. While it plays, the button turns amber and reads *Soloing difference*; press it again or leave the tab to stop. It works once the plugin's delay is known, and turns itself off if the delay is lost.
 - **Start over** restarts the average, for example after changing the plugin's settings.
 
 ---
@@ -502,7 +502,7 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 - **Tone:** use **Slow** smoothing for subtle EQ coloration; let audio run 10+ seconds before reading the averages and variance markers.
 - **Dynamics:** the **30-second Avg cut** is the most musically meaningful compression reading; use **12s** for compressors and **6s** for limiters; the loudness **Change** readout flags non-unity gain.
 - **Waveform:** **5 ms** for single cycles and transients, **20 ms** for a few cycles, **100 ms** for longer passages; **Freeze** to study one.
-- **Null:** turn on **Listen to difference** to hear exactly what the plugin adds or takes away.
+- **Null:** turn on **Solo difference** to hear exactly what the plugin adds or takes away.
 
 ### Measurement tabs
 - **EQ Curve** is the most accurate way to see a plugin's exact EQ and phase — far more precise than live spectrum averaging.

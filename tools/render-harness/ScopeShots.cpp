@@ -591,6 +591,20 @@ int main (int argc, char* argv[])
         c.play (12.0);
         save (*c.postEd, out, g_scale);
     };
+    // A compressor riding the level: most of the song is in the difference,
+    // the tab says why, and Solo plays it (#165, #166).
+    shots["null-solo"] = [&] (const juce::File& out)
+    {
+        Chain c (sr);
+        c.source = &mix;
+        c.setPlugin ({ new MixEq (sr), new Compressor (sr, -26.0, 3.5, 10.0, 120.0), new Latency (64) });
+        auto& f = c.openPost();
+        selectTab (f, T::TabNull);
+        c.play (6.0);
+        click (f, "Solo difference");
+        c.play (6.0);
+        save (*c.postEd, out, g_scale);
+    };
 
     // ── Before / After ─────────────────────────────────────────────────
     // An EQ 3 dB louder overall: Match turns After down to Before's loudness.
