@@ -39,7 +39,7 @@ powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
 ```
 
 The AAX builds unsigned, so only Pro Tools Developer loads a local build. See the
-[README](README.md#building-from-source) for more.
+[README](README.md#build-from-source) for more.
 
 ## Running the tests
 

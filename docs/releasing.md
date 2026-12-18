@@ -64,8 +64,8 @@ file the plugin target misses fails it.
 ## AAX
 
 The AAX builds unsigned in both workflows. Release builds are signed with PACE's wraptool and the
-platform's signature in one run; [aax-signing.md](aax-signing.md) has the scripts and how a
-signed AAX goes into the zip and the `.pkg`.
+platform's signature in one run; [aax-signing.md](aax-signing.md) explains how
+release builds are signed and lists the scripts and their settings.
 
 ## Downloads
 
