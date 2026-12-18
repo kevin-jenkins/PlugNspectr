@@ -212,6 +212,11 @@ TEST_CASE ("Dynamics: a hit just after digital silence is measured, a stretch of
     CHECK (hit.audible);
     CHECK (hit.minDb == doctest::Approx (-6.02f).epsilon (0.01));
 
+    // Post a sample early (the lag a sample off): still silence, still measured.
+    std::vector<float> early (post.begin() + 1, post.end());
+    early.push_back (0.0f);
+    CHECK (pns::analysis::gainReduction (pre.data(), early.data(), 1440, 1440).audible);
+
     // The same, but Post plays through the zeros: Pre was missing there.
     for (int i = 0; i < 1200; ++i) post[(size_t) i] = 0.25f * (float) std::sin (0.2 * i);
     CHECK_FALSE (pns::analysis::gainReduction (pre.data(), post.data(), 1440, 1440).audible);
