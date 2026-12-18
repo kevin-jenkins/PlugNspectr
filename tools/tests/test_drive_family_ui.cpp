@@ -423,7 +423,7 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     const Device squash = [] (int, double x, double amp) { return amp > 0.063 ? 0.5 * x : x; };
     for (int k = 0; k < 3; ++k) playNext (*p, *e, squash);
     const auto s = e->summaryForTest();
-    CHECK (s.text.startsWith ("The same tone at every level read: only the overall level changes, by up to 6.0 dB"));
+    CHECK (s.text.startsWith ("The same tone at every level read  -  only the overall level changes"));
     CHECK (s.heroLabel == "Level change");
     CHECK (s.heroValue.getDoubleValue() == doctest::Approx (6.0).epsilon (0.03));
     // A bell, squashed the same way: the bell is there at every level, so still the same tone.
@@ -439,7 +439,64 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     for (int k = 0; k < 3; ++k) playNext (*p, *e, dynSquash);
     const auto t = e->summaryForTest().text;
     CHECK (t.startsWith ("The tone changes with level"));
-    CHECK (t.contains ("and the overall level by 6."));
+    CHECK (t.contains ("overall level by 6."));
+}
+
+namespace
+{
+// The frame's finding and the line under it, each fits its place in the
+// headline at its own font, without shrinking or an ellipsis. Settles first:
+// the frame's headline is refreshed on the tick, not by a click.
+void checkHeadlineFits (E& e, const juce::String& finding)
+{
+    settle (e);
+    const auto t = e.headlineText();
+    CHECK (t.finding == finding);
+    const auto& L = e.layoutForTest();
+    CAPTURE (t.finding);
+    CAPTURE (t.subline);
+    CHECK (t.finding.isNotEmpty());
+    CHECK (scope::theme::textWidth (scope::theme::font (tk::font::headline), t.finding) <= L.finding.getWidth());
+    CHECK (scope::theme::textWidth (scope::theme::font (tk::font::subline), t.subline) <= L.subline.getWidth());
+}
+} // namespace
+
+TEST_CASE ("EQ curve by level (#167): every headline fits at the default and the smallest window")
+{
+    for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { tk::size::windowMinW, tk::size::windowMinH } })
+    {
+        CAPTURE (w);
+        auto p = prepared();
+        auto e = openPostUi (*p);
+        e->setSize (w, h);
+        byLevel (*e);
+        checkHeadlineFits (*e, "Press Measure");
+        pressMeasure (*e);
+        checkHeadlineFits (*e, "Measuring by level");
+        // Each verdict with a level still to read, its longest form, then whole.
+        const auto lows = dynamicLows();
+        const Device dynSquash = [lows] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * lows (at, x, amp); };
+        const Device squash = [] (int, double x, double amp) { return amp > 0.063 ? 0.5 * x : x; };
+        const Device bellOnly = bell();
+        const Device silent = [] (int, double, double) { return 0.0; };
+        const std::pair<Device, juce::String> verdicts[] = {
+            { dynSquash, "The tone changes with level" },
+            { squash,    "The same tone at every level read" },
+            { bellOnly,  "The same curve at every level read" },
+            { silent,    "Nothing heard at any level read" },
+        };
+        for (const auto& [device, finding] : verdicts)
+        {
+            CAPTURE (finding);
+            playNext (*p, *e, device);
+            checkHeadlineFits (*e, finding == "Nothing heard at any level read" ? finding : juce::String ("Read at -30 dBFS"));
+            playNext (*p, *e, device);
+            checkHeadlineFits (*e, finding);
+            playNext (*p, *e, device);
+            checkHeadlineFits (*e, finding);
+            pressMeasure (*e); pressMeasure (*e);   // measure again, for the next
+        }
+    }
 }
 
 TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded while the Distortion tab measures, leaves nothing playing")

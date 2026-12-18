@@ -1124,19 +1124,21 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
 }
 
 // The headline: how far apart the read curves are, where they are apart
-// most. One curve, or the same at every level, is a linear tone.
+// most. One curve, or the same at every level, is a linear tone. The
+// finding stays short, so it fits the frame's headline at every window size
+// (#167); the numbers go on the line under it.
 PnsTheme::Summary LinearView::levelSummary() const
 {
     const int n = (int) m_family.curves.size(), got = m_family.validCount();
     if (got == 0)
-        return { m_measureActive ? "Measuring: Pre plays a sweep at each drive level in turn, and a curve shows as each is read."
-                                 : "Press Measure  -  Pre plays a sweep at each drive level to show whether your plugin's tone changes with level." };
+        return { m_measureActive ? "Measuring by level  -  Pre plays a sweep at each drive level in turn, and a curve shows as each is read"
+                                 : "Press Measure  -  Pre plays a sweep at each drive level to show whether the tone changes with level" };
     std::vector<int> heard;
     for (int i = 0; i < n; ++i)
         if (m_family.curves[(size_t) i].valid && m_family.curves[(size_t) i].heard) heard.push_back (i);
     const juce::String left = got < n ? "  -  " + juce::String (got) + " of " + juce::String (n) + " levels read" : juce::String();
     if (heard.empty())
-        return { "Nothing heard at any level read: a gate shut, or Post isn't after your plugin" + left, true };
+        return { "Nothing heard at any level read  -  a gate shut, or Post isn't after your plugin" + left, true };
     if (heard.size() == 1)
         return { "Read at " + levelName (m_family.curves[(size_t) heard[0]].levelDb) + left };
 
@@ -1176,13 +1178,13 @@ PnsTheme::Summary LinearView::levelSummary() const
     const double level = (double) (*oHi - *oLo);
     const auto db = [] (double v) { return juce::String (v, 1) + " dB"; };
     if (tone < 0.5 && level < 0.5)
-        return { "The same curve at every level read, within 0.5 dB: the tone doesn't change with level" + left,
+        return { "The same curve at every level read  -  within 0.5 dB, so the tone doesn't change with level" + left,
                  false, "Tone spread", juce::String (tone, 1), "dB" };
     if (tone < 0.5)
-        return { "The same tone at every level read: only the overall level changes, by up to " + db (level)
-                 + ", as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
-    return { "The tone changes with level: the curves' shapes differ by up to " + db (tone) + " near " + PnsTheme::fmtHz (at)
-             + (level >= 0.5 ? ", and the overall level by " + db (level) : juce::String()) + left,
+        return { "The same tone at every level read  -  only the overall level changes, as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
+    // The spread itself is the hero number: the line under says where.
+    return { "The tone changes with level  -  shapes differ most near " + PnsTheme::fmtHz (at)
+             + (level >= 0.5 ? "  -  overall level by " + db (level) : juce::String()) + left,
              false, "Tone spread", juce::String (tone, 1), "dB" };
 }
 
