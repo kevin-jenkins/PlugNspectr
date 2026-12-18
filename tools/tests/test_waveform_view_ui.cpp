@@ -28,6 +28,8 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 namespace tk = biltroy::theme;
 // A trace's drawn pixels sit within this of its colour, each channel.
 constexpr int kTraceTol = 2;
+// The curve's antialiased line sits within this of its colour, each channel.
+constexpr int kCurveTol = 40;
 
 // The Oscilloscope tab of a Post window.
 V& openScope (pnst::ScopeRig& r)
@@ -913,7 +915,7 @@ TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight
     for (float s = -0.7f; s <= 0.7f; s += 0.1f)
     {
         const auto c = r.v->curveDotForTest ({ s, s });
-        onLine += countNear (img, post, juce::Rectangle<int> ((int) c.x - 2, (int) c.y - 2, 5, 5), 40) > 0 ? 1 : 0;
+        onLine += countNear (img, post, kCurveTol, juce::Rectangle<int> ((int) c.x - 2, (int) c.y - 2, 5, 5)) > 0 ? 1 : 0;
     }
     CHECK (onLine >= 13);
 }
