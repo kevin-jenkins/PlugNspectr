@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scope_feed as sf  # noqa: E402
 
-NOTES = "https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v2.0.0"
+NOTES = "https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v2.0.0"
 
 
 class Folder:

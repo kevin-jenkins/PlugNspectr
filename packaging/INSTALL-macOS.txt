@@ -44,5 +44,5 @@ Licensed under the GNU Affero General Public License v3.0 (AGPLv3).
 Biltroy Scope is built with the JUCE framework, used under its AGPLv3
 open-source option. JUCE is (c) Raw Material Software Limited.
 
-Source, docs, and the full licence text:
-  https://github.com/kevin-jenkins/PlugNspectr
+Source, docs, and the full license text:
+  https://github.com/kevin-jenkins/biltroy-scope
