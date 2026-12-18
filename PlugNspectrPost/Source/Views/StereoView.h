@@ -5,6 +5,8 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsGonioTrail.h"
+#include "../PnsOctaveSmooth.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
@@ -55,13 +57,12 @@ public:
         m_st.bbWidthPre = -18.0f; m_st.bbWidthPost = -9.0f;
         m_st.bbCorrPre  = 0.8f;   m_st.bbCorrPost  = -0.2f;
         m_st.monoLossPre = -0.5f; m_st.monoLossPost = -4.5f;
-        for (int i = 0; i < kGonioPoints; ++i)
+        m_gonio.fillForTest ([] (int i, float& xPost, float& yPost, float& xPre, float& yPre)
         {
             const float a = (float) i * 0.05f;
-            m_gxPre [(size_t) i] = 0.05f * std::sin (a * 3.0f); m_gyPre [(size_t) i] = 0.4f * std::sin (a);
-            m_gxPost[(size_t) i] = 0.25f * std::sin (a * 2.0f); m_gyPost[(size_t) i] = 0.35f * std::cos (a);
-        }
-        m_gonioFill = kGonioPoints; m_gonioPos = 0; m_gonioScale = 1.0f;
+            xPre  = 0.05f * std::sin (a * 3.0f); yPre  = 0.4f  * std::sin (a);
+            xPost = 0.25f * std::sin (a * 2.0f); yPost = 0.35f * std::cos (a);
+        }, 1.0f);
         repaint();
     }
     void setStereoSourceForTest (bool stereo) { m_st.stereoSource = stereo; repaint(); }
@@ -75,28 +76,25 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     juce::Rectangle<float> laneAreaForTest (int i) const { return m_laneArea[(size_t) i]; }
+    // What update() made of the processor and the capture, as drawn.
+    const auto& gonioForTest() const noexcept { return m_gonio; }
+    float widthForTest (bool post, int bin) const { return (post ? m_dWidthPost : m_dWidthPre)[(size_t) bin]; }
+    float corrForTest  (bool post, int bin) const { return (post ? m_dCorrPost  : m_dCorrPre )[(size_t) bin]; }
 
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
     static constexpr float kLoHz = 20.0f, kHiHz = 20000.0f;
 
-    // Goniometer trail — a ring of rotated L/R points (X = (L-R)/√2, Y = (L+R)/√2,
-    // so mono draws a vertical line, the convention engineers expect).
-    // ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
+    // Goniometer trail (PnsGonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
     // Lissajous, and a long trail turns dense material into a solid scribble.
     // Classic goniometers show a comparable window.
     static constexpr int kGonioPoints = 1024;
-    std::array<float, kGonioPoints> m_gxPost {}, m_gyPost {};
-    std::array<float, kGonioPoints> m_gxPre  {}, m_gyPre  {};
-    int      m_gonioPos  = 0;
-    int      m_gonioFill = 0;
+    pns::GonioTrail<kGonioPoints> m_gonio;
     // Raw L/R queued by consumeCapture() since the last update(): post L, post R,
     // pre L, pre R. update() processes it as one chunk, so the decimation and
     // the auto-gain behave as when update() drained the ring itself.
     juce::AudioBuffer<float> m_pending { 4, 0 };
     int                      m_pendingN = 0;
-    float    m_gonioScale = 2.0f;   // smoothed auto-gain so quiet material still reads
-    float    m_gonioPeak  = 0.0f;   // decaying peak envelope the gain tracks
 
     HoverCursor m_cursor;
     // #57: the lanes zoom in frequency, together; their value scales are
@@ -115,8 +113,7 @@ private:
     static constexpr double kSmoothOctaves = 1.0 / 6.0;
     std::array<float, kBins> m_dWidthPre {}, m_dWidthPost {};
     std::array<float, kBins> m_dCorrPre  {}, m_dCorrPost  {};
-    std::array<double, kBins + 1> m_cumV {}, m_cumN {};   // prefix sums, O(bins)
-    void smoothOctave (const std::array<float, kBins>& in, std::array<float, kBins>& out);
+    pns::OctaveSmoother<kBins> m_smooth { kSmoothOctaves };
 
     float freqToX (double hz, juce::Rectangle<float> plot) const;
     // Everything that differs between the two lanes, so drawLane stays one

@@ -5,6 +5,7 @@
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsCoherenceTrust.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
@@ -178,8 +179,6 @@ public:
 private:
     // Frames before a curve with no trusted bins is reported as unmeasurable.
     static constexpr int kSettleFrames = 16;
-    // Frames before any bin's coherence is believed.
-    static constexpr int kMinTrustFrames = 4;
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
@@ -211,8 +210,7 @@ private:
     std::vector<pns::plot::LegendItem> legend() const;
     static constexpr float kMinTickGap = 18.0f;   // px between level labels, at least
     static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
-    static constexpr float kTrustCoh = 0.5f;   // as the curve: under it a bin draws faint
-    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;
+    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;   // pns::coherence::trusted on its bins
     void syncStoreEnabled();
     juce::String delayNote() const;
     juce::String crosstalkNote() const;
@@ -221,7 +219,8 @@ private:
     CursorBins cursorBins (double f, double fLo, double fHi) const;
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
-    bool judged (const Curve& c) const;
+    bool judged (const Curve& c) const;   // the verdict can read it: pns::coherence::judged
+    pns::coherence::JudgeBand judgeBand() const;
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
     std::optional<pns::refs::Curve> captureCurve() const;   // what Store keeps
     bool shown (const pns::refs::Curve& c) const;            // a slot taken in this curves mode
@@ -233,8 +232,8 @@ private:
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void selectCurves (int c);
     void selectFftSize (int n);
-    // Phase de-rotated by the bulk delay, and group delay from it.
-    // Fills c.phaseDeg / c.groupMs.
+    // Phase de-rotated by the bulk delay, and group delay from it, into
+    // c.phaseDeg / c.groupMs (pns::phase::phaseAndGroupDelay).
     void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;
