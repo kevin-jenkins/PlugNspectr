@@ -15,4 +15,4 @@
 
 - [ ] Follows the rules in [CONTRIBUTING.md](https://github.com/kevin-jenkins/biltroy-scope/blob/main/CONTRIBUTING.md#what-a-pull-request-is-held-to)
 - [ ] User-facing text is in American English
-- [ ] README or manual notes updated if what users see has changed
+- [ ] `docs/measurements.md` (and the README, if needed) updated if what a tab shows or measures has changed

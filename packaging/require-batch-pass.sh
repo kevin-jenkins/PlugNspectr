@@ -2,7 +2,7 @@
 # A release tag must point at a main commit whose batch check passed: both
 # "Unit tests" (Windows suites + release build) and "macOS unit tests" ran on
 # main at exactly this commit and succeeded. The batch check runs by hand on
-# main (README: Contributing), never per pull request, so without this a tag
+# main (docs/releasing.md), never per pull request, so without this a tag
 # on a commit merged after the last batch would ship untested.
 #
 # Usage: require-batch-pass.sh <commit sha>   (needs GH_TOKEN, GITHUB_REPOSITORY)

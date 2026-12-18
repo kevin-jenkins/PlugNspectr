@@ -27,7 +27,7 @@ for n in "${names[@]}"; do
     if [ -n "${!n:-}" ]; then set_count=$((set_count + 1)); else missing+=("$n"); fi
 done
 if [ "$set_count" -eq 0 ]; then
-    [ "${REQUIRE_SIGNING:-}" = "1" ] && die "MACOS_REQUIRE_SIGNING is on: set the six MACOS_* secrets (README, macOS signing)"
+    [ "${REQUIRE_SIGNING:-}" = "1" ] && die "MACOS_REQUIRE_SIGNING is on: set the six MACOS_* secrets (docs/releasing.md, macOS)"
     echo "::warning::No Apple signing secrets: this build is unsigned and not notarized."
     exit 0
 fi
