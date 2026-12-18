@@ -149,3 +149,102 @@ TEST_CASE ("wave history: clear forgets everything")
     std::vector<float> pre, post;
     CHECK_FALSE (h->alignedCopy (1, 0, pre, post));
 }
+
+// The Dynamics tab scans its columns every frame (#163): whole bins are kept,
+// so a frame scans the bins that are new, not 12 s of audio.
+namespace
+{
+// The columns, kept and scanned afresh, are the same, and so are the peak,
+// the fill and whether there is data.
+void checkSameAsScanningAll (const H& h, int display, int lag)
+{
+    pns::WaveEnvelope kept, all;
+    const float a = h.envelope (display, lag, kept);
+    const float b = h.envelopeScanningAllForTest (display, lag, all);
+    CHECK (a == b);
+    CHECK (kept.scrollFrac == all.scrollFrac);
+    CHECK (kept.colsValid == all.colsValid);
+    int differ = 0;
+    for (int c = 0; c < kCols; ++c)
+        differ += (kept.preTop[(size_t) c] != all.preTop[(size_t) c]) + (kept.preBot[(size_t) c] != all.preBot[(size_t) c])
+                + (kept.postTop[(size_t) c] != all.postTop[(size_t) c]) + (kept.postBot[(size_t) c] != all.postBot[(size_t) c]);
+    CHECK (differ == 0);
+}
+} // namespace
+
+TEST_CASE ("wave history: the kept columns are the ones a full scan gives")
+{
+    auto h = history();
+    juce::Random rng (163);
+    std::vector<float> pre, post;
+    int lag = 0, display = H::kLen;
+    for (int tick = 0; tick < 2500; ++tick)
+    {
+        CAPTURE (tick);
+        // Mostly a frame's audio; now and then a stall, a long block, a ring
+        // and more in one go, the delay or the zoom moving, or a clear.
+        const int roll = rng.nextInt (1000);
+        int n = 400 + rng.nextInt (1200);
+        if (roll < 5)       n = H::kLen + 1000 + rng.nextInt (5000);
+        else if (roll < 30) n = 20000 + rng.nextInt (60000);
+        const uint64_t elapsed = (uint64_t) n + (roll >= 30 && roll < 60 ? (uint64_t) rng.nextInt (30000) : 0u)
+                               + (roll >= 60 && roll < 63 ? (uint64_t) H::kLen + 7 : 0u);
+        // Delays up to the most the view takes; zooms whose bins do and don't
+        // divide the ring (12 s and 6 s at 48 kHz, 12 s at 44.1 kHz), and one
+        // sample a bin.
+        if (roll >= 100 && roll < 110) lag = roll < 105 ? rng.nextInt (3000) : rng.nextInt (H::kLen / 2);
+        if (roll >= 110 && roll < 116)
+        {
+            const int zooms[] { H::kLen, H::kLen / 2, 529200, kCols };
+            display = zooms[rng.nextInt (4)];
+        }
+        if (roll == 999 || tick == 1234) h->clear();
+        pre.resize ((size_t) n);
+        post.resize ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            pre [(size_t) i] = rng.nextFloat() * 2.0f - 1.0f;
+            post[(size_t) i] = 0.5f * (rng.nextFloat() * 2.0f - 1.0f);
+        }
+        h->push (pre.data(), post.data(), n, elapsed);
+        checkSameAsScanningAll (*h, display, lag);
+        if (tick % 10 == 0) checkSameAsScanningAll (*h, display, lag);   // twice on the same audio
+    }
+}
+
+TEST_CASE ("wave history: a frame scans the new audio, not the whole history")
+{
+    auto h = history();
+    std::vector<float> x (800, 0.25f);
+    pns::WaveEnvelope env;
+    const int bin = H::kLen / kCols;
+    for (const int lag : { 0, 1234, 48000 })             // 48000: 250 ms at 192 kHz
+    {
+        CAPTURE (lag);
+        h->clear();
+        for (int i = 0; i < H::kLen / 800 + 5; ++i) h->push (x.data(), x.data(), 800, 800);
+        h->envelope (H::kLen, lag, env);                     // first: every column
+        CHECK (h->scannedForTest() > H::kLen / 2);
+        for (int frame = 0; frame < 120; ++frame)            // 2 s of 60 frames a second
+        {
+            h->push (x.data(), x.data(), 800, 800);
+            h->envelope (H::kLen, lag, env);
+            // The newest bins, and the oldest whose Pre, the delay back, the
+            // ring is writing over.
+            CHECK (h->scannedForTest() <= 3 * bin + lag);
+        }
+    }
+}
+
+TEST_CASE ("wave history: after a clear, the same bins hold the new audio")
+{
+    auto h = history();
+    std::vector<float> loud (12000, 0.9f), quiet (12000, 0.1f);
+    pns::WaveEnvelope env;
+    h->push (loud.data(), loud.data(), 12000, 12000);
+    h->envelope (kCols * 100, 0, env);
+    h->clear();
+    h->push (quiet.data(), quiet.data(), 12000, 12000);
+    CHECK (h->envelope (kCols * 100, 0, env) == 0.1f);
+    checkSameAsScanningAll (*h, kCols * 100, 0);
+}
