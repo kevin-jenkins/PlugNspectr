@@ -445,12 +445,7 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
                                          const std::vector<pns::plot::LegendItem>& legend,
                                          const juce::String& title, const juce::String& tech) const
 {
-    auto textW = [] (const juce::Font& font, const juce::String& t)
-    {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (font, t, 0.0f, 0.0f);
-        return ga.getBoundingBox (0, -1, true).getWidth();
-    };
+    const auto textW = PnsTheme::textWidthExact;
     const auto pr = p.rect();
     const float titleRight = p.area().getX() + 2.0f + textW (m_style.titleFont, title.toUpperCase())
                            + 8.0f + textW (m_style.titleTechFont, tech);

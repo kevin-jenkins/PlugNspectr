@@ -808,13 +808,8 @@ void LinearView::paint (juce::Graphics& g)
                 plot.drawCursorLine (g, cx, dots);
             }
             float w = 0.0f;
-            for (const auto& row : rows)
-            {
-                juce::GlyphArrangement ga;
-                ga.addLineOfText (m_style.cursorFont, row, 0.0f, 0.0f);
-                w = juce::jmax (w, ga.getBoundingBox (0, -1, true).getWidth());
-            }
-            magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, std::ceil (w) + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
+            for (const auto& row : rows) w = juce::jmax (w, PnsTheme::textWidth (m_style.cursorFont, row));
+            magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
         }
     }
 
@@ -1141,13 +1136,8 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
                                          pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside (#153)
     p.drawCursorLine (g, cx, dots);
     float w = 0.0f;
-    for (const auto& row : rows)
-    {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (m_style.cursorFont, row, 0.0f, 0.0f);
-        w = juce::jmax (w, ga.getBoundingBox (0, -1, true).getWidth());
-    }
-    p.drawCursorBox (g, cx, p.rect().getY() + 28.0f, std::ceil (w) + 18.0f, rows, m_cursor.locked, p.rect().getRight());
+    for (const auto& row : rows) w = juce::jmax (w, PnsTheme::textWidth (m_style.cursorFont, row));
+    p.drawCursorBox (g, cx, p.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, p.rect().getRight());
 }
 
 // The headline: how far apart the read curves are, where they are apart

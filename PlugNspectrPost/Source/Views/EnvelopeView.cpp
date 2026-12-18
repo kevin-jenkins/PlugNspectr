@@ -7,14 +7,8 @@
 
 namespace
 {
+using PnsTheme::textWidth;
 const char* const kPostName = "Your plugin";
-
-float textWidth (const juce::Font& f, const juce::String& t)
-{
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (f, t, 0.0f, 0.0f);
-    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-}
 } // namespace
 
 //==============================================================================

@@ -174,9 +174,7 @@ void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::
 void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const
 {
     // The plain name first, small caps and bright; the engineering term after it, dimmer.
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (m_style.titleFont, plain.toUpperCase(), 0.0f, 0.0f);
-    const float w = ga.getBoundingBox (0, -1, true).getWidth();
+    const float w = PnsTheme::textWidthExact (m_style.titleFont, plain.toUpperCase());
     const float x = r.getX() + 2.0f;
     g.setFont (m_style.titleFont);
     g.setColour (m_style.title);
@@ -194,12 +192,7 @@ void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::S
 namespace
 {
 constexpr float kLegSwatch = 14.0f, kLegGap = 6.0f, kLegItemGap = 14.0f, kLegPad = 8.0f, kLegRowH = 14.0f;
-float legendTextWidth (const juce::Font& f, const juce::String& t)
-{
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (f, t, 0.0f, 0.0f);
-    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-}
+using PnsTheme::textWidth;
 } // namespace
 
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const
@@ -211,7 +204,7 @@ float Plot::legendWidth (const std::vector<LegendItem>& items) const
 {
     float w = 0.0f;
     for (const auto& it : items)
-        w += legendTextWidth (m_style.legendFont, it.name) + kLegGap + kLegSwatch + kLegItemGap;
+        w += textWidth (m_style.legendFont, it.name) + kLegGap + kLegSwatch + kLegItemGap;
     return items.empty() ? 0.0f : w - kLegItemGap;
 }
 
@@ -230,7 +223,7 @@ void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items, 
     const float yy = row.getCentreY() - kLegRowH / 2.0f;
     for (auto it = items.rbegin(); it != items.rend(); ++it)
     {
-        const float tw = legendTextWidth (m_style.legendFont, it->name);
+        const float tw = textWidth (m_style.legendFont, it->name);
         const float x0 = xr - tw - kLegGap - kLegSwatch;
         g.setColour (it->colour);
         const float my = yy + kLegRowH / 2.0f;
@@ -264,7 +257,7 @@ juce::Rectangle<float> Plot::zoomNoteBox (const std::vector<juce::Rectangle<floa
 {
     if (! zoomed()) return {};
     constexpr float kInset = 8.0f, kPadX = 8.0f, kHeight = 20.0f, kGap = 4.0f;
-    const float w = legendTextWidth (m_style.legendFont, kZoomNote) + 2.0f * kPadX;
+    const float w = textWidth (m_style.legendFont, kZoomNote) + 2.0f * kPadX;
     const juce::Rectangle<float> start (m_rect.getX() + kInset, m_rect.getBottom() - kInset - kHeight, w, kHeight);
     // Moving up only, so this ends.
     auto box = start;
