@@ -206,7 +206,7 @@ TEST_CASE ("Compression (#69): the ramp's settings survive save and reopen")
     {
         pnst::ScopeRig a;
         openTransfer (a).setRamp ({ -84.0, -3.0, 2000.0, 20.0, true });
-        a.e.reset();   // closing the editor hands its state to the processor
+        a.close();   // closing the editor hands its state to the processor
         a.p.getStateInformation (blob);
     }
     pnst::ScopeRig b;

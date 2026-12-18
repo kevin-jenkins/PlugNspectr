@@ -143,17 +143,23 @@ inline bool closeTo (juce::Colour a, juce::Colour b, int tol)
         && std::abs ((int) a.getBlue()  - (int) b.getBlue())  <= tol;
 }
 
-// Pixels within `tol` of `want` in every channel, in `area` (the whole image
-// if empty). The caller names the tolerance: antialiasing needs more room
+// Pixels within `tol` of `want` in every channel, in `area`. An empty area
+// counts none. The caller names the tolerance: antialiasing needs more room
 // than a flat fill.
 inline int countNear (const juce::Image& img, juce::Colour want, int tol,
-                      juce::Rectangle<int> area = {})
+                      juce::Rectangle<int> area)
 {
-    if (area.isEmpty()) area = img.getBounds();
+    area = area.getIntersection (img.getBounds());
     int n = 0;
     for (int y = area.getY(); y < area.getBottom(); ++y)
         for (int x = area.getX(); x < area.getRight(); ++x)
             n += closeTo (img.getPixelAt (x, y), want, tol) ? 1 : 0;
     return n;
+}
+
+// The same over the whole image.
+inline int countNear (const juce::Image& img, juce::Colour want, int tol)
+{
+    return countNear (img, want, tol, img.getBounds());
 }
 } // namespace pnst

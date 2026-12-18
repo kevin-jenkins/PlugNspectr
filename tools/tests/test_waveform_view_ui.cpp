@@ -535,7 +535,7 @@ TEST_CASE ("Waveform (#103): the window and level matching survive save and reop
         click (v.freezeButtonForTest());
         REQUIRE (v.windowMs() == 5);
         REQUIRE (v.isFrozen());
-        a.e.reset();   // closing the editor hands its state to the processor
+        a.close();   // closing the editor hands its state to the processor
         a.p.getStateInformation (blob);
     }
     pnst::ScopeRig b;
@@ -1081,7 +1081,7 @@ TEST_CASE ("Waveform curve (#68): the display survives save and reopen; the trim
         showCurve (v);
         v.trimSliderForTest().setValue (-5.0, juce::sendNotificationSync);
         REQUIRE (v.trim() == -5);
-        a.e.reset();
+        a.close();
         a.p.getStateInformation (blob);
     }
     pnst::ScopeRig b;
