@@ -160,6 +160,14 @@ struct DynamicEq final : Plugin
     }
 };
 
+// A plain gain, so the plugin under a comparison is the louder.
+struct Gain final : Plugin
+{
+    float g;
+    explicit Gain (float db) : g (juce::Decibels::decibelsToGain (db)) {}
+    void process (juce::AudioBuffer<float>& b) override { b.applyGain (g); }
+};
+
 // What a real plugin adds: a little latency.
 struct Latency final : Plugin
 {
@@ -583,6 +591,27 @@ int main (int argc, char* argv[])
         c.play (12.0);
         save (*c.postEd, out, g_scale);
     };
+
+    // ── Before / After ─────────────────────────────────────────────────
+    // An EQ 3 dB louder overall: Match turns After down to Before's loudness.
+    auto compareShot = [&] (const char* side, bool match)
+    {
+        return [&, side, match] (const juce::File& out)
+        {
+            Chain c (sr);
+            c.source = &mix;
+            c.setPlugin ({ new MixEq (sr), new Gain (3.0f), new Latency (64) });
+            auto& f = c.openPost();
+            selectTab (f, T::TabSpectrum);
+            if (! match) click (f, "Match");
+            click (f, side);
+            c.play (14.0);   // the match needs three seconds of both
+            save (*c.postEd, out, g_scale);
+        };
+    };
+    shots["compare-before"]          = compareShot ("Before", true);
+    shots["compare-after"]           = compareShot ("After", true);
+    shots["compare-after-unmatched"] = compareShot ("After", false);
 
     // ── TEST ────────────────────────────────────────────────────────────
     shots["harmonics"] = [&] (const juce::File& out)

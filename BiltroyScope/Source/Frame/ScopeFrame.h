@@ -59,12 +59,16 @@ public:
     juce::Rectangle<int> roleSlot() const { return m_layout.roleBox; }
 
     // What the headline says, for the tab on show (tests read it).
-    // warn: Scope is changing what you hear (amber). setup: a setup problem to fix.
+    // warn: a test signal or the difference replaces what you hear (amber).
+    // compare: before/after is on. setup: a setup problem to fix.
     using HeadlineText = text::Headline;
     HeadlineText headlineText() const;
-    // A test signal, Null's difference or the before/after monitor is
-    // changing what you hear: the amber frame, the amber question line.
+    // A test signal or Null's difference replaces what you hear: the amber
+    // frame, the amber question line (#178).
     bool replacingAudio() const;
+    // The window's frame: amber, the calmer Compare while before/after
+    // changes what you hear, or none (#178).
+    text::Frame frameKind() const;
     // Before/after (#54) is changing what you hear: Before plays (the plugin
     // bypassed, or silence until matched), or After is turned down to match.
     bool beforeAfterHeard() const;
@@ -92,8 +96,8 @@ public:
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
-    // How often a tick found the warning changed and repainted for it.
-    int                          replacingChangesForTest() const { return m_replacingChanges; }
+    // How often a tick found the frame changed and repainted for it.
+    int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
 
     // The snapshot menu's actions on the active tab (#58); the menu asks for
@@ -173,8 +177,8 @@ private:
     bool         m_knobDragging = false, m_editPending = false;   // #137: one note per drag
     void         projectEdited();
     int          m_shownTab = -1;
-    bool         m_wasReplacing = false;   // replacingAudio() at the last tick
-    int          m_replacingChanges = 0;
+    text::Frame  m_wasFrame = text::Frame::none;   // frameKind() at the last tick
+    int          m_frameChanges = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };

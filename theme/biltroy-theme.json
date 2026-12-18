@@ -23,7 +23,8 @@
     },
     "accent": {
       "warning": "#FFB347",
-      "brand":   "#FF713C"
+      "brand":   "#FF713C",
+      "compare": "=text.cursor"
     },
     "control": {
       "knobArc":   "=text.primary",
@@ -132,6 +133,7 @@
     "logoGap": 6,
     "aboutMark": 56,
     "warningFrame": 3,
+    "compareFrame": 2,
     "tabBar": 2,
     "hairline": 1
   },
@@ -166,6 +168,7 @@
     { "text": "text.cursor",    "on": "surface.tooltip",  "min": 4.5 },
     { "text": "text.cursor",    "on": "surface.plotWell", "min": 4.5 },
     { "text": "accent.warning", "on": "surface.window",   "min": 4.5 },
+    { "text": "accent.compare", "on": "surface.window",   "min": 4.5 },
     { "text": "text.onWarning", "on": "accent.warning",   "min": 4.5 },
     { "text": "accent.brand",               "on": "selection.tab",     "min": 3.0 },
     { "text": "text.secondary",             "on": "surface.bar",       "min": 3.0 },

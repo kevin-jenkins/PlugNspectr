@@ -152,15 +152,18 @@ void ScopeFrame::addChannelChoice()
     addAndMakeVisible (m_channel);
 }
 
-// Before | After (#54): hear the plugin bypassed or engaged, matched in
-// loudness. Lit is the side you hear; neither lit, the comparison is off,
+// Before | After (#54): hear everything between the two Scopes bypassed or
+// engaged, matched in loudness. Lit is the side you hear; neither lit, the comparison is off,
 // and clicking the lit side turns it off. Match is saved with the project.
 void ScopeFrame::addBeforeAfter()
 {
     m_beforeBtn.setConnectedEdges (juce::Button::ConnectedOnRight);
     m_afterBtn.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    m_beforeBtn.setTooltip ("Hear your plugin bypassed. Click again to stop comparing.");
-    m_afterBtn.setTooltip ("Hear your plugin, at the same loudness as Before while Match is on. Click again to stop comparing.");
+    // They span everything between the two Scopes: one plugin or a whole chain (#177).
+    m_beforeBtn.setTooltip ("Hear the audio before everything between the two Scopes, as it enters the first: "
+                            "one plugin or a whole chain, bypassed. Click again to stop comparing.");
+    m_afterBtn.setTooltip ("Hear the audio after everything between the two Scopes, as it reaches this one; "
+                           "with Match on, turned down if it's the louder. Click again to stop comparing.");
     m_matchBtn.setTooltip ("Turn the louder of Before and After down to the other's loudness, so you compare the sound, not the level");
     m_beforeBtn.onClick = [this] { chooseSide (true); };
     m_afterBtn.onClick  = [this] { chooseSide (false); };
@@ -434,13 +437,13 @@ void ScopeFrame::timerCallback()
     m_content.tick();
     updateChannelEnable();
     syncBeforeAfter();   // a project load may have changed Match
-    // The warning follows what plays within a frame, whatever started or
+    // The frame follows what plays within a tick, whatever started or
     // stopped it (a view's own button, the transport, a project load).
-    const bool replacing = replacingAudio();
-    if (replacing != m_wasReplacing)
+    const auto frameNow = frameKind();
+    if (frameNow != m_wasFrame)
     {
-        m_wasReplacing = replacing;
-        ++m_replacingChanges;
+        m_wasFrame = frameNow;
+        ++m_frameChanges;
         repaint();
     }
     // Measure's fill follows its tab's signal the same way.
@@ -534,6 +537,7 @@ void ScopeFrame::refreshTestPanel()
 }
 
 bool ScopeFrame::replacingAudio() const   { return text::replacingAudio (monitor()); }
+text::Frame ScopeFrame::frameKind() const { return text::frameFor (monitor()); }
 bool ScopeFrame::beforeAfterHeard() const { return text::beforeAfterHeard (monitor()); }
 
 text::Match ScopeFrame::match() const
@@ -569,7 +573,7 @@ void ScopeFrame::chooseSide (bool before)
         m_proc.setBeforeAfterOn (true);
     }
     syncBeforeAfter();
-    repaint();   // the question line and the amber frame, now
+    repaint();   // the question line and the frame, now
 }
 
 void ScopeFrame::syncBeforeAfter()
@@ -621,7 +625,7 @@ void ScopeFrame::onStimulusChanged()
 {
     m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
     updateChannelEnable();
-    repaint();   // the question line and the amber frame
+    repaint();   // the question line and the frame
 }
 
 //==============================================================================
@@ -664,9 +668,10 @@ void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
     const auto& L = m_layout;
 
     g.setFont (font (tk::font::question));
-    const auto questionInk = t.warn  ? tk::colour::accent::warning
-                           : t.setup ? tk::colour::text::primary
-                                     : tk::colour::text::secondary;
+    const auto questionInk = t.warn    ? tk::colour::accent::warning
+                           : t.compare ? tk::colour::accent::compare
+                           : t.setup   ? tk::colour::text::primary
+                                       : tk::colour::text::secondary;
     g.setColour (colour (questionInk));
     g.drawText (t.question, L.question, juce::Justification::centredLeft, true);
 
@@ -736,11 +741,20 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
     // The amber frame: a test signal or the difference is replacing the audio.
-    // Over About too: the audio is still replaced while it shows.
-    if (replacingAudio())
+    // The calmer Compare frame: before/after changes what you hear (#178).
+    // Over About too: what you hear is still changed while it shows.
+    switch (frameKind())
     {
-        g.setColour (colour (tk::colour::accent::warning));
-        g.drawRect (getLocalBounds(), tk::size::warningFrame);
+        case text::Frame::warning:
+            g.setColour (colour (tk::colour::accent::warning));
+            g.drawRect (getLocalBounds(), tk::size::warningFrame);
+            break;
+        case text::Frame::compare:
+            g.setColour (colour (tk::colour::accent::compare));
+            g.drawRect (getLocalBounds(), tk::size::compareFrame);
+            break;
+        case text::Frame::none:
+            break;
     }
 }
 

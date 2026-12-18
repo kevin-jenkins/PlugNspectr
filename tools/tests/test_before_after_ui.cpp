@@ -1,7 +1,9 @@
 // Before/after in Scope's window (kevin-jenkins/biltroy-bench-backlog#54):
 // Before | After and Match in the title bar, on every tab. Lit is the side
 // you hear; neither lit, the comparison is off. The match's dB beside Match,
-// "measuring..." until there is one. Amber whenever it changes what you hear.
+// "measuring..." until there is one. The calm Compare frame whenever it
+// changes what you hear, never the amber warning (#178); the question line
+// says what you hear in every state (#177).
 // Match is saved with the project and marks it changed; the side isn't, and
 // closing the window stops it.
 
@@ -56,6 +58,9 @@ void play (P& p, float gain, double seconds = 4.0)
 }
 
 bool lit (juce::Button& b) { return b.getToggleState(); }
+
+// Before/after changes what you hear: the Compare frame, never amber (#178).
+bool compareFrame (E& e) { return e.frameKind() == scope::text::Frame::compare; }
 } // namespace
 
 TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit side again stops comparing, on any tab")
@@ -75,8 +80,10 @@ TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit si
         CHECK (p->isHearingBefore());
         CHECK (lit (e->beforeButtonForTest()));
         CHECK_FALSE (lit (e->afterButtonForTest()));
-        CHECK (e->replacingAudio());   // Before replaces what you hear: amber
-        CHECK (e->headlineText().warn);
+        CHECK (compareFrame (*e));   // Before changes what you hear: the Compare frame
+        CHECK_FALSE (e->replacingAudio());   // not the amber warning
+        CHECK (e->headlineText().compare);
+        CHECK_FALSE (e->headlineText().warn);
         CHECK (e->headlineText().question.contains ("Hearing before: silent"));
 
         click (e->afterButtonForTest());
@@ -84,13 +91,15 @@ TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit si
         CHECK_FALSE (p->isHearingBefore());
         CHECK (lit (e->afterButtonForTest()));
         CHECK_FALSE (lit (e->beforeButtonForTest()));
-        CHECK_FALSE (e->replacingAudio());   // After, nothing to turn down yet: what you'd hear anyway
+        CHECK_FALSE (compareFrame (*e));   // After, nothing to turn down yet: what you'd hear anyway
+        CHECK (e->frameKind() == scope::text::Frame::none);
+        CHECK (e->headlineText().compare);   // still comparing: the line says so
 
         click (e->afterButtonForTest());   // the lit side again: off
         CHECK_FALSE (p->isBeforeAfterOn());
         CHECK_FALSE (lit (e->afterButtonForTest()));
         CHECK_FALSE (lit (e->beforeButtonForTest()));
-        CHECK_FALSE (e->replacingAudio());
+        CHECK_FALSE (compareFrame (*e));
     }
 }
 
@@ -105,10 +114,10 @@ TEST_CASE ("Before/after UI (#54): until there is a match, the readout says meas
     // Match off: Before plays at its own level, and says so.
     click (e->matchButtonForTest());
     CHECK (e->headlineText().question.contains ("at its own level, not matched"));
-    CHECK (e->replacingAudio());
+    CHECK (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, and After turned down to match is amber")
+TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, and After turned down to match is framed")
 {
     SUBCASE ("the plugin 6 dB quieter: Before is turned down to After")
     {
@@ -120,7 +129,7 @@ TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, a
         click (e->beforeButtonForTest());
         CHECK (e->headlineText().question.contains ("turned down 6.0 dB to after's loudness"));
         click (e->afterButtonForTest());
-        CHECK_FALSE (e->replacingAudio());   // After is the quieter: untouched
+        CHECK_FALSE (compareFrame (*e));   // After is the quieter: untouched
     }
     SUBCASE ("the plugin 6 dB louder: After is turned down, and that changes what you hear")
     {
@@ -130,14 +139,14 @@ TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, a
         e->tickForTest();
         CHECK (e->matchTextForTest() == "+6.0 dB");
         click (e->afterButtonForTest());
-        CHECK (e->replacingAudio());
-        CHECK (e->headlineText().question.contains ("Hearing after, turned down 6.0 dB"));
+        CHECK (compareFrame (*e));
+        CHECK (e->headlineText().question.contains ("turned down 6.0 dB to before's loudness"));
         click (e->beforeButtonForTest());
         CHECK (e->headlineText().question.contains ("at the same loudness as after"));
-        // Match off: After is the plugin as it is, so no amber on After.
+        // Match off: After is the plain output, so no frame on After.
         click (e->matchButtonForTest());
         click (e->afterButtonForTest());
-        CHECK_FALSE (e->replacingAudio());
+        CHECK_FALSE (compareFrame (*e));
         CHECK (e->matchTextForTest() == "+6.0 dB");   // still measured, shown dimmer
     }
 }
@@ -159,7 +168,7 @@ TEST_CASE ("Before/after UI (#54): Match is saved with the project and marks it 
 
     const auto saved = stateOf (*p);
     e.reset();
-    CHECK_FALSE (p->isBeforeAfterOn());   // closed: you'd hear it with no amber to say so
+    CHECK_FALSE (p->isBeforeAfterOn());   // closed: you'd hear it with no frame to say so
 
     auto q = prepared();
     q->setStateInformation (saved.getData(), (int) saved.getSize());
@@ -179,17 +188,17 @@ TEST_CASE ("Before/after UI (#54): Match is saved with the project and marks it 
     CHECK (lit (reopened->matchButtonForTest()));
 }
 
-TEST_CASE ("Before/after UI (#54): an offline render or the difference playing is not before/after's amber")
+TEST_CASE ("Before/after UI (#54): an offline render or the difference playing is not before/after's frame")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
     click (e->beforeButtonForTest());
-    REQUIRE (e->replacingAudio());
+    REQUIRE (compareFrame (*e));
     p->setNonRealtime (true);   // a bounce: the engine plays the track
     CHECK_FALSE (e->beforeAfterHeard());
-    CHECK_FALSE (e->replacingAudio());
+    CHECK_FALSE (compareFrame (*e));
     p->setNonRealtime (false);
-    CHECK (e->replacingAudio());
+    CHECK (compareFrame (*e));
 }
 
 TEST_CASE ("Before/after UI (#54): a project loaded into an open window stops the comparison, as it stops the difference")
@@ -206,7 +215,7 @@ TEST_CASE ("Before/after UI (#54): a project loaded into an open window stops th
     CHECK_FALSE (p->isBeforeAfterOn());   // not Before at its own level, unasked
     CHECK_FALSE (lit (e->beforeButtonForTest()));
     CHECK_FALSE (lit (e->matchButtonForTest()));
-    CHECK_FALSE (e->replacingAudio());
+    CHECK_FALSE (compareFrame (*e));
 }
 
 TEST_CASE ("Before/after UI (#54): a click leaves the keyboard to the host, Tab still reaches the buttons")
@@ -227,7 +236,7 @@ TEST_CASE ("Before/after UI (#54): with no Pre sending, Before says it is silent
     auto e = openPostUi (*p);
     click (e->matchButtonForTest());   // even unmatched: there is nothing to play
     click (e->beforeButtonForTest());
-    CHECK (e->replacingAudio());
+    CHECK (compareFrame (*e));
     CHECK (e->headlineText().question.contains ("Hearing before: silent"));
 }
 
@@ -243,12 +252,12 @@ TEST_CASE ("Before/after UI (#54): the question line follows the match as it arr
     CHECK (e->shownQuestionForTest().contains ("turned down 6.0 dB"));
 }
 
-TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing Scope, is not before/after's amber")
+TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing Scope, is not before/after's frame")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
     click (e->beforeButtonForTest());
-    REQUIRE (e->replacingAudio());
+    REQUIRE (compareFrame (*e));
     p->setNullActive (true);
     p->setNullListen (true);   // the difference wins in the engine
     CHECK_FALSE (e->beforeAfterHeard());
@@ -257,12 +266,12 @@ TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing
     REQUIRE (e->beforeAfterHeard());
     bool bypassed = true;
     e->hostBypassed = [&] { return bypassed; };
-    CHECK_FALSE (e->replacingAudio());
+    CHECK_FALSE (compareFrame (*e));
     bypassed = false;
-    CHECK (e->replacingAudio());
+    CHECK (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the amber agree: no -0.0, no amber for a turn too small to show")
+TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the frame agree: no -0.0, no frame for a turn too small to show")
 {
     CHECK (E::shownDbForTest (-0.04f) == 0.0f);
     CHECK_FALSE (std::signbit (E::shownDbForTest (-0.04f)));
@@ -276,19 +285,19 @@ TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the a
     e->tickForTest();
     CHECK (e->matchTextForTest() == "0.0 dB");
     click (e->afterButtonForTest());
-    CHECK_FALSE (e->replacingAudio());
+    CHECK_FALSE (compareFrame (*e));
     click (e->beforeButtonForTest());
     CHECK (e->headlineText().question.contains ("at the same loudness as after"));
 }
 
-TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After turned down, amber, while it measures again")
+TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After turned down, framed, while it measures again")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
     play (*p, 2.0f);   // 6 dB louder: After turned down 6 dB
     click (e->afterButtonForTest());
     e->tickForTest();
-    REQUIRE (e->replacingAudio());
+    REQUIRE (compareFrame (*e));
     // The plugin's trim pulled 30 dB down: the match is dropped, the old one still applied.
     play (*p, 2.0f * 0.0316f, 1.0);
     float valid = 0.0f, inForce = 0.0f;
@@ -296,11 +305,91 @@ TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After 
     REQUIRE (std::isnan (valid));
     REQUIRE_FALSE (std::isnan (inForce));
     e->tickForTest();
-    CHECK (e->replacingAudio());   // After is still turned down: amber stays
+    CHECK (compareFrame (*e));   // After is still turned down: the frame stays
     CHECK (e->matchTextForTest() == juce::String::fromUTF8 ("measuring\xe2\x80\xa6"));
-    CHECK (e->shownQuestionForTest().contains ("Hearing after, turned down 6.0 dB"));
-    CHECK (e->shownQuestionForTest().contains ("your plugin's level changed: measuring again"));
+    CHECK (e->shownQuestionForTest().contains ("Hearing after: through everything between the Scopes"));
+    CHECK (e->shownQuestionForTest().contains ("turned down 6.0 dB while the level between the Scopes changed: measuring again"));
     click (e->beforeButtonForTest());
     CHECK (e->headlineText().question.contains ("Hearing before: silent"));
     CHECK (e->headlineText().question.contains ("measuring again"));
+}
+
+TEST_CASE ("Before/after UI (#177, #178): the line says it compares everything between the Scopes and what you hear; only Before and After turned down are framed, never amber")
+{
+    namespace tk = biltroy::theme;
+    using scope::text::Frame;
+    const auto edge = [] (E& e) { return e.createComponentSnapshot (e.getLocalBounds()).getPixelAt (0, e.getHeight() / 2).getARGB(); };
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    play (*p, 2.0f);   // the plugin 6 dB louder
+    e->tickForTest();
+    REQUIRE (e->matchTextForTest() == "+6.0 dB");
+    CHECK (edge (*e) != tk::colour::accent::compare);   // not comparing: no frame
+
+    struct Case { bool before, match; const char* says; Frame frame; };
+    const Case cases[] = {
+        { true,  true,  "Hearing before: everything between the Scopes bypassed", Frame::compare },
+        { false, true,  "Hearing after: through everything between the Scopes", Frame::compare },   // turned down 6 dB
+        { true,  false, "Hearing before: everything between the Scopes bypassed", Frame::compare },
+        { false, false, "Hearing after: through everything between the Scopes", Frame::none },      // the plain output
+    };
+    for (const auto& c : cases)
+    {
+        CAPTURE (c.before);
+        CAPTURE (c.match);
+        p->setLoudnessMatchOn (c.match);
+        p->setHearBefore (c.before);
+        p->setBeforeAfterOn (true);
+        e->tickForTest();
+        const auto t = e->headlineText();
+        CHECK (t.question.startsWith (scope::text::bullet() + "Comparing"));
+        CHECK (t.question.contains (c.says));
+        CHECK (t.question.contains (c.match ? (c.before ? "at the same loudness as after" : "turned down 6.0 dB to before's loudness")
+                                            : "at its own level, not matched"));
+        CHECK (t.compare);
+        CHECK_FALSE (t.warn);
+        CHECK_FALSE (e->replacingAudio());
+        CHECK (e->frameKind() == c.frame);
+        const auto px = edge (*e);
+        CHECK (px != tk::colour::accent::warning);
+        if (c.frame == Frame::compare) CHECK (px == tk::colour::accent::compare);
+        else                           CHECK (px != tk::colour::accent::compare);
+    }
+
+    // A test signal over before/after: amber, and its own line.
+    p->setBeforeAfterOn (true);
+    e->selectTabForTest (E::TabLinear);
+    e->armMeasureForTest();
+    e->tickForTest();
+    REQUIRE (e->isStimulusActiveForTest());
+    CHECK (e->frameKind() == Frame::warning);
+    CHECK (e->headlineText().warn);
+    CHECK (e->headlineText().question.contains ("Test signal playing"));
+    CHECK (edge (*e) == tk::colour::accent::warning);
+
+    // The tooltips say what the buttons span.
+    CHECK (e->beforeButtonForTest().getTooltip().contains ("everything between the two Scopes"));
+    CHECK (e->beforeButtonForTest().getTooltip().contains ("one plugin or a whole chain"));
+    CHECK (e->afterButtonForTest().getTooltip().contains ("everything between the two Scopes"));
+}
+
+TEST_CASE ("Before/after UI (#178): the tick repaints for the Compare frame when the match turns After down, and when it stops, with nothing clicked")
+{
+    using scope::text::Frame;
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    click (e->afterButtonForTest());   // After, Match on, nothing measured yet: the plain output
+    e->tickForTest();
+    REQUIRE (e->frameKind() == Frame::none);
+    const int before = e->frameChangesForTest();
+    play (*p, 2.0f);   // the match arrives: After is the louder, turned down
+    e->tickForTest();
+    REQUIRE (e->frameKind() == Frame::compare);
+    CHECK (e->frameChangesForTest() == before + 1);   // the whole window, for the frame
+    e->tickForTest();
+    CHECK (e->frameChangesForTest() == before + 1);   // once
+    p->setLoudnessMatchOn (false);   // a project's Match, off: After plain again
+    e->tickForTest();
+    CHECK (e->frameKind() == Frame::none);
+    CHECK (e->frameChangesForTest() == before + 2);
 }
