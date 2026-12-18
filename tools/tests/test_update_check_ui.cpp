@@ -5,6 +5,7 @@
 // test_update_check.cpp.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "post_ui.h"
 #include "ScopeUserSettings.h"
 #include "ScopeUpdateCheck.h"
