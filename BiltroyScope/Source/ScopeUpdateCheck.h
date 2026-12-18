@@ -1,0 +1,230 @@
+/*
+  ==============================================================================
+    Biltroy Scope  -  ScopeUpdateCheck.h
+
+    Is a newer Scope out? (kevin-jenkins/biltroy-bench-backlog#172)
+
+    Scope reads https://download.biltroyaudio.com/scope/latest.json, the feed
+    PlugNspectr's "Publish downloads" workflow writes for each release
+    (packaging/scope_feed.py), and About offers "2.0.x available" with a link
+    to the Scope page when it names a newer version than this build.
+
+      - A plain GET of that one address: no ID, no version, no query. Nothing
+        else is sent.
+      - At most once a day for the whole machine: the time of the last check
+        and the newest version seen are kept in the user's settings file
+        (ScopeUserSettings.h), which every Scope shares. A window that opens
+        inside the day reads them from there; only one, whichever claims the
+        check first, asks the server.
+      - Off the audio and message threads: one background thread per process,
+        while a Scope window is open. A request that fails, is slow (5 s) or
+        answers with anything but a feed does nothing visible, and the next
+        try is a day later.
+      - About's "Check for updates" / "Don't check" turns it off for the
+        machine (the settings file), not for one project.
+
+    The link opens the Scope page (kPageUrl), never an address from the feed.
+    The parsing and comparing are plain functions with tests
+    (tools/tests/test_update_check.cpp); the network sits behind Fetch, which
+    the tests replace, so they never go online.
+  ==============================================================================
+*/
+
+#pragma once
+
+#include <JuceHeader.h>
+#include "ScopeUserSettings.h"
+
+#include <atomic>
+#include <functional>
+#include <optional>
+
+namespace scope::update
+{
+inline constexpr const char* kFeedUrl = "https://download.biltroyaudio.com/scope/latest.json";
+inline constexpr const char* kPageUrl = "https://www.biltroyaudio.com/scope";
+inline constexpr juce::int64 kCheckEveryMs = 24 * 60 * 60 * 1000;   // once a day
+inline constexpr int kTimeoutMs = 5000;
+inline constexpr int kMaxFeedBytes = 64 * 1024;   // the site's Worker reads no bigger a feed either
+
+//==============================================================================
+// A release version: three numbers, as the feed and the build write it.
+struct Version
+{
+    int major = 0, minor = 0, patch = 0;
+
+    // "2.0.1" and nothing else: three parts of at most four digits, no
+    // leading zeros, no "v", no suffix (the site Worker's rule, so the
+    // feed and Scope agree on what a version is).
+    static std::optional<Version> parse (const juce::String& s)
+    {
+        const auto parts = juce::StringArray::fromTokens (s, ".", {});
+        if (parts.size() != 3) return std::nullopt;
+        int n[3] {};
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& p = parts[i];
+            if (p.isEmpty() || p.length() > 4) return std::nullopt;
+            for (auto c : p)
+                if (! juce::CharacterFunctions::isDigit (c)) return std::nullopt;
+            if (p.length() > 1 && p[0] == '0') return std::nullopt;
+            n[i] = p.getIntValue();
+        }
+        return Version { n[0], n[1], n[2] };
+    }
+
+    juce::String toString() const { return juce::String (major) + "." + juce::String (minor) + "." + juce::String (patch); }
+
+    bool operator<  (const Version& o) const
+    {
+        if (major != o.major) return major < o.major;
+        if (minor != o.minor) return minor < o.minor;
+        return patch < o.patch;
+    }
+    bool operator== (const Version& o) const { return major == o.major && minor == o.minor && patch == o.patch; }
+};
+
+// The version latest.json names, or none for anything that isn't a feed:
+// not JSON, not an object, no "version", or one that isn't three numbers.
+inline std::optional<Version> parseFeed (const juce::String& text)
+{
+    if (text.isEmpty() || text.getNumBytesAsUTF8() > (size_t) kMaxFeedBytes) return std::nullopt;
+    juce::var feed;
+    if (juce::JSON::parse (text, feed).failed() || ! feed.isObject()) return std::nullopt;
+    const auto v = feed.getProperty ("version", {});
+    if (! v.isString()) return std::nullopt;
+    return Version::parse (v.toString());
+}
+
+// The newer version to offer, as text, or empty: only when both are
+// versions and the latest is above this build (a dev build offers nothing).
+inline juce::String newerThan (const juce::String& latest, const juce::String& running)
+{
+    const auto l = Version::parse (latest), r = Version::parse (running);
+    return l && r && *r < *l ? l->toString() : juce::String();
+}
+
+//==============================================================================
+// Gets the feed's text, or nothing. shouldStop says to give up now.
+using Fetch = std::function<std::optional<juce::String> (const std::function<bool()>& shouldStop)>;
+
+// One check, on the calling thread: when the check is on and a day has
+// passed since the last (any Scope's), claims it, fetches, and keeps what a
+// good answer names. Returns the newest version known, fetched or kept, or
+// empty. A failed fetch keeps the last version seen.
+inline juce::String checkOnce (const Fetch& fetch, juce::int64 nowMs, const std::function<bool()>& shouldStop = [] { return false; })
+{
+    if (! UserSettings::updateCheckOn()) return {};
+    if (UserSettings::claimUpdateCheck (nowMs, kCheckEveryMs) && fetch != nullptr)
+        if (const auto text = fetch (shouldStop))
+            if (const auto v = parseFeed (*text))
+                UserSettings::setLatestVersion (v->toString());
+    return UserSettings::latestVersion();
+}
+
+// The real fetch: a plain GET of kFeedUrl, with nothing added to it. `track`
+// is handed the request while it runs (then nullptr), so another thread can
+// cancel it.
+inline std::optional<juce::String> fetchFeed (std::function<void (juce::WebInputStream*)> track,
+                                              const std::function<bool()>& shouldStop)
+{
+    juce::WebInputStream in (juce::URL (kFeedUrl), false);
+    in.withConnectionTimeout (kTimeoutMs).withNumRedirectsToFollow (0);
+    track (&in);
+    const bool ok = ! shouldStop() && in.connect (nullptr) && in.getStatusCode() == 200;
+    std::optional<juce::String> text;
+    if (ok)
+    {
+        juce::MemoryOutputStream out;
+        char buf[4096];
+        while (! in.isExhausted() && ! shouldStop() && (int) out.getDataSize() <= kMaxFeedBytes)
+        {
+            const int n = in.read (buf, (int) sizeof (buf));
+            if (n <= 0) break;
+            out.write (buf, (size_t) n);
+        }
+        if (! shouldStop() && in.isExhausted() && (int) out.getDataSize() <= kMaxFeedBytes)
+            text = out.toUTF8();
+    }
+    track (nullptr);
+    return text;
+}
+
+//==============================================================================
+// The process's checker: one background check while any Scope window is
+// open (a juce::SharedResourcePointer<Checker> in each), and the answer for
+// every window. Message thread, apart from its own thread.
+class Checker : private juce::Thread, private juce::AsyncUpdater
+{
+public:
+    Checker() : juce::Thread ("Biltroy Scope update check") {}
+    ~Checker() override
+    {
+        cancelPendingUpdate();
+        signalThreadShouldExit();
+        {
+            const juce::ScopedLock sl (m_streamLock);
+            if (m_stream != nullptr) m_stream->cancel();
+        }
+        stopThread (kTimeoutMs + 1000);
+    }
+
+    struct Listener
+    {
+        virtual ~Listener() = default;
+        virtual void updateCheckFinished() = 0;   // newestVersion() may have changed
+    };
+    void addListener    (Listener* l) { m_listeners.add (l); }
+    void removeListener (Listener* l) { m_listeners.remove (l); }
+
+    // Starts the check once per process, the first time a window asks.
+    void start()
+    {
+        if (m_started.exchange (true)) return;
+        if (fetchForTest() != nullptr) { finish (checkOnce (fetchForTest(), juce::Time::currentTimeMillis())); return; }
+        startThread (juce::Thread::Priority::low);
+    }
+    // The check turned back on: check again (inside the day, the kept answer).
+    void restart()
+    {
+        if (isThreadRunning()) return;
+        m_started = false;
+        start();
+    }
+    // The newest version known (empty until the check ends, or with it off).
+    juce::String newestVersion() const { const juce::ScopedLock sl (m_resultLock); return m_newest; }
+
+    // Tests: a fetch to use in place of the network, on the calling thread.
+    // Set it before the first window opens (test_main_ui.cpp sets one that
+    // never goes online).
+    static Fetch& fetchForTest() { static Fetch f; return f; }
+    // Tests: forget that this process checked, so the next start() checks again.
+    void resetForTest() { m_started = false; const juce::ScopedLock sl (m_resultLock); m_newest = {}; }
+
+private:
+    void run() override
+    {
+        auto stop = [this] { return threadShouldExit(); };
+        const Fetch fetch = [this] (const std::function<bool()>& shouldStop)
+        {
+            return fetchFeed ([this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
+                              shouldStop);
+        };
+        const auto newest = checkOnce (fetch, juce::Time::currentTimeMillis(), stop);
+        if (! threadShouldExit()) finish (newest);
+    }
+    void finish (const juce::String& newest)
+    {
+        { const juce::ScopedLock sl (m_resultLock); m_newest = newest; }
+        triggerAsyncUpdate();
+    }
+    void handleAsyncUpdate() override { m_listeners.call ([] (Listener& l) { l.updateCheckFinished(); }); }
+
+    std::atomic<bool> m_started { false };
+    mutable juce::CriticalSection m_resultLock;
+    juce::CriticalSection m_streamLock;
+    juce::String m_newest;
+    juce::WebInputStream* m_stream = nullptr;
+    juce::ListenerList<Listener> m_listeners;
+};
+} // namespace scope::update

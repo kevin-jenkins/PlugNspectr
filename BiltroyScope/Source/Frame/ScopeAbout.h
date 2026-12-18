@@ -4,7 +4,10 @@
 
     The title bar's About button, and the About window it opens: a card over a
     scrim with the full mark, the product and maker, the version, format and
-    OS, and links to the manual and the website.
+    OS, and links to the manual and the website. When the update check
+    (ScopeUpdateCheck.h, #172) finds a newer Scope, "2.0.x available" sits
+    beside the version and opens the Scope page, and the About button wears a
+    small dot.
 
     About holds the keyboard while it shows: open() puts the focus on its
     close button, Tab moves only between its own controls (About is a focus
@@ -51,7 +54,26 @@ public:
             g.setColour (theme::colour (tk::colour::text::cursor));
             g.drawEllipse (ring.expanded (2.5f), 1.0f);
         }
+        if (m_dot)
+        {
+            // A newer Scope is out (#172): a brand dot on the ring's top right.
+            const float r = d * 0.2f;
+            g.setColour (theme::colour (tk::colour::accent::brand));
+            g.fillEllipse (ring.getRight() - r * 1.4f, ring.getY() - r * 0.4f, r * 1.8f, r * 1.8f);
+        }
     }
+    // Shows the dot, and says why in the tooltip.
+    void setDot (bool on)
+    {
+        if (on == m_dot) return;
+        m_dot = on;
+        setTooltip (on ? "About Biltroy Scope: a newer version is available" : "About Biltroy Scope");
+        repaint();
+    }
+    bool hasDot() const { return m_dot; }
+
+private:
+    bool m_dot = false;
 };
 
 class ScopeAbout : public juce::Component
@@ -66,7 +88,9 @@ public:
     static constexpr const char* kSupportAddress = "support@biltroyaudio.com";
     static constexpr const char* kSupportUrl     = "mailto:support@biltroyaudio.com";
 
-    static constexpr int kCardW = 400, kCardH = 448;
+    static constexpr const char* kScopePageUrl = "https://www.biltroyaudio.com/scope";   // a newer version's link
+
+    static constexpr int kCardW = 400, kCardH = 488;
     static constexpr int kLinkMargin = 32, kLinkGap = 12, kLinkPad = 16;   // link text keeps kLinkPad each side
 
     ScopeAbout()
@@ -134,7 +158,56 @@ public:
         };
         for (auto* b : { &m_saveDefaults, &m_resetDefaults })
             addAndMakeVisible (b);
+
+        // The update check (#172), for the machine: segments, as the palette's.
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& b = m_updateBtn[(size_t) i];
+            b.setButtonText (i == 0 ? "Check for updates" : "Don't check");
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (0x7331, juce::dontSendNotification);
+            b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            b.setDescription ("Update check");
+            b.onClick = [this, i]
+            {
+                if (! m_updateBtn[(size_t) i].getToggleState()) return;
+                const bool on = i == 0;
+                const bool ok = onUpdateCheckChosen && onUpdateCheckChosen (on);
+                if (! ok) say ("Couldn't save the update setting");
+                else if (! on) say ("Scope won't check for updates");
+            };
+            addAndMakeVisible (b);
+        }
+        setUpdateCheckOn (true);
+
+        // A newer version: beside the version, opens the Scope page.
+        m_newVersionBtn.onClick = [this] { launch (juce::URL (kScopePageUrl)); };
+        addChildComponent (m_newVersionBtn);
     }
+
+    //==========================================================================
+    // The update check (#172).
+    // Shows the setting, without telling anyone.
+    void setUpdateCheckOn (bool on)
+    {
+        m_updateBtn[0].setToggleState (on,   juce::dontSendNotification);
+        m_updateBtn[1].setToggleState (! on, juce::dontSendNotification);
+    }
+    // A choice made; says whether it was saved.
+    std::function<bool (bool on)> onUpdateCheckChosen;
+    juce::TextButton& updateCheckButton (int i) { return m_updateBtn[(size_t) i]; }
+    // The newer version to offer ("2.0.1"), or empty for none.
+    void setNewVersion (const juce::String& v)
+    {
+        if (v == m_newVersion) return;
+        m_newVersion = v;
+        m_newVersionBtn.setButtonText (v.isEmpty() ? juce::String() : v + " available");
+        m_newVersionBtn.setTooltip (v.isEmpty() ? juce::String() : "Biltroy Scope " + v + " is out: open the Scope page");
+        m_newVersionBtn.setVisible (v.isNotEmpty());
+        resized();
+    }
+    const juce::String& newVersion() const { return m_newVersion; }
+    juce::Button& newVersionButtonForTest() { return m_newVersionBtn; }
 
     // The palettes About offers: the theme's name and the button's label.
     struct PaletteChoice { const char* name; const char* label; };
@@ -160,7 +233,10 @@ public:
     const juce::String& noteForTest() const { return m_note; }
 
     // The settings rows: under the version rows, over the links.
-    static constexpr int kPaletteRowTop = 260, kDefaultsRowTop = 300, kSegmentPad = 14;
+    static constexpr int kPaletteRowTop = 260, kDefaultsRowTop = 300, kUpdatesRowTop = 340, kSegmentPad = 14;
+    // The Version row's top, from the card's: the padding, the mark, the
+    // title and the maker line over it (as paint() lays them out).
+    static int versionRowTop() { return 28 + ::biltroy::theme::size::aboutMark + 14 + 44 + 16 + 22; }
 
     // The links About offers, in order.
     static std::vector<Link> links()
@@ -178,7 +254,7 @@ public:
         return juce::String::fromUTF8 ("\xc2\xa9 ") + buildYear() + " Biltroy Audio";
     }
 
-    void setInfo (Info i) { m_info = std::move (i); repaint(); }
+    void setInfo (Info i) { m_info = std::move (i); resized(); repaint(); }
     const Info& info() const { return m_info; }
 
     // Shows About and puts the keyboard on its close button. byKeyboard: it
@@ -210,7 +286,8 @@ public:
     {
         return "Scope by Biltroy Audio. Version " + m_info.version + ". Format " + m_info.format
              + ". " + m_info.os + ". " + copyrightLine() + ". Support: " + kSupportAddress + "."
-             + " Settings: curve colors, and the defaults a new Scope opens with.";
+             + (m_newVersion.isNotEmpty() ? " Biltroy Scope " + m_newVersion + " is available." : juce::String())
+             + " Settings: curve colors, the defaults a new Scope opens with, and the update check.";
     }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
@@ -341,6 +418,23 @@ public:
             db[i]->setBounds (x, card.getY() + kDefaultsRowTop, dw[i], ::biltroy::theme::size::segmentHeight);
             x += dw[i] + kLinkGap;
         }
+
+        // The update check's segments, joined and centred, as the palette's.
+        std::array<int, 2> uw {};
+        for (size_t i = 0; i < uw.size(); ++i)
+            uw[i] = textWidth (::biltroy::theme::font::control, m_updateBtn[i].getButtonText()) + 2 * kSegmentPad;
+        x = card.getCentreX() - (uw[0] + uw[1]) / 2;
+        for (size_t i = 0; i < uw.size(); ++i)
+        {
+            m_updateBtn[i].setBounds (x, card.getY() + kUpdatesRowTop, uw[i], ::biltroy::theme::size::segmentHeight);
+            x += uw[i];
+        }
+
+        // "2.0.1 available": after the version's value, in its row.
+        const int valueX = card.getX() + 32 + (card.getWidth() - 64) / 2 + 8;
+        const int nw = textWidth (::biltroy::theme::font::body, m_newVersionBtn.getButtonText()) + 8;
+        const int vx = valueX + textWidth (::biltroy::theme::font::body, m_info.version) + 10;
+        m_newVersionBtn.setBounds (juce::jmin (vx, card.getRight() - 16 - nw), card.getY() + versionRowTop(), nw, 24);
     }
 
     // A note in the footer, read out to a screen reader too.
@@ -381,6 +475,30 @@ private:
         }
     };
 
+    static int textWidth (const ::biltroy::theme::FontStyle& f, const juce::String& text)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (theme::font (f), text, 0.0f, 0.0f);
+        return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+    }
+
+    // "2.0.1 available": brand text, underlined when hovered or focused.
+    class NewVersionButton : public juce::Button
+    {
+    public:
+        NewVersionButton() : juce::Button ("New version") { setWantsKeyboardFocus (true); }
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            namespace tk = ::biltroy::theme;
+            g.setColour (theme::colour (tk::colour::accent::brand));
+            g.setFont (theme::font (tk::font::body));
+            const auto b = getLocalBounds().reduced (4, 0);
+            g.drawText (getButtonText(), b, juce::Justification::centredLeft, false);
+            if (over || down || hasKeyboardFocus (false))
+                g.fillRect (b.getX(), b.getCentreY() + 8, juce::jmin (b.getWidth(), textWidth (tk::font::body, getButtonText())), 1);
+        }
+    };
+
     class LinkButton : public juce::Button
     {
     public:
@@ -405,6 +523,9 @@ private:
     bool m_byKeyboard = false;
     juce::String m_note;   // replaces the footer after a fallback
     std::array<juce::TextButton, 2> m_paletteBtn;
+    std::array<juce::TextButton, 2> m_updateBtn;
+    juce::String m_newVersion;
+    NewVersionButton m_newVersionBtn;
     juce::TextButton m_saveDefaults, m_resetDefaults;
     CloseButton m_close;
     juce::OwnedArray<LinkButton> m_linkBtns;

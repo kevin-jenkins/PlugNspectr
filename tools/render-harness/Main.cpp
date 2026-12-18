@@ -17,6 +17,7 @@
 #include "PluginProcessor.h"
 #include "post_ui.h"      // tools/tests: Scope's frame over a Post processor
 #include "ScopeUserSettings.h"
+#include "ScopeUpdateCheck.h"
 #include "sweep_helpers.h"   // tools/tests: the sweep feed and band-limited shaper the suites use
 
 #include <cmath>
@@ -477,6 +478,8 @@ int main (int argc, char* argv[])
     // Renders in the standard palette whatever the user chose (#73).
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
+    // And never asks the server for a newer Scope (#172).
+    scope::update::Checker::fetchForTest() = [] (const std::function<bool()>&) { return std::optional<juce::String>(); };
 
     const int numFrames = (argc > 2) ? juce::String (argv[2]).getIntValue() : 90;
     // Optional 3rd arg: simulated gain reduction in dB (post attenuation).

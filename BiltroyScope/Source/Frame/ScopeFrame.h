@@ -15,6 +15,7 @@
 #pragma once
 
 #include "../ScopeUserSettings.h"
+#include "../ScopeUpdateCheck.h"
 #include <JuceHeader.h>
 #include "FrameLayout.h"
 #include "ScopeChannelMenu.h"
@@ -36,7 +37,8 @@ class ScopeFrame : public juce::Component,
                    public PostTabIds,
                    private juce::Timer,
                    private juce::ComponentListener,
-                   private UserSettings::Listener
+                   private UserSettings::Listener,
+                   private update::Checker::Listener
 {
 public:
     explicit ScopeFrame (PlugNspectrPostProcessor&);
@@ -99,6 +101,9 @@ public:
     // How often a tick found the frame changed and repainted for it.
     int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
+    // The update check's answer shown again, as when the check ends (#172).
+    void                         refreshUpdateForTest()      { refreshUpdate(); }
+    update::Checker&             updateCheckerForTest()      { return *m_updates; }
 
     // The snapshot menu's actions on the active tab (#58); the menu asks for
     // the files. Each says whether it worked.
@@ -126,6 +131,9 @@ private:
     void addAbout();
     void addAboutInfo();
     void addAboutDefaults();
+    void addUpdateCheck();
+    void refreshUpdate();   // About's link and the button's dot, from the check
+    void updateCheckFinished() override { refreshUpdate(); }
 
     void timerCallback() override;
     void userPaletteChanged() override { applyPalette (UserSettings::paletteName()); }
@@ -174,6 +182,7 @@ private:
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;
+    juce::SharedResourcePointer<update::Checker> m_updates;   // the process's one check (#172)
 
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;

@@ -129,6 +129,7 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_processor.cpp"
     "${TESTS_DIR}/test_scope_theme.cpp"
     "${TESTS_DIR}/test_user_defaults.cpp"
+    "${TESTS_DIR}/test_update_check.cpp"
     "${TESTS_DIR}/test_scope_frame.cpp"
     "${TESTS_DIR}/test_scope_frame_text.cpp"
     "${TESTS_DIR}/test_scope_panel_text.cpp"
@@ -151,6 +152,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     ${PNS_UI_TESTS}
     "${TESTS_DIR}/test_scope_ui.cpp"
     "${TESTS_DIR}/test_palette_ui.cpp"
+    "${TESTS_DIR}/test_update_check_ui.cpp"
     "${TESTS_DIR}/test_plot_ui.cpp"
     "${TESTS_DIR}/test_listen_views_ui.cpp"
     "${TESTS_DIR}/test_compression_view_ui.cpp"
