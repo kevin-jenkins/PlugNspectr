@@ -727,3 +727,89 @@ TEST_CASE ("Harmonics: THD with no harmonic over the floor reads <fl, as the row
     r.v->setResultForTest (res);
     CHECK (r.v->thdPostTextForTest() == "n/a");
 }
+
+namespace
+{
+// Backlog #106, as read in Cubase: a -8 dBFS tone through a plugin adding
+// 9 % THD, Pre clean down to a -206 dBFS floor, Post's floor -171 dBFS.
+PlugNspectrPostProcessor::HarmResult clippedResult()
+{
+    PlugNspectrPostProcessor::HarmResult r;
+    r.frames = r.preFrames = 16;
+    r.toneHz = 1000.0;
+    const double tone = std::pow (10.0, -8.0 / 20.0);
+    for (auto* h : { &r.pre, &r.post })
+    {
+        h->amp[0] = tone;
+        for (auto& b : h->inBand) b = true;
+    }
+    r.pre.floorDb  = -206.0;
+    r.post.floorDb = -171.0;
+    r.pre.amp[7] = std::pow (10.0, -193.0 / 20.0);
+    const double below[] = { -24.0, -24.0, -32.0, -46.0, -72.0, -66.0, -67.0 };
+    double sum = 0.0;
+    for (int k = 1; k < 8; ++k)
+    {
+        r.post.amp[k] = belowTone (tone, below[k - 1]);
+        sum += r.post.amp[k] * r.post.amp[k];
+    }
+    r.post.thdPct = 100.0 * std::sqrt (sum) / tone;
+    return r;
+}
+
+juce::MouseEvent harmMouseAt (juce::Component& c, float x, float y, int clicks = 1)
+{
+    const juce::Point<float> p (x, y);
+    return { juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys(),
+             juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+             juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+             juce::MouseInputSource::defaultTiltY, &c, &c, juce::Time::getCurrentTime(), p,
+             juce::Time::getCurrentTime(), clicks, false };
+}
+} // namespace
+
+TEST_CASE ("Harmonics (#106): the wheel can't zoom the level to a sliver, and a zoomed well says so")
+{
+    HarmRig r (false);
+    r.v->setToneActive (true);
+    r.v->setResultForTest (clippedResult());
+    CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-200.0));
+    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (0.0));
+    CHECK (r.v->zoomNoteForTest().isEmpty());
+
+    // A free-spinning wheel over the middle of the well: about -100 dB.
+    const auto well = r.v->plotRectForTest();
+    juce::MouseWheelDetails w {};
+    w.deltaY = 0.234f;   // one notch of a Windows wheel
+    for (int i = 0; i < 60; ++i)
+        r.v->mouseWheelMove (harmMouseAt (*r.v, well.getCentreX(), well.getCentreY()), w);
+    const auto a = r.v->levelAxisForTest();
+    CHECK (a.hi - a.lo >= HarmonicsView::kMinZoomDb - 1.0e-9);   // was 0.4 dB: -100.0 to -99.6
+    CHECK (a.lo <= -100.0);
+    CHECK (a.hi >= -100.0);
+    CHECK (r.v->zoomNoteForTest() == HarmonicsView::kZoomNote);
+    const auto note = r.v->zoomNoteBoxForTest();
+    CHECK_FALSE (note.isEmpty());
+    CHECK (well.contains (note));
+    for (const auto& l : r.v->barLabelsForTest())
+        CHECK_FALSE (note.intersects (l.box));
+    CHECK_FALSE (note.intersects (r.v->legendBoxForTest()));
+    r.snap();   // draws zoomed with no trouble
+
+    // A double-click goes back, and the note goes with the zoom.
+    r.v->mouseDoubleClick (harmMouseAt (*r.v, well.getCentreX(), well.getCentreY(), 2));
+    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (0.0));
+    CHECK (r.v->zoomNoteForTest().isEmpty());
+    CHECK (r.v->zoomNoteBoxForTest().isEmpty());
+
+    // A zoom held from a deeper axis, which the new floors cut to a sliver
+    // at the bottom of a -100..0 one: drawn unzoomed, not 0.4 dB tall.
+    r.v->zoomForTest().setY (std::make_pair (-120.0, -99.6));
+    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (-99.6));
+    auto loud = clippedResult();
+    loud.pre.floorDb = loud.post.floorDb = -90.0;   // -82 dB below the tone: the axis stops at -100
+    r.v->setResultForTest (loud);
+    CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-100.0));
+    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (0.0));
+    CHECK (r.v->zoomNoteForTest().isEmpty());
+}

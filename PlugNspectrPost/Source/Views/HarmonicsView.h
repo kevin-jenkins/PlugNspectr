@@ -101,6 +101,12 @@ public:
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    // While the level is zoomed (#57), the well says so and how to go back:
+    // a zoom the wheel made by chance otherwise reads as every bar at the top.
+    juce::String zoomNoteForTest() const { return zoomNote (plot()); }
+    juce::Rectangle<float> zoomNoteBoxForTest() const { return zoomNoteBox (plot()); }
+    static constexpr const char* kZoomNote = "Zoomed - double-click to reset";
+    static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom: ten 1 dB steps
     ReferenceSlots& slotsForTest() { return m_slots; }
     void storeForTest() { m_slots.storeForTest(); repaint(); }
     bool hasStored() const { return m_slots.any(); }
@@ -155,6 +161,9 @@ private:
     // the tone, down past the lower of the two floors.
     pns::plot::Plot plot() const;
     int shownBand() const;
+    juce::String zoomNote (const pns::plot::Plot&) const;
+    juce::Rectangle<float> zoomNoteBox (const pns::plot::Plot&) const;
+    void drawZoomNote (juce::Graphics&, const pns::plot::Plot&) const;
 
     // ── Levels, as drawn: dB below each side's own tone.
     static float relDb (const pns::analysis::Harmonics& h, int k);

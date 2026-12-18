@@ -80,6 +80,7 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Harmonics)
 {
     m_zoom.fixX();
+    m_zoom.setMinSpanY (kMinZoomDb);
     m_slots.capture   = [this] { return captureCurve(); };
     m_slots.onChanged = [this] { repaint(); };
     addAndMakeVisible (m_slots);
@@ -725,9 +726,45 @@ void HarmonicsView::paint (juce::Graphics& g)
     }
     m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
+    drawZoomNote (g, p);
     drawBadge (g, p);
     drawHover (g, p);
     drawReadouts (g, p);
+}
+
+// Zoomed (#57): bottom left in the well, on a panel over the bars.
+juce::String HarmonicsView::zoomNote (const pns::plot::Plot& p) const
+{
+    return p.yAxis().clamp ? juce::String() : juce::String (kZoomNote);
+}
+
+juce::Rectangle<float> HarmonicsView::zoomNoteBox (const pns::plot::Plot& p) const
+{
+    const auto text = zoomNote (p);
+    if (text.isEmpty()) return {};
+    const auto r = p.rect();
+    const float w = textWidth (m_style.legendFont, text) + 16.0f;
+    juce::Rectangle<float> box (r.getX() + 8.0f, r.getBottom() - 8.0f - 20.0f, w, 20.0f);
+    // Over a label near the bottom (a bar just inside the zoomed range):
+    // above it. Moving up only, so this ends.
+    const auto labels = barLabels (p);
+    for (bool moved = true; moved;)
+    {
+        moved = false;
+        for (const auto& l : labels)
+            if (box.intersects (l.box)) { box.setY (l.box.getY() - 4.0f - box.getHeight()); moved = true; }
+    }
+    return box.getY() >= r.getY() ? box : juce::Rectangle<float>();
+}
+
+void HarmonicsView::drawZoomNote (juce::Graphics& g, const pns::plot::Plot& p) const
+{
+    const auto box = zoomNoteBox (p);
+    if (box.isEmpty()) return;
+    p.drawFrostedPanel (g, box);
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
+    g.drawText (zoomNote (p), box, juce::Justification::centred, false);
 }
 
 juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.post, postRead()); }
