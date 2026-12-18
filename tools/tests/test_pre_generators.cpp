@@ -785,6 +785,24 @@ TEST_CASE ("Pre: a new step starts its cycle again")
 // A lower sample rate shortens the cycle in samples: where Pre was may be
 // past its end, so it starts the cycle again (not a sample of the unused
 // third level, nor a position past the cycle).
+// A higher rate would leave the ramp part way up a longer rise, with the
+// plugin still releasing from where it was: it starts again in its hold.
+TEST_CASE ("Pre: the ramp starts again in its hold when the rate rises")
+{
+    Pre pre;
+    preparePre (pre);                                     // 48 kHz
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    pre.setTestCommand (cmd);
+    playRamp (pre, pns::LevelRamp::kSettleSeconds + 5.7);   // near the top
+    pre.setRateAndBufferSizeDetails (96000.0, pnst::kBlk);
+    pre.prepareToPlay (96000.0, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    pump (pre, buf);
+    CHECK (pre.publishedPositionForTest() == (uint32_t) (6.0 * 96000.0));   // the hold's first sample
+    CHECK (sineLevelDb (buf, 0, pnst::kBlk) == doctest::Approx (-60.0).epsilon (0.01));
+}
+
 TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
 {
     for (const auto mode : { pns::StimLevelStep, pns::StimLevelRamp })

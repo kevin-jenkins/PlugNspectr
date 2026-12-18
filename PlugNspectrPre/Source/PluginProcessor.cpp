@@ -31,6 +31,10 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_tonePhase = 0.0;
+    // A new rate moves where the step and the ramp are in their cycles: they
+    // start again, the ramp in its hold (the plugin may still be releasing).
+    m_step.park();
+    m_ramp.park();
     if (! m_waveBuilder.isThreadRunning()) m_waveBuilder.startThread (juce::Thread::Priority::low);
 }
 
