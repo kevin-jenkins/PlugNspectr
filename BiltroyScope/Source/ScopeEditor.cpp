@@ -19,7 +19,7 @@ namespace
 constexpr int kPostMinW = tk::size::windowMinW, kPostMinH = tk::size::windowMinH;
 constexpr int kPostMaxW = tk::size::windowMaxW, kPostMaxH = tk::size::windowMaxH;
 constexpr int kScreenMarginW = 40, kScreenMarginH = 80;   // room for the host's own window chrome
-constexpr juce::uint32 kNoVotesMs = 2000;   // a partner, but no evidence of the order for this long
+constexpr float kPanelMarkH = 22.0f;        // the small panel's mark, a little larger than the main window's
 }
 
 BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
@@ -217,69 +217,22 @@ BiltroyScopeEditor::PanelLayout BiltroyScopeEditor::panelLayout() const
 
 BiltroyScopeEditor::PanelText BiltroyScopeEditor::computePanelText() const
 {
-    PanelText t;
-    auto& pre = m_proc.preProcessor();
-    switch (m_shown)
-    {
-        case Role::Pre:
-            t.bar = "BEFORE THE PLUGIN";
-            if (pre.isIdle())
-            {
-                t.title  = "Another Scope pair is running";
-                t.detail = "Only one pair per project: this one passes your audio through untouched.";
-            }
-            else if (preLinked())
-            {
-                t.linked = true;
-                t.title  = "Linked to the Scope after your plugin";
-                t.detail = "Results show in that Scope's window. This one only taps the signal going in "
-                           "and plays test signals when a TEST tab asks for them.";
-            }
-            else
-            {
-                t.title  = "No Scope after your plugin yet";
-                t.detail = "Put a Biltroy Scope after the plugin you're testing, and play. "
-                           "Its window shows the results.";
-            }
-            t.sending     = ! pre.isIdle() && preSending();
-            t.sendingText = t.sending ? "Test signal" : "Your audio";
-            t.levelValue  = m_levelDb <= -90.0f ? juce::String::fromUTF8 ("\xe2\x80\x94")
-                                                : juce::String (m_levelDb, 1).replace ("-", juce::String::fromUTF8 ("\xe2\x88\x92"));
-            t.status = m_showMainHint;
-            break;
-        case Role::Idle:
-            t.bar    = "NOT IN USE";
-            t.title  = "Not in use";
-            t.detail = "Another Biltroy Scope pair is already running: only one pair per project. This one passes audio through.";
-            t.status = "Remove it. Its role switch has no effect while the pair runs.";
-            break;
-        case Role::Post:
-        case Role::Unknown:
-            t.bar   = "FINDING ITS PLACE";
-            t.title = "Finding its place in the chain...";
-            if (! m_proc.partnerAlive())
-            {
-                t.detail = "Put one Biltroy Scope before the plugin you're testing and one after it, and play.";
-                t.status = "Only this Scope is running.";
-            }
-            else if (m_proc.rolesConflict())
-            {
-                t.detail = "Both Scopes look first in the chain: they seem to run side by side (different tracks?), not one after the other.";
-                t.status = "Put both on the same track around the plugin, or set the roles by hand below.";
-            }
-            else if (m_proc.lastVoteMs() == 0 || juce::Time::getMillisecondCounter() - m_proc.lastVoteMs() > kNoVotesMs)
-            {
-                t.detail = "Found the other Scope. Press play: the order the host runs them in decides which is which.";
-                t.status = "If this stays while playing, this host doesn't show the order: set the roles by hand below.";
-            }
-            else
-            {
-                t.detail = "Found the other Scope, and the host is playing.";
-                t.status = "Listening for the order...";
-            }
-            break;
-    }
-    return t;
+    return scope::panelText (panelFacts());
+}
+
+scope::PanelFacts BiltroyScopeEditor::panelFacts() const
+{
+    scope::PanelFacts f;
+    f.shown   = m_shown;
+    f.preIdle = m_proc.preProcessor().isIdle();
+    f.linked  = preLinked();
+    f.sending = preSending();
+    f.levelDb = m_levelDb;
+    f.hint    = m_showMainHint;
+    f.partnerAlive = m_proc.partnerAlive();
+    f.conflict     = m_proc.rolesConflict();
+    f.votedLately  = scope::panel::votedLately (juce::Time::getMillisecondCounter(), m_proc.lastVoteMs());
+    return f;
 }
 
 void BiltroyScopeEditor::paint (juce::Graphics& g)
@@ -315,19 +268,7 @@ void BiltroyScopeEditor::paint (juce::Graphics& g)
 void BiltroyScopeEditor::paintTitleBar (juce::Graphics& g, const PanelText& t) const
 {
     const auto L = panelLayout();
-    g.setColour (colour (tk::colour::surface::bar));
-    g.fillRect (L.titleBar);
-    g.setColour (colour (tk::colour::surface::hairline));
-    g.fillRect (L.titleBar.withTop (L.titleBar.getBottom() - tk::size::hairline));
-
-    const float markH = 22.0f;
-    const float markW = scope::brand::mark().widthFor (markH);
-    const auto  area  = L.logo.toFloat();
-    scope::brand::drawMark (g, { area.getX(), area.getCentreY() - markH * 0.5f, markW, markH },
-                            juce::RectanglePlacement::centred);
-    g.setColour (colour (tk::colour::text::primary));
-    g.setFont (font (tk::font::productName));
-    g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap), juce::Justification::centredLeft, false);
+    scope::brand::drawTitleBar (g, L.titleBar, L.logo, kPanelMarkH);
 
     g.setColour (colour (tk::colour::text::secondary));
     g.setFont (font (tk::font::question));

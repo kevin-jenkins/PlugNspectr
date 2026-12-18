@@ -19,6 +19,7 @@
 
 #include <JuceHeader.h>
 #include "ScopeProcessor.h"
+#include "PanelText.h"
 
 namespace scope { class ScopeFrame; }
 
@@ -35,13 +36,7 @@ public:
     static constexpr int kPanelW = 440, kPanelH = 380;
 
     // What the small panel says, for the role on show (tests read it).
-    // bar: the title bar's right-hand label. Pre only: linked, sending, level.
-    struct PanelText
-    {
-        juce::String bar, title, detail, status;
-        bool linked = false, sending = false;
-        juce::String sendingText, levelValue;
-    };
+    using PanelText = scope::PanelText;
     // What the panel shows, as of the last tick.
     const PanelText& panelText() const { return m_panel; }
 
@@ -85,6 +80,7 @@ private:
     static constexpr int kHintTicks = 15 * 6;   // six seconds at 15 Hz
     PanelText m_panel;
     PanelText computePanelText() const;
+    scope::PanelFacts panelFacts() const;   // what the panel's text is made from
     float m_levelDb = -100.0f;            // shown input level, dBFS, with a slow fall
     bool  m_testStatus = false, m_testLinked = false, m_testSending = false;
     float m_testLevel = 0.0f;

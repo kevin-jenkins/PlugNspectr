@@ -89,4 +89,22 @@ inline void drawMark (juce::Graphics& g, juce::Rectangle<float> area, juce::Rect
     const float physical = area.getHeight() * g.getInternalContext().getPhysicalPixelScaleFactor();
     drawMark (g, markFor (physical), area, placement);
 }
+
+// A window's title bar: the bar and its hairline, then the mark, `markH`
+// tall, and "Scope" in `logo`. The main window and the small panel share it.
+inline void drawTitleBar (juce::Graphics& g, juce::Rectangle<int> bar, juce::Rectangle<int> logo, float markH)
+{
+    namespace tk = ::biltroy::theme;
+    g.setColour (theme::colour (tk::colour::surface::bar));
+    g.fillRect (bar);
+    g.setColour (theme::colour (tk::colour::surface::hairline));
+    g.fillRect (bar.withTop (bar.getBottom() - tk::size::hairline));
+
+    const float markW = mark().widthFor (markH);
+    const auto  area  = logo.toFloat();
+    drawMark (g, { area.getX(), area.getCentreY() - markH * 0.5f, markW, markH }, juce::RectanglePlacement::centred);
+    g.setColour (theme::colour (tk::colour::text::primary));
+    g.setFont (theme::font (tk::font::productName));
+    g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap), juce::Justification::centredLeft, false);
+}
 } // namespace scope::brand
