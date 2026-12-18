@@ -9,8 +9,9 @@
     (packaging/scope_feed.py), and About offers "2.0.x available" with a link
     to the Scope page when it names a newer version than this build.
 
-      - A plain GET of that one address: no ID, no version, no query. Nothing
-        else is sent.
+      - A plain GET of that one address: no ID, no version, no query. Scope adds
+        nothing else; the OS adds its usual User-Agent (on macOS, the host
+        app's name and version).
       - At most once a day for the whole machine: the time of the last check
         and the newest version seen are kept in the user's settings file
         (ScopeUserSettings.h), which every Scope shares. A window that opens
