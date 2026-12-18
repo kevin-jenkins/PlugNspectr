@@ -1,7 +1,6 @@
 /*
   ==============================================================================
     PlotZoom.h  -  zoom on the shared plot component
-                   (kevin-jenkins/biltroy-bench-backlog#57)
 
     One per plot: drag a rectangle in the well to zoom to it, turn the wheel
     over the well (both axes) or over an axis's labels (that axis alone), and
@@ -140,7 +139,7 @@ public:
     {
         if (m_band) plot.drawZoomBand (g, juce::Rectangle<float> (m_from, m_to));
     }
-    // The zoomed note (#161) in plot, clear of keepClear; noteBox() is where
+    // The zoomed note in plot, clear of keepClear; noteBox() is where
     // it was last drawn (empty: not zoomed then).
     void drawNote (juce::Graphics& g, const Plot& plot, const std::vector<juce::Rectangle<float>>& keepClear = {}) const
     {
@@ -225,7 +224,7 @@ private:
 
 //==============================================================================
 // A locked cursor is kept as a pixel; this keeps its value across zoom
-// changes (#57), so its readout stays on what the user locked. While the
+// changes, so its readout stays on what the user locked. While the
 // value is out of view the cursor waits at the well's nearer edge, and
 // comes back to it when the zoom does. A lock the user moves, or a new
 // one, is read afresh. before and after are the plot as drawn either side

@@ -10,7 +10,7 @@
     is read back by the measured lag, so the stretch must fit the history
     with the lag behind it. Such samples are held as silence in the
     history, which would read as a full cut: while the stretch, Pre's lag
-    included, reaches any of them, the readings hold (#138). By position in
+    included, reaches any of them, the readings hold. By position in
     the capture ring, not by the warning, so a late drain is caught too.
   ==============================================================================
 */

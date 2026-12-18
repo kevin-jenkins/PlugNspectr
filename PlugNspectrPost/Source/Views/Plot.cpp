@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    Plot.cpp  -  the shared plot component (kevin-jenkins/biltroy-bench-backlog#96)
+    Plot.cpp  -  the shared plot component
   ==============================================================================
 */
 
@@ -80,7 +80,7 @@ int Plot::lineCol (float x) const
 }
 
 // The ticks a zoomed axis shows: a fixed list (EQ's octaves, say) runs
-// past its ends (#57). An axis at its own range shows every one, as before.
+// past its ends. An axis at its own range shows every one, as before.
 static std::vector<Tick> onAxis (const Axis& a, const std::vector<Tick>& ticks)
 {
     if (a.clamp) return ticks;
@@ -97,7 +97,7 @@ void Plot::drawXGrid (juce::Graphics& g, const std::vector<Tick>& all) const
     const float px = m_rect.getX(), py = m_rect.getY(), right = m_rect.getRight(), bottom = m_rect.getBottom();
     {
         // The lines stay inside a rounded well: clipped to it, and one on its
-        // right edge (exclusive) moved onto the last column (#133).
+        // right edge (exclusive) moved onto the last column.
         juce::Graphics::ScopedSaveState inWell (g);
         clipToWell (g);
         g.setColour (m_style.grid);
@@ -284,7 +284,7 @@ void Plot::drawZoomNote (juce::Graphics& g, juce::Rectangle<float> box) const
 void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label) const
 {
     if (! m_x.clamp && (xValue < juce::jmin (m_x.lo, m_x.hi) || xValue > juce::jmax (m_x.lo, m_x.hi)))
-        return;   // zoomed away from it (#57)
+        return;   // zoomed away from it
     const float gx = x (xValue);
     g.setColour (m_style.markLine);
     dashedLine (g, { gx, m_rect.getY(), gx, m_rect.getBottom() }, kRefDash, 2);
@@ -401,7 +401,7 @@ void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour
 void Plot::drawCursorLine (juce::Graphics& g, float cx, const std::vector<CursorDot>& dots) const
 {
     {
-        // Inside a rounded well, on its last column at the right edge (#133).
+        // Inside a rounded well, on its last column at the right edge.
         juce::Graphics::ScopedSaveState inWell (g);
         clipToWell (g);
         g.setColour (m_style.cursorLine);

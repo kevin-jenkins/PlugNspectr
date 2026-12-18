@@ -1,7 +1,6 @@
 /*
   ==============================================================================
     PlotAxis.h  -  the shared plot component's arithmetic
-                   (kevin-jenkins/biltroy-bench-backlog#96)
 
     Value <-> pixel mapping on a linear or log axis, the choice of ticks and
     their labels, and the reduction of a long curve to one point per pixel
@@ -25,7 +24,7 @@ struct Axis
     double lo = 0.0, hi = 1.0;
     // A value past an end goes to that end (the plot's own range, which holds
     // all its data), or, on a zoomed axis, past it: the plot clips it to the
-    // well, so a line leaving the view keeps its slope (#57).
+    // well, so a line leaving the view keeps its slope.
     bool   clamp = true;
 
     static Axis linear (double lo, double hi) { return { Scale::Linear, lo, hi }; }
@@ -150,7 +149,7 @@ inline std::vector<Tick> linearTicks (const Axis& a, int maxCount, bool signedPl
     return out;
 }
 
-// Ticks for a frequency axis at any span (a zoomed one, #57): the 1-2-5
+// Ticks for a frequency axis at any span (a zoomed one): the 1-2-5
 // ones, or, on a span too narrow to hold two of them, round values on a
 // linear step (a narrow log span is nearly linear), labelled to the step.
 inline std::vector<Tick> frequencyTicks (const Axis& a, float lengthPx, float minSpacingPx)

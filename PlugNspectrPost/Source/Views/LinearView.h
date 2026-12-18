@@ -19,8 +19,8 @@
 // EQ curve: the plugin's transfer function from Pre's noise, as level change
 // and phase shift by frequency (group delay in the cursor's readout), one
 // curve or two (L and R, or Mid and Side), on the shared plot component in
-// the style it is given (kevin-jenkins/biltroy-bench-backlog#107). By level
-// (#62), the level change alone, a curve per drive level from Pre's sweep
+// the style it is given. By level,
+// the level change alone, a curve per drive level from Pre's sweep
 // played at each level in turn (PnsDriveFamily.h). Its own controls (FFT
 // size or the number of levels, curves, the stored curve) are plain JUCE
 // controls in the window's look. The view draws and forwards input only.
@@ -32,7 +32,7 @@ class LinearView : public juce::Component,
 public:
     explicit LinearView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
-    // #58: Frequency, then each curve's level change, phase and coherence (and stored ones).
+    // Frequency, then each curve's level change, phase and coherence (and stored ones).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -50,12 +50,12 @@ public:
 
     // One curve (the header's analysis channel), or two from one stereo
     // measurement: L and R, or Mid and Side (see StereoMeasResult). Or by
-    // level (#62): the sweep, on the analysis channel, at each drive level.
+    // level: the sweep, on the analysis channel, at each drive level.
     enum Curves { CurvesOne = 0, CurvesLR = 1, CurvesMS = 2, CurvesLevels = 3 };
     int  curvesMode() const { return m_byLevel ? (int) CurvesLevels : m_curves; }
     bool byLevel() const    { return m_byLevel; }
 
-    // The drive levels (#62), as the dock's knobs and the view's count set
+    // The drive levels, as the dock's knobs and the view's count set
     // them: `count` levels, the loudest at `topDb`, `stepDb` apart (closed
     // up to fit above the engine's lowest). The engine keeps the levels and
     // saves them with the project; a new set starts the curves over.
@@ -74,7 +74,7 @@ public:
     void syncFromProcessor();   // reflect the processor's FFT size in the buttons
 
     // Saved state: the curves mode. The FFT size is the processor's to save,
-    // and the stored curves the processor's reference store (#55).
+    // and the stored curves the processor's reference store.
     bool hasFrozen() const { return m_slots.any(); }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
@@ -184,7 +184,7 @@ private:
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
-    // #57: a zoom per panel, the frequency range shared.
+    // a zoom per panel, the frequency range shared.
     pns::plot::ZoomGroup<2> m_zoom;
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     pns::plot::Plot panelPlotOf (int panel) const;   // 0 level, 1 phase
@@ -240,7 +240,7 @@ private:
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;
 
-    // By level (#62).
+    // By level.
     void runLevels (bool on);                 // the engine's family and the sweep, on or off together
     void syncLevelControls();                 // which row of controls shows, the count's buttons
     juce::Colour levelColour (int i) const;   // curve i of the family's count, quietest first
@@ -279,7 +279,7 @@ private:
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };
-    ReferenceSlots   m_slots;   // the stored curves (#55)
+    ReferenceSlots   m_slots;   // the stored curves
     // The stored curves' paths per panel, built when the slots, the panel,
     // the mode or the top frequency change: up to 4 slots of 32k bins each
     // would otherwise be walked on every frame. Each path with its curve and

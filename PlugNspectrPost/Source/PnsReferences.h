@@ -11,7 +11,7 @@
 #include "PnsState.h"
 
 //==============================================================================
-// Reference curves (kevin-jenkins/biltroy-bench-backlog#55): up to kMaxSlots
+// Reference curves: up to kMaxSlots
 // named curves per TEST tab, kept by the processor so they outlive the editor
 // and are saved with the project. One model for every tab: a curve is its
 // name, the settings it was taken with, and named series of floats. Each tab

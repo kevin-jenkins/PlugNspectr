@@ -2,8 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  ScopeUserSettings.h
 
-    The user's own settings, which follow the user from project to project
-    (kevin-jenkins/biltroy-bench-backlog#59 and #73). One small XML file:
+    The user's own settings, which follow the user from project to project. One small XML file:
 
       Windows  %APPDATA%\Biltroy Audio\Biltroy Scope.settings
       macOS    ~/Library/Application Support/Biltroy Audio/Biltroy Scope.settings
@@ -41,7 +40,7 @@ public:
     static constexpr const char* kDefaultsKey = "defaults";
 
     //==========================================================================
-    // The data palette (#73).
+    // The data palette.
 
     // The palette's name, or the standard one's when nothing (or a name this
     // build doesn't know) is saved.
@@ -80,7 +79,7 @@ public:
     static const char* standardName() { return "standard"; }
 
     //==========================================================================
-    // The defaults a new Scope opens with (#59).
+    // The defaults a new Scope opens with.
 
     // Keeps Post's saved state (getStateInformation) as the defaults, without
     // its stored curves. False if it isn't Post's state or can't be written.
@@ -119,7 +118,7 @@ public:
     }
 
     //==========================================================================
-    // The update check (#172, ScopeUpdateCheck.h): on unless turned off, for
+    // The update check (ScopeUpdateCheck.h): on unless turned off, for
     // the machine; when any Scope last checked, and the newest version seen.
 
     static constexpr const char* kUpdateCheckKey   = "updateCheck";

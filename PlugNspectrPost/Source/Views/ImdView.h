@@ -13,7 +13,7 @@
 #include "AveragingBadge.h"
 
 //==============================================================================
-// IMD view (backlog #65): the Harmonics tab's intermodulation modes. The twin
+// IMD view: the Harmonics tab's intermodulation modes. The twin
 // tone's spectrum around its products, the tones alone beside what came
 // through the plugin, on the shared plot; the IMD number and each product at
 // its right. The measurement is the processor's (getImd, PnsImd.h): the view
@@ -26,7 +26,7 @@ public:
     explicit ImdView (PlugNspectrPostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
-    // #58: frequency around the products, then Pre and Post's spectra as drawn.
+    // frequency around the products, then Pre and Post's spectra as drawn.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -47,9 +47,9 @@ public:
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
-    static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom, as Harmonics' (#106)
+    static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom, as Harmonics'
 
-    // Zoom (#57): drag, wheel, double-click to reset.
+    // Zoom: drag, wheel, double-click to reset.
     void mouseDown (const juce::MouseEvent& e) override        { m_zoom.down (e.position, plot()); }
     void mouseDrag (const juce::MouseEvent& e) override        { if (m_zoom.drag (e.position)) repaint(); }
     void mouseUp   (const juce::MouseEvent& e) override        { if (m_zoom.up (e.position, plot())) repaint(); }

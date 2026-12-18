@@ -1,7 +1,6 @@
 /*
   ==============================================================================
-    PnsDriveFamily.h - the frequency response at several drive levels
-    (kevin-jenkins/biltroy-bench-backlog#62): a saturator's or a dynamic
+    PnsDriveFamily.h - the frequency response at several drive levels: a saturator's or a dynamic
     EQ's tone as it changes with how hard it is driven, as a family of
     curves.
 

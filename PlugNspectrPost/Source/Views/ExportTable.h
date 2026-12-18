@@ -11,7 +11,7 @@
 #include <vector>
 
 //==============================================================================
-// What a tab exports (kevin-jenkins/biltroy-bench-backlog#58): the numbers
+// What a tab exports: the numbers
 // behind its graph as one table, x then one column per curve, with the
 // settings it was taken with. Each tab builds it from its own typed result;
 // the window's snapshot menu writes it as CSV, the same for every tab.

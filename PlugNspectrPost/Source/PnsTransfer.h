@@ -19,7 +19,7 @@
     AllWindows only. A window with any sample the caller marks unusable
     (stale Pre, or Pre not yet playing the settings asked for) is dropped,
     and so is one with any of the hold at the bottom of a ramp that jumps
-    back: what follows the rise there is the compressor releasing (#168).
+    back: what follows the rise there is the compressor releasing.
     With no position (cycle 0), windows go on AllWindows only.
 
     Audio thread: push(). No allocation, and the bins are written under a
@@ -94,7 +94,7 @@ public:
             m_sumSqPre  += (double) pre [i] * pre [i];
             m_sumSqPost += (double) post[i] * post[i];
             // NaN, Inf or a runaway sample: its window is left out, however
-            // little it moves the window's level (#138).
+            // little it moves the window's level.
             if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
             if (++m_winCount < m_win) continue;
 
@@ -140,7 +140,7 @@ private:
     void store (Curve c, double inDb, double outDb)
     {
         constexpr double kDecay = 0.9;
-        if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) return;   // NaN or runaway from the plugin: no point (#138)
+        if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) return;   // NaN or runaway from the plugin: no point
         if (inDb < kMinDb || inDb > 0.0) return;
         const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - kMinDb) / kBinW));
 

@@ -17,9 +17,9 @@
 #include <vector>
 
 //==============================================================================
-// Distortion tab: THD against frequency, from the exponential sweep (backlog
-// #61), over the measurement's own floor, on the shared plot component in the
-// style it is given (backlog #110). The cursor reads THD, H2 and H3 at any
+// Distortion tab: THD against frequency, from the exponential sweep,
+// over the measurement's own floor, on the shared plot component in the
+// style it is given. The cursor reads THD, H2 and H3 at any
 // frequency. Measure has Pre play the sweep at the tone level; each capture
 // is analysed off the message thread by the processor and drawn here. The
 // view draws and forwards input only.
@@ -31,15 +31,15 @@ class ThdSweepView : public juce::Component,
 public:
     explicit ThdSweepView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
-    // #58: Frequency, then THD through the plugin and the floor (and stored curves).
+    // Frequency, then THD through the plugin and the floor (and stored curves).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s);
 
-    // Its own sweep: while the EQ curve's family by level has the sweep
-    // (#62), this tab's Measure is off, and turning it on takes the sweep back.
+    // Its own sweep: while the EQ curve's family by level has the sweep,
+    // this tab's Measure is off, and turning it on takes the sweep back.
     bool isMeasureActive() const override { return m_proc.isSweepMeasuring() && ! m_proc.isDriveFamilyOn(); }
     std::function<void()> onMeasureChanged;
     // Scope's dock Measure drives this in place of the view's own button:
@@ -51,7 +51,7 @@ public:
     bool disarm();
 
     // Saved state: none of its own now; the stored THD curves are the
-    // processor's reference store's (#55).
+    // processor's reference store's.
     bool hasFrozen() const { return m_slots.any(); }
     void saveState (juce::ValueTree& v) const;
     void loadState (const juce::ValueTree& v);
@@ -161,11 +161,11 @@ private:
     float    m_progress = 0.0f;
     bool     m_running = false;
     HoverCursor m_cursor;
-    pns::plot::Zoom m_zoom;   // #57
+    pns::plot::Zoom m_zoom;
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     juce::TextButton m_measureBtn { "Measure" };
-    ReferenceSlots   m_slots;   // the stored curves (#55)
+    ReferenceSlots   m_slots;   // the stored curves
     std::array<juce::TextButton, pns::sweep::kNumLengths> m_lengthBtn;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThdSweepView)

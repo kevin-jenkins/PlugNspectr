@@ -27,14 +27,14 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
     };
     addAndMakeVisible (m_measureBtn);
 
-    // The stored curves (#55): Store keeps the curves in the next slot.
+    // The stored curves: Store keeps the curves in the next slot.
     m_slots.capture   = [this] { return captureCurve(); };
     m_slots.onChanged = [this] { repaint(); };
     addAndMakeVisible (m_slots);
 
     // Curves: one (the header's analysis channel), L / R, or M / S. The two-
     // curve modes send independent noise to L and R and measure both at once.
-    // By level (#62), a sweep at each drive level in turn, a curve for each.
+    // By level, a sweep at each drive level in turn, a curve for each.
     const char* tips[4] = { "One curve, on the analysis channel chosen at the top right",
                             "Left and right as two curves, plus the crosstalk between them",
                             "Mid and side as two curves, plus the crosstalk between them",
@@ -493,7 +493,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     }
 
     // Level lines on the panel's own round step; the octave-ish frequency set.
-    // Zoomed (#57), the plot's own ticks for the range shown.
+    // Zoomed, the plot's own ticks for the range shown.
     std::vector<pns::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
                                                            : pns::plot::linearTicks (p.yAxis(), 6), xTicks;
     if (p.xAxis().clamp)
@@ -508,7 +508,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         drawFamily (g, p);
         m_zoom.drawBand (g, (size_t) panel, p);
         p.drawLegend (g, levelLegend());
-        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()),   // #161
+        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()),
                                                  q == QMag ? levelStatusBox (p) : juce::Rectangle<float>() });
         return;
     }
@@ -572,7 +572,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         }
     }
     {
-        // Stored and live curves inside the rounded well, corners too (#153).
+        // Stored and live curves inside the rounded well, corners too.
         juce::Graphics::ScopedSaveState inWell (g);
         p.clipToWell (g);
         for (const auto& e : cache.paths)
@@ -591,7 +591,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 
     m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
-    m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });   // #161
+    m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });
 }
 
 // The panel's round step, doubled until the labels have room (the phase
@@ -801,7 +801,7 @@ void LinearView::paint (juce::Graphics& g)
                     if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
                     {
                         const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
-                        dots.push_back ({ plot.yInWell (y, pns::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside (#153)
+                        dots.push_back ({ plot.yInWell (y, pns::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside
                     }
                 }
                 plot.drawCursorLine (g, cx, dots);
@@ -931,7 +931,7 @@ pns::exporting::Table LinearView::exportTable() const
 }
 
 //==============================================================================
-// By level (kevin-jenkins/biltroy-bench-backlog#62): the response at several
+// By level: the response at several
 // drive levels, from the engine's family (PnsDriveFamily.h).
 //==============================================================================
 void LinearView::runLevels (bool on)
@@ -1102,7 +1102,7 @@ void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
     const double top = levelTopHz();
     int count = 0;
     while (count < (int) fr.size() && fr[(size_t) count] <= top) ++count;
-    // Inside the rounded well, corners too, a curve on an axis's end whole (#153).
+    // Inside the rounded well, corners too, a curve on an axis's end whole.
     juce::Graphics::ScopedSaveState inWell (g);
     p.clipToWell (g);
     for (int i = 0; i < (int) m_family.curves.size(); ++i)
@@ -1132,7 +1132,7 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
         if (levelRead (i, k))
             dots.push_back ({ p.yInWell (p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi),
                                                             (double) m_family.curves[(size_t) i].gainDb[k])),
-                                         pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside (#153)
+                                         pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside
     p.drawCursorLine (g, cx, dots);
     float w = 0.0f;
     for (const auto& row : rows) w = juce::jmax (w, PnsTheme::textWidth (m_style.cursorFont, row));
@@ -1141,8 +1141,8 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
 
 // The headline: how far apart the read curves are, where they are apart
 // most. One curve, or the same at every level, is a linear tone. The
-// finding stays short, so it fits the frame's headline at every window size
-// (#167); the numbers go on the line under it.
+// finding stays short, so it fits the frame's headline at every window size;
+// the numbers go on the line under it.
 PnsTheme::Summary LinearView::levelSummary() const
 {
     const int n = (int) m_family.curves.size(), got = m_family.validCount();
@@ -1204,7 +1204,7 @@ PnsTheme::Summary LinearView::levelSummary() const
              false, "Tone spread", juce::String (tone, 1), "dB" };
 }
 
-// #58: Frequency, then each read level's level change (blank where unread).
+// Frequency, then each read level's level change (blank where unread).
 pns::exporting::Table LinearView::levelTable() const
 {
     pns::exporting::Table t;

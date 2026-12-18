@@ -18,9 +18,9 @@
 
     Same 2048-point frame as the Tone spectrum, so the Stereo tab's X axis
     and update rate match it. The audio thread accumulates and publishes
-    under a lock it only ever tries (#139); readers take it.
+    under a lock it only ever tries; readers take it.
 
-    One block's cost (#163): L and R share one complex FFT (PnsPairFft.h),
+    One block's cost: L and R share one complex FFT (PnsPairFft.h),
     taken in steps over the blocks after a frame fills, so the two sides'
     frames, which fill together, don't both land in one block. They are
     still the same stretch of audio on both sides, as long as Pre arrives
@@ -92,7 +92,7 @@ namespace pns
                 lr += (double) l[i] * r[i];
             }
             const double inv = 1.0 / juce::jmax (1, n);
-            if (allValid (l, (size_t) n) && allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block (#138)
+            if (allValid (l, (size_t) n) && allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block
             {
                 bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
                 bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
@@ -261,7 +261,7 @@ namespace pns
         void captureFrame (Side s)
         {
             auto& ch = m_ch[s];
-            if (! allValid (ch.l.data(), ch.l.size()) || ! allValid (ch.r.data(), ch.r.size())) return;   // #138
+            if (! allValid (ch.l.data(), ch.l.size()) || ! allValid (ch.r.data(), ch.r.size())) return;
             Cf* z = fftOf (s).input();
             for (int i = 0; i < kSize; ++i)
                 z[i] = Cf (ch.l[(size_t) i] * m_win[(size_t) i], ch.r[(size_t) i] * m_win[(size_t) i]);
@@ -338,7 +338,7 @@ namespace pns
         StagedPairFft                       m_fftPre { kOrder }, m_fftPost { kOrder };
         std::array<Channel, 2>              m_ch {};
 
-        // The audio thread only try-locks it to publish (#139): a frame finished
+        // The audio thread only try-locks it to publish: a frame finished
         // while a reader holds it is published with the next one instead.
         mutable juce::CriticalSection       m_lock;
         // Moved by reset (under the lock). The audio thread clears what it

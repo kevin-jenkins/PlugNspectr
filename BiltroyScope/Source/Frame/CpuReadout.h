@@ -2,8 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  Frame/CpuReadout.h
 
-    The plugin's processing cost in the toolbar row, on every tab
-    (kevin-jenkins/biltroy-bench-backlog#72): typical, worst and peak, as a
+    The plugin's processing cost in the toolbar row, on every tab: typical, worst and peak, as a
     share of each buffer's time, with Reset. Where the host doesn't run the
     chain back to back there is nothing to measure, and the readout hides,
     Reset with it: a reason there would read as a fault. It comes back with

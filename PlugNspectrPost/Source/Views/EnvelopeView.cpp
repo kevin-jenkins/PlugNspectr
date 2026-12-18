@@ -224,7 +224,7 @@ juce::Rectangle<float> EnvelopeView::stepNameBox (const pns::plot::Plot& p, floa
 {
     const auto r = p.rect();
     const float gx = p.x (ms);
-    if (gx < r.getX() || gx > r.getRight()) return {};   // zoomed out of view (#57): no mark, no name
+    if (gx < r.getX() || gx > r.getRight()) return {};   // zoomed out of view: no mark, no name
     const auto legendBox = p.legendBounds (legend());
     const float w = textWidth (m_style.legendFont, name) + 2.0f;
     const juce::Rectangle<float> right (gx + 4.0f, r.getY() + 4.0f, w, 14.0f);
@@ -319,7 +319,7 @@ juce::Rectangle<float> EnvelopeView::attackLabelBox (const pns::plot::Plot& p) c
     const auto r = p.rect();
     const float ax = p.x (binMs (t.att));
     const float rawY = p.y (-m_env.grDb[(size_t) t.att]);
-    // Zoomed (#57) away from the dot: no dot, and no name pinned to the
+    // Zoomed away from the dot: no dot, and no name pinned to the
     // well's edge for a point that isn't there.
     if (p.zoomed() && ! p.contains ({ ax, rawY })) return {};
     const float ay = juce::jlimit (r.getY(), r.getBottom(), rawY);
@@ -392,7 +392,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     if (! p.isValid()) return;
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
-    // Zoomed (#57), round ticks for the range shown.
+    // Zoomed, round ticks for the range shown.
     p.drawYGrid (g, p.yAxis().clamp ? gainTicks() : pns::plot::linearTicks (p.yAxis(), 6));
     std::vector<pns::plot::Tick> ticks;
     if (p.xAxis().clamp)
@@ -414,7 +414,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     }
     m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
-    m_zoom.drawNote (g, p, { p.legendBounds (legend()), attackLabelBox (p) });   // under the cursor's box (#161)
+    m_zoom.drawNote (g, p, { p.legendBounds (legend()), attackLabelBox (p) });   // under the cursor's box
     drawCursor (g, p);
 
     if (const auto msg = wellMessage(); msg.isNotEmpty())

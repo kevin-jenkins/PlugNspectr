@@ -1,7 +1,6 @@
 /*
   ==============================================================================
-    PnsSweepPlan.h - the exponential sine sweep both roles agree on
-    (kevin-jenkins/biltroy-bench-backlog#60): its constants, its plan for a
+    PnsSweepPlan.h - the exponential sine sweep both roles agree on: its constants, its plan for a
     sample rate and length, and its samples. Pre plays it; Post's
     SweepEngine (PnsSweep.h) records and analyses it. Plain C++, no JUCE,
     so Pre includes it from here.

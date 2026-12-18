@@ -2,7 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  ScopeProcessor.h
 
-    One plugin for both ends of the chain (backlog #77). Two instances sit
+    One plugin for both ends of the chain. Two instances sit
     around the plugin under test; each takes the Pre or Post role from where
     the host processes it (ScopeRole.h), or from a manual override saved with
     the project. It wraps PlugNspectr's own Pre and Post processors and hands
@@ -93,18 +93,18 @@ public:
 
     // Test seams: detection over caller-owned memory instead of the named
     // segment, and the clock and cycle stamp a block uses.
-    // A host that shifts later inserts' timelines back (#162), for the role
+    // A host that shifts later inserts' timelines back, for the role
     // detector and the CPU meter both.
     void setShiftedTimelinesForTest (bool on) { m_detect.setShiftedTimelines (on); m_post->cpuMeter().setShiftedTimelines (on); }
     void attachRoleForTest (scope::RoleShared* shared) { m_roleRegion.close(); m_detect.attach (shared); m_roleAttachedForTest = true; }
     // Whether detection has a role segment to share.
     bool roleSegmentOpenForTest() const { return m_detect.attached(); }
-    // The block clock a test sets; the IPC's heartbeats run on it too (#150).
+    // The block clock a test sets; the IPC's heartbeats run on it too.
     void setBlockClockForTest (uint32_t nowMs, uint64_t stamp);
     // The block clock, and what the host's play head says about the block,
-    // read the way a real play head is (#162).
+    // read the way a real play head is.
     void setBlockPositionForTest (uint32_t nowMs, const juce::AudioPlayHead::PositionInfo& pos);
-    // The clock and thread the plugin's processing time is read on (#72).
+    // The clock and thread the plugin's processing time is read on.
     // The clock must outlive this processor.
     void setCpuClockForTest (const pns::cpu::Clock& c) { m_cpuClock = &c; }
 
@@ -126,7 +126,7 @@ private:
     scope::Role         m_lastRole = scope::Role::Unknown;   // audio thread
     // Leaving Post: Post keeps running on a copy of the input for kLeaveFadeMs
     // and its output crossfades into the new role's, so a mixer listening to
-    // the difference hears a fade, not a click (PR #74 review).
+    // the difference hears a fade, not a click.
     static constexpr double  kLeaveFadeMs = 10.0;            // as Post's own listen fade
     juce::AudioBuffer<float> m_leaveBuf;                     // the input, then Post's output
     juce::MidiBuffer         m_leaveMidi;
@@ -139,7 +139,7 @@ private:
     uint64_t m_testStamp = 0;
     std::optional<juce::AudioPlayHead::PositionInfo> m_testPosition;   // set: read it, not m_testStamp
 
-    // The plugin's processing time (#72): Pre stamps the end of its block,
+    // The plugin's processing time: Pre stamps the end of its block,
     // Post reads it at the start of its own, both on this clock, with the
     // host cycle onBlock() found. Under setBlockClockForTest the test's
     // stamp is the cycle's position witness.

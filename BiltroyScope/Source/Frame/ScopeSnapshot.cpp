@@ -1,4 +1,4 @@
-// Biltroy Scope - Frame/ScopeSnapshot.cpp: the image clipboard (#58). JUCE's
+// Biltroy Scope - Frame/ScopeSnapshot.cpp: the image clipboard. JUCE's
 // clipboard holds text only. macOS' pasteboard is in ScopePasteboardMac.mm.
 
 #include "ScopeSnapshot.h"

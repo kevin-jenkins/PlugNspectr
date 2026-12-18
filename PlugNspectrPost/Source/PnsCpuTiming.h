@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsCpuTiming.h
-    How long the plugin under test takes per block (kevin-jenkins/biltroy-bench-backlog#72).
+    How long the plugin under test takes per block.
 
     Pre notes when its block ends and on which thread; Post notes when its
     block starts. When the host runs Pre, the plugin and Post back to back on
@@ -80,7 +80,7 @@ enum class CycleMatch { Same, Different, Unknown };
 // One exception: the host's time agrees and the later insert's timeline
 // (`b`) is behind the earlier's (`a`) by less than `maxShift` samples. That
 // is a host that hands a later insert the time of the audio it receives,
-// behind by the latency between them (Cubase, #162): Same. Only for a host
+// behind by the latency between them (Cubase): Same. Only for a host
 // known to do that (maxShift 0 otherwise), and never a later insert ahead
 // (see ScopeRole.h).
 inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
@@ -147,7 +147,7 @@ struct Judgement
 inline constexpr double kMaxShare = 4.0;
 
 // One Post block. `lastCount`: Pre's count at Post's previous block (0: none).
-// `shiftedTimelines`: the host shifts later inserts back (Cubase, #162).
+// `shiftedTimelines`: the host shifts later inserts back (Cubase).
 inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post, bool shiftedTimelines = false)
 {
     if (pre.count == 0 || pre.count == lastCount

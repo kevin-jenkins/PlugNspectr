@@ -2,7 +2,7 @@
   ==============================================================================
     ChannelSilentText.h
     What a waiting tab says when the chosen channel is silent while Post has
-    audio (kevin-jenkins/biltroy-bench-backlog#164): one wording for every
+    audio: one wording for every
     view, in place of asking for audio that is already playing.
   ==============================================================================
 */

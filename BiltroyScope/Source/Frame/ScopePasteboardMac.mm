@@ -1,5 +1,5 @@
-// Biltroy Scope - Frame/ScopePasteboardMac.mm: a PNG on the macOS pasteboard
-// (#58). AppKit only, no JUCE: JuceHeader's `using namespace juce` would
+// Biltroy Scope - Frame/ScopePasteboardMac.mm: a PNG on the macOS pasteboard.
+// AppKit only, no JUCE: JuceHeader's `using namespace juce` would
 // clash with Carbon's global Point and Component.
 
 #import <AppKit/AppKit.h>

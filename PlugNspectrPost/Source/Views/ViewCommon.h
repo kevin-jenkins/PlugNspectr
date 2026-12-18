@@ -80,8 +80,8 @@ struct HoverCursor
         locked = ! locked;
         return true;
     }
-    // The press turned into a zoom drag, or was the first of a double-click
-    // (#57): it wasn't a click, so the lock goes back to what it was. Only
+    // The press turned into a zoom drag, or was the first of a double-click:
+    // it wasn't a click, so the lock goes back to what it was. Only
     // the last press, and only if it took.
     void cancelDown()
     {

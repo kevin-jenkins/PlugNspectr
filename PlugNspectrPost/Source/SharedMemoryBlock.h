@@ -174,14 +174,14 @@ enum StimMode : uint32_t
 // What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
 // testToneFrequency, a twin tone for intermodulation, whose frequencies
 // both sides work out from the shape (pns::imd::twinTone, PnsImd.h), or a
-// band-limited test wave at testToneFrequency (Pre's PnsTestWave.h, #67).
+// band-limited test wave at testToneFrequency (Pre's PnsTestWave.h).
 // A Pre that doesn't know a shape plays the sine.
 enum ToneShape : uint32_t
 {
     ToneSine     = 0,
     ToneSmpte    = 1,   // 60 Hz + 7 kHz at 4:1
     ToneCcif     = 2,   // 19 kHz + 20 kHz, equal
-    ToneSquare   = 3,   // the Waveform tab's test waves (#67)
+    ToneSquare   = 3,   // the Waveform tab's test waves
     ToneSaw      = 4,
     ToneTriangle = 5
 };
@@ -217,7 +217,7 @@ struct AudioPayload
 };
 
 // Pre's latest block end (pns::cpu::PreEnd), written by Pre's audio thread
-// after its block, read by Post's at the start of its own (#72). `seq` is
+// after its block, read by Post's at the start of its own. `seq` is
 // odd while Pre writes; seq / 2 is how many blocks Pre has stamped.
 struct PreTiming
 {
@@ -250,7 +250,7 @@ struct alignas (64) SharedHeader
     uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
     AudioPayload          audio;
     PNS_CmdBlock          cmd;
-    PreTiming             preTiming;          // #72
+    PreTiming             preTiming;
     uint8_t               reservedTail[40];   // up to the 64-byte alignment
 };
 
@@ -277,7 +277,7 @@ public:
 
    #ifdef PNS_TEST_PRIVATE_SEGMENTS
     // Test builds: which test case is running. The test runner moves it on
-    // at each case's start (#150), so a case never meets the commands,
+    // at each case's start, so a case never meets the commands,
     // heartbeats or audio an earlier one left in its segment.
     static std::atomic<uint32_t>& testCase() { static std::atomic<uint32_t> n { 0 }; return n; }
 
@@ -381,7 +381,7 @@ public:
             // A joiner may have sized it first (below); macOS sizes once.
             // On a failure here or at mmap the name stays: a joiner may
             // already hold the segment, and the next open sizes and stamps
-            // it (openStamped). Unlinking would orphan that joiner (#141).
+            // it (openStamped). Unlinking would orphan that joiner.
             if (::ftruncate (fd, (off_t) bytes) != 0 && ! sizedAtLeast (fd, bytes))
             { ::close (fd); return false; }
         }
@@ -391,7 +391,7 @@ public:
             if (fd < 0) return false;
             m_created = false;
             // A creator that died between naming the segment and sizing it
-            // left it empty, and a kept name outlives it (#141). Size it: an
+            // left it empty, and a kept name outlives it. Size it: an
             // empty segment is unstamped, and the new bytes are zero. Never
             // map past the end, which would crash the host on first touch.
             if (! sizedAtLeast (fd, bytes))
@@ -494,7 +494,7 @@ private:
 //==============================================================================
 // Opens a segment whose header starts with a magic (`Header::magic`), off the
 // audio thread. `region` is closed. Transport and Scope's role segment both
-// open this way (#141).
+// open this way.
 //  - A new segment is zero-filled by the system. The instance that creates
 //    it stamps the magic; it never writes the rest, so a stamp a joiner
 //    made first stands, and so does what others wrote since.
@@ -537,11 +537,11 @@ public:
     }
 
     // Readers on another thread check m_ok before hdr(): clear it before
-    // the mapping goes (#127).
+    // the mapping goes.
     void close() { m_ok = false; m_region.close(); m_hdr = nullptr; }
     bool isOpen() const { return m_ok; }
 
-    // Test hook: heartbeats and their ages on a test's block clock (#150), as
+    // Test hook: heartbeats and their ages on a test's block clock, as
     // the host's would run, not the wall clock a busy machine stalls. Null:
     // the wall clock.
     // A heartbeat of 0 is "never", so a test's clock starts past
@@ -560,8 +560,8 @@ public:
     }
 
     // ---- audio payload: Pre writes, Post reads ----
-    // Returns false, writing nothing, if another writer has the slot open
-    // (#140). It never waits: it runs on Pre's audio thread. A write left
+    // Returns false, writing nothing, if another writer has the slot open.
+    // It never waits: it runs on Pre's audio thread. A write left
     // open for kStuckWriteMs is taken over (beginOrRecover).
     bool writeBlock (const float* const* chans, int numCh, int numSmp,
                      double sr, uint32_t envPos, uint32_t mode, uint32_t sweepLength = 0,
@@ -574,7 +574,7 @@ public:
         // A write taken over while this writer stalled is not written again:
         // only a Pre stalled past the claim (500 ms) can be taken over, so its
         // block is stale and the slot another Pre's. Any mix lasts one block,
-        // until the owner's next (#140).
+        // until the owner's next.
         if (! beginOrRecover (h->audioSeq, s, m_audioOpen)) return false;
         auto& a = h->audio;
         a.numChannels   = juce::jmin (numCh, kMaxChannels);
@@ -627,7 +627,7 @@ public:
         return false;
     }
 
-    // ---- Pre's block end: Pre writes, Post reads (#72) ----
+    // ---- Pre's block end: Pre writes, Post reads ----
     // Only the Pre that owns the segment calls this, after its block. It
     // never waits: it runs on Pre's audio thread.
     void writePreEnd (const cpu::Moment& end, const cpu::Cycle& cycle, uint64_t track)
@@ -673,7 +673,7 @@ public:
     // Two Posts in separate hosts can share the slot. A write another one has
     // open lasts microseconds, so this retries. A write left open for
     // kStuckWriteMs is taken over (beginOrRecover), so a stop still reaches
-    // Pre. It returns false if the slot stays busy past that (#140). Message
+    // Pre. It returns false if the slot stays busy past that. Message
     // thread.
     bool writeCommand (const PNS_CmdBlock& c)
     {
@@ -696,7 +696,7 @@ public:
             // Taken over as stuck while this writer stalled mid-write: its
             // copy may have landed in the new write. Write it again, whole,
             // with a wait of its own, so the slot ends holding one whole
-            // command, never a mix (#140). The last writer to finish wins, so
+            // command, never a mix. The last writer to finish wins, so
             // this older command replaces the taker's: a whole command is
             // safer for Pre than a mixed one, and this only follows a stall of
             // 200 ms inside a copy of a few hundred bytes.
@@ -706,7 +706,7 @@ public:
     }
 
     // Test seam: runs once, inside the next command write, between the
-    // payload and the close, as a writer stalled there would (#140).
+    // payload and the close, as a writer stalled there would.
     void setCommandWritePauseForTest (std::function<void()> f) { m_cmdWritePauseForTest = std::move (f); }
 
     bool readCommand (PNS_CmdBlock& out)
@@ -775,7 +775,7 @@ public:
     SharedHeader* header() const { return hdr(); }
 
     // A write open this long at one sequence value is stuck: its writer died
-    // or stopped mid-write. A live write lasts microseconds (#140).
+    // or stopped mid-write. A live write lasts microseconds.
     static constexpr uint32_t kStuckWriteMs = 200;
 
 private:
@@ -784,7 +784,7 @@ private:
     SharedHeader* hdr() const { return m_hdr; }
 
     // Opens a write: moves `seq` from even to odd in one step, so two writers
-    // can't both open it (#140). Returns false if a write is already open or
+    // can't both open it. Returns false if a write is already open or
     // another writer takes it first. `s` receives the even value it opened at.
     static bool beginWrite (std::atomic<uint32_t>& seq, uint32_t& s)
     {
@@ -799,7 +799,7 @@ private:
     // Closes the write opened at `s`: the payload, then `seq` even. Only if
     // the write is still this writer's: one another writer took over as
     // stuck (beginOrRecover) is not this writer's to close, and false says
-    // this writer's payload may have mixed with the new write's (#140).
+    // this writer's payload may have mixed with the new write's.
     static bool endWrite (std::atomic<uint32_t>& seq, uint32_t s)
     {
         std::atomic_thread_fence (std::memory_order_release);
@@ -817,7 +817,7 @@ private:
     // value on by 2 in one step, still odd, so the write is this writer's,
     // and the payload it then writes in full replaces the dead write's.
     // Without this a writer that died mid-write shuts every reader out for
-    // good, and on macOS the kept segment carries that past a restart (#140).
+    // good, and on macOS the kept segment carries that past a restart.
     // A value that moves is a live writer, and the watch starts again.
     bool beginOrRecover (std::atomic<uint32_t>& seq, uint32_t& s, OpenWrite& w) const
     {
@@ -848,7 +848,7 @@ private:
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees
-    // the mapping too (#127).
+    // the mapping too.
     std::atomic<bool> m_ok { false };
 };
 

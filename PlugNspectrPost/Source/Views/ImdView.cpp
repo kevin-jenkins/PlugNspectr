@@ -124,7 +124,7 @@ std::vector<pns::plot::Tick> ImdView::freqTicks (const pns::plot::Axis& a) const
 {
     std::vector<pns::plot::Tick> ticks;
     const auto& s = standard();
-    if (! a.clamp)   // zoomed (#57): round ones for the range shown, labelled to their step
+    if (! a.clamp)   // zoomed: round ones for the range shown, labelled to their step
         return pns::plot::frequencyTicks (a, plot().rect().getWidth(), 36.0f);
     if (s.method == pns::imd::Method::Difference)
     {
@@ -340,7 +340,7 @@ void ImdView::paint (juce::Graphics& g)
         g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
         if (! hasResult() || m_res.frames == 0 || ! toneFits())
         {
-            m_zoom.drawNote (g, p);   // #161: zoomed with nothing to show yet, still said
+            m_zoom.drawNote (g, p);   // zoomed with nothing to show yet, still said
             drawBadge (g);
             return;
         }
@@ -349,7 +349,7 @@ void ImdView::paint (juce::Graphics& g)
     drawProducts (g, p);
     const std::vector<pns::plot::LegendItem> legend { { kPreName, m_style.pre }, { kPostName, m_style.post } };
     p.drawLegend (g, legend);
-    m_zoom.drawNote (g, p, { p.legendBounds (legend) });   // #161
+    m_zoom.drawNote (g, p, { p.legendBounds (legend) });
     drawBadge (g);
     drawReadouts (g, p);
 }

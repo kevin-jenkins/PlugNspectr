@@ -39,7 +39,7 @@ public:
     static constexpr float kInitialScale = 2.0f;
     // The envelope's ceiling: any peak above it gives kMinScale anyway, so a
     // runaway sample (a broken plugin's 1e30) recovers like any transient
-    // rather than pinning the gain for minutes (#159).
+    // rather than pinning the gain for minutes.
     static constexpr float kMaxPeak = kFillTarget / kMinScale;
 
     const Ring& xPost() const noexcept { return m_xPost; }
@@ -62,8 +62,8 @@ public:
 
     // n samples each of Post L/R and Pre L/R. The gain follows Post alone.
     // A sample that isn't a number (an Inf or NaN from a broken plugin) is
-    // held as silence, as the other views hold one (#138): an Inf would pin
-    // the envelope, and so the gain, for good (#159).
+    // held as silence, as the other views hold one: an Inf would pin
+    // the envelope, and so the gain, for good.
     void push (const float* postL, const float* postR, const float* preL, const float* preR, int n)
     {
         if (n <= 0) return;

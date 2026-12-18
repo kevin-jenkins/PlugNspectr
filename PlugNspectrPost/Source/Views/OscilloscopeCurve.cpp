@@ -1,4 +1,4 @@
-// The Waveform view's curve (kevin-jenkins/biltroy-bench-backlog#68): its
+// The Waveform view's curve: its
 // controls, its points and how it is drawn and exported. The held moment it
 // reads is the view's own (OscilloscopeView.cpp).
 
@@ -201,7 +201,7 @@ juce::Rectangle<float> OscilloscopeView::noteBox (const pns::plot::Plot& p) cons
 juce::String OscilloscopeView::curveMessage() const
 {
     if (curveReady()) return {};
-    if (m_proc.isChannelSilent()) return idleMessage();   // a silent channel can't line up or pair (#164)
+    if (m_proc.isChannelSilent()) return idleMessage();   // a silent channel can't line up or pair
     if (m_moment.hasMoment() && outputSilent()) return PnsNames::kCurveSilent;
     if (m_moment.hasMoment() && m_moment.heldForCurve() && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
     if (! m_moment.hasAudio()) return idleMessage();

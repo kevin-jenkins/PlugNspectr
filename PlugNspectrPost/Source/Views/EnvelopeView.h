@@ -21,7 +21,7 @@
 // Envelope view: how fast the plugin's gain follows a step in level. Pre
 // steps the level up at 0 ms and back down at 500 ms; the plugin's gain
 // over that second is drawn on the shared plot component, in the style it is
-// given (kevin-jenkins/biltroy-bench-backlog#109), as a cut in dB below 0,
+// given, as a cut in dB below 0,
 // with where it reached 90 % of the cut marked. The view draws and forwards
 // input only.
 //==============================================================================
@@ -32,7 +32,7 @@ class EnvelopeView : public juce::Component,
 public:
     explicit EnvelopeView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
-    // #58: Time from the step, then the gain reduction (and stored curves).
+    // Time from the step, then the gain reduction (and stored curves).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -93,7 +93,7 @@ private:
     // from tab to tab.
     static constexpr int   kButtonW = 78;
     HoverCursor m_cursor;
-    pns::plot::Zoom m_zoom;   // #57
+    pns::plot::Zoom m_zoom;
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     // What the summary reads: the most gain reduction while the level is up,
@@ -115,7 +115,7 @@ private:
     std::vector<pns::plot::Tick> gainTicks() const;
     juce::Path curve (const pns::plot::Plot&) const;
     juce::Path curve (const pns::plot::Plot&, const float* grDb, const float* valid) const;
-    // The stored gain curves (#55): series "gr", the cut per bin, and
+    // The stored gain curves: series "gr", the cut per bin, and
     // "valid", 1 where it was read.
     std::optional<pns::refs::Curve> captureCurve() const;
     void drawStored (juce::Graphics&, const pns::plot::Plot&) const;
@@ -124,7 +124,7 @@ private:
     void drawStep   (juce::Graphics&, const pns::plot::Plot&, float ms, const char* name) const;
     // Where a step's name goes: right of its mark, or left of it, or under
     // the legend, whichever first keeps clear of the legend; empty when the
-    // mark is zoomed out of view (#57).
+    // mark is zoomed out of view.
     juce::Rectangle<float> stepNameBox (const pns::plot::Plot&, float ms, const char* name) const;
     // "Attack 8 ms" beside its dot; empty with no attack read or the dot
     // zoomed out of view.
@@ -141,7 +141,7 @@ private:
 
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     juce::TextButton m_measureBtn { "Measure" };
-    ReferenceSlots   m_slots;   // the stored curves (#55)
+    ReferenceSlots   m_slots;   // the stored curves
     bool m_measureActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EnvelopeView)

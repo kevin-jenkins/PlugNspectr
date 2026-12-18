@@ -6,7 +6,7 @@
     buffer leaves, so the audio thread only gathers samples and hands each
     finished frame over (one slot per engine; a frame arriving while the
     slot is full is dropped), then posts the wake-up. A post never blocks
-    (#156: juce::WaitableEvent::signal locks a mutex). The worker holds
+    (juce::WaitableEvent::signal locks a mutex). The worker holds
     workLock() while it processes; a resize takes it to resize between
     frames, and the test seams that do the FFTs in line take it too.
   ==============================================================================

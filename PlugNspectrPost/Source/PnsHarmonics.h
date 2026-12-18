@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsHarmonics.h - the Harmonics engine: a measurement-grade spectrum of the
-    test tone, its harmonics (backlog #10) and THD+N (backlog #64).
+    test tone, its harmonics and THD+N.
 
     The audio thread averages Pre and Post frames coherently: the tone is
     snapped to an odd bin of the FFT, so it repeats exactly once per frame and
@@ -407,7 +407,7 @@ private:
         for (int i = 0; i < n; ++i)
         {
             ch.frame[(size_t) ch.pos] = x[i];
-            if (InvalidOutputWatch::invalid (x[i])) ch.dirty = true;   // NaN, Inf or runaway from the plugin: drop its frame (#138)
+            if (InvalidOutputWatch::invalid (x[i])) ch.dirty = true;   // NaN, Inf or runaway from the plugin: drop its frame
             if (++ch.pos < N) continue;
             ch.pos = 0;
             // Drop the first frames after a (re)start: they hold the tone's

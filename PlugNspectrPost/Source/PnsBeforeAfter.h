@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsBeforeAfter.h - hear the plugin bypassed and engaged at the same
-    loudness (kevin-jenkins/biltroy-bench-backlog#54), so "louder sounds
+    loudness, so "louder sounds
     better" stops deciding.
 
     Two parts, both on the audio thread:

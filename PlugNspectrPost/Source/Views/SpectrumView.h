@@ -25,7 +25,7 @@ class SpectrumView : public juce::Component,
 public:
     explicit SpectrumView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
-    // #58: Frequency, then Pre and Post as drawn (and their averages, when shown).
+    // Frequency, then Pre and Post as drawn (and their averages, when shown).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -74,11 +74,11 @@ public:
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
-    // What the hairline reads at a bin: the Pre and Post curves drawn there
-    // (#145), in dB.
+    // What the hairline reads at a bin: the Pre and Post curves drawn there,
+    // in dB.
     struct HoverLevels { float preDb, postDb; };
     HoverLevels hoverLevels (int bin) const;
-    // The change pill for a Pre and Post level (#145): its text, empty for
+    // The change pill for a Pre and Post level: its text, empty for
     // no pill, and whether it reads up (Post's colour) or down.
     //   both sides present   the change, in dB
     //   only Post present    "added by your plugin"
@@ -128,7 +128,7 @@ public:
     }
 
 public:
-    std::function<void()> onEdited;   // an option saved with the project changed (#137)
+    std::function<void()> onEdited;   // an option saved with the project changed
     ViewOptions& optionsForTest() { return m_options; }
 private:
     PlugNspectrPostProcessor& m_proc;
@@ -146,7 +146,7 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPreRef {};
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
-    // Per band, the two "content added" edges (with hysteresis: backlog #52).
+    // Per band, the two "content added" edges (with hysteresis, so they don't flip as the average drifts).
     // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
     mutable pns::analysis::ToneEdgeState m_toneEdge;
@@ -170,11 +170,11 @@ private:
         return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
                  m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
-    pns::plot::Zoom m_zoom;   // #57
+    pns::plot::Zoom m_zoom;
     std::vector<juce::Rectangle<float>> m_markerBoxes;   // the markers as last drawn (pill, stem, dot)
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     // The lock before the last press that took: a drag, or a double-click,
-    // puts it back (#57).
+    // puts it back.
     std::optional<std::pair<bool, float>> m_lockBefore;
     void undoPress();
 
@@ -198,7 +198,7 @@ private:
     void pickMarkers();
     juce::String smoothingName() const;   // the export's Smoothing row
 
-    // The change pill (#145): its sides held between readings of one place
+    // The change pill: its sides held between readings of one place
     // in one signal (the bin, the curves read, the channel, since a reset),
     // read again only on a new frame.
     struct PillKey

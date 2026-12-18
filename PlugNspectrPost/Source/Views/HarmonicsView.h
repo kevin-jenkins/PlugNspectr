@@ -20,7 +20,7 @@
 // measurement-grade Harmonics FFT (coherent averaging, 7-term Blackman-
 // Harris). One bar per harmonic in dB below the tone, the tone alone beside
 // what came through the plugin, on the shared plot component in the style it
-// is given (backlog #106); the readouts at its right; the THD+N band as a
+// is given; the readouts at its right; the THD+N band as a
 // segmented control above it. The view draws and forwards input only.
 //==============================================================================
 class HarmonicsView : public juce::Component,
@@ -30,7 +30,7 @@ public:
     explicit HarmonicsView (PlugNspectrPostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
-    // #58: Harmonic number, its frequency, then each curve's level below the tone.
+    // Harmonic number, its frequency, then each curve's level below the tone.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -40,10 +40,10 @@ public:
     // Called by the editor when the user changes the dock's tone controls
     void setToneFreq   (double freq);
     void setToneActive (bool active);
-    // The tab's test signal (pure tone or an IMD twin tone, #65), left of the title.
+    // The tab's test signal (pure tone or an IMD twin tone), left of the title.
     ToneShapeSegments& shapeSegments() noexcept { return m_shapeSeg; }
 
-    // Where aliasing starts (#63). With Scan on, Measure plays the tone in
+    // Where aliasing starts. With Scan on, Measure plays the tone in
     // 1/3-octave steps, each read as the Alias column reads it, and the plot
     // shows the aliasing at each; the panel says where it starts.
     bool   scanMode() const noexcept { return m_scanMode; }
@@ -102,7 +102,7 @@ public:
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
-    // While the level is zoomed (#57), the well says so and how to go back:
+    // While the level is zoomed, the well says so and how to go back:
     // a zoom the wheel made by chance otherwise reads as every bar at the top.
     juce::String zoomNoteForTest() const { return plot().zoomed() ? juce::String (kZoomNote) : juce::String(); }
     juce::Rectangle<float> zoomNoteBoxForTest() const { const auto p = plot(); return p.zoomNoteBox (zoomNoteKeepClear (p)); }
@@ -114,7 +114,7 @@ public:
     juce::Path storedPathForTest (int slot) const { return storedPath (plot(), m_slots.slots()[(size_t) slot]); }
 
     static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
-    // A last column after H8 (#66): the aliasing, every peak folded back from
+    // A last column after H8: the aliasing, every peak folded back from
     // over Nyquist, summed, in its own colour; hovered, the loudest of them.
     static constexpr int kAliasCol = kNumH, kCols = kNumH + 1;
     static constexpr int kAliasRows = 4;   // peaks the hover lists
@@ -145,7 +145,7 @@ private:
     float thdPost() const { return (float) m_res.post.thdPct; }
     bool  hasResult() const { return m_toneActive || m_harmonicsPaused; }
 
-    pns::plot::Zoom m_zoom;   // #57: the level only
+    pns::plot::Zoom m_zoom;   // the level only
     int m_hovered = -1;   // the harmonic under the mouse (0: the tone), -1 none
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.
@@ -180,7 +180,7 @@ private:
 
     // ── Drawing helpers ───────────────────────────────────────────────────
     std::vector<pns::plot::LegendItem> legend() const;
-    // The stored curves (#55): series "db", each harmonic's level below the
+    // The stored curves: series "db", each harmonic's level below the
     // tone, and "valid", 1 where it was read; drawn as a dashed line over
     // the plugin's bars, H2 to H8.
     std::optional<pns::refs::Curve> captureCurve() const;
@@ -235,7 +235,7 @@ private:
     void drawReadoutRow   (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& value, juce::Colour, int valueX = kValueX) const;
 
-    // ── The aliasing scan (#63).
+    // ── The aliasing scan.
     bool m_scanMode = false;
     pns::aliasscan::Scan m_scan;
     double m_toneLevelDb = -6.0;
@@ -258,10 +258,10 @@ private:
 
     PlugNspectrPostProcessor& m_proc;
     pns::plot::PlotStyle   m_style = scope::theme::plotStyle();
-    // THD+N band (backlog #64): the noise and distortion counted are those inside it.
+    // THD+N band: the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
     ScanToggle m_scanBtn { m_style };   // after m_style: it draws in it
-    ReferenceSlots m_slots;   // the stored curves (#55)
+    ReferenceSlots m_slots;   // the stored curves
     ToneShapeSegments m_shapeSeg;   // the tab's signal; PostTabs acts on a click
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonicsView)

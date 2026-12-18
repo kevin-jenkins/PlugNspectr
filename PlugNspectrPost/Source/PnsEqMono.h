@@ -184,7 +184,7 @@ namespace pns
         {
             if (gen != m_gen.load()) return;   // reset or resized since: stale
             const int N = m_frame.size(), bins = m_frame.bins();
-            if (! allValid (pre, (size_t) N) || ! allValid (post, (size_t) N)) return;   // #138
+            if (! allValid (pre, (size_t) N) || ! allValid (post, (size_t) N)) return;
             m_worker.countFrame();
             // Exponential forgetting — converges in a few seconds while still
             // tracking parameter changes on the plugin under analysis.

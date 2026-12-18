@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsSweepDistortion.h - distortion against frequency from one exponential
-    sweep (kevin-jenkins/biltroy-bench-backlog#61): THD and each of H2..H5,
+    sweep: THD and each of H2..H5,
     as a percentage of the fundamental at the output, from 20 Hz to a quarter
     of the sample rate.
 
@@ -32,7 +32,7 @@
     "<fl" too. A point whose fundamental isn't clear of its floor isn't
     read; a capture where most aren't is Post not hearing Pre's sweep (a
     routing mistake, a send, a generator), reported as that and not as a
-    number (backlog #86).
+    number.
   ==============================================================================
 */
 #pragma once
@@ -48,7 +48,7 @@ namespace pns
 {
 namespace sweepdist
 {
-    constexpr int    kMaxHarmonic = 5;                  // THD over H2..H5 (#61)
+    constexpr int    kMaxHarmonic = 5;                  // THD over H2..H5
     constexpr int    kNumHarmonics = kMaxHarmonic - 1;
     constexpr double kLoHz = sweep::kGridLoHz;          // 20 Hz
     constexpr double kTopFraction = 0.25;               // up to fs/4
