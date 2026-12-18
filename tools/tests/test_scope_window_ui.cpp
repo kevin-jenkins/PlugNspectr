@@ -5,30 +5,20 @@
 #include "ScopeProcessor.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
-#include "Frame/ScopeAbout.h"
-#include "Frame/ScopeBrand.h"
 #include "Frame/ScopeControls.h"
-#include "Views/Plot.h"
-#include "Views/ViewOptions.h"
 #include "Theme/ScopeTheme.h"
-#include "test_window.h"
-#include "PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
+#include "waits.h"
 
-#include <cstring>
-#include <memory>
-#include <string>
 #include <utility>
 #include <vector>
-#include "waits.h"
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 using pnst::rendersSomething;
 using pnst::textWidth;
-using pnst::countShownButtons;
 
 //==============================================================================
 // The window frame (kevin-jenkins/biltroy-bench-backlog#93)
