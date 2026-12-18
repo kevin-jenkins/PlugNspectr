@@ -5,8 +5,8 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
-#include "PnsDriveFamily.h"
-#include "PluginProcessor.h"
+#include "Engines/PnsDriveFamily.h"
+#include "Post/PluginProcessor.h"
 
 #include <algorithm>
 #include <cmath>

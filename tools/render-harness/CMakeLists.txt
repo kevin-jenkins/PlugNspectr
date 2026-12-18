@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(JUCE_DIR "C:/Program Files/JUCE" CACHE PATH "Path to the JUCE checkout")
 add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE")
 
-set(POST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../PlugNspectrPost")
+set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Source")
 
 # The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../theme/BiltroyTheme.cmake")
@@ -19,8 +19,7 @@ set(TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 # every case runs in the Scope
 # build below, which is the only build that ships.
 # ---------------------------------------------------------------------------
-file(GLOB POST_VIEW_SOURCES CONFIGURE_DEPENDS "${POST_DIR}/Source/Views/*.cpp")
-set(PRE_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/../../PlugNspectrPre")
+file(GLOB POST_VIEW_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/Views/*.cpp")
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 # Post's engines, processor and shared-memory ABI.
@@ -105,13 +104,12 @@ set(PNS_UI_TESTS
 # wrapper. The UI target also builds Scope's editor and frame, which the
 # shared view tests drive (tools/tests/post_ui.h).
 # ---------------------------------------------------------------------------
-set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
 # Scope's window frame and the controls it is built from.
-set(SCOPE_FRAME_SOURCES "${SCOPE_DIR}/Frame/ScopeFrame.cpp" "${SCOPE_DIR}/Frame/FrameTab.cpp" "${SCOPE_DIR}/Frame/MeasureButton.cpp" "${SCOPE_DIR}/Frame/SoloButton.cpp")
+set(SCOPE_FRAME_SOURCES "${SRC_DIR}/Frame/ScopeFrame.cpp" "${SRC_DIR}/Frame/FrameTab.cpp" "${SRC_DIR}/Frame/MeasureButton.cpp" "${SRC_DIR}/Frame/SoloButton.cpp")
 # The image clipboard on macOS (NSPasteboard), beside ScopeSnapshot.cpp where it is built.
-set(SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopeSnapshot.cpp")
+set(SCOPE_SNAPSHOT_SOURCES "${SRC_DIR}/Frame/ScopeSnapshot.cpp")
 if(APPLE)
-    list(APPEND SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopePasteboardMac.mm")
+    list(APPEND SCOPE_SNAPSHOT_SOURCES "${SRC_DIR}/Frame/ScopePasteboardMac.mm")
 endif()
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
@@ -133,11 +131,11 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_frame.cpp"
     "${TESTS_DIR}/test_scope_frame_text.cpp"
     "${TESTS_DIR}/test_scope_panel_text.cpp"
-    "${SCOPE_DIR}/ScopeProcessor.cpp"
-    "${PRE_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PluginProcessor.cpp")
-# Post's folder first: the Post tests include "PluginProcessor.h" by name.
-target_include_directories(PnsTestsScope PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+    "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
+    "${SRC_DIR}/Pre/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PluginProcessor.cpp")
+# Source/ is the one include directory: a test includes "Post/PluginProcessor.h" by its path.
+target_include_directories(PnsTestsScope PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScope)
 target_link_libraries(PnsTestsScope PRIVATE
@@ -177,18 +175,18 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_plot_zoom_ui.cpp"
     "${TESTS_DIR}/test_project_changed_ui.cpp"
     "${TESTS_DIR}/test_plot_edges_ui.cpp"
-    "${SCOPE_DIR}/ScopeProcessor.cpp"
-    "${SCOPE_DIR}/ScopeEditor.cpp"
+    "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
+    "${SRC_DIR}/Plugin/ScopeEditor.cpp"
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${PRE_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PostTabs.cpp"
+    "${SRC_DIR}/Pre/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
-target_include_directories(PnsTestsScopeUi PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_include_directories(PnsTestsScopeUi PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScopeUi)
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../BiltroyScope/Resources/BiltroyScopeArt.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/BiltroyScopeArt.cmake")
 biltroy_scope_art(PnsTestsScopeUi)
 target_link_libraries(PnsTestsScopeUi PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
@@ -208,10 +206,10 @@ target_sources(RenderHarness PRIVATE
     Main.cpp
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${POST_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PostTabs.cpp"
+    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
-target_include_directories(RenderHarness PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_include_directories(RenderHarness PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 target_compile_definitions(RenderHarness PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
 biltroy_theme_tokens(RenderHarness)
 biltroy_scope_art(RenderHarness)
@@ -230,15 +228,15 @@ juce_add_console_app(ScopeShots PRODUCT_NAME "ScopeShots")
 juce_generate_juce_header(ScopeShots)
 target_sources(ScopeShots PRIVATE
     ScopeShots.cpp
-    "${SCOPE_DIR}/ScopeProcessor.cpp"
-    "${SCOPE_DIR}/ScopeEditor.cpp"
+    "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
+    "${SRC_DIR}/Plugin/ScopeEditor.cpp"
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${PRE_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PluginProcessor.cpp"
-    "${POST_DIR}/Source/PostTabs.cpp"
+    "${SRC_DIR}/Pre/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
-target_include_directories(ScopeShots PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+target_include_directories(ScopeShots PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 # About shows the release's version, from the top-level project().
 file(STRINGS "${REPO_ROOT}/CMakeLists.txt" _scope_project REGEX "^project\\(PlugNspectr VERSION")
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" SCOPE_VERSION "${_scope_project}")

@@ -2,11 +2,11 @@
 // as it changes, and the panel and frame wear the Biltroy theme.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
-#include "PnsNames.h"   // Post's names, Scope's build
+#include "Post/PnsNames.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 #include "waits.h"

@@ -30,4 +30,4 @@ Biltroy Scope runs inside your DAW and doesn't connect to the network except to 
 newer version. The parts most worth a look are the shared memory the two Scopes use to talk
 to each other, the project state Scope saves and loads, the settings file in your user
 folder, and how the update check reads the version feed
-(`BiltroyScope/Source/ScopeUpdateCheck.h`).
+(`Source/Plugin/ScopeUpdateCheck.h`).

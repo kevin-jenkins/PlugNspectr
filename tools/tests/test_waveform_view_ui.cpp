@@ -4,13 +4,13 @@
 // plot style.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopePlotStyle.h"
 #include "Theme/ScopeTheme.h"
 #include "Views/OscilloscopeView.h"
-#include "PnsNames.h"
+#include "Post/PnsNames.h"
 #include "view_rig.h"
 using pnst::countNear;
 

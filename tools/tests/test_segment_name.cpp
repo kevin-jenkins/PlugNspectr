@@ -14,10 +14,10 @@
 // what each case finds is only what it planted. Heartbeats are on a clock of
 // the test's own, not the wall clock a busy machine stalls.
 #include "doctest.h"
-#include "SharedMemoryBlock.h"
-#include "PluginProcessor.h"
+#include "Transport/SharedMemoryBlock.h"
+#include "Post/PluginProcessor.h"
 #include "helpers.h"
-#include "ScopeRole.h"
+#include "Plugin/ScopeRole.h"
 
 #include <cstring>
 

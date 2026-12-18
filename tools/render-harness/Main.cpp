@@ -14,10 +14,10 @@
 // Output:  ./frames/frame_000.png …  (in the current working directory)
 // ───────────────────────────────────────────────────────────────────────────
 #include <JuceHeader.h>
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 #include "post_ui.h"      // tools/tests: Scope's frame over a Post processor
-#include "ScopeUserSettings.h"
-#include "ScopeUpdateCheck.h"
+#include "Plugin/ScopeUserSettings.h"
+#include "Plugin/ScopeUpdateCheck.h"
 #include "sweep_helpers.h"   // tools/tests: the sweep feed and band-limited shaper the suites use
 
 #include <cmath>

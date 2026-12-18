@@ -3,7 +3,7 @@
 // ring's length, marking where the last gap ended.
 
 #include "doctest.h"
-#include "PnsMomentRing.h"
+#include "Dsp/PnsMomentRing.h"
 
 #include <vector>
 

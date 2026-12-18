@@ -3,8 +3,8 @@
 // with none, and no error.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
-#include "PnsReferences.h"
+#include "Post/PluginProcessor.h"
+#include "Post/PnsReferences.h"
 
 #include <cmath>
 #include <cstring>

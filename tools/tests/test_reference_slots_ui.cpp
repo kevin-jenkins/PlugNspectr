@@ -10,10 +10,10 @@
 #include "Views/ThdSweepView.h"
 #include "Views/HarmonicsView.h"
 #include "Frame/ScopeControls.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
-#include "PostTabs.h"
+#include "Post/PostTabs.h"
 #include "BiltroyThemeTokens.h"
 #include "helpers.h"
 

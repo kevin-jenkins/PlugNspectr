@@ -64,7 +64,7 @@ foreach ($b in $bundles) {
 
 # The commit the AAX is built from, read before the build: a commit made while it
 # builds must not be recorded as this build's.
-$sources = @('BiltroyScope', 'PlugNspectrPre', 'PlugNspectrPost', 'theme', 'CMakeLists.txt')
+$sources = @('Source', 'Resources', 'theme', 'CMakeLists.txt')
 if ($Aax) {
     $sha = & git -C $repoRoot rev-parse HEAD
     if ($LASTEXITCODE -ne 0 -or -not $sha) { throw "cannot read the commit with git: the AAX needs its .built-from record" }

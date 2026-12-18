@@ -2,7 +2,7 @@
 // relationships and assert the measured transfer function (H1 = Sxy/Sxx).
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 
 #include <atomic>
 #include <chrono>

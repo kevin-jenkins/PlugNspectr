@@ -7,8 +7,8 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
-#include "ScopeUserSettings.h"
-#include "ScopeUpdateCheck.h"
+#include "Plugin/ScopeUserSettings.h"
+#include "Plugin/ScopeUpdateCheck.h"
 #include "Frame/ScopeAbout.h"
 
 #include <thread>

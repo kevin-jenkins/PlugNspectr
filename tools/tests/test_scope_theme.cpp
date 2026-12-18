@@ -352,8 +352,14 @@ TEST_CASE ("Theme lint: Scope's source takes every colour from the theme tokens"
         { "ScopeTheme.h: Colour (argb)", 1 },     // scope::theme::colour(), the one place a token becomes a juce::Colour
         { "ScopeRole.h: 0x42535233u", 1 },   // kRoleMagic, 'BSR3'
     };
-    const auto found = themelint::notAllowed (
-        themelint::colourLiteralsUnder (std::filesystem::path (PNS_REPO_ROOT) / "BiltroyScope" / "Source"), allowed);
+    // Scope's own window: the wrapper, its frame and its theme.
+    std::vector<std::string> literals;
+    for (const char* dir : { "Plugin", "Frame", "Theme" })
+    {
+        const auto inDir = themelint::colourLiteralsUnder (std::filesystem::path (PNS_REPO_ROOT) / "Source" / dir);
+        literals.insert (literals.end(), inDir.begin(), inDir.end());
+    }
+    const auto found = themelint::notAllowed (literals, allowed);
     std::string all;
     for (const auto& f : found) all += f + "\n";
     CAPTURE (all);

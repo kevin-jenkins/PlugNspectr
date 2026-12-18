@@ -4,7 +4,7 @@
 // the inserts in chain order.
 
 #include "doctest.h"
-#include "ScopeRole.h"
+#include "Plugin/ScopeRole.h"
 
 #include <algorithm>
 #include <cstring>

@@ -2,8 +2,8 @@
 // its size survives save and reopen.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Frame/ScopeControls.h"
 #include "Theme/ScopeTheme.h"

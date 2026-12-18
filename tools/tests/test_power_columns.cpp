@@ -2,7 +2,7 @@
 // band's ends kept, a point per column the bins reach.
 
 #include "doctest.h"
-#include "PnsPowerColumns.h"
+#include "Dsp/PnsPowerColumns.h"
 
 #include <cmath>
 #include <vector>

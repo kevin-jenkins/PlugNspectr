@@ -2,7 +2,7 @@
 // Checker at the server, with a timeout longer than any wait in the suites,
 // and puts every seam back however the test ends.
 #pragma once
-#include "ScopeUpdateCheck.h"
+#include "Plugin/ScopeUpdateCheck.h"
 #include "helpers.h"
 
 namespace pnst

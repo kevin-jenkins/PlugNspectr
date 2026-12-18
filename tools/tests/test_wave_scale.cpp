@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "PnsWaveScale.h"
+#include "Engines/PnsWaveScale.h"
 
 using S = pns::WaveScale;
 

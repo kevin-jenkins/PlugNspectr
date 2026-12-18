@@ -3,7 +3,7 @@
 // copy the cut is measured on.
 
 #include "doctest.h"
-#include "PnsWaveHistory.h"
+#include "Engines/PnsWaveHistory.h"
 
 #include <limits>
 #include <memory>

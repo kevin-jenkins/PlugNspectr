@@ -6,7 +6,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "real_update_check.h"
-#include "ScopeUpdateCheck.h"
+#include "Plugin/ScopeUpdateCheck.h"
 
 using scope::UserSettings;
 namespace update = scope::update;

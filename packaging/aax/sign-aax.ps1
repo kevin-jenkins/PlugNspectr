@@ -67,7 +67,7 @@ $PSDefaultParameterValues = @{ "Copy-Item:ErrorAction" = "Stop"; "New-Item:Error
                                "Remove-Item:ErrorAction" = "Stop"; "Set-Content:ErrorAction" = "Stop" }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 # What the AAX is built from: a change here since the build means the build is not this commit's.
-$sources = @("BiltroyScope", "PlugNspectrPre", "PlugNspectrPost", "theme", "CMakeLists.txt")
+$sources = @("Source", "Resources", "theme", "CMakeLists.txt")
 
 function Fail([string]$why) { Write-Host "sign-aax: $why" -ForegroundColor Red; exit 1 }
 

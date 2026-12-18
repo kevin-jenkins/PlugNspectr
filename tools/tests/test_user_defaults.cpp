@@ -4,8 +4,8 @@
 // is in test_palette_ui.cpp.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeUserSettings.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeUserSettings.h"
 
 #include <memory>
 

@@ -4,9 +4,9 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "PnsSweep.h"
+#include "Engines/PnsSweep.h"
 #include "sweep_helpers.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 
 #include <cmath>
 #include <complex>

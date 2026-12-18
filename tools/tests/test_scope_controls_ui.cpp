@@ -1,8 +1,8 @@
 // The tabs' own controls: how buttons, segments and pills draw and take focus.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Frame/ScopeControls.h"
 #include "Views/ViewOptions.h"

@@ -17,10 +17,10 @@
 // (the smoke test): the windows are right, the measurements thin.
 // ───────────────────────────────────────────────────────────────────────────
 #include <JuceHeader.h>
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
-#include "ScopeUserSettings.h"
+#include "Plugin/ScopeUserSettings.h"
 #include "helpers.h"   // tools/tests: pnst::Biquad
 
 #include <cmath>

@@ -8,7 +8,7 @@
 
 # The folders and files it covers. Within tools/ it skips doctest.h, whose
 # references are doctest's own, and this script, whose examples would match.
-paths="BiltroyScope PlugNspectrPost PlugNspectrPre packaging tools CMakeLists.txt *.cmake :!tools/tests/doctest.h :!tools/check-public-refs.sh"
+paths="Source Resources packaging tools CMakeLists.txt *.cmake :!tools/tests/doctest.h :!tools/check-public-refs.sh"
 
 pattern='biltroy-bench-|backlog ?#?[0-9]|[Ii]ssue #?[0-9]|GH-[0-9]|(^|[^0-9A-Za-z&])#[0-9]{1,5}([^0-9A-Za-z]|$)'
 

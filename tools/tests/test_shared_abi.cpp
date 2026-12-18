@@ -1,7 +1,7 @@
 // Shared-memory ABI guard. Pre and Post may be separate processes mapping the
 // same SharedHeader; these checks pin the invariants the layout depends on.
 #include "doctest.h"
-#include "SharedMemoryBlock.h"
+#include "Transport/SharedMemoryBlock.h"
 
 #include <cstddef>
 #include <type_traits>
