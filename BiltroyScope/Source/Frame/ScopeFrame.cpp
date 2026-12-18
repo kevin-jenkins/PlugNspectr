@@ -430,6 +430,7 @@ void ScopeFrame::applyPalette (const juce::String& name)
 
 void ScopeFrame::timerCallback()
 {
+    m_louder = text::nextLouder (m_louder, match());   // first: this tick's frame and line read it (#179)
     if (m_content.hostStateChanged()) applyHostState();
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
@@ -560,6 +561,7 @@ text::Monitor ScopeFrame::monitor() const
     m.hearingBefore  = m_proc.isHearingBefore();
     m.matchOn        = m_proc.isLoudnessMatchOn();
     m.match          = match();
+    m.louder         = m_louder;
     return m;
 }
 

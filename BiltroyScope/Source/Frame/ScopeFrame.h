@@ -178,6 +178,7 @@ private:
     void         projectEdited();
     int          m_shownTab = -1;
     text::Frame  m_wasFrame = text::Frame::none;   // frameKind() at the last tick
+    text::Louder m_louder = text::Louder::neither; // the louder side, with hysteresis (#179)
     int          m_frameChanges = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)

@@ -336,6 +336,9 @@ public:
         validDb = r.validDb;
         inForceDb = r.inForceDb;
     }
+    // Test seam: the readout as the window reads it, until audio publishes
+    // the next (a match that wobbles, #179).
+    void  setMatchReadoutForTest (float validDb, float inForceDb) { m_baReadout.store ({ validDb, inForceDb }); }
     // The engine, for tests (audio thread's).
     const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
     // Test seam: drive the engine directly, no IPC or editor required.

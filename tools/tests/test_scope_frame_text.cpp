@@ -27,6 +27,7 @@ Monitor beforeAfter (bool before, float valid, float inForce)
     m.preActive = m.beforeAfterOn = m.matchOn = true;
     m.hearingBefore = before;
     m.match = matchFrom (valid, inForce);
+    m.louder = nextLouder (Louder::neither, m.match);   // as a window that has just ticked
     return m;
 }
 
@@ -244,4 +245,48 @@ TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and t
     CHECK (t.status == PnsNames::kSearching);
     f.monitor.preActive = true;
     CHECK (headline (f).status == "Plugin delay 64 samples");
+}
+
+TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the match is back to kLouderOffDb (#179)")
+{
+    static_assert (kLouderOnDb > kLouderOffDb, "a band between on and off");
+    SUBCASE ("the thresholds, both ways")
+    {
+        CHECK (nextLouder (Louder::neither, matchFrom (0.1f, 0.1f)) == Louder::neither);
+        CHECK (nextLouder (Louder::neither, matchFrom (0.2f, 0.2f)) == Louder::after);
+        CHECK (nextLouder (Louder::after,   matchFrom (0.1f, 0.1f)) == Louder::after);
+        CHECK (nextLouder (Louder::after,   matchFrom (0.0f, 0.0f)) == Louder::neither);
+        CHECK (nextLouder (Louder::neither, matchFrom (-0.2f, -0.2f)) == Louder::before);
+        CHECK (nextLouder (Louder::before,  matchFrom (-0.1f, -0.1f)) == Louder::before);
+        CHECK (nextLouder (Louder::before,  matchFrom (0.0f, 0.0f)) == Louder::neither);
+        CHECK (nextLouder (Louder::after,   matchFrom (-0.3f, -0.3f)) == Louder::before);   // straight over
+        CHECK (nextLouder (Louder::after,   matchFrom (kNone, kNone)) == Louder::neither);  // no match
+        CHECK (nextLouder (Louder::after,   matchFrom (kNone, 0.1f)) == Louder::after);     // a dropped one in force
+    }
+    SUBCASE ("a match that wobbles keeps the frame and the line steady, on either side")
+    {
+        // Each a tick's match, as the short-term loudness moves it.
+        const float aboutLevel[] = { 0.1f, -0.1f, 0.1f, 0.0f, -0.1f, 0.1f, 0.1f, -0.1f };
+        const float afterLouder[] = { 0.3f, 0.1f, 0.2f, 0.1f, 0.1f, 0.2f, 0.1f, 0.2f };
+        struct Run { const float* dbs; bool before; Frame frame; const char* says; };
+        const Run runs[] = {
+            { aboutLevel,  false, Frame::none,    "at the same loudness as before" },
+            { aboutLevel,  true,  Frame::compare, "at the same loudness as after" },
+            { afterLouder, false, Frame::compare, "turned down" },
+        };
+        for (const auto& r : runs)
+        {
+            CAPTURE (r.before);
+            auto m = beforeAfter (r.before, 1.0f, 1.0f);
+            m.louder = Louder::neither;
+            for (int i = 0; i < 8; ++i)
+            {
+                CAPTURE (i);
+                m.match  = matchFrom (r.dbs[i], r.dbs[i]);
+                m.louder = nextLouder (m.louder, m.match);
+                CHECK (frameFor (m) == r.frame);
+                CHECK (question (m).contains (r.says));
+            }
+        }
+    }
 }

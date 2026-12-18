@@ -67,6 +67,29 @@ inline juce::String setupWarning (const SetupFacts& f)
     return {};
 }
 
+// Which side the match turns down, as the window shows it (#179). The
+// short-term match wobbles by a tenth of a dB or so; were the window to follow
+// its sign, After's frame and the line would flicker when the two sides are
+// about as loud. So a side counts as the louder only once the match is
+// kLouderOnDb or more, and stays it until the match is back to kLouderOffDb.
+// Between, the two are about as loud: "the same loudness". The engine still
+// applies the match itself, a turn far below what anyone hears.
+enum class Louder { neither, after, before };
+inline constexpr float kLouderOnDb  = 0.2f;   // as shown, to 0.1 dB
+inline constexpr float kLouderOffDb = 0.0f;
+
+// The next tick's louder side, from the last and the match in force
+// (Post minus Pre: above 0, After is the louder).
+inline Louder nextLouder (Louder was, const Match& m)
+{
+    const float db = m.inForce ? m.inForceDb : 0.0f;
+    if (db >=  kLouderOnDb) return Louder::after;
+    if (db <= -kLouderOnDb) return Louder::before;
+    if (was == Louder::after  && db >  kLouderOffDb) return Louder::after;
+    if (was == Louder::before && db < -kLouderOffDb) return Louder::before;
+    return Louder::neither;
+}
+
 // What may be changing what you hear, as the engine reports it.
 struct Monitor
 {
@@ -77,18 +100,19 @@ struct Monitor
     bool bypassed = false;         // the host bypasses Scope
     bool beforeAfterOn = false, hearingBefore = false, matchOn = false;   // #54
     Match match;
+    Louder louder = Louder::neither;   // nextLouder(), held by the window from tick to tick
 };
 
 // Before/after (#54) is changing what you hear, as the engine plays it: never
 // offline, and the difference wins. Before always; After only when it is the
-// louder, by the match in force (a dropped one still turns it down while a new
-// one is measured).
+// louder (#179), by the match in force (a dropped one still turns it down
+// while a new one is measured).
 inline bool beforeAfterHeard (const Monitor& m)
 {
     if (! m.beforeAfterOn || m.nonRealtime || (m.nullListening && m.nullActive))
         return false;
     if (m.hearingBefore) return true;
-    return m.matchOn && m.match.inForce && m.match.inForceDb > 0.0f;
+    return m.matchOn && m.match.inForce && m.louder == Louder::after;
 }
 
 // What is heard, not only what was asked for: a test signal plays only while
@@ -173,9 +197,9 @@ inline juce::String beforeAfterLine (const Monitor& h)
             return after + "turned down " + juce::String (m.inForceDb, 1) + " dB "
                  + (m.drop() ? "while " + again : juce::String ("to before's loudness"));
         if (! m.valid) return after + "at its own level until the loudness is measured";
-        // Matched, not turned down: as loud as before to 0.1 dB, or the quieter.
-        return after + (m.validDb == 0.0f ? juce::String ("at the same loudness as before")
-                                          : juce::String ("at its own level, the quieter side"));
+        // Matched, not turned down: about as loud as before, or the quieter.
+        return after + (h.louder == Louder::before ? juce::String ("at its own level, the quieter side")
+                                                   : juce::String ("at the same loudness as before"));
     }
     const auto before = head + "Hearing before: ";
     if (! h.preActive)
@@ -186,7 +210,8 @@ inline juce::String beforeAfterLine (const Monitor& h)
     if (! m.valid)
         return before + "silent" + dot + (m.drop() ? again : juce::String ("until the loudness is measured"));
     const auto dB = juce::String (std::abs (m.validDb), 1) + " dB";
-    return bypassed + (m.validDb < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
+    return bypassed + (h.louder == Louder::before ? "turned down " + dB + " to after's loudness"
+                                                  : juce::String ("at the same loudness as after"));
 }
 
 // The line while a test signal or the difference replaces what you hear.
