@@ -1,0 +1,21 @@
+name: Question
+description: Ask about a reading, a setup, or how Scope measures something.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [manual](https://www.biltroyaudio.com/scope/manual) explains each tab and how to set Scope up; it may already answer your question.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you're trying to find out, and what you see. A screenshot of the tab helps.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Host, OS and Scope version
+      description: If it's about your setup.
+      placeholder: Reaper 7.28 on Windows 11, Scope 2.0.0, VST3

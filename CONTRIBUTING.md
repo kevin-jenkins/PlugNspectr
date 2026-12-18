@@ -1,6 +1,6 @@
 # Contributing to Biltroy Scope
 
-Thanks for your interest in Biltroy Scope. Bug reports, measurement questions and pull
+Thanks for your interest in Biltroy Scope. Bug reports, questions about a measurement and pull
 requests are all welcome. This page covers how to build Scope, how to run its tests, and what
 a pull request is held to.
 
@@ -10,7 +10,7 @@ security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public 
 ## Reporting a bug or asking for a feature
 
 Open an [issue](https://github.com/kevin-jenkins/biltroy-scope/issues/new/choose) and pick the
-bug report or feature request form. For a bug, the host and its version, your OS, Scope's
+bug report, feature request or question form. For a bug, the host and its version, your OS, Scope's
 version and the plugin format matter most: Scope's behavior depends on how the host runs the
 two Scopes, so a report without them is hard to reproduce. Scope's version is in its About box
 (the **ⓘ** at the top right).
@@ -19,13 +19,14 @@ For how to use Scope, see the [manual](https://www.biltroyaudio.com/scope/manual
 
 ## Building
 
-You need [JUCE](https://juce.com) 8.x, CMake 3.22 or later, and a C++17 compiler: Visual Studio
-2022 or later on Windows, Xcode 15 or later on macOS.
+You need [JUCE](https://juce.com) 8 (CI builds with 8.0.12), CMake 3.22 or later on your `PATH`,
+and a C++17 compiler: Visual Studio 2022 or later on Windows, Xcode 15 or later on macOS. On
+Windows, a Developer PowerShell for Visual Studio puts its CMake on the `PATH`.
 
 The CMake build works on both platforms and builds VST3 and AAX, plus AU on macOS:
 
 ```bash
-cmake -B build -DJUCE_DIR="/path/to/JUCE"
+cmake -B build -DJUCE_DIR="/path/to/JUCE" -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 # -> build/BiltroyScope_artefacts/Release/{VST3,AAX,AU}/...
 ```
@@ -54,10 +55,11 @@ On macOS, run the same script with PowerShell 7 (`brew install powershell`):
 `pwsh tools/tests/run-tests.ps1 -JuceDir /path/to/JUCE`.
 
 CI doesn't run on pull requests, so please run the suites before you push. The repository has
-a pre-push hook that runs them for you; enable it once per clone:
+a pre-push hook that runs them for you. Enable it once per clone, and tell it where JUCE is:
 
 ```powershell
 powershell -File tools/tests/install-hooks.ps1
+git config pns.juceDir C:/path/to/JUCE
 ```
 
 [tools/tests/README.md](tools/tests/README.md) explains the suites, how to run one by hand, and
@@ -99,7 +101,7 @@ Scope measures audio for people who trust its numbers, so the code is held to a 
 - **Follow the patterns already here.** A new tab, engine, control or test copies the shape of
   the nearest existing one.
 - **Leave it better.** If you change code that breaks these rules, split it up in a separate
-  commit first. That commit must change no numbers: every suite passes unchanged.
+  pull request first. That commit must change no numbers: every suite passes unchanged.
 
 ### Tests
 
@@ -107,10 +109,11 @@ Every change comes with tests at each level it touches:
 
 - **Unit:** each new measurement, generator or rule, checked against a closed-form reference,
   with its edge cases (sample rates, block sizes, silence, clipping) and error paths. Use the
-  test seams (`inject*Block()`, `setTestCmdBlock()`) rather than a DAW.
+  test seams rather than a DAW: the `inject*Block()` functions feed audio to the Scope after the
+  plugin, and `setTestCommand()` sends a test-signal command to the Scope before it.
 - **UI:** a tab or control is tested through the real editor in `PnsTestsScopeUi`: what it
   shows, how it responds, and that its settings survive saving and reopening.
-- **Integration:** where parts meet, such as Pre and Post over shared memory, saved state across
+- **Integration:** where parts meet, such as the two Scopes talking over shared memory, saved state across
   versions, and the processor run end to end on rendered audio.
 
 A test must fail without your change. For a bug fix, write the failing test first. A refactor
@@ -127,5 +130,4 @@ so in the pull request and why it can't be automated.
 
 ## License
 
-Biltroy Scope is licensed under the [GNU Affero General Public License v3.0](LICENSE). By
-submitting a pull request, you agree that your contribution is licensed under the same terms.
+Biltroy Scope is licensed under the [GNU Affero General Public License v3.0](LICENSE).
