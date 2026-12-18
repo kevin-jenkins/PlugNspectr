@@ -180,12 +180,38 @@ TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge 
     CHECK (v.listenNote() == compressing);
     e->setNullResultForTest (shownResult (-8.0, 0.0));         // well under: let go
     CHECK (v.listenNote() == shallow);
-    e->setNullResultForTest (shownResult (-8.0, NE::kMovingLevelDb + 0.5 * NE::kMoveHysteresisDb));   // just over: not yet
+    e->setNullResultForTest (shownResult (-8.0, justUnder));   // under the edge: not entered
     CHECK (v.listenNote() == shallow);
+    e->setNullResultForTest (shownResult (-8.0, NE::kMovingLevelDb));   // at the edge itself: entered
+    CHECK (v.listenNote() == compressing);
 
-    // A null hovering by the deep edge doesn't hide and show the note.
-    e->setNullResultForTest (shownResult (-NE::kShallowNullDb - 0.5 * NE::kDepthHysteresisDb, 0.0));
+    // Deep is entered at the edge the headline uses, so the note never
+    // says the song is in the difference under a headline that says the
+    // change is small; once deep, a null back just over the edge holds.
+    e->setNullResultForTest (shownResult (-NE::kShallowNullDb, 0.0));
+    CHECK (v.listenNote().isEmpty());
+    e->setNullResultForTest (shownResult (-NE::kShallowNullDb + 0.5 * NE::kDepthHysteresisDb, 0.0));
+    CHECK (v.listenNote().isEmpty());
+    e->setNullResultForTest (shownResult (-NE::kShallowNullDb + 2.0 * NE::kDepthHysteresisDb, 0.0));
     CHECK (v.listenNote() == shallow);
+}
+
+TEST_CASE ("Null tab: the first reading shown is read at the edges, not held from before (#165)")
+{
+    using NE = pns::NullEngine;
+    P p;
+    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    auto e = openEditor (p);
+    e->selectTabForTest (E::TabNull);
+    auto& v = e->content().nullView();
+    // Deep shown, then nothing shown (Start over, the delay lost), then a
+    // null just over the deep edge: the note shows, not a deep held over.
+    e->setNullResultForTest (shownResult (-40.0, 0.0));
+    REQUIRE (v.listenNote().isEmpty());
+    e->setNullLagLockedForTest (false);
+    e->tickForTest(); e->tickForTest();
+    e->setNullResultForTest (shownResult (-NE::kShallowNullDb + 0.5 * NE::kDepthHysteresisDb, 0.0));
+    CHECK (v.listenNote() == pns::nullListenNote (NE::Depth::Shallow));
 }
 
 TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at the default and the smallest size (#165)")

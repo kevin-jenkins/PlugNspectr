@@ -62,6 +62,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace pns
@@ -85,19 +86,21 @@ public:
     // overall gain: each frame's Post level against what the plugin's
     // average response (Post over Pre, per bin) predicts from that frame's
     // Pre. A fixed EQ, trim or make-up gain predicts every frame; a level
-    // that moves (a compressor, a gate) doesn't. When frames depart by
+    // that moves (a compressor, a gate) doesn't. When readings depart by
     // kMovingLevelDb or more on average, one fixed level match can't follow
-    // it. The average is of the size of each departure, capped per frame, so
-    // one dropout (a preset change, a flushed buffer) can't carry the call.
+    // it. The average is of the size of each departure, capped per reading,
+    // so one dropout (a preset change, a flushed buffer) can't carry the
+    // call. A reading spans the same time at every sample rate: one frame at
+    // 44.1 or 48 kHz, two at 88.2 or 96 kHz, and so on.
     static constexpr double kShallowNullDb    = 20.0;
-    static constexpr double kMovingLevelDb    = 1.25;  // a compressor on a dense mix reads ~1.4; a delay's tail ~1
-    static constexpr double kMaxFrameMoveDb   = 6.0;    // a muted frame is a big move, not one that swamps the average
-    // Once shown, a case holds until the reading is this far past its edge,
-    // so a reading sitting on an edge doesn't flicker (settle).
+    static constexpr double kMovingLevelDb    = 1.25;  // a bus compressor on a dense loop reads ~1.8; a delay's tail ~1
+    static constexpr double kMaxFrameMoveDb   = 12.0;   // a muted reading is a big move, not one that swamps the average
+    static constexpr double kRideRateHz       = 48000.0;   // the rate one frame makes one reading at
+    // A case is entered at its edge; once shown, it holds until the reading
+    // is this far back past the edge, so a reading on an edge doesn't flicker.
     static constexpr double kDepthHysteresisDb = 1.0;
     static constexpr double kMoveHysteresisDb  = 0.25;
-    static constexpr int    kRideWarmupFrames = 8;      // frames of average response before frames are read against it
-    static constexpr int    kMinRideFrames    = 16;     // frames read before the level can be called moving (~1.4 s at 48 kHz)
+    static constexpr int    kMinRideFrames    = 16;     // readings before the level can be called moving (~1.4 s)
     static constexpr double kRideQuietDb      = 40.0;   // frames this far under the average Pre are left out (fades, noise)
     enum class Depth { Deep, Shallow, Compressing };
 
@@ -291,13 +294,14 @@ public:
         return Depth::Shallow;
     }
 
-    // What to show next, from what is shown now: depthOf, with each edge
-    // moved away from the case shown by its hysteresis.
+    // What to show next, from what is shown now: a case is entered at
+    // depthOf's edges, and the case shown holds until the reading is its
+    // hysteresis back past its edge.
     static Depth settle (Depth shown, double nullDepthDb, double movingLevelDb, int rideFrames)
     {
-        const double deepEdge = -kShallowNullDb + (shown == Depth::Deep ? kDepthHysteresisDb : -kDepthHysteresisDb);
+        const double deepEdge = -kShallowNullDb + (shown == Depth::Deep ? kDepthHysteresisDb : 0.0);
         if (nullDepthDb <= deepEdge) return Depth::Deep;
-        const double moveEdge = kMovingLevelDb + (shown == Depth::Compressing ? -kMoveHysteresisDb : kMoveHysteresisDb);
+        const double moveEdge = kMovingLevelDb - (shown == Depth::Compressing ? kMoveHysteresisDb : 0.0);
         if (rideFrames >= kMinRideFrames && movingLevelDb >= moveEdge) return Depth::Compressing;
         return Depth::Shallow;
     }
@@ -419,6 +423,7 @@ private:
         std::fill (m_pyy.begin(), m_pyy.end(), 0.0);
         std::fill (m_rxy.begin(), m_rxy.end(), 0.0);
         m_rideFrames = 0;
+        m_ride = {};
         m_frames = 0;
     }
 
@@ -508,39 +513,51 @@ private:
         // The reader holds the lock only to copy; skip the frame rather than wait.
         const juce::SpinLock::ScopedTryLockType sl (m_lock);
         if (! sl.isLocked()) return;
-        readRide (z, unscale, fxx, k0, k1);   // against the average before this frame joins it
         ++m_frames;
         const double a = 1.0 / juce::jmin (m_frames, kMaxAvgFrames);
+        Ride frame;   // this frame against the average before it joins it
+        frame.pre = fxx;
         for (int k = 0; k < kNumBins; ++k)
         {
             unpackPair (z, kFftSize, k, xr, xi, yr, yi);
             yr *= unscale; yi *= unscale;
+            if (k >= k0 && k <= k1) frame.add (m_pxx[(size_t) k], m_pyy[(size_t) k], xr * xr + xi * xi, yr * yr + yi * yi);
             m_pxx[(size_t) k] += a * (xr * xr + xi * xi - m_pxx[(size_t) k]);
             m_pyy[(size_t) k] += a * (yr * yr + yi * yi - m_pyy[(size_t) k]);
             m_rxy[(size_t) k] += a * (xr * yr + xi * yi - m_rxy[(size_t) k]);
         }
+        readRide (frame);
     }
 
-    // Under m_lock, on the audio thread: how far this frame's Post level
-    // departs from what the average response predicts from its Pre
-    // (Result::movingLevelDb). fxx: this frame's Pre power over the band.
-    void readRide (const Cf* z, double unscale, double fxx, int k0, int k1)
+    // One reading of the moving level: a frame's (or a few frames') Pre and
+    // Post band power, the band's average Pre, and the Post the average
+    // response predicts from the Pre.
+    struct Ride
     {
-        if (m_frames < kRideWarmupFrames) return;
-        double preAvg = 0.0, predicted = 0.0, actual = 0.0;
-        double xr, xi, yr, yi;
-        for (int k = k0; k <= k1; ++k)
+        double pre = 0.0, preAvg = 0.0, predicted = 0.0, actual = 0.0;
+        int frames = 0;
+        void add (double pxx, double pyy, double xx, double yy)
         {
-            const double pxx = m_pxx[(size_t) k];
             preAvg += pxx;
-            if (pxx <= 0.0) continue;
-            unpackPair (z, kFftSize, k, xr, xi, yr, yi);
-            yr *= unscale; yi *= unscale;
-            predicted += m_pyy[(size_t) k] / pxx * (xr * xr + xi * xi);
-            actual    += yr * yr + yi * yi;
+            if (pxx <= 0.0) return;
+            predicted += pyy / pxx * xx;
+            actual    += yy;
         }
-        if (predicted <= 0.0 || toDb (fxx / preAvg) < -kRideQuietDb) return;   // a fade or a pause
-        const double move = juce::jlimit (-kMaxFrameMoveDb, kMaxFrameMoveDb, toDb (actual / predicted));
+        void join (const Ride& f)
+        {
+            pre += f.pre; preAvg += f.preAvg; predicted += f.predicted; actual += f.actual; ++frames;
+        }
+    };
+
+    // Under m_lock, on the audio thread: the frame joins the reading; a full
+    // reading's departure joins Result::movingLevelDb.
+    void readRide (const Ride& frame)
+    {
+        m_ride.join (frame);
+        if (m_ride.frames < juce::jmax (1, juce::roundToInt (m_sr / kRideRateHz))) return;
+        const Ride r = std::exchange (m_ride, Ride {});
+        if (r.predicted <= 0.0 || toDb (r.pre / r.preAvg) < -kRideQuietDb) return;   // a fade or a pause
+        const double move = juce::jlimit (-kMaxFrameMoveDb, kMaxFrameMoveDb, toDb (r.actual / r.predicted));
         ++m_rideFrames;
         m_rideAbs += (std::abs (move) - m_rideAbs) / juce::jmin (m_rideFrames, kMaxAvgFrames);
     }
@@ -562,6 +579,7 @@ private:
     std::vector<double> m_pxx, m_pyy, m_rxy;   // guarded by m_lock: averages per frame
     double              m_rideAbs = 0.0;       // guarded by m_lock: frames' level move, mean size, dB
     int                 m_rideFrames = 0;      // guarded by m_lock
+    Ride                m_ride;                // guarded by m_lock: the reading being gathered
     int                 m_frames = 0;          // guarded by m_lock
     int                 m_lag = 0;             // written by the audio thread under m_lock
     double              m_sr = 48000.0;        // guarded by m_lock

@@ -78,14 +78,20 @@ private:
     bool showing() const { return m_lagLocked && m_res.frames > 0 && m_res.signalPresent; }
     juce::Rectangle<float> plotArea() const;
     juce::Rectangle<int>   noteArea() const;   // left of the buttons, on their row
-    void settleDepth()   // the note's case from the reading, held by its hysteresis
+    // The note's case from the reading: the first one shown is read at the
+    // edges, later ones held by the hysteresis.
+    void settleDepth()
     {
-        m_shownDepth = pns::NullEngine::settle (m_shownDepth, m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames);
+        if (! showing()) { m_depthShown = false; return; }
+        m_shownDepth = m_depthShown ? pns::NullEngine::settle (m_shownDepth, m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames)
+                                    : pns::NullEngine::depthOf (m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames);
+        m_depthShown = true;
     }
 
     PlugNspectrPostProcessor& m_proc;
     pns::NullEngine::Result   m_res;
     pns::NullEngine::Depth    m_shownDepth = pns::NullEngine::Depth::Deep;   // the note's case, settled (#165)
+    bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
     pns::plot::Zoom           m_zoom;   // #57
