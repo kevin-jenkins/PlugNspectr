@@ -134,6 +134,15 @@ juce::String DynamicsView::edgeLabel() const
 }
 
 //──────────────────────────────────────────────────────────────────────────────
+// Where the waveform card's plot sits, and how an amplitude maps to y.
+struct DynamicsView::WaveArea
+{
+    float left, marginL;     // the card's left edge, and the label column's width
+    float px, py, pw, ph;    // the plot
+    float midY, scale;       // the zero line; the smoothed auto-zoom, computed in update()
+    float y (float a) const { return midY - juce::jlimit (-1.0f, 1.0f, a * scale) * ph * 0.5f; }
+};
+
 void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 {
     constexpr float kML = 42.0f, kMR = 12.0f, kMT = 20.0f, kMB = 18.0f;
@@ -145,10 +154,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 
     const float midY = py + ph * 0.5f;
 
-    const float scale = m_scale.scale();   // smoothed auto-zoom, computed in update()
-    auto ampToY = [&] (float a) -> float {
-        return midY - juce::jlimit (-1.0f, 1.0f, a * scale) * ph * 0.5f;
-    };
+    const WaveArea wa { area.getX(), kML, px, py, pw, ph, midY, m_scale.scale() };
 
     pns::plot::PlotGeometry geo;
     geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
@@ -161,11 +167,22 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     // ── Background ────────────────────────────────────────────────────────
     plot.drawWell (g);
 
+    drawLevelGuides  (g, plot, wa);
+    drawEnvelope     (g, plot, wa);
+    drawReadoutChips (g, wa);
+}
+
+// The clip lines, the center line and the edges' level labels.
+void DynamicsView::drawLevelGuides (juce::Graphics& g, const pns::plot::Plot& plot, const WaveArea& wa) const
+{
+    const float px = wa.px, py = wa.py, pw = wa.pw, ph = wa.ph, midY = wa.midY;
+    auto ampToY = [&] (float a) -> float { return wa.y (a); };
+
     // ── Clip lines ── only meaningful when not auto-zoomed (edges = ±1.0) ──
     {
         juce::Graphics::ScopedSaveState inWell (g);
         plot.clipToWell (g);
-        if (scale < 1.05f)
+        if (wa.scale < 1.05f)
         {
             g.setColour (m_style.ceiling);
             g.drawHorizontalLine (plot.lineRow (ampToY ( 1.0f)), px, px + pw);
@@ -183,167 +200,163 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     const juce::String edgeLbl = edgeLabel();
     g.setFont (m_style.tickFont);
     g.setColour (m_style.tickLabel);
-    g.drawText (edgeLbl, juce::roundToInt (area.getX()), juce::roundToInt (py) - 6,
-                juce::roundToInt (kML) - 4, 12, juce::Justification::centredRight);
-    g.drawText ("0",  juce::roundToInt (area.getX()), juce::roundToInt (midY) - 6,
-                juce::roundToInt (kML) - 4, 12, juce::Justification::centredRight);
-    g.drawText (edgeLbl, juce::roundToInt (area.getX()), juce::roundToInt (py + ph) - 6,
-                juce::roundToInt (kML) - 4, 12, juce::Justification::centredRight);
+    g.drawText (edgeLbl, juce::roundToInt (wa.left), juce::roundToInt (py) - 6,
+                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
+    g.drawText ("0",  juce::roundToInt (wa.left), juce::roundToInt (midY) - 6,
+                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
+    g.drawText (edgeLbl, juce::roundToInt (wa.left), juce::roundToInt (py + ph) - 6,
+                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
+}
 
-    // ── Waveform paths — render the per-column envelope built in update() ──
+// The waveform: the per-column envelope built in update(), Pre ghosted
+// behind Post, and the compression between them.
+void DynamicsView::drawEnvelope (juce::Graphics& g, const pns::plot::Plot& plot, const WaveArea& wa) const
+{
+    if (m_env.colsValid <= 0) return;
+    const float px = wa.px, py = wa.py, pw = wa.pw, ph = wa.ph;
+    auto ampToY = [&] (float a) -> float { return wa.y (a); };
+
+    constexpr int kCols = kWaveCols;
+    const float   colW  = pw / (float) kCols;
+
+    // Map the per-column amplitude envelope through the locked scale.
+    std::array<float, kCols> preTopY, preBotY, postTopY, postBotY;
+    for (int col = 0; col < kCols; ++col)
     {
-        if (m_env.colsValid > 0)
-        {
-            constexpr int kCols = kWaveCols;
-            const float   colW  = pw / (float) kCols;
-
-            // Map the per-column amplitude envelope through the locked scale.
-            std::array<float, kCols> preTopY, preBotY, postTopY, postBotY;
-            for (int col = 0; col < kCols; ++col)
-            {
-                preTopY [col] = ampToY (m_env.preTop [col]);
-                preBotY [col] = ampToY (m_env.preBot [col]);
-                postTopY[col] = ampToY (m_env.postTop[col]);
-                postBotY[col] = ampToY (m_env.postBot[col]);
-            }
-
-            // Sub-column scroll: shift left by how far the newest bin has filled,
-            // so the waveform glides continuously instead of jumping per column.
-            auto cx = [&] (int col) -> float {
-                return px + ((float) col + 1.5f - m_env.scrollFrac) * colW;
-            };
-
-            // Top-edge-only open path for glow stroke
-            auto buildTopPath = [&] (const std::array<float, kCols>& topY) -> juce::Path
-            {
-                juce::Path p;
-                p.startNewSubPath (px, topY[0]);
-                p.lineTo (cx (0), topY[0]);
-                for (int i = 1; i < kCols; ++i)
-                {
-                    const float mx = (cx (i - 1) + cx (i)) * 0.5f;
-                    const float my = (topY[i - 1] + topY[i]) * 0.5f;
-                    p.quadraticTo (cx (i - 1), topY[i - 1], mx, my);
-                }
-                p.lineTo (cx (kCols - 1), topY[kCols - 1]);
-                p.lineTo (px + pw, topY[kCols - 1]);
-                return p;
-            };
-
-            auto buildPath = [&] (const std::array<float, kCols>& topY,
-                                  const std::array<float, kCols>& botY) -> juce::Path
-            {
-                juce::Path p;
-                p.startNewSubPath (px, topY[0]);
-                p.lineTo (cx (0), topY[0]);
-                for (int i = 1; i < kCols; ++i)
-                {
-                    const float mx = (cx (i - 1) + cx (i)) * 0.5f;
-                    const float my = (topY[i - 1] + topY[i]) * 0.5f;
-                    p.quadraticTo (cx (i - 1), topY[i - 1], mx, my);
-                }
-                p.lineTo (cx (kCols - 1), topY[kCols - 1]);
-                p.lineTo (px + pw, topY[kCols - 1]);
-                p.lineTo (px + pw, botY[kCols - 1]);
-                p.lineTo (cx (kCols - 1), botY[kCols - 1]);
-                for (int i = kCols - 2; i >= 0; --i)
-                {
-                    const float mx = (cx (i) + cx (i + 1)) * 0.5f;
-                    const float my = (botY[i] + botY[i + 1]) * 0.5f;
-                    p.quadraticTo (cx (i + 1), botY[i + 1], mx, my);
-                }
-                p.lineTo (cx (0), botY[0]);
-                p.lineTo (px, botY[0]);
-                p.closeSubPath();
-                return p;
-            };
-
-            // Clip to the plot so the partial (sub-column-shifted) edges don't
-            // spill past the right border.
-            juce::Graphics::ScopedSaveState clip (g);
-            g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-            plot.clipToWell (g);
-
-            // PRE: lavender at 35% opacity — ghosted behind POST
-            g.setColour (m_style.pre.withAlpha ((uint8_t) 0x59));
-            g.fillPath (buildPath (preTopY, preBotY));
-
-            // POST: teal at 85% opacity + glow outline on top edge
-            g.setColour (m_style.post.withAlpha ((uint8_t) 0xD9));
-            g.fillPath (buildPath (postTopY, postBotY));
-            plot.strokeLine (g, buildTopPath (postTopY), m_style.post, 1.5f, m_style.glow);
-
-            // Compression difference fill: subtle teal at 15% — aligned to the
-            // same sub-column scroll offset as the paths.
-            g.setColour (m_style.post.withAlpha ((uint8_t) 0x26));
-            for (int col = 0; col < kCols; ++col)
-            {
-                const float x = px + ((float) col + 1.0f - m_env.scrollFrac) * colW;
-                if (postTopY[col] > preTopY[col])
-                    g.fillRect (x, preTopY[col], colW, postTopY[col] - preTopY[col]);
-                if (preBotY[col] > postBotY[col])
-                    g.fillRect (x, postBotY[col], colW, preBotY[col] - postBotY[col]);
-            }
-        }
+        preTopY [col] = ampToY (m_env.preTop [col]);
+        preBotY [col] = ampToY (m_env.preBot [col]);
+        postTopY[col] = ampToY (m_env.postTop[col]);
+        postBotY[col] = ampToY (m_env.postBot[col]);
     }
 
-    // ── Readout chips along the bottom of the card ───────────────────────
-    //    The average cut is the headline number above the view, so the chips
-    //    carry what it doesn't: the cut right now, and the loudness in / out.
+    // Sub-column scroll: shift left by how far the newest bin has filled,
+    // so the waveform glides continuously instead of jumping per column.
+    auto cx = [&] (int col) -> float {
+        return px + ((float) col + 1.5f - m_env.scrollFrac) * colW;
+    };
+
+    // Top-edge-only open path for glow stroke
+    auto buildTopPath = [&] (const std::array<float, kCols>& topY) -> juce::Path
     {
-        auto dbStr = [] (float v) -> juce::String
+        juce::Path p;
+        p.startNewSubPath (px, topY[0]);
+        p.lineTo (cx (0), topY[0]);
+        for (int i = 1; i < kCols; ++i)
         {
-            return pns::GrStats::noLevel (v) ? juce::String ("---") : juce::String (v, 1) + " dB";
-        };
-        const bool  flashing = (m_clock() < m_grFlashEnd);
-        const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
-        juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
-                              : PnsTheme::fmtDb (delta);
-
-        struct Chip { const char* label; juce::String value; juce::Colour col; };
-        const Chip chips[] = {
-            { "Cut now",  m_grStats.readings().cutNow <= -0.1f ? juce::String (-m_grStats.readings().cutNow, 1) + " dB" : juce::String ("0.0 dB"),
-              m_style.gainChange },
-            { "Loudness in",  dbStr (m_grStats.readings().preDb),  m_style.panelText },
-            { "Loudness out", dbStr (m_grStats.readings().postDb), m_style.panelText },
-            { "Change",   deltaStr, std::abs (delta) > 0.1f ? m_style.post : m_style.legendText },
-        };
-
-        constexpr float chipW = 116.0f, chipH = 44.0f, chipGap = 8.0f;
-        float cx = px + 10.0f;
-        const float cy = py + ph - chipH - 10.0f;
-        for (const auto& c : chips)
-        {
-            const juce::Rectangle<float> r (cx, cy, chipW, chipH);
-            g.setColour (m_style.chip);
-            g.fillRoundedRectangle (r, m_style.chipRadius);
-            g.setColour (m_style.chipBorder);
-            g.drawRoundedRectangle (r.reduced (0.5f), m_style.chipRadius, 1.0f);
-            g.setFont (m_style.legendFont);
-            g.setColour (m_style.legendText);
-            g.drawText (c.label, r.reduced (10.0f, 6.0f).withHeight (13.0f), juce::Justification::centredLeft);
-            g.setFont (m_style.valueFont);
-            g.setColour (flashing ? m_style.highlight : c.col);
-            g.drawText (c.value, r.reduced (10.0f, 6.0f).withTrimmedTop (14.0f), juce::Justification::centredLeft);
-            cx += chipW + chipGap;
+            const float mx = (cx (i - 1) + cx (i)) * 0.5f;
+            const float my = (topY[i - 1] + topY[i]) * 0.5f;
+            p.quadraticTo (cx (i - 1), topY[i - 1], mx, my);
         }
-        m_chipBounds = juce::Rectangle<float> (px + 10.0f, cy, cx - chipGap - (px + 10.0f), chipH).toNearestInt();
+        p.lineTo (cx (kCols - 1), topY[kCols - 1]);
+        p.lineTo (px + pw, topY[kCols - 1]);
+        return p;
+    };
 
-        if (m_clock() < m_grStats.restartNoteEnd())
+    // The same top edge, then back along the bottom, closed.
+    auto buildPath = [&] (const std::array<float, kCols>& topY,
+                          const std::array<float, kCols>& botY) -> juce::Path
+    {
+        juce::Path p = buildTopPath (topY);
+        p.lineTo (px + pw, botY[kCols - 1]);
+        p.lineTo (cx (kCols - 1), botY[kCols - 1]);
+        for (int i = kCols - 2; i >= 0; --i)
         {
-            g.setFont (m_style.legendFont);
-            g.setColour (m_style.post);
-            g.drawText ("Readings restarted - the plugin's behavior changed",
-                        juce::roundToInt (cx + 4.0f), juce::roundToInt (cy), 320,
-                        juce::roundToInt (chipH), juce::Justification::centredLeft);
+            const float mx = (cx (i) + cx (i + 1)) * 0.5f;
+            const float my = (botY[i] + botY[i + 1]) * 0.5f;
+            p.quadraticTo (cx (i + 1), botY[i + 1], mx, my);
         }
-        else if (m_mouseOverReadout)
-        {
-            g.setFont (m_style.legendFont);
-            g.setColour (m_style.tickLabel);
-            g.drawText ("Double-click to start over", juce::roundToInt (cx + 4.0f), juce::roundToInt (cy),
-                        160, juce::roundToInt (chipH), juce::Justification::centredLeft);
-        }
+        p.lineTo (cx (0), botY[0]);
+        p.lineTo (px, botY[0]);
+        p.closeSubPath();
+        return p;
+    };
+
+    // Clip to the plot so the partial (sub-column-shifted) edges don't
+    // spill past the right border.
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
+    plot.clipToWell (g);
+
+    // PRE: lavender at 35% opacity — ghosted behind POST
+    g.setColour (m_style.pre.withAlpha ((uint8_t) 0x59));
+    g.fillPath (buildPath (preTopY, preBotY));
+
+    // POST: teal at 85% opacity + glow outline on top edge
+    g.setColour (m_style.post.withAlpha ((uint8_t) 0xD9));
+    g.fillPath (buildPath (postTopY, postBotY));
+    plot.strokeLine (g, buildTopPath (postTopY), m_style.post, 1.5f, m_style.glow);
+
+    // Compression difference fill: subtle teal at 15% — aligned to the
+    // same sub-column scroll offset as the paths.
+    g.setColour (m_style.post.withAlpha ((uint8_t) 0x26));
+    for (int col = 0; col < kCols; ++col)
+    {
+        const float x = px + ((float) col + 1.0f - m_env.scrollFrac) * colW;
+        if (postTopY[col] > preTopY[col])
+            g.fillRect (x, preTopY[col], colW, postTopY[col] - preTopY[col]);
+        if (preBotY[col] > postBotY[col])
+            g.fillRect (x, postBotY[col], colW, preBotY[col] - postBotY[col]);
+    }
+}
+
+// The readout chips along the bottom of the card. The average cut is the
+// headline number above the view, so the chips carry what it doesn't: the
+// cut right now, and the loudness in and out.
+void DynamicsView::drawReadoutChips (juce::Graphics& g, const WaveArea& wa)
+{
+    const float px = wa.px, py = wa.py, ph = wa.ph;
+    auto dbStr = [] (float v) -> juce::String
+    {
+        return pns::GrStats::noLevel (v) ? juce::String ("---") : juce::String (v, 1) + " dB";
+    };
+    const bool  flashing = (m_clock() < m_grFlashEnd);
+    const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
+    juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
+                          : PnsTheme::fmtDb (delta);
+
+    struct Chip { const char* label; juce::String value; juce::Colour col; };
+    const Chip chips[] = {
+        { "Cut now",  m_grStats.readings().cutNow <= -0.1f ? juce::String (-m_grStats.readings().cutNow, 1) + " dB" : juce::String ("0.0 dB"),
+          m_style.gainChange },
+        { "Loudness in",  dbStr (m_grStats.readings().preDb),  m_style.panelText },
+        { "Loudness out", dbStr (m_grStats.readings().postDb), m_style.panelText },
+        { "Change",   deltaStr, std::abs (delta) > 0.1f ? m_style.post : m_style.legendText },
+    };
+
+    constexpr float chipW = 116.0f, chipH = 44.0f, chipGap = 8.0f;
+    float cx = px + 10.0f;
+    const float cy = py + ph - chipH - 10.0f;
+    for (const auto& c : chips)
+    {
+        const juce::Rectangle<float> r (cx, cy, chipW, chipH);
+        g.setColour (m_style.chip);
+        g.fillRoundedRectangle (r, m_style.chipRadius);
+        g.setColour (m_style.chipBorder);
+        g.drawRoundedRectangle (r.reduced (0.5f), m_style.chipRadius, 1.0f);
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.legendText);
+        g.drawText (c.label, r.reduced (10.0f, 6.0f).withHeight (13.0f), juce::Justification::centredLeft);
+        g.setFont (m_style.valueFont);
+        g.setColour (flashing ? m_style.highlight : c.col);
+        g.drawText (c.value, r.reduced (10.0f, 6.0f).withTrimmedTop (14.0f), juce::Justification::centredLeft);
+        cx += chipW + chipGap;
+    }
+    m_chipBounds = juce::Rectangle<float> (px + 10.0f, cy, cx - chipGap - (px + 10.0f), chipH).toNearestInt();
+
+    if (m_clock() < m_grStats.restartNoteEnd())
+    {
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.post);
+        g.drawText ("Readings restarted - the plugin's behavior changed",
+                    juce::roundToInt (cx + 4.0f), juce::roundToInt (cy), 320,
+                    juce::roundToInt (chipH), juce::Justification::centredLeft);
+    }
+    else if (m_mouseOverReadout)
+    {
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.tickLabel);
+        g.drawText ("Double-click to start over", juce::roundToInt (cx + 4.0f), juce::roundToInt (cy),
+                    160, juce::roundToInt (chipH), juce::Justification::centredLeft);
     }
 }
 
