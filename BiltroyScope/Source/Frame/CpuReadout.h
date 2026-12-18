@@ -5,7 +5,9 @@
     The plugin's processing cost in the toolbar row, on every tab
     (kevin-jenkins/biltroy-bench-backlog#72): typical, worst and peak, as a
     share of each buffer's time, with Reset. Where the host doesn't run the
-    chain back to back it says it can't measure, and shows no number.
+    chain back to back there is nothing to measure, and the readout hides,
+    Reset with it: a reason there would read as a fault. It comes back with
+    numbers once the host does (the meter judges from its recent blocks).
 
     It only draws what pns::cpu::Meter reads; the meter decides.
   ==============================================================================
@@ -24,11 +26,6 @@ namespace cpuText
 {
     inline constexpr const char* kTitle       = "Plugin CPU";
     inline constexpr const char* kUnit        = "% of buffer";
-    inline constexpr const char* kCantMeasure = "can't measure here";
-    inline constexpr const char* kParallel    = "your host runs this chain in parallel";
-    inline constexpr const char* kSeparate    = "the two Scopes run in separate processes";
-    inline constexpr const char* kOtherTracks = "the two Scopes are on different tracks";
-    inline constexpr const char* kUnconfirmed = "your host's timing can't confirm the order";
     inline constexpr const char* kWaiting     = "measuring...";
     inline constexpr const char* kNoAudio     = "waiting for audio";
     inline constexpr const char* kNoPre       = "waiting for the first Scope";
@@ -45,12 +42,17 @@ class CpuReadout : public juce::Component,
                    public juce::SettableTooltipClient
 {
 public:
-    // Two lines: what it is, then the reading (or why there is none).
+    // Two lines: what it is, then the reading (or what it waits for).
+    // `shown` false: the host can't be measured, and nothing shows.
     struct Text
     {
         juce::String title, value;
         bool resettable = false;
-        bool operator== (const Text& o) const { return title == o.title && value == o.value && resettable == o.resettable; }
+        bool shown = true;
+        bool operator== (const Text& o) const
+        {
+            return title == o.title && value == o.value && resettable == o.resettable && shown == o.shown;
+        }
         bool operator!= (const Text& o) const { return ! (*this == o); }
     };
 
@@ -61,15 +63,14 @@ public:
         const juce::String title (cpuText::kTitle);
         if (! preActive) return { title, cpuText::kNoPre };
         if (! flowing)   return { title, cpuText::kNoAudio };
-        const juce::String cant = title + ": " + cpuText::kCantMeasure;
         switch (r.state)
         {
-            case State::Waiting:    return { title, cpuText::kWaiting };
-            case State::Parallel:   return { cant, cpuText::kParallel, true };
-            case State::Separate:   return { cant, cpuText::kSeparate, true };
-            case State::OtherTracks: return { cant, cpuText::kOtherTracks, true };
-            case State::Unconfirmed: return { cant, cpuText::kUnconfirmed, true };
-            case State::Measuring:  break;
+            case State::Waiting:     return { title, cpuText::kWaiting };
+            case State::Parallel:
+            case State::Separate:
+            case State::OtherTracks:
+            case State::Unconfirmed: return { {}, {}, false, false };
+            case State::Measuring:   break;
         }
         const auto& dot = theme::separatorDot();
         return { title + ", " + cpuText::kUnit,
@@ -136,6 +137,7 @@ private:
     {
         if (t == m_text) return;
         m_text = t;
+        setVisible (t.shown);   // hidden, it takes no clicks and shows no tooltip
         m_reset.setVisible (t.resettable);
         repaint();
     }

@@ -2549,34 +2549,51 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     CHECK (rendersSomething (*c.r.e));
 }
 
-TEST_CASE ("Scope UI: a host that runs the chain in parallel reads can't measure here, with no number (#72)")
+TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout and Reset, and it comes back with numbers when it can measure (#72)")
 {
     CpuRig c;
+    auto& f = *c.f;
     c.feed (40, 0.10, kOtherThread);
-    nextUpdate (*c.f);
-    CHECK (c.cpu().text().title.contains (scope::cpuText::kCantMeasure));
-    CHECK (c.cpu().text().value == scope::cpuText::kParallel);
-    CHECK_FALSE ((c.cpu().text().title + c.cpu().text().value).containsAnyOf ("0123456789%"));
+    nextUpdate (f);
+    CHECK_FALSE (c.cpu().text().shown);
+    CHECK_FALSE (c.cpu().isVisible());
+    CHECK_FALSE (c.cpu().resetButton().isVisible());
+    // Nothing in its place takes a click: the spot is the frame's own.
+    CHECK (f.getComponentAt (c.cpu().getBounds().getCentre()) == &f);
+    CHECK (f.getComponentAt (c.cpu().resetButton().getBounds().getCentre() + c.cpu().getPosition()) == &f);
+
+    // Back to back again: once the recent blocks say so, the numbers show.
+    c.feed (pns::cpu::Meter::kHistory, 0.20);
+    nextUpdate (f);
+    CHECK (c.cpu().text().shown);
+    CHECK (c.cpu().isVisible());
+    CHECK (c.cpu().text().value.startsWith ("20.0 typical"));
     CHECK (c.cpu().resetButton().isVisible());
 }
 
-TEST_CASE ("Scope UI: each reason there is no number reads in plain words, and 100 % and over lose the decimal (#72)")
+TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal (#72)")
 {
     using State = pns::cpu::Meter::State;
     pns::cpu::Meter::Reading r;
-    for (auto [state, text] : { std::pair { State::Parallel,   scope::cpuText::kParallel },
-                                std::pair { State::Separate,   scope::cpuText::kSeparate },
-                                std::pair { State::OtherTracks, scope::cpuText::kOtherTracks },
-                                std::pair { State::Unconfirmed, scope::cpuText::kUnconfirmed } })
+    for (auto state : { State::Parallel, State::Separate, State::OtherTracks, State::Unconfirmed })
     {
+        CAPTURE ((int) state);
         r.state = state;
         r.typical = r.worst = r.peak = 0.5f;   // never shown
         const auto t = scope::CpuReadout::textFor (r, true, true);
-        CHECK (t.title.contains (scope::cpuText::kCantMeasure));
-        CHECK (t.value == text);
-        CHECK_FALSE (t.value.containsAnyOf ("0123456789%"));
+        CHECK_FALSE (t.shown);
+        CHECK_FALSE (t.resettable);
+        CHECK (t.title.isEmpty());
+        CHECK (t.value.isEmpty());
     }
+    // Waiting, stopped audio and no Scope before still say so.
+    r.state = State::Waiting;
+    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
+    CHECK (scope::CpuReadout::textFor (r, true, true).value == scope::cpuText::kWaiting);
     r.state = State::Measuring;
+    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
+    CHECK (scope::CpuReadout::textFor (r, true, false).shown);
+    CHECK (scope::CpuReadout::textFor (r, false, true).shown);
     CHECK (scope::CpuReadout::textFor (r, true, false).value == scope::cpuText::kNoAudio);   // stopped
     CHECK (scope::CpuReadout::textFor (r, false, true).value == scope::cpuText::kNoPre);
     CHECK (scope::CpuReadout::percent (0.999f) == "99.9");
@@ -2616,15 +2633,16 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
     worst.state = pns::cpu::Meter::State::Measuring;
     worst.typical = worst.worst = worst.peak = 0.999f;   // "99.9": the widest numbers
     juce::StringArray lines;
-    for (auto state : { pns::cpu::Meter::State::Parallel, pns::cpu::Meter::State::Separate,
-                        pns::cpu::Meter::State::OtherTracks, pns::cpu::Meter::State::Unconfirmed,
-                        pns::cpu::Meter::State::Measuring })
+    for (auto state : { pns::cpu::Meter::State::Waiting, pns::cpu::Meter::State::Measuring })
     {
         auto r = worst;
         r.state = state;
-        const auto t = scope::CpuReadout::textFor (r, true, true);
-        lines.add (t.title);
-        lines.add (t.value);
+        for (auto [pre, flowing] : { std::pair { true, true }, std::pair { true, false }, std::pair { false, true } })
+        {
+            const auto t = scope::CpuReadout::textFor (r, pre, flowing);
+            lines.add (t.title);
+            lines.add (t.value);
+        }
     }
     for (const auto& s : lines)
     {
