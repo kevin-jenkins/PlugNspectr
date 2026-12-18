@@ -138,12 +138,27 @@ private:
     {
         explicit WaveBuilder (pns::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
         // Every 5 ms while a wave plays; 50 times a second while none does.
-        void run() override { while (! threadShouldExit()) if (! gen.build()) wait (gen.wanted() ? 5 : 20); }
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                if (hookForTest) hookForTest();
+                if (! gen.build()) wait (gen.wanted() ? 5 : 20);
+            }
+        }
         pns::TestWaveGenerator& gen;
+        std::function<void()> hookForTest;   // set before prepareToPlay; read unguarded
     };
     WaveBuilder m_waveBuilder { m_testWave };
 public:
     int testWaveHarmonicsForTest() const { return m_testWave.playingHarmonics(); }
+    // Test seam: run by the worker each time round, before it builds (set it
+    // before prepareToPlay starts the worker).
+    void setWaveBuilderHookForTest (std::function<void()> f)
+    {
+        jassert (! m_waveBuilder.isThreadRunning());
+        m_waveBuilder.hookForTest = std::move (f);
+    }
 private:
 
     // White-noise measurement stimulus (PnsNoise.h).

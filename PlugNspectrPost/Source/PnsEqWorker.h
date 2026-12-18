@@ -47,7 +47,7 @@ namespace pns
             if (m_thread == nullptr) return;
             m_thread->signalThreadShouldExit();
             m_wake.post();
-            m_thread->stopThread (2000);
+            m_thread->stopThread (-1);   // never killed: that could leave the heap locked
         }
 
         // Audio thread: a job is ready. Never blocks.
