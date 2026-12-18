@@ -50,6 +50,9 @@ public:
     const std::vector<pns::waveshaper::Point>& curvePoints() const noexcept { return m_points; }
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
+    // What the plot says with nothing to show: "Play some audio", or which
+    // channel is silent on the track (#164).
+    juce::String idleMessage() const;
 
     // Saved: the window's length, the level matching and the display. Freeze
     // is not: a reopened project has nothing held to show. Nor is the trim:

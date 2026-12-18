@@ -72,3 +72,21 @@ TEST_CASE ("Channel silent UI: with real silence the tabs still ask for audio")
     INFO (text);
     CHECK (text.startsWith ("Play some audio"));
 }
+
+TEST_CASE ("Channel silent UI: Waveform's plot and its curve say Side is silent too, not 'Play some audio'")
+{
+    P p;
+    p.setRateAndBufferSizeDetails (pnst::kSR, kBlk);
+    p.prepareToPlay (pnst::kSR, kBlk);
+    p.setTestPreActive (true);
+    auto e = openPostUi (p);
+    e->selectTabForTest (E::TabOscilloscope);
+    p.setChannelMode (P::ChanSide);
+    feedNoise (p, 2.0, 1.0f, 1.0f);
+    auto& v = e->content().oscilloscopeView();
+    CHECK (v.idleMessage().startsWith ("Side is silent on this track"));
+    CHECK (v.curveMessage().startsWith ("Side is silent on this track"));
+
+    p.setChannelMode (P::ChanLR);   // and back to asking for audio once the channel changes
+    CHECK (v.idleMessage() == "Play some audio");
+}
