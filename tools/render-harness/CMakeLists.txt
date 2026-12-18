@@ -69,6 +69,9 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_wave_scale.cpp"
     "${TESTS_DIR}/test_gr_stats.cpp"
     "${TESTS_DIR}/test_cut_window.cpp"
+    "${TESTS_DIR}/test_tone_averager.cpp"
+    "${TESTS_DIR}/test_tone_activity.cpp"
+    "${TESTS_DIR}/test_peak_markers.cpp"
 )
 
 # Pre's stimulus generators and state.
