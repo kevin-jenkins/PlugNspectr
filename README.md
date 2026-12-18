@@ -148,7 +148,7 @@ On Windows, the release build and its packaging use the same CMake project:
 
 ```powershell
 powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
-powershell -File packaging/make-release.ps1 -Version 2.0.0
+powershell -File packaging/make-release.ps1 -Version 2.0.1
 ```
 
 `build-release.ps1` builds the VST3 (and the AAX with `-Aax`) into `build-release/`.
