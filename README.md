@@ -11,7 +11,7 @@
 
 > **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
-<img src="docs/screenshots/spectrum-hero.png" width="900" alt="Biltroy Scope — the Tone tab comparing a mix before and after an EQ" />
+<img src="docs/screenshots/hero.png" width="900" alt="Biltroy Scope — the Stereo tab showing a widener on a mix: stereo width and mono safety by frequency, and the goniometer" />
 
 Every tab, with screenshots, is in the [Biltroy Scope manual](https://www.biltroyaudio.com/scope/manual).
 
