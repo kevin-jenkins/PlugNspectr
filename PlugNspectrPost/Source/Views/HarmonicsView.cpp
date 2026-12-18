@@ -735,47 +735,22 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawReadouts (g, p);
 }
 
-// Zoomed (#57): bottom left in the well, on a panel over the bars.
-juce::String HarmonicsView::zoomNote (const pns::plot::Plot& p) const
+// What the zoomed note (#57, #161) keeps clear of: the legend, and with a
+// result the bars' labels and the floor's.
+std::vector<juce::Rectangle<float>> HarmonicsView::zoomNoteKeepClear (const pns::plot::Plot& p) const
 {
-    return p.yAxis().clamp ? juce::String() : juce::String (kZoomNote);
-}
-
-juce::Rectangle<float> HarmonicsView::zoomNoteBox (const pns::plot::Plot& p) const
-{
-    const auto text = zoomNote (p);
-    if (text.isEmpty()) return {};
-    const auto r = p.rect();
-    const float w = textWidth (m_style.legendFont, text) + 16.0f;
-    const juce::Rectangle<float> start (r.getX() + 8.0f, r.getBottom() - 8.0f - 20.0f, w, 20.0f);
-    // Over a label near the bottom (a bar just inside the zoomed range), the
-    // floor's label or the legend: above it. Moving up only, so this ends.
     std::vector<juce::Rectangle<float>> keepClear { p.legendBounds (legend()) };
     if (hasResult())
     {
         for (const auto& l : barLabels (p)) keepClear.push_back (l.box);
         keepClear.push_back (floorLabelBox (p));
     }
-    auto box = start;
-    for (bool moved = true; moved && box.getY() >= r.getY();)
-    {
-        moved = false;
-        for (const auto& k : keepClear)
-            if (! k.isEmpty() && box.intersects (k)) { box.setY (k.getY() - 4.0f - box.getHeight()); moved = true; }
-    }
-    // No room above them all (a short well): where it started, over them,
-    // rather than no word that the plot is zoomed.
-    return box.getY() >= r.getY() ? box : start;
+    return keepClear;
 }
 
 void HarmonicsView::drawZoomNote (juce::Graphics& g, const pns::plot::Plot& p) const
 {
-    const auto box = zoomNoteBox (p);
-    if (box.isEmpty()) return;
-    p.drawFrostedPanel (g, box);
-    g.setFont (m_style.legendFont);
-    g.setColour (m_style.legendText);
-    g.drawText (zoomNote (p), box, juce::Justification::centred, false);
+    m_zoom.drawNote (g, p, zoomNoteKeepClear (p));
 }
 
 juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.post, postRead()); }
