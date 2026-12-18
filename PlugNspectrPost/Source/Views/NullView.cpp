@@ -1,4 +1,5 @@
 #include "NullView.h"
+#include "ChannelSilentText.h"
 #include "NullHeadline.h"
 
 #include <climits>
@@ -227,6 +228,8 @@ void NullView::paint (juce::Graphics& g)
 
 PnsTheme::Summary NullView::summary() const
 {
+    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+        return { pns::channelSilentText (m_proc.getChannelMode()) };
     if (! m_lagLocked)
         return { "Finding the plugin's delay  -  play music with some movement; the null needs Pre and Post lined up" };
     const auto h = pns::nullHeadline (m_res);

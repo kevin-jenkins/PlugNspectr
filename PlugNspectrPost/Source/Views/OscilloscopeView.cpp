@@ -1,5 +1,6 @@
 #include "../PnsNames.h"
 #include "OscilloscopeView.h"
+#include "ChannelSilentText.h"
 
 #include <algorithm>
 #include <cmath>
@@ -452,7 +453,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
     {
         g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
         g.setColour (m_style.legendText);
-        g.drawText (PnsNames::kOscIdle, p.rect().toNearestInt(), juce::Justification::centred);
+        g.drawText (idleMessage(), p.rect().toNearestInt(), juce::Justification::centred);
     }
 }
 
@@ -621,11 +622,19 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
     else                                                                  p.drawLegend (g, legend);
 }
 
+juce::String OscilloscopeView::idleMessage() const
+{
+    return m_proc.isChannelSilent() ? pns::channelSilentText (m_proc.getChannelMode())
+                                    : juce::String (PnsNames::kOscIdle);
+}
+
 PnsTheme::Summary OscilloscopeView::summary() const
 {
+    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+        return { idleMessage() };
     if (! m_hasDisplay)   // audio, but the delay not yet known: say what it waits for
         return { m_ringAvail > 0 && ! m_aligned ? juce::String ("Lining up Pre and Post first")
-                                                : juce::String (PnsNames::kOscIdle) };
+                                                : idleMessage() };
 
     const juce::String outPk (juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f), 1);
     // With music, a snapshot is a few random milliseconds; a steady tone makes

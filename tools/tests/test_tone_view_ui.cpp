@@ -52,7 +52,7 @@ TEST_CASE ("Tone view: Side of a mono signal says so, instead of asking for audi
     proc->setChannelMode (P::ChanSide);
     const auto text = headlineAfter (*proc, view, 3.0, false, 1);
     INFO (text);
-    CHECK (text.startsWith ("No Side content"));
+    CHECK (text.startsWith ("Side is silent on this track"));
 }
 
 TEST_CASE ("Tone view: a panned mono source in Side reads as Side content created")
@@ -95,7 +95,7 @@ TEST_CASE ("Tone view: a faint, bursty trace on Side still reads as no Side cont
     // the old -100 dB silence floor, far below anything audible as width.
     const auto text = headlineAfter (*proc, view, 4.0, false, 4, 5.0e-4f);
     INFO (text);
-    CHECK (text.startsWith ("No Side content"));
+    CHECK (text.startsWith ("Side is silent on this track"));
 }
 
 // The hairline reads the curves that are drawn (#145): with the long-term
