@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Biltroy Scope manual
+    url: https://www.biltroyaudio.com/scope/manual
+    about: How to set up Scope and read each tab.
+  - name: Report a security problem
+    url: https://github.com/kevin-jenkins/biltroy-scope/blob/main/SECURITY.md
+    about: Please report security problems privately, as SECURITY.md describes.
