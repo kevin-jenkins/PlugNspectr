@@ -33,6 +33,9 @@ public:
     void resized ()                   override;
     void update  ();
     PnsTheme::Summary summary() const;
+    // Under the headline: why the difference holds most of the song, when it
+    // does (#165). Empty for a deep null or while nothing is shown.
+    juce::String listenNote() const;
 
     // From the editor's LagTracker, every tick. Listen can only be pressed
     // once the delay is known, and turns off if it isn't any more, so it
@@ -51,6 +54,7 @@ public:
     // From the frame, every tick: the difference is heard (amber), #166.
     void setListenHeard (bool heard) { m_listenBtn.setHeard (heard); }
     scope::SoloButton& soloButtonForTest() noexcept { return m_listenBtn; }
+    juce::Rectangle<int> noteAreaForTest() const { return noteArea(); }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -64,7 +68,7 @@ public:
     juce::Rectangle<float> plotRectForTest() const { return plotArea(); }
 
     void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
-    void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; }
+    void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; settleDepth(); }
     void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
@@ -73,9 +77,21 @@ public:
 private:
     bool showing() const { return m_lagLocked && m_res.frames > 0 && m_res.signalPresent; }
     juce::Rectangle<float> plotArea() const;
+    juce::Rectangle<int>   noteArea() const;   // left of the buttons, on their row
+    // The note's case from the reading: the first one shown is read at the
+    // edges, later ones held by the hysteresis.
+    void settleDepth()
+    {
+        if (! showing()) { m_depthShown = false; return; }
+        m_shownDepth = m_depthShown ? pns::NullEngine::settle (m_shownDepth, m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames)
+                                    : pns::NullEngine::depthOf (m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames);
+        m_depthShown = true;
+    }
 
     PlugNspectrPostProcessor& m_proc;
     pns::NullEngine::Result   m_res;
+    pns::NullEngine::Depth    m_shownDepth = pns::NullEngine::Depth::Deep;   // the note's case, settled (#165)
+    bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
     pns::plot::Zoom           m_zoom;   // #57

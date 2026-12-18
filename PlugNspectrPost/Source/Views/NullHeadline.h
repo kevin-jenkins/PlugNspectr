@@ -25,7 +25,7 @@ struct NullHeadline
 
 static constexpr double kNullIdenticalDb = -90.0;
 static constexpr double kNullTransparentDb = -60.0;
-static constexpr double kNullSubtleDb = -20.0;
+static constexpr double kNullSubtleDb = -NullEngine::kShallowNullDb;   // "a small change" or "clearly changes"
 
 inline NullHeadline nullHeadline (const NullEngine::Result& r)
 {
@@ -67,6 +67,22 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
     else
         h.text = "Nulls only to " + num + "  -  the plugin clearly changes the sound" + after + where;
     return h;
+}
+
+// What you'll hear in the difference, in plain words (backlog #165): nothing
+// for a deep null, where it holds only what the plugin adds.
+inline juce::String nullListenNote (NullEngine::Depth d)
+{
+    switch (d)
+    {
+        case NullEngine::Depth::Compressing:
+            return "This plugin keeps changing the level, so most of the song is in the difference, not just what it adds.";
+        case NullEngine::Depth::Shallow:
+            return "The plugin changes a lot here, so most of the song comes through in the difference.";
+        case NullEngine::Depth::Deep:
+            break;
+    }
+    return {};
 }
 
 } // namespace pns
