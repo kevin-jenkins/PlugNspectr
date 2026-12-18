@@ -63,8 +63,9 @@ release screenshots used a mix from 95 s in and a guitar from 20 s:
 ```
 
 `--quick` plays a tenth as long: the windows are right but the measurements
-thin. The test run uses it as a smoke test (`tone` and `pre-panel`, checked
-for their size), so the program builds and runs between releases.
+thin. The test run uses it as a smoke test (`social` and `pre-panel`, checked
+for their size and that they aren't blank), so the program builds and runs
+between releases.
 
 The PlugNspectr 1.x Post standalone app went with the 1.x plugins
 (kevin-jenkins/biltroy-bench-backlog#118).

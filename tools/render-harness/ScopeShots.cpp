@@ -207,6 +207,7 @@ struct Chain
 
     explicit Chain (double rate) : sr (rate)
     {
+        pns::SharedRegion::unlinkEarlierCases();       // the last shot's names (POSIX) are done with
         pns::SharedRegion::testCase().fetch_add (1);   // each shot opens segments of its own
         std::memset ((void*) &shared, 0, sizeof (shared));
         head.sr = rate;
@@ -346,9 +347,15 @@ juce::AudioBuffer<float> readAudio (const juce::File& f, double startS, double s
     if (rd == nullptr) throw std::runtime_error (("cannot read " + f.getFullPathName()).toStdString());
     sr = rd->sampleRate;
     const int n = (int) (seconds * sr);
+    const auto start = (juce::int64) (startS * sr);
+    // Past the end, JUCE reads silence: screenshots of nothing.
+    if (startS < 0.0 || start + n > rd->lengthInSamples)
+        throw std::runtime_error ((f.getFileName() + " has no " + juce::String (seconds) + " s from "
+                                   + juce::String (startS) + " s").toStdString());
     juce::AudioBuffer<float> b (2, n);
     b.clear();
-    rd->read (&b, 0, n, (juce::int64) (startS * sr), true, true);
+    if (! rd->read (&b, 0, n, start, true, true))
+        throw std::runtime_error (("cannot read " + f.getFullPathName()).toStdString());
     return b;
 }
 
@@ -467,7 +474,7 @@ int main (int argc, char* argv[])
     juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_VST3);
     const char* usage = "usage: ScopeShots <out folder> [--program <file> [--program-start <s>]]\n"
                         "                  [--guitar <file> [--guitar-start <s>]] [--quick] [shot ...]\n";
-    if (argc < 2) { std::cerr << usage; return 1; }
+    if (argc < 2 || juce::String (argv[1]).startsWith ("--")) { std::cerr << usage; return 1; }
     // The standard palette and the factory defaults, whatever this machine's user chose.
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
@@ -482,8 +489,12 @@ int main (int argc, char* argv[])
         const bool hasValue = i + 1 < argc;
         if      (a == "--program"       && hasValue) programFile  = juce::File (juce::String (argv[++i]));
         else if (a == "--guitar"        && hasValue) guitarFile   = juce::File (juce::String (argv[++i]));
-        else if (a == "--program-start" && hasValue) programStart = juce::String (argv[++i]).getDoubleValue();
-        else if (a == "--guitar-start"  && hasValue) guitarStart  = juce::String (argv[++i]).getDoubleValue();
+        else if ((a == "--program-start" || a == "--guitar-start") && hasValue)
+        {
+            const juce::String v (argv[++i]);
+            if (v.isEmpty() || ! v.containsOnly ("0123456789.")) { std::cerr << usage; return 1; }
+            (a == "--program-start" ? programStart : guitarStart) = v.getDoubleValue();
+        }
         else if (a == "--quick")                     Chain::timeScale = 0.1;
         else if (a.startsWith ("--"))                { std::cerr << usage; return 1; }
         else                                         wanted.add (a);
@@ -491,10 +502,13 @@ int main (int argc, char* argv[])
     if (! outDir.createDirectory()) { std::cerr << "cannot create " << outDir.getFullPathName() << "\n"; return 1; }
 
     double sr = 48000.0, gsr = 48000.0;
-    const auto mix    = programFile != juce::File() ? readAudio (programFile, programStart, 40.0, sr)
-                                                    : generatedProgram (sr, 8.0);
-    const auto guitar = guitarFile != juce::File()  ? readAudio (guitarFile, guitarStart, 20.0, gsr)
-                                                    : generatedGuitar (gsr, 8.0);
+    juce::AudioBuffer<float> mix, guitar;
+    try
+    {
+        mix    = programFile != juce::File() ? readAudio (programFile, programStart, 40.0, sr) : generatedProgram (sr, 8.0);
+        guitar = guitarFile != juce::File()  ? readAudio (guitarFile, guitarStart, 20.0, gsr)  : generatedGuitar (gsr, 8.0);
+    }
+    catch (const std::exception& ex) { std::cerr << ex.what() << "\n"; return 1; }
 
     std::map<std::string, std::function<void (const juce::File&)>> shots;
 
@@ -692,7 +706,12 @@ int main (int argc, char* argv[])
     for (const char* name : { "tone", "dynamics", "null", "stereo" })
     {
         auto base = shots[name];
-        shots[std::string ("hero-") + name] = [&, base] (const juce::File& out) { g_scale = 2.0f; base (out); g_scale = 1.0f; };
+        shots[std::string ("hero-") + name] = [&, base] (const juce::File& out)
+        {
+            g_scale = 2.0f;
+            const juce::ErasedScopeGuard back ([] { g_scale = 1.0f; });   // a shot that throws leaves the rest at 1x
+            base (out);
+        };
     }
 
     int failed = 0;
