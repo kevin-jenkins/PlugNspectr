@@ -301,7 +301,7 @@ void ScopeFrame::addUpdateCheck()
     {
         if (! UserSettings::setUpdateCheckOn (on)) return false;
         if (on) m_updates->restart();
-        refreshUpdate();
+        m_updates->settingChanged();   // every open window, this one too
         return true;
     };
     for (int i = 0; i < 2; ++i) m_about->updateCheckButton (i).setLookAndFeel (&m_controlsLaf);
@@ -312,6 +312,7 @@ void ScopeFrame::addUpdateCheck()
 
 void ScopeFrame::refreshUpdate()
 {
+    m_about->setUpdateCheckOn (UserSettings::updateCheckOn());
     const auto newer = UserSettings::updateCheckOn() ? update::newerThan (m_updates->newestVersion(), m_about->info().version)
                                                      : juce::String();
     m_about->setNewVersion (newer);

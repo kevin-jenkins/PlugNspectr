@@ -123,6 +123,14 @@ TEST_CASE ("Update check (#172): anything that isn't a feed gives nothing")
     }
     // Bigger than any feed: not read at all.
     CHECK_FALSE (update::parseFeed (feedFor ("2.0.1") + juce::String::repeatedString (" ", update::kMaxFeedBytes)).has_value());
+
+    // Nested past any feed: refused before JUCE's parser recurses into it
+    // (65,536 brackets would run the check's thread out of stack).
+    CHECK_FALSE (update::parseFeed (juce::String::repeatedString ("[", update::kMaxFeedBytes)).has_value());
+    CHECK_FALSE (update::parseFeed (R"({"version":"2.0.1","x":)" + juce::String::repeatedString ("[", update::kMaxFeedDepth)
+                                    + juce::String::repeatedString ("]", update::kMaxFeedDepth) + "}").has_value());
+    // Brackets inside text are text.
+    CHECK (update::parseFeed (R"({"notes":"[[[[[[[[[[{{{{{{{{{{ \"[[[[[[[[[[","version":"2.0.1"})") == Version { 2, 0, 1 });
 }
 
 TEST_CASE ("Update check (#172): only a newer release is offered")

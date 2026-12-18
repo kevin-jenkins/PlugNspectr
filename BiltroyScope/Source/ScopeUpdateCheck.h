@@ -16,14 +16,17 @@
         (ScopeUserSettings.h), which every Scope shares. A window that opens
         inside the day reads them from there; only one, whichever claims the
         check first, asks the server.
-      - Off the audio and message threads: one background thread per process,
-        while a Scope window is open. A request that fails, is slow (5 s) or
+      - The request runs off the audio and message threads: one background
+        thread per process, while a Scope window is open. The settings file
+        is only touched on the message thread (juce::InterProcessLock counts
+        per process, not per thread, so it can't keep two threads apart). A request that fails, is slow (5 s) or
         answers with anything but a feed does nothing visible, and the next
         try is a day later.
       - About's "Check for updates" / "Don't check" turns it off for the
         machine (the settings file), not for one project.
 
-    The link opens the Scope page (kPageUrl), never an address from the feed.
+    The link opens the Scope page (ScopeAbout::kScopePageUrl), never an
+    address from the feed.
     The parsing and comparing are plain functions with tests
     (tools/tests/test_update_check.cpp); the network sits behind Fetch, which
     the tests replace, so they never go online.
@@ -42,10 +45,10 @@
 namespace scope::update
 {
 inline constexpr const char* kFeedUrl = "https://download.biltroyaudio.com/scope/latest.json";
-inline constexpr const char* kPageUrl = "https://www.biltroyaudio.com/scope";
 inline constexpr juce::int64 kCheckEveryMs = 24 * 60 * 60 * 1000;   // once a day
 inline constexpr int kTimeoutMs = 5000;
 inline constexpr int kMaxFeedBytes = 64 * 1024;   // the site's Worker reads no bigger a feed either
+inline constexpr int kMaxFeedDepth = 8;           // the feed nests 3 deep; JUCE's parser recurses without a limit
 
 //==============================================================================
 // A release version: three numbers, as the feed and the build write it.
@@ -89,6 +92,22 @@ struct Version
 inline std::optional<Version> parseFeed (const juce::String& text)
 {
     if (text.isEmpty() || text.getNumBytesAsUTF8() > (size_t) kMaxFeedBytes) return std::nullopt;
+    // Nested past any feed, it isn't one: refused before the parser's
+    // recursion can run the thread out of stack.
+    int depth = 0;
+    bool inString = false, escaped = false;
+    for (const auto c : text)
+    {
+        if (inString)
+        {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') inString = false;
+        }
+        else if (c == '"') inString = true;
+        else if (c == '[' || c == '{') { if (++depth > kMaxFeedDepth) return std::nullopt; }
+        else if (c == ']' || c == '}') --depth;
+    }
     juce::var feed;
     if (juce::JSON::parse (text, feed).failed() || ! feed.isObject()) return std::nullopt;
     const auto v = feed.getProperty ("version", {});
@@ -108,18 +127,31 @@ inline juce::String newerThan (const juce::String& latest, const juce::String& r
 // Gets the feed's text, or nothing. shouldStop says to give up now.
 using Fetch = std::function<std::optional<juce::String> (const std::function<bool()>& shouldStop)>;
 
-// One check, on the calling thread: when the check is on and a day has
-// passed since the last (any Scope's), claims it, fetches, and keeps what a
-// good answer names. Returns the newest version known, fetched or kept, or
-// empty. A failed fetch keeps the last version seen.
-inline juce::String checkOnce (const Fetch& fetch, juce::int64 nowMs, const std::function<bool()>& shouldStop = [] { return false; })
+// The settings side of a check, message thread only. claimCheck: when the
+// check is on and a day has passed since the last (any Scope's), claims it
+// for the machine. keepAnswer: keeps what a good answer names (and nothing
+// with the check turned off meanwhile), and returns the newest version
+// known, fetched or kept, or empty with the check off. A failed fetch keeps
+// the last version seen.
+inline bool claimCheck (juce::int64 nowMs)
+{
+    return UserSettings::updateCheckOn() && UserSettings::claimUpdateCheck (nowMs, kCheckEveryMs);
+}
+inline juce::String keepAnswer (const std::optional<juce::String>& text)
 {
     if (! UserSettings::updateCheckOn()) return {};
-    if (UserSettings::claimUpdateCheck (nowMs, kCheckEveryMs) && fetch != nullptr)
-        if (const auto text = fetch (shouldStop))
-            if (const auto v = parseFeed (*text))
-                UserSettings::setLatestVersion (v->toString());
+    if (text)
+        if (const auto v = parseFeed (*text))
+            UserSettings::setLatestVersion (v->toString());
     return UserSettings::latestVersion();
+}
+
+// One whole check on the calling thread (the tests' fake network).
+inline juce::String checkOnce (const Fetch& fetch, juce::int64 nowMs, const std::function<bool()>& shouldStop = [] { return false; })
+{
+    std::optional<juce::String> text;
+    if (claimCheck (nowMs) && fetch != nullptr) text = fetch (shouldStop);
+    return keepAnswer (text);
 }
 
 // The real fetch: a plain GET of `url` (kFeedUrl), with nothing added to it.
@@ -183,11 +215,15 @@ public:
     void addListener    (Listener* l) { m_listeners.add (l); }
     void removeListener (Listener* l) { m_listeners.remove (l); }
 
-    // Starts the check once per process, the first time a window asks.
+    // Starts the check once per process, the first time a window asks. The
+    // claim and the answer are kept here, on the message thread; the thread
+    // only asks the server.
     void start()
     {
         if (m_started.exchange (true)) return;
-        if (fetchForTest() != nullptr) { finish (checkOnce (fetchForTest(), juce::Time::currentTimeMillis())); return; }
+        const auto now = juce::Time::currentTimeMillis();
+        if (fetchForTest() != nullptr) { finish (checkOnce (fetchForTest(), now)); return; }
+        if (! claimCheck (now)) { finish (keepAnswer ({})); return; }
         startThread (juce::Thread::Priority::low);
     }
     // The check turned back on: check again (inside the day, the kept answer).
@@ -196,6 +232,12 @@ public:
         if (isThreadRunning()) return;
         m_started = false;
         start();
+    }
+    // The setting changed in one window: every window shows it now.
+    void settingChanged()
+    {
+        { const juce::ScopedLock sl (m_resultLock); m_newest = keepAnswer ({}); }
+        notify();
     }
     // The newest version known (empty until the check ends, or with it off).
     juce::String newestVersion() const { const juce::ScopedLock sl (m_resultLock); return m_newest; }
@@ -212,28 +254,45 @@ public:
 private:
     void run() override
     {
-        auto stop = [this] { return threadShouldExit(); };
-        const Fetch fetch = [this] (const std::function<bool()>& shouldStop)
-        {
-            const auto& testUrl = feedUrlForTest();
-            return fetchFeed (juce::URL (testUrl.isNotEmpty() ? testUrl : juce::String (kFeedUrl)),
-                              [this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
-                              shouldStop);
-        };
-        const auto newest = checkOnce (fetch, juce::Time::currentTimeMillis(), stop);
-        if (! threadShouldExit()) finish (newest);
+        const auto& testUrl = feedUrlForTest();
+        auto text = fetchFeed (juce::URL (testUrl.isNotEmpty() ? testUrl : juce::String (kFeedUrl)),
+                               [this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
+                               [this] { return threadShouldExit(); });
+        if (threadShouldExit()) return;
+        { const juce::ScopedLock sl (m_resultLock); m_answer = std::move (text); m_answered = true; }
+        triggerAsyncUpdate();
     }
     void finish (const juce::String& newest)
     {
         { const juce::ScopedLock sl (m_resultLock); m_newest = newest; }
         triggerAsyncUpdate();
     }
-    void handleAsyncUpdate() override { m_listeners.call ([] (Listener& l) { l.updateCheckFinished(); }); }
+    void handleAsyncUpdate() override
+    {
+        std::optional<juce::String> answer;
+        bool answered = false;
+        {
+            const juce::ScopedLock sl (m_resultLock);
+            std::swap (answered, m_answered);
+            answer = std::move (m_answer);
+            m_answer.reset();
+        }
+        if (answered)
+        {
+            const auto newest = keepAnswer (answer);
+            const juce::ScopedLock sl (m_resultLock);
+            m_newest = newest;
+        }
+        notify();
+    }
+    void notify() { m_listeners.call ([] (Listener& l) { l.updateCheckFinished(); }); }
 
     std::atomic<bool> m_started { false };
     mutable juce::CriticalSection m_resultLock;
     juce::CriticalSection m_streamLock;
     juce::String m_newest;
+    std::optional<juce::String> m_answer;   // the thread's fetch, for handleAsyncUpdate
+    bool m_answered = false;
     juce::WebInputStream* m_stream = nullptr;
     juce::ListenerList<Listener> m_listeners;
 };

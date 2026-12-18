@@ -10,6 +10,8 @@
 #include "ScopeUpdateCheck.h"
 #include "Frame/ScopeAbout.h"
 
+#include <thread>
+
 using scope::ScopeAbout;
 using scope::UserSettings;
 namespace update = scope::update;
@@ -179,4 +181,69 @@ TEST_CASE ("Update check (#172): \"Don't check\" turns it off for the machine: n
     CHECK (UserSettings::updateCheckOn());
     CHECK (later.about().newVersion() == "2.0.1");
     CHECK (later.button().hasDot());
+}
+
+TEST_CASE ("Update check (#172): \"Don't check\" in one window clears every window")
+{
+    Server server ("2.0.1");
+    Window one;
+    Window two;
+    REQUIRE (two.button().hasDot());
+    one.ui->aboutButtonForTest().onClick();
+    one.about().updateCheckButton (1).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK_FALSE (two.button().hasDot());
+    CHECK_FALSE (two.about().updateCheckButton (0).getToggleState());
+    CHECK (two.about().updateCheckButton (1).getToggleState());
+}
+
+TEST_CASE ("Update check (#172): a setting that couldn't be saved isn't shown as chosen")
+{
+    Server server ("2.0.1");
+    Window w;
+    juce::TemporaryFile dir { "settings-dir" };
+    REQUIRE (dir.getFile().createDirectory());
+    UserSettings::setFileForTest (dir.getFile());   // a folder: nothing saves
+    w.ui->aboutButtonForTest().onClick();
+    w.about().updateCheckButton (1).triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (w.about().noteForTest() == "Couldn't save the update setting");
+    CHECK (w.about().updateCheckButton (0).getToggleState());
+    CHECK_FALSE (w.about().updateCheckButton (1).getToggleState());
+    UserSettings::setFileForTest (server.temp.getFile());
+    dir.getFile().deleteRecursively();
+}
+
+TEST_CASE ("Update check (#172): the real check, on its own thread, reaches About through the message thread")
+{
+    // The real fetch, from a local server that serves a 2.0.1 feed once.
+    Server settings (std::nullopt);
+    update::Checker::fetchForTest() = nullptr;
+    juce::StreamingSocket listener;
+    REQUIRE (listener.createListener (0, "127.0.0.1"));
+    update::Checker::feedUrlForTest() = "http://127.0.0.1:" + juce::String (listener.getBoundPort()) + "/scope/latest.json";
+    std::thread serve ([&listener]
+    {
+        if (listener.waitUntilReady (true, 5000) != 1) return;
+        std::unique_ptr<juce::StreamingSocket> c (listener.waitForNextConnection());
+        if (c == nullptr || c->waitUntilReady (true, 5000) != 1) return;
+        char req[1024];
+        c->read (req, (int) sizeof (req), false);
+        const juce::String body = R"({"version":"2.0.1","files":[]})";
+        const auto reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + juce::String (body.length())
+                         + "\r\nConnection: close\r\n\r\n" + body;
+        c->write (reply.toRawUTF8(), (int) reply.getNumBytesAsUTF8());
+        c->waitUntilReady (true, 2000);   // until the client has read it and closed
+    });
+
+    {
+        Window w;
+        for (int i = 0; i < 100 && ! w.button().hasDot(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        CHECK (w.button().hasDot());
+        CHECK (w.about().newVersion() == "2.0.1");
+        CHECK (UserSettings::latestVersion() == "2.0.1");   // kept, on the message thread
+    }
+    serve.join();
+    update::Checker::feedUrlForTest() = {};
 }
