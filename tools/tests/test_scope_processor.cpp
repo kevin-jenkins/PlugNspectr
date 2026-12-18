@@ -660,6 +660,7 @@ struct CubaseChain
     FakeCpuClock clock;
     int64_t pos = 0, k = 0;
     uint64_t ns = 7'000'000'000ull;
+    bool shiftedHost = true;   // the Scopes know the host shifts later inserts back
 
     void run (int cycles)
     {
@@ -676,6 +677,7 @@ struct CubaseChain
                 info.setTimeInSamples (pos + (p == second ? shift : 0));
                 info.setHostTimeNs (ns);
                 p->setCpuClockForTest (clock);
+                p->setShiftedTimelinesForTest (shiftedHost);
                 p->setBlockPositionForTest (ms, info);
                 juce::AudioBuffer<float> b (2, n);
                 b.clear();
@@ -706,4 +708,12 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
         CHECK (r.state == pns::cpu::Meter::State::Measuring);
         CHECK (r.blocks > 0);
     }
+    // Any other host: as before, nothing pairs the shifted timelines.
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    CubaseChain c;
+    c.first = a.get(); c.second = b.get(); c.shiftedHost = false;
+    c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * pns::cpu::Meter::kMinBlocks);
+    CHECK (a->activeRole() == Role::Unknown);
+    CHECK (b->activeRole() == Role::Unknown);
 }

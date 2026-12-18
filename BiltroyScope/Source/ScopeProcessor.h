@@ -93,6 +93,9 @@ public:
 
     // Test seams: detection over caller-owned memory instead of the named
     // segment, and the clock and cycle stamp a block uses.
+    // A host that shifts later inserts' timelines back (#162), for the role
+    // detector and the CPU meter both.
+    void setShiftedTimelinesForTest (bool on) { m_detect.setShiftedTimelines (on); m_post->cpuMeter().setShiftedTimelines (on); }
     void attachRoleForTest (scope::RoleShared* shared) { m_roleRegion.close(); m_detect.attach (shared); m_roleAttachedForTest = true; }
     // Whether detection has a role segment to share.
     bool roleSegmentOpenForTest() const { return m_detect.attached(); }

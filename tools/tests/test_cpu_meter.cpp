@@ -394,7 +394,9 @@ TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less 
     CHECK (matchCycles ({ 0, 48001 }, { 0, 48001 - 67 }, kBlk) == CycleMatch::Different);
     CHECK (matchCycles ({ 900, 48001 }, { 901, 48001 - 67 }, kBlk) == CycleMatch::Different);
 
-    // judge() pairs by Post's block size.
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 })).verdict == Verdict::Measured);
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - kBlk })).verdict == Verdict::Unconfirmed);
+    // judge() pairs by Post's block size, and only in a host known to shift
+    // later inserts back.
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 }), true).verdict == Verdict::Measured);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - kBlk }), true).verdict == Verdict::Unconfirmed);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 })).verdict == Verdict::Unconfirmed);
 }

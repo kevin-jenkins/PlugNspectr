@@ -78,10 +78,11 @@ enum class CycleMatch { Same, Different, Unknown };
 // none, or one agrees and the other doesn't (a host time that changes per
 // call, a timeline shifted a block or more): never a guess either way.
 // One exception: the host's time agrees and the later insert's timeline
-// (`b`) is behind the earlier's (`a`) by less than `maxShift` samples
-// (Post's block). That is a host that hands a later insert the time of the
-// audio it receives, behind by the latency between them (Cubase, #162):
-// Same. A later insert ahead is never taken (see ScopeRole.h).
+// (`b`) is behind the earlier's (`a`) by less than `maxShift` samples. That
+// is a host that hands a later insert the time of the audio it receives,
+// behind by the latency between them (Cubase, #162): Same. Only for a host
+// known to do that (maxShift 0 otherwise), and never a later insert ahead
+// (see ScopeRole.h).
 inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;
@@ -146,7 +147,8 @@ struct Judgement
 inline constexpr double kMaxShare = 4.0;
 
 // One Post block. `lastCount`: Pre's count at Post's previous block (0: none).
-inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post)
+// `shiftedTimelines`: the host shifts later inserts back (Cubase, #162).
+inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post, bool shiftedTimelines = false)
 {
     if (pre.count == 0 || pre.count == lastCount
         || post.numSamples <= 0 || post.sampleRate <= 0.0 || post.ticksPerSecond <= 0.0)
@@ -156,7 +158,7 @@ inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& 
     if (pre.track != 0 && post.track != 0 && pre.track != post.track) return { Verdict::OtherTrack };
     if (lastCount == 0)                      return { Verdict::First };
     if (pre.count != lastCount + 1u)         return { Verdict::NotBackToBack };   // Pre ran twice
-    switch (matchCycles (pre.cycle, post.cycle, (uint64_t) post.numSamples))
+    switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines ? (uint64_t) post.numSamples : 0u))
     {
         case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
         case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess

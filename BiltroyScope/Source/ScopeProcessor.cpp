@@ -42,6 +42,7 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_post (std::make_unique<PlugNspectrPostProcessor>()),
       m_detect (randomId())
 {
+    m_detect.setShiftedTimelines (PlugNspectrPostProcessor::hostShiftsLaterInserts());
     // A new Scope opens with the user's saved defaults (#59). A project's own
     // state, which the host loads after this, replaces them.
     scope::UserSettings::applyDefaults (*m_post);

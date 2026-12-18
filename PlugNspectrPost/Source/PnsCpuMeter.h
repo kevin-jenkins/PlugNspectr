@@ -68,7 +68,7 @@ public:
     void onPostBlock (const PreEnd& pre, const PostStart& post) noexcept
     {
         applyReset();
-        const auto j = judge (pre, m_lastCount, withPerCycleTime (post));
+        const auto j = judge (pre, m_lastCount, withPerCycleTime (post), m_shiftedTimelines.load (std::memory_order_relaxed));
         if (pre.count != 0) m_lastCount = pre.count;
         if (j.verdict == Verdict::Nothing || j.verdict == Verdict::First) return;
         if (j.verdict == Verdict::OtherThread || j.verdict == Verdict::OtherProcess || j.verdict == Verdict::OtherTrack)
@@ -81,6 +81,10 @@ public:
         }
         if (j.verdict == Verdict::Measured) record ((float) j.share);
     }
+
+    // Off the audio thread, before blocks run: the host hands a later insert
+    // the time of the audio it receives (Cubase, Nuendo; #162).
+    void setShiftedTimelines (bool on) noexcept { m_shiftedTimelines.store (on, std::memory_order_relaxed); }
 
     //==========================================================================
     // Any thread but the audio thread: clears the window, the peak and the
@@ -214,6 +218,7 @@ private:
     std::array<std::atomic<int>, kKinds> m_missed {};
     std::atomic<uint32_t> m_judgedTotal { 0 };
     std::atomic<uint32_t> m_resetAsked { 0 }, m_resetDone { 0 };
+    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back (#162)
 };
 
 } // namespace pns::cpu

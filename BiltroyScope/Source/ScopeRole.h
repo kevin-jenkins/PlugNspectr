@@ -27,8 +27,8 @@
     A host that compensates plugin delay hands a later insert the time of
     the audio it receives: its timeline is behind the earlier insert's by
     the latency of the plugin between them (Cubase, #162). No stamps pair.
-    There, the host's time votes alone, but only when the timelines say the
-    same, by less than a block: a Post vote needs the partner at or up to a
+    In a host known to do that (setShiftedTimelines), the host's time votes
+    alone, but only when the timelines say the same, by less than a block: a Post vote needs the partner at or up to a
     block ahead of this block; a Pre vote needs it at or up to a block
     behind this instance's last. Anything else abstains:
       - a block or more apart is as far as the previous cycle;
@@ -36,7 +36,11 @@
         that one: A,B,A,B with B ahead by L looks exactly like B,A,B,A
         with B behind by a block minus L, and a host time read per call
         that ticks between the two would lock it inverted.
-    With no shared host time, such a host still gives no vote.
+    Even "behind" can't be told apart: A,B,A,B with B ahead by one to two
+    blocks, and a per-call host time, looks exactly like B,A,B,A with A
+    behind by less than one. Only knowing the host shifts later inserts
+    back rules that out, so any other host never takes this path. With no
+    shared host time, such a host still gives no vote.
 
     An instance publishes a role as "ready" only while its last kLockBlocks
     votes agree. It locks only when its own streak is
@@ -134,6 +138,11 @@ public:
     // first block or on a later prepare once the segment opens. Null:
     // detection off.
     void attach (RoleShared* shared) { m_shared = shared; }
+
+    // Off the audio thread, before blocks run: the host hands a later insert
+    // the time of the audio it receives, behind the earlier insert's (Cubase,
+    // Nuendo; #162). Only then may the host's time pair shifted timelines.
+    void setShiftedTimelines (bool on) noexcept { m_shiftedTimelines.store (on, std::memory_order_relaxed); }
     bool attached() const noexcept   { return m_shared != nullptr; }
 
     // Audio thread: once per block the host processes, including blocks it
@@ -225,8 +234,9 @@ private:
 
     // This block's vote, from a new stamp against the partner's. The second
     // witness, when it has something to say, must agree; when the stamps
-    // don't pair, it decides alone if the timelines put the later insert
-    // behind the earlier by less than a block (#162).
+    // don't pair, it decides alone if the host is known to shift later
+    // inserts back and the timelines put the later insert behind the
+    // earlier by less than a block (#162).
     Role voteOn (const Partner& theirs, uint64_t stamp, uint64_t check) const
     {
         if (stamp == 0 || stamp == m_lastStamp) return Role::Unknown;
@@ -235,6 +245,7 @@ private:
         const Role w = voteFrom (theirs.check, check, m_lastCheck);
         if (vote != Role::Unknown)
             return (w != Role::Unknown && w != vote) ? Role::Unknown : vote;
+        if (! m_shiftedTimelines.load (std::memory_order_relaxed)) return Role::Unknown;
         if (w == Role::Post) return behindByLessThanABlock (stamp, theirs.stamp, stamp, m_lastStamp) ? w : Role::Unknown;
         if (w == Role::Pre)  return behindByLessThanABlock (theirs.stamp, m_lastStamp, stamp, m_lastStamp) ? w : Role::Unknown;
         return Role::Unknown;
@@ -338,6 +349,7 @@ private:
     std::atomic<bool>     m_partner  { false };
     std::atomic<bool>     m_conflict { false };
     std::atomic<uint32_t> m_lastVoteMs { 0 };
+    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back (#162)
 };
 
 } // namespace scope

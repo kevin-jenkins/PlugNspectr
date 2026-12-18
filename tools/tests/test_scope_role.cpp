@@ -497,6 +497,13 @@ struct Shifted
     uint64_t ns = 9'000'000'000ull;
     std::vector<int> blocks { 512 };   // block sizes, in turn
     size_t next = 0;
+    bool shiftedHost = true;   // a host known to shift later inserts back (Cubase)
+
+    void attach (RoleDetector& a, RoleDetector& b)
+    {
+        a.attach (&h.shared); b.attach (&h.shared);
+        a.setShiftedTimelines (shiftedHost); b.setShiftedTimelines (shiftedHost);
+    }
 
     // One block of `d`, its timeline `shift` samples off the cycle's, with
     // the host time given.
@@ -537,7 +544,7 @@ TEST_CASE ("Scope role: a later insert's timeline behind by less than a block, w
             Shifted s;
             s.blocks = sizes;
             RoleDetector a (11), b (22);
-            a.attach (&s.h.shared); b.attach (&s.h.shared);
+            s.attach (a, b);
             s.run (a, b, kLock + 10, -lat);
             CHECK (a.lockedRole() == Role::Pre);
             CHECK (b.lockedRole() == Role::Post);
@@ -550,7 +557,7 @@ TEST_CASE ("Scope role: a shifted timeline locks when the host runs each Scope t
     // Pre, Pre, Post, Post: a host that processes ahead in pairs.
     Shifted s;
     RoleDetector a (11), b (22);
-    a.attach (&s.h.shared); b.attach (&s.h.shared);
+    s.attach (a, b);
     for (int i = 0; i < kLock * 3; ++i)
     {
         const int64_t p0 = s.h.pos; const uint64_t n0 = s.ns; s.advance();
@@ -570,7 +577,7 @@ TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't
     {
         Shifted s;
         RoleDetector a (11), b (22);
-        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.attach (a, b);
         s.run (a, b, kLock * 3, -67, [] (uint64_t n, uint64_t) { return n + 20'000; });
         CHECK (a.lastVoteMs() == 0u);
         CHECK (b.lastVoteMs() == 0u);
@@ -581,7 +588,7 @@ TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't
         CAPTURE (lat);
         Shifted s;
         RoleDetector a (11), b (22);
-        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.attach (a, b);
         s.run (a, b, kLock * 3, -lat);
         CHECK (a.lockedRole() == Role::Unknown);
         CHECK (b.lockedRole() == Role::Unknown);
@@ -593,7 +600,7 @@ TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't
         CAPTURE (lat);
         Shifted s;
         RoleDetector a (11), b (22);
-        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.attach (a, b);
         s.run (a, b, kLock * 3, lat);
         CHECK (a.lockedRole() == Role::Unknown);
         CHECK (b.lockedRole() == Role::Unknown);
@@ -609,11 +616,35 @@ TEST_CASE ("Scope role: a host time read per call that ticks between the two Sco
         CAPTURE (lat);
         Shifted s;
         RoleDetector a (11), b (22);
-        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.attach (a, b);
         s.run (a, b, kLock * 3, lat, [] (uint64_t, uint64_t next) { return next; });
         CHECK (a.lockedRole() != Role::Post);
         CHECK (b.lockedRole() != Role::Pre);
     }
+}
+
+TEST_CASE ("Scope role: in a host not known to shift later inserts back, a shifted timeline never votes (#162)")
+{
+    // A,B,A,B with B ahead by one to two blocks and a per-call host time
+    // looks exactly like B,A,B,A with A behind by less than one: only the
+    // host's identity tells them apart. Anywhere else, the host time never
+    // pairs shifted timelines, so neither locks, let alone inverted. (Ahead
+    // by exactly a block pairs both stamps, as on any host: not this path.)
+    for (int lat : { -67, -1, 67, 511, 513, 600, 1023 })
+        for (bool perCall : { false, true })
+        {
+            CAPTURE (lat); CAPTURE (perCall);
+            Shifted s;
+            s.shiftedHost = false;
+            RoleDetector a (11), b (22);
+            s.attach (a, b);
+            if (perCall) s.run (a, b, kLock * 3, lat, [] (uint64_t, uint64_t next) { return next; });
+            else         s.run (a, b, kLock * 3, lat);
+            CHECK (a.lastVoteMs() == 0u);
+            CHECK (b.lastVoteMs() == 0u);
+            CHECK (a.lockedRole() == Role::Unknown);
+            CHECK (b.lockedRole() == Role::Unknown);
+        }
 }
 
 TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the other way (#162)")
@@ -621,7 +652,7 @@ TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the 
     // B before A, A's timeline behind: the host time puts B first.
     Shifted s;
     RoleDetector a (11), b (22);
-    a.attach (&s.h.shared); b.attach (&s.h.shared);
+    s.attach (a, b);
     s.run (b, a, kLock + 10, -67);
     CHECK (b.lockedRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Post);
