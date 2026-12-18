@@ -120,6 +120,11 @@ private:
     void mouseExit        (const juce::MouseEvent&) override;
 
     void drawWaveform (juce::Graphics&, juce::Rectangle<float>);
+    // drawWaveform's stages, over the plot it lays out.
+    struct WaveArea;
+    void drawLevelGuides  (juce::Graphics&, const pns::plot::Plot&, const WaveArea&) const;
+    void drawEnvelope     (juce::Graphics&, const pns::plot::Plot&, const WaveArea&) const;
+    void drawReadoutChips (juce::Graphics&, const WaveArea&);   // lays out m_chipBounds
     void drawGrMeter  (juce::Graphics&, juce::Rectangle<float>);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicsView)
