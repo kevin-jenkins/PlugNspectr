@@ -1,7 +1,7 @@
 # Biltroy Scope
 ### by Biltroy Audio
 
-[![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/biltroy-scope?sort=semver)](https://github.com/kevin-jenkins/biltroy-scope/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
 ![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
@@ -11,7 +11,7 @@
 >
 > **[Download Biltroy Scope](https://biltroyaudio.com/scope)** for Windows and macOS.
 
-> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
 <img src="docs/screenshots/hero.png" width="900" alt="Biltroy Scope — the Stereo tab showing a widener on a mix: stereo width and mono safety by frequency, and the goniometer" />
 
@@ -91,7 +91,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
+> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/biltroy-scope/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
 
 **Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy `Biltroy Scope.aaxplugin` from the zip to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
@@ -99,7 +99,7 @@ Two complementary kinds of analysis:
 
 Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live, AAX for Pro Tools (it lists Scope with no category; restart Pro Tools to find it).
 
-> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
+> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v1.3.0)); the two run side by side.
 
 > **Both copies of Scope must be on the same track or bus** to talk to each other (see below).
 
@@ -107,7 +107,7 @@ Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy A
 
 ## How It Works
 
-Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC` plus its layout version, today `BiltroyScopeIPC9`) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
 - **Finding the roles.** With the role switch on **Auto**, the two Scopes watch the order your host runs them in while audio plays, and the first becomes Pre and the second Post. Until they know, both pass your audio through untouched and their windows say what they're waiting for. Where the host doesn't show the order (some hosts, or the two Scopes on different tracks), set the roles by hand with each Scope's role switch.
 - **Pre** (the Scope before your plugin) captures each audio block and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, it replaces the signal with the requested stimulus so it passes through the plugin under analysis. Its window shows what it's sending; the results show in the other Scope.
@@ -599,33 +599,32 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 
 ## Architecture
 
+```mermaid
+flowchart TB
+    subgraph chain["Your track's inserts (DAW audio thread)"]
+        direction LR
+        pre["<b>Biltroy Scope</b><br/>Pre role<br/><i>your audio or a test signal</i>"]
+        plug["<b>Your plugin</b><br/>or chain"]
+        post["<b>Biltroy Scope</b><br/>Post role<br/><i>measurement engines</i>"]
+        pre --> plug --> post
+    end
+
+    shm[("<b>Shared memory</b><br/>Pre's audio → Post<br/>Post's commands → Pre<br/><i>lock-free, never waits</i>")]
+    role[("<b>Role segment</b><br/>who ran first?")]
+    pre <--> shm
+    shm <--> post
+    pre <-.-> role
+    role <-.-> post
+
+    ui["<b>Scope window</b> (UI thread, 60 fps)<br/>Live: Tone · Dynamics · Waveform · Stereo · Null<br/>Measure: Harmonics · EQ Curve · Compression · Attack/Release · Distortion"]
+    post ==> ui
 ```
-┌──────────────────────── DAW Audio Thread ────────────────────────┐
-│                                                                   │
-│  ┌──────────────┐    ┌──────────────┐                             │
-│  │PlugNspectrPre│───▶│ Your Plugin  │───▶ (to) PlugNspectrPost    │
-│  │processBlock()│    │processBlock()│                             │
-│  └──────┬───────┘    └──────────────┘         ┌──────────────┐    │
-│         │ write Pre signal / read commands     │PlugNspectrPost│   │
-│         ▼                                       │processBlock() │   │
-│  ┌──────────────────────────┐  audio  ─────────└──────┬────────┘   │
-│  │  Shared segment           │─────────────────────────┘            │
-│  │  "BiltroyScopeIPC7"       │◀── commands (Post → Pre: stimulus)   │
-│  │  (Win mmap / POSIX shm)   │     lock-free seqlocks + heartbeats   │
-│  └──────────────────────────┘                                      │
-└───────────────────────────────────────────────┬───────────────────┘
-                                                 │ UI thread (60 fps)
-                                          ┌──────▼────────────────┐
-                                          │   PluginEditor         │
-                                          │  Live: Spectrum,       │
-                                          │        Dynamics, Scope │
-                                          │  Measure: Harmonics,   │
-                                          │   EQ Curve,       │
-                                          │   Compression,         │
-                                          │   Attack/Release,      │
-                                          │   Distortion           │
-                                          └────────────────────────┘
-```
+
+- **One plugin, two roles.** You insert Biltroy Scope before and after the plugin you want to see. In each audio cycle the host runs the earlier insert first, so the two instances vote through a small role segment and lock as Pre and Post. You can also set the role by hand.
+- **Pre** passes your audio through, or plays the test signal the Post side asks for. It copies what it sends into shared memory.
+- **Post** reads Pre's copy beside its own input, lines the two up for the plugin's delay, and runs the measurement engines on the pair. Each engine (Tone, Dynamics, Harmonics, EQ Curve, Distortion and the others) lives in its own class.
+- **Shared memory** carries audio from Pre to Post and commands from Post to Pre. It uses lock-free sequence locks and heartbeats, so the audio thread never allocates, locks or waits.
+- **The window** belongs to the Post instance and redraws at 60 fps on the UI thread. It only draws results and forwards your clicks; the measuring happens in the engines. The Pre instance shows a small panel: linked or not, what it's sending, and its input level.
 
 ---
 
