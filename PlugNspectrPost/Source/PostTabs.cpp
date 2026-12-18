@@ -131,6 +131,9 @@ static const char* const kWaveKeys[] = { "sine", "square", "saw", "triangle" };
 static_assert (std::size (kWaveKeys) == (size_t) PostTabs::kNumWaves, "a key per wave");
 static_assert (std::size (kShapeKeys) == (size_t) ToneShapeSegments::kNumShapes, "a key per shape");
 
+// The window's size, kept with the tabs' state.
+static const juce::Identifier kWidthKey ("width"), kHeightKey ("height");
+
 bool PostTabs::pushState (int windowW, int windowH)
 {
     juce::ValueTree ui ("UI");
@@ -142,8 +145,8 @@ bool PostTabs::pushState (int windowW, int windowH)
     ui.setProperty ("harmShape", kShapeKeys[m_harmShape], nullptr);
     for (int i = 0; i < kNumWaves; ++i)
         if (kWaves[i] == m_wave) ui.setProperty ("wave", kWaveKeys[i], nullptr);
-    ui.setProperty ("width",  windowW,  nullptr);
-    ui.setProperty ("height", windowH, nullptr);
+    ui.setProperty (kWidthKey,  windowW, nullptr);
+    ui.setProperty (kHeightKey, windowH, nullptr);
     auto child = [&ui] (const char* name) { juce::ValueTree t (name); ui.appendChild (t, nullptr); return t; };
     { auto t = child ("Spectrum");    m_specView    .saveState (t); }
     { auto t = child ("Dynamics");    m_dynView     .saveState (t); }
@@ -162,7 +165,7 @@ bool PostTabs::hostStateChanged() const
     return m_proc.stateGeneration() != m_stateGen;
 }
 
-juce::ValueTree PostTabs::applyHostState()
+std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
 {
     const juce::ScopedValueSetter<bool> applying (m_applying, true);
     // A load must never start a test signal: whatever was armed stops first
@@ -207,7 +210,8 @@ juce::ValueTree PostTabs::applyHostState()
     for (int i = 0; i < TabCount; ++i)
         if (ui["tab"].toString() == kTabKeys[i]) tab = i;
     switchTab (tab);
-    return ui;
+    if (! ui.hasProperty (kWidthKey) || ! ui.hasProperty (kHeightKey)) return std::nullopt;
+    return WindowSize { (int) ui[kWidthKey], (int) ui[kHeightKey] };
 }
 
 //──────────────────────────────────────────────────────────────────────────────

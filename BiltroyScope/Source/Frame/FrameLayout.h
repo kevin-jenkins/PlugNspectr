@@ -126,13 +126,11 @@ inline std::array<int, kTabCount> tabWidths (int avail, const TabNeeds* n)
     return out;
 }
 
-inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
+// Title bar: the logo at left; the controls from the right edge in.
+inline void layoutTitleBar (Layout& L, int w)
 {
     namespace sz = tk::size;
-    Layout L;
     const int m = sz::margin;
-
-    // ── Title bar ────────────────────────────────────────────────────────────
     L.titleBar = { 0, 0, w, sz::titleBar };
     L.logo     = { m, 0, kLogoW, sz::titleBar };
     {
@@ -155,8 +153,13 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         x -= kBeforeW;
         L.before   = { x, y, kBeforeW, sz::controlHeight };
     }
+}
 
-    // ── Headline: question, finding, supporting line; the number at right ────
+// Headline: question, finding, supporting line; the number at right.
+inline void layoutHeadline (Layout& L, int w)
+{
+    namespace sz = tk::size;
+    const int m = sz::margin;
     L.headline = { m, sz::titleBar, w - 2 * m, sz::toolbarTop - sz::titleBar };
     {
         auto text  = L.headline;
@@ -169,8 +172,13 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         L.heroLabel = { L.hero.getX(), top,      L.hero.getWidth(), 16 };
         L.heroValue = { L.hero.getX(), top + 18, L.hero.getWidth(), 70 };
     }
+}
 
-    // ── Toolbar ──────────────────────────────────────────────────────────────
+// Toolbar: the status note, then the controls and the processing cost at right.
+inline void layoutToolbar (Layout& L, int w)
+{
+    namespace sz = tk::size;
+    const int m = sz::margin;
     L.toolbar = { m, sz::toolbarTop, w - 2 * m, sz::toolbarHeight };
     {
         auto bar = L.toolbar;
@@ -182,8 +190,13 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
         bar.removeFromRight (sz::gap);
         L.status = bar;
     }
+}
 
-    // ── Dock ─────────────────────────────────────────────────────────────────
+// Dock: the tabs, the TEST knobs and Measure at the bottom.
+inline void layoutDock (Layout& L, int w, int h, const TabNeeds* tabNeeds)
+{
+    namespace sz = tk::size;
+    const int m = sz::margin;
     L.dock = { 0, h - sz::dock, w, sz::dock };
     {
         // The dock's spacing. Where the labels don't fit at their design size
@@ -243,10 +256,25 @@ inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
             x += widths[(size_t) i];
         }
     }
+}
 
-    // ── Plot area: everything between the toolbar and the dock ───────────────
+// Plot area: everything between the toolbar and the dock.
+inline void layoutPlot (Layout& L, int w)
+{
+    namespace sz = tk::size;
+    const int m = sz::margin;
     const int plotBottom = L.dock.getY() - sz::plotGap;
     L.plot = { m, sz::plotTop, w - 2 * m, juce::jmax (0, plotBottom - sz::plotTop) };
+}
+
+inline Layout layoutFor (int w, int h, const TabNeeds* tabNeeds = nullptr)
+{
+    Layout L;
+    layoutTitleBar (L, w);
+    layoutHeadline (L, w);
+    layoutToolbar (L, w);
+    layoutDock (L, w, h, tabNeeds);
+    layoutPlot (L, w);   // after the dock: it ends where the dock starts
     return L;
 }
 } // namespace scope::frame

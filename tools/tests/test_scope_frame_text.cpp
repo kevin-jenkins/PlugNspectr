@@ -1,0 +1,197 @@
+// What Scope's frame says (kevin-jenkins/biltroy-bench-backlog#148): the setup
+// warning and its order, the headline's question line, and whether Scope is
+// changing what you hear, from the facts alone, with no window.
+
+#include "doctest.h"
+#include "Frame/FrameText.h"
+
+#include <limits>
+
+namespace
+{
+using namespace scope::text;
+
+const float kNone = std::numeric_limits<float>::quiet_NaN();
+
+// Every setup problem at once: each case clears the ones ranked above it.
+SetupFacts everyProblem()
+{
+    SetupFacts f;
+    f.prepared = f.versionClash = f.secondPre = f.hostBlockTooLarge = f.pluginOutputInvalid = true;
+    return f;
+}
+
+Monitor beforeAfter (bool before, float valid, float inForce)
+{
+    Monitor m;
+    m.preActive = m.beforeAfterOn = m.matchOn = true;
+    m.hearingBefore = before;
+    m.match = matchFrom (valid, inForce);
+    return m;
+}
+
+HeadlineFacts facts (const Monitor& m)
+{
+    HeadlineFacts f;
+    f.monitor = m;
+    f.tabQuestion = "How hard it compresses";
+    return f;
+}
+
+juce::String question (const Monitor& m) { return headline (facts (m)).question; }
+} // namespace
+
+TEST_CASE ("Scope frame text: the setup problem to fix first")
+{
+    auto f = everyProblem();
+    CHECK (setupWarning (f) == PnsNames::kVersionClash);
+    f.versionClash = false;
+    CHECK (setupWarning (f) == PnsNames::kTwoPres);
+    f.secondPre = false;
+    CHECK (setupWarning (f) == "The host buffer is over 32768 samples, so part of each block isn't analyzed. Use a smaller buffer.");
+    f.hostBlockTooLarge = false;
+    CHECK (setupWarning (f) == PnsNames::kPluginOutputInvalid);
+    f.pluginOutputInvalid = false;
+    CHECK (setupWarning (f).isEmpty());
+}
+
+TEST_CASE ("Scope frame text: a version clash isn't told before the host gives a sample rate")
+{
+    auto f = everyProblem();
+    f.prepared = false;
+    CHECK (setupWarning (f) == PnsNames::kTwoPres);
+}
+
+TEST_CASE ("Scope frame text: the match to 0.1 dB, never -0.0, and none from NaN")
+{
+    CHECK (shownDb (1.26f) == doctest::Approx (1.3f));
+    CHECK (shownDb (-0.04f) == 0.0f);
+    CHECK_FALSE (std::signbit (shownDb (-0.04f)));
+    const auto m = matchFrom (kNone, -2.04f);
+    CHECK_FALSE (m.valid);
+    CHECK (m.inForce);
+    CHECK (m.validDb == 0.0f);
+    CHECK (m.inForceDb == doctest::Approx (-2.0f));
+    CHECK (m.drop());
+    CHECK_FALSE (matchFrom (1.0f, 1.0f).drop());
+}
+
+TEST_CASE ("Scope frame text: what changes what you hear")
+{
+    SUBCASE ("a test signal only with a Pre to play it")
+    {
+        Monitor m;
+        m.stimulusActive = true;
+        CHECK_FALSE (replacingAudio (m));
+        m.preActive = true;
+        CHECK (replacingAudio (m));
+    }
+    SUBCASE ("the difference only while the null runs, in real time, not bypassed")
+    {
+        Monitor m;
+        m.nullListening = m.nullActive = true;
+        CHECK (replacingAudio (m));
+        m.nonRealtime = true;
+        CHECK_FALSE (replacingAudio (m));
+        m.nonRealtime = false;
+        m.bypassed = true;
+        CHECK_FALSE (replacingAudio (m));
+        m.bypassed = false;
+        m.nullActive = false;
+        CHECK_FALSE (replacingAudio (m));
+    }
+    SUBCASE ("before always; after only when turned down by a match in force")
+    {
+        CHECK (beforeAfterHeard (beforeAfter (true, kNone, kNone)));
+        CHECK (beforeAfterHeard (beforeAfter (false, 2.0f, 2.0f)));
+        CHECK (beforeAfterHeard (beforeAfter (false, kNone, 2.0f)));   // dropped: still applied
+        CHECK_FALSE (beforeAfterHeard (beforeAfter (false, -2.0f, -2.0f)));   // after the quieter: untouched
+        CHECK_FALSE (beforeAfterHeard (beforeAfter (false, 0.04f, 0.04f)));   // 0.0 dB as shown
+        auto off = beforeAfter (false, 2.0f, 2.0f);
+        off.matchOn = false;
+        CHECK_FALSE (beforeAfterHeard (off));
+    }
+    SUBCASE ("before/after: never offline, the difference wins, and a host bypass silences it")
+    {
+        auto m = beforeAfter (true, 1.0f, 1.0f);
+        m.nonRealtime = true;
+        CHECK_FALSE (beforeAfterHeard (m));
+        m.nonRealtime = false;
+        m.nullListening = m.nullActive = true;
+        CHECK_FALSE (beforeAfterHeard (m));
+        auto b = beforeAfter (true, 1.0f, 1.0f);
+        b.bypassed = true;
+        CHECK (beforeAfterHeard (b));
+        CHECK_FALSE (replacingAudio (b));
+    }
+}
+
+TEST_CASE ("Scope frame text: the question line")
+{
+    const auto& dot = scope::theme::separatorDot();
+    SUBCASE ("a setup problem first, not amber")
+    {
+        auto f = facts (beforeAfter (true, 1.0f, 1.0f));
+        f.setupWarning = PnsNames::kTwoPres;
+        const auto t = headline (f);
+        CHECK (t.question == bullet() + "Check your setup" + dot + PnsNames::kTwoPres);
+        CHECK (t.setup);
+        CHECK_FALSE (t.warn);
+    }
+    SUBCASE ("the tab's question, LISTEN or TEST")
+    {
+        auto f = facts ({});
+        CHECK (headline (f).question == "LISTEN" + dot + "How hard it compresses");
+        f.isTest = true;
+        CHECK (headline (f).question == "TEST" + dot + "How hard it compresses");
+        CHECK_FALSE (headline (f).warn);
+    }
+    SUBCASE ("a test signal or the difference replaces your audio, in amber")
+    {
+        Monitor m;
+        m.stimulusActive = m.preActive = true;
+        const auto t = headline (facts (m));
+        CHECK (t.question == bullet() + "Test signal playing" + dot + "your audio is replaced until you stop or leave this tab");
+        CHECK (t.warn);
+        Monitor d;
+        d.nullListening = d.nullActive = true;
+        CHECK (question (d) == bullet() + "Listening to the difference" + dot + "your audio is replaced until you stop or leave this tab");
+    }
+    SUBCASE ("before/after says which side, and at what level")
+    {
+        CHECK (question (beforeAfter (false, 2.04f, 2.04f)) == bullet() + "Hearing after, turned down 2.0 dB" + dot + "to the same loudness as before");
+        CHECK (question (beforeAfter (false, kNone, 2.0f)) == bullet() + "Hearing after, turned down 2.0 dB" + dot + "your plugin's level changed: measuring again");
+        CHECK (question (beforeAfter (true, -1.5f, -1.5f)) == bullet() + "Hearing before: your plugin bypassed" + dot + "turned down 1.5 dB to after's loudness");
+        CHECK (question (beforeAfter (true, 1.5f, 1.5f)) == bullet() + "Hearing before: your plugin bypassed" + dot + "at the same loudness as after");
+        CHECK (question (beforeAfter (true, kNone, kNone)) == bullet() + "Hearing before: silent" + dot + "until the loudness is measured");
+        CHECK (question (beforeAfter (true, kNone, 1.0f)) == bullet() + "Hearing before: silent" + dot + "your plugin's level changed: measuring again");
+        auto noPre = beforeAfter (true, 1.0f, 1.0f);
+        noPre.preActive = false;
+        CHECK (question (noPre) == bullet() + "Hearing before: silent" + dot + "no Scope before your plugin is sending");
+        auto unmatched = beforeAfter (true, 1.0f, 1.0f);
+        unmatched.matchOn = false;
+        CHECK (question (unmatched) == bullet() + "Hearing before: your plugin bypassed" + dot + "at its own level, not matched");
+    }
+    SUBCASE ("a test signal outranks before/after in the line")
+    {
+        auto m = beforeAfter (true, 1.0f, 1.0f);
+        m.stimulusActive = true;
+        CHECK (question (m).contains ("Test signal playing"));
+    }
+}
+
+TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and the status waits for a Pre")
+{
+    auto f = facts ({});
+    f.verdict = { "Compresses hard  -  4 dB of cut  -  fast attack", "Cut", "4.2", "dB" };
+    f.delayNote = "Plugin delay 64 samples";
+    auto t = headline (f);
+    CHECK (t.finding == "Compresses hard");
+    CHECK (t.subline == "4 dB of cut" + scope::theme::separatorDot() + "fast attack");
+    CHECK (t.heroLabel == "CUT");
+    CHECK (t.heroValue == "4.2");
+    CHECK (t.heroUnit == "dB");
+    CHECK (t.status == PnsNames::kSearching);
+    f.monitor.preActive = true;
+    CHECK (headline (f).status == "Plugin delay 64 samples");
+}

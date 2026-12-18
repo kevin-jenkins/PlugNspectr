@@ -14,6 +14,7 @@
 
 #include <JuceHeader.h>
 #include <functional>
+#include <optional>
 #include "PlugNspectrTheme.h"
 #include "PluginProcessor.h"
 #include "PnsAnalysis.h"
@@ -146,7 +147,10 @@ public:
     // False if refused: the host loaded a state this window hasn't taken yet.
     bool pushState (int windowW, int windowH);
     bool hostStateChanged() const;
-    juce::ValueTree applyHostState();   // returns what was applied, for the window's own settings
+    // The window size a project keeps, beside the tabs' state.
+    struct WindowSize { int width = 0, height = 0; };
+    // Applies the project's tabs and settings; returns its window size, if it kept one.
+    std::optional<WindowSize> applyHostState();
 
     // ── Callbacks for the chrome around it
     std::function<void()> onTabChanged;        // after switchTab
