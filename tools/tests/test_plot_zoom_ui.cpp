@@ -545,6 +545,22 @@ TEST_CASE ("Zoom (#57): Spectrum's double-click resets the zoom and leaves the l
     }
 }
 
+TEST_CASE ("Zoom (#106): a wheel spun mid-well zooms IMD's level no narrower than 10 dB")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<ImdView> (p);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 500);
+    v->setShape (pns::ToneSmpte);
+    const auto well = v->plotRectForTest();
+    for (int i = 0; i < 60; ++i)   // on its y labels: the level alone
+        v->mouseWheelMove (mouseAt (*v, well.getX() - 10.0f, well.getCentreY()), notches (1.0f));
+    const auto a = v->levelAxisForTest();
+    CHECK (v->zoomForTest().zoomed());
+    CHECK (a.hi - a.lo == doctest::Approx (ImdView::kMinZoomDb));   // was 0.36 dB
+}
+
 TEST_CASE ("Zoom (#57): the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
 {
     PlugNspectrPostProcessor p;
