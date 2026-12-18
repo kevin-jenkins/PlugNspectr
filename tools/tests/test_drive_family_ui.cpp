@@ -423,7 +423,7 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     const Device squash = [] (int, double x, double amp) { return amp > 0.063 ? 0.5 * x : x; };
     for (int k = 0; k < 3; ++k) playNext (*p, *e, squash);
     const auto s = e->summaryForTest();
-    CHECK (s.text.startsWith ("The same tone at every level read: only the overall level changes, by up to 6.0 dB"));
+    CHECK (s.text.startsWith ("The same tone at every level read  -  only the overall level changes, by up to 6.0 dB"));
     CHECK (s.heroLabel == "Level change");
     CHECK (s.heroValue.getDoubleValue() == doctest::Approx (6.0).epsilon (0.03));
     // A bell, squashed the same way: the bell is there at every level, so still the same tone.
@@ -439,7 +439,60 @@ TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is 
     for (int k = 0; k < 3; ++k) playNext (*p, *e, dynSquash);
     const auto t = e->summaryForTest().text;
     CHECK (t.startsWith ("The tone changes with level"));
-    CHECK (t.contains ("and the overall level by 6."));
+    CHECK (t.contains ("overall level by 6."));
+}
+
+namespace
+{
+// The frame's finding and the line under it, each fits its place in the
+// headline at its own font, without shrinking or an ellipsis.
+void checkHeadlineFits (E& e)
+{
+    const auto t = e.headlineText();
+    const auto& L = e.layoutForTest();
+    CAPTURE (t.finding);
+    CAPTURE (t.subline);
+    CHECK (t.finding.isNotEmpty());
+    CHECK (scope::theme::textWidth (scope::theme::font (tk::font::headline), t.finding) <= L.finding.getWidth());
+    CHECK (scope::theme::textWidth (scope::theme::font (tk::font::subline), t.subline) <= L.subline.getWidth());
+}
+} // namespace
+
+TEST_CASE ("EQ curve by level (#167): every headline fits at the default and the smallest window")
+{
+    for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { tk::size::windowMinW, tk::size::windowMinH } })
+    {
+        CAPTURE (w);
+        auto p = prepared();
+        auto e = openPostUi (*p);
+        e->setSize (w, h);
+        byLevel (*e);
+        checkHeadlineFits (*e);   // before Measure
+        pressMeasure (*e);
+        checkHeadlineFits (*e);   // measuring, nothing read yet
+        // The longest: the tone and the overall level both change, with a
+        // level still to read.
+        const auto lows = dynamicLows();
+        const Device dynSquash = [lows] (int at, double x, double amp) { return (amp > 0.063 ? 0.5 : 1.0) * lows (at, x, amp); };
+        for (int k = 0; k < 2; ++k)
+        {
+            playNext (*p, *e, dynSquash);
+            settle (*e);
+            checkHeadlineFits (*e);
+        }
+        playNext (*p, *e, dynSquash);
+        settle (*e);
+        REQUIRE (e->summaryForTest().text.startsWith ("The tone changes with level"));
+        checkHeadlineFits (*e);
+
+        // Nothing heard anywhere: a plugin that's silent.
+        pressMeasure (*e); pressMeasure (*e);
+        const Device silent = [] (int, double, double) { return 0.0; };
+        for (int k = 0; k < 3; ++k) playNext (*p, *e, silent);
+        settle (*e);
+        REQUIRE (e->summaryForTest().text.startsWith ("Nothing heard at any level read"));
+        checkHeadlineFits (*e);
+    }
 }
 
 TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded while the Distortion tab measures, leaves nothing playing")
