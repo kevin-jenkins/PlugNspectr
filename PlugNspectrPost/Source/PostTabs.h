@@ -129,7 +129,7 @@ public:
     };
     struct TestPanel
     {
-        juce::String          signal;   // under Measure: "Pink noise"; empty on a tab with no test signal
+        juce::String          signal;   // under Measure: "White noise"; empty on a tab with no test signal
         std::vector<TestKnob> knobs;
     };
     static constexpr int kMaxTestKnobs = 3;
