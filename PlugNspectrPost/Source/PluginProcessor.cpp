@@ -156,6 +156,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
 {
     m = juce::jlimit (0, 3, m);
     if (m_channelMode.exchange (m) == m) return;
+    m_silentChannel.store (kNoSilentChannel);   // the old channel's finding, even with no audio running (#164)
     // The derived signal changed: restart what averages it, rather than
     // blending two channels' readings (the two-curve EQ reads raw L/R).
     resetHarmonics();
@@ -341,6 +342,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         pushPreMeasurements (buffer, in);
     updateBlockRms (in);
     updatePostInputLevel (buffer, in);
+    updateChannelSilence (buffer, in);
     measureBeforeAfter (buffer, in);
     playDifference (buffer, in);   // after everything above has read Post's own audio
     playBeforeAfter (buffer, in);
@@ -654,13 +656,41 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 
 // Post's level before the channel is derived: the loudest of its raw
 // channels. Lets the Tone view tell "Side is empty" from "no audio".
+static double loudestRawMeanSquare (const juce::AudioBuffer<float>& buffer, int numCh, int numSmp)
+{
+    double most = -1.0;   // -1: no channel valid
+    for (int c = 0; c < numCh; ++c)
+        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), numSmp));
+    return most;
+}
+
 void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    double most = -1.0;
-    for (int c = 0; c < in.numCh; ++c)
-        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), in.numSmp));
+    const double most = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
     if (most < 0.0) return;   // held: nothing valid from the plugin (#138)
     m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
+}
+
+// Whether the analysis channel is silent while Post has audio (#164). Read
+// before playDifference or Before/After replace Post's output.
+void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const pns::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
+                                             validMeanSquare (m_anaPost.data(), in.numSmp) };
+    if (post.inputMs < 0.0 || post.channelMs < 0.0) return;   // held: nothing valid from the plugin (#138)
+    pns::ChannelSilence::Levels pre;
+    const bool hasPre = in.preSmp > 0 && preLevels (in, pre);
+    m_channelSilence.push (post, hasPre ? &pre : nullptr, in.numSmp, getSampleRate(), in.mode);
+    m_silentChannel.store (m_channelSilence.silent() ? m_channelSilence.mode() : kNoSilentChannel);
+}
+
+// Pre's levels for the silent-channel check: its loudest raw channel and its
+// derived channel. False where Pre's block holds nothing valid.
+bool PlugNspectrPostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilence::Levels& out) const
+{
+    out.inputMs = juce::jmax (validMeanSquare (in.preRaw0, in.preSmp), validMeanSquare (in.preRaw1, in.preSmp));
+    out.channelMs = validMeanSquare (m_anaPre.data(), in.preSmp);
+    return out.inputMs >= 0.0 && out.channelMs >= 0.0;
 }
 
 // Listen to the difference (backlog #53; PnsListen.h). Never in an offline

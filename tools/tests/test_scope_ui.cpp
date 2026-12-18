@@ -1177,13 +1177,13 @@ TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever 
     f.contentForTest().nullView().setListenForTest (true);
     f.tickForTest();
     REQUIRE (f.replacingAudio());
-    const int before = f.replacingChangesForTest();
+    const int before = f.frameChangesForTest();
     f.contentForTest().setNullLagLockedForTest (false);   // the lag is lost: no view callback reaches the frame
     f.tickForTest();
     CHECK_FALSE (f.replacingAudio());
-    CHECK (f.replacingChangesForTest() == before + 1);
+    CHECK (f.frameChangesForTest() == before + 1);
     f.tickForTest();
-    CHECK (f.replacingChangesForTest() == before + 1);   // only on a change
+    CHECK (f.frameChangesForTest() == before + 1);   // only on a change
 
     // A test signal whose Pre goes away stops being heard: the tick sees it.
     post.setTestPreActive (true);
@@ -1192,12 +1192,12 @@ TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever 
     f.tickForTest();
     REQUIRE (f.replacingAudio());
     CHECK (f.measureButtonForTest().isAmber());
-    const int mid = f.replacingChangesForTest();
+    const int mid = f.frameChangesForTest();
     post.setTestPreActive (false);
     post.setTestPreAbsent (true);   // not the machine's: a real Pre may be running
     f.tickForTest();
     CHECK_FALSE (f.replacingAudio());
-    CHECK (f.replacingChangesForTest() == mid + 1);
+    CHECK (f.frameChangesForTest() == mid + 1);
     // Measure still reads Measuring (it was asked for) but isn't amber.
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK_FALSE (f.measureButtonForTest().isAmber());

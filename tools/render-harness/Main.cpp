@@ -239,7 +239,7 @@ void runEnvelopeTest (PlugNspectrPostProcessor& proc)
 //==============================================================================
 // program-render — README screenshots from real recordings.
 //
-//   RenderHarness program-render <tab> <audio file> <effect> <seconds> <start s> <out.png>
+//   RenderHarness program-render <tab> <audio file> <effect> <seconds> <start s> <out.png> [channel]
 //
 // Reads a WAV / FLAC as Pre, runs it through a small built-in "plugin" to make
 // Post (with 128 samples of latency, as real plugins add), and drives the real
@@ -252,6 +252,7 @@ void runEnvelopeTest (PlugNspectrPostProcessor& proc)
 //           eq    +5 dB high shelf at 6 kHz, -4 dB bell at 350 Hz
 //           wide  mid/side widener, side x1.4
 //           tone  ignores the file: 1 kHz test tone through asymmetric saturation
+//   channel: stereo (the default) | side | left | right
 //==============================================================================
 namespace
 {
@@ -340,7 +341,7 @@ void applyEffect (const juce::String& fx, juce::AudioBuffer<float>& b, double sr
 
 int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a)
 {
-    if (a.size() < 8) { std::cerr << "usage: program-render <tab> <file> <effect> <seconds> <start> <out.png>\n"; return 1; }
+    if (a.size() < 8) { std::cerr << "usage: program-render <tab> <file> <effect> <seconds> <start> <out.png> [channel]\n"; return 1; }
     const juce::String tab = a[2], fx = a[4];
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
@@ -381,6 +382,11 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
     proc.setRateAndBufferSizeDetails (sr, 1024);
     proc.prepareToPlay (sr, 1024);
     proc.setTestPreActive (true);
+    {   // before the editor opens, so its channel chip shows it
+        using P = PlugNspectrPostProcessor;
+        const juce::String ch = a.size() > 8 ? a[8] : juce::String ("stereo");
+        proc.setChannelMode (ch == "side" ? P::ChanSide : ch == "left" ? P::ChanL : ch == "right" ? P::ChanR : P::ChanLR);
+    }
     auto ui = openPostUi (proc);
     auto* editor = ui.get();
     using T = PostTabs;

@@ -40,6 +40,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_capture_ring.cpp"
     "${TESTS_DIR}/test_analysis.cpp"
     "${TESTS_DIR}/test_tone_bands.cpp"
+    "${TESTS_DIR}/test_channel_silence.cpp"
     "${TESTS_DIR}/test_null_listen.cpp"
     "${TESTS_DIR}/test_harmonics.cpp"
     "${TESTS_DIR}/test_aliasing.cpp"
@@ -71,6 +72,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_state_ui.cpp"
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
+    "${TESTS_DIR}/test_channel_silent_ui.cpp"
     "${TESTS_DIR}/test_null_lag_ui.cpp"
     "${TESTS_DIR}/test_waveshaper_lag_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
@@ -189,6 +191,37 @@ target_compile_definitions(RenderHarness PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_
 biltroy_theme_tokens(RenderHarness)
 biltroy_scope_art(RenderHarness)
 target_link_libraries(RenderHarness PRIVATE
+    juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# ScopeShots: the README's and the manual's screenshots. Two Scope instances
+# around a small built-in plugin, through their real processBlock, with
+# Scope's own editors. Its segment names are its own (PNS_TEST_PRIVATE_SEGMENTS),
+# so it never meets a Scope a running host has open.
+# ---------------------------------------------------------------------------
+juce_add_console_app(ScopeShots PRODUCT_NAME "ScopeShots")
+juce_generate_juce_header(ScopeShots)
+target_sources(ScopeShots PRIVATE
+    ScopeShots.cpp
+    "${SCOPE_DIR}/ScopeProcessor.cpp"
+    "${SCOPE_DIR}/ScopeEditor.cpp"
+    ${SCOPE_FRAME_SOURCES}
+    ${SCOPE_SNAPSHOT_SOURCES}
+    "${PRE_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PluginProcessor.cpp"
+    "${POST_DIR}/Source/PostTabs.cpp"
+    ${POST_VIEW_SOURCES})
+target_include_directories(ScopeShots PRIVATE "${POST_DIR}/Source" "${TESTS_DIR}" "${SCOPE_DIR}")
+# About shows the release's version, from the top-level project().
+file(STRINGS "${REPO_ROOT}/CMakeLists.txt" _scope_project REGEX "^project\\(PlugNspectr VERSION")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" SCOPE_VERSION "${_scope_project}")
+target_compile_definitions(ScopeShots PRIVATE ${SCOPE_DEFS} JucePlugin_VersionString="${SCOPE_VERSION}"
+                           JUCE_MODAL_LOOPS_PERMITTED=1 PNS_TEST_PRIVATE_SEGMENTS=1)
+biltroy_theme_tokens(ScopeShots)
+biltroy_scope_art(ScopeShots)
+target_link_libraries(ScopeShots PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)

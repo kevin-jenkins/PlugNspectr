@@ -1,4 +1,5 @@
 #include "DynamicsView.h"
+#include "ChannelSilentText.h"
 #include "../PnsNames.h"
 
 #include <algorithm>
@@ -760,6 +761,8 @@ void DynamicsView::paint (juce::Graphics& g)
 
 PnsTheme::Summary DynamicsView::summary() const
 {
+    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+        return { pns::channelSilentText (m_proc.getChannelMode()) };
     if (m_smoothPreDb <= -89.0f)
         return { "Play some audio  -  this shows how much the plugin turns the level down." };
 

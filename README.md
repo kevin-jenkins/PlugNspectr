@@ -8,6 +8,8 @@
 
 > A signal-chain analyzer that runs as one plugin, for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
 > Put one Scope before any plugin — or a whole chain — and one after it, to see exactly what it's doing to your audio.
+>
+> **[Download Biltroy Scope](https://biltroyaudio.com/scope)** for Windows and macOS.
 
 > **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
@@ -89,7 +91,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
+> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
 
 **Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy `Biltroy Scope.aaxplugin` from the zip to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
@@ -145,8 +147,6 @@ Audio Output
 
 The same steps work in any host: one Scope first, your plugin, one Scope last, on the same track. In Pro Tools the roles are set at the first Play.
 
-<img width="163" height="418" alt="Insert chain in Cubase" src="https://github.com/user-attachments/assets/0360b39d-8661-48d5-8fb4-18b862d39d9f" />
-
 > **Tip:** Scope works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
 
 ### Adding Both Scopes at Once (FX Chain Preset)
@@ -174,7 +174,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
+**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is replacing your audio: a test signal or the Null tab's difference. A calmer light frame means you're comparing [Before / After](#before--after).
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
@@ -197,7 +197,9 @@ Your audio always passes through untouched in full stereo. The test signals foll
 
 ### Before / After
 
-**Before | After** in the title bar, beside the analysis channel, lets you hear your plugin bypassed and engaged, from any tab. **Before** plays what goes into your plugin, lined up for its delay. **After** plays your plugin. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+**Before | After** in the title bar, beside the analysis channel, compares everything between the two Scopes, from any tab: one plugin, or a whole chain if there's more than one plugin between them. **Before** plays the audio as it enters the first Scope, lined up for the delay of everything after it: everything between the Scopes bypassed. **After** plays what reaches the second Scope. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+
+While you compare, the line above the headline says so and what you hear, for example *Comparing · Hearing before: everything between the Scopes bypassed · at the same loudness as after*. A light frame around the window shows whenever the comparison changes what you hear: Before, or After turned down to match. After at its own level is your plain output, so it has no frame.
 
 Louder usually sounds better, so **Match** (on by default, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
 
@@ -207,11 +209,11 @@ The comparison never plays in an offline render, and the Null tab's **Listen to 
 
 The measurement tabs replace your audio with a test signal — dangerous on a master bus. Scope makes this impossible to miss:
 
-- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference and for [Before / After](#before--after) whenever it changes what you hear: Before playing, or After turned down to match.
+- An **amber border** frames the whole window and the question line above the headline turns **amber** ("Test signal playing · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference. [Before / After](#before--after) is a comparison you chose, not a hazard, so it has its own calmer frame.
 - The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
-Throughout, the color language is consistent: **gray = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
+Throughout, the color language is consistent: **gray = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal or the difference replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
 ### Cursor Readouts, Zoom & Stored Curves
 

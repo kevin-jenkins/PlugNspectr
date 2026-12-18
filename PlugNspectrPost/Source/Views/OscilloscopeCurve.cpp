@@ -201,11 +201,12 @@ juce::Rectangle<float> OscilloscopeView::noteBox (const pns::plot::Plot& p) cons
 juce::String OscilloscopeView::curveMessage() const
 {
     if (curveReady()) return {};
+    if (m_proc.isChannelSilent()) return idleMessage();   // a silent channel can't line up or pair (#164)
     if (m_hasDisplay && outputSilent()) return PnsNames::kCurveSilent;
     if (m_hasDisplay && m_heldForCurve && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
-    if (m_ringAvail == 0) return PnsNames::kOscIdle;
+    if (m_ringAvail == 0) return idleMessage();
     if (! m_locked) return PnsNames::kCurveWaiting;
-    return m_hasDisplay ? PnsNames::kCurveFound : PnsNames::kOscIdle;   // held from before the lock, or quiet
+    return m_hasDisplay ? juce::String (PnsNames::kCurveFound) : idleMessage();   // held from before the lock, or quiet
 }
 
 // The curve's points as drawn: into the plugin, then out of it, a column per
