@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include "../SharedMemoryBlock.h"   // pns::ToneShape
+#include "../PlugNspectrTheme.h"
 
 //==============================================================================
 // The Harmonics tab's test signal, as segments at the left of its title row:
@@ -83,9 +84,7 @@ private:
     int segmentWidth (int i) const
     {
         auto& b = const_cast<juce::TextButton&> (m_btn[(size_t) i]);
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText(), 0.0f, 0.0f);
-        return juce::jmax (kMinSegmentW, (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kTextPad);
+        return juce::jmax (kMinSegmentW, (int) PnsTheme::textWidth (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText()) + 2 * kTextPad);
     }
 
     static_assert (pns::ToneSine == 0 && pns::ToneSmpte == 1 && pns::ToneCcif == 2,

@@ -374,9 +374,7 @@ public:
         int total = 0;
         for (auto* b : m_linkBtns)
         {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (theme::font (::biltroy::theme::font::control), b->getName(), 0.0f, 0.0f);
-            const int w = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kLinkPad;
+            const int w = textWidth (::biltroy::theme::font::control, b->getName()) + 2 * kLinkPad;
             widths.add (w);
             total += w;
         }
@@ -392,9 +390,7 @@ public:
         std::array<int, 2> pw {};
         for (size_t i = 0; i < pw.size(); ++i)
         {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (theme::font (::biltroy::theme::font::control), m_paletteBtn[i].getButtonText(), 0.0f, 0.0f);
-            pw[i] = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kSegmentPad;
+            pw[i] = textWidth (::biltroy::theme::font::control, m_paletteBtn[i].getButtonText()) + 2 * kSegmentPad;
         }
         x = card.getCentreX() - (pw[0] + pw[1]) / 2;
         for (size_t i = 0; i < pw.size(); ++i)
@@ -408,9 +404,7 @@ public:
         std::array<int, 2> dw {};
         for (size_t i = 0; i < db.size(); ++i)
         {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (theme::font (::biltroy::theme::font::control), db[i]->getButtonText(), 0.0f, 0.0f);
-            dw[i] = (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2 * kSegmentPad;
+            dw[i] = textWidth (::biltroy::theme::font::control, db[i]->getButtonText()) + 2 * kSegmentPad;
         }
         x = card.getCentreX() - (dw[0] + kLinkGap + dw[1]) / 2;
         for (size_t i = 0; i < db.size(); ++i)
@@ -477,9 +471,7 @@ private:
 
     static int textWidth (const ::biltroy::theme::FontStyle& f, const juce::String& text)
     {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (theme::font (f), text, 0.0f, 0.0f);
-        return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+        return theme::textWidth (theme::font (f), text);
     }
 
     // "2.0.1 available": brand text, underlined when hovered or focused.

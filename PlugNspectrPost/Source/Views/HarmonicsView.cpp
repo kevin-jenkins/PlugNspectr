@@ -9,12 +9,7 @@
 
 namespace
 {
-float textWidth (const juce::Font& f, const juce::String& t)
-{
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (f, t, 0.0f, 0.0f);
-    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-}
+using PnsTheme::textWidth;
 
 // The legend's names: Pre's capture is the tone with nothing in between.
 const char* const kPreName  = "Test tone alone";
@@ -212,20 +207,14 @@ float HarmonicsView::badgeWidth() const
     using pns::view::averagingBadge;
     for (const auto& t : { averagingBadge (true, 0), averagingBadge (false, 0),
                            averagingBadge (false, PlugNspectrPostProcessor::kHarmAvg) })
-    {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (m_style.legendFont, t, 0.0f, 0.0f);
-        w = juce::jmax (w, ga.getBoundingBox (0, -1, true).getWidth());
-    }
-    return std::ceil (w) + 4.0f;
+        w = juce::jmax (w, textWidth (m_style.legendFont, t));
+    return w + 4.0f;
 }
 
 // The caption's text width in the legend font.
 float HarmonicsView::bandCaptionWidth() const
 {
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (m_style.legendFont, kBandCaption, 0.0f, 0.0f);
-    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 2.0f;
+    return textWidth (m_style.legendFont, kBandCaption) + 2.0f;
 }
 
 void HarmonicsView::drawBandCaption (juce::Graphics& g) const
@@ -674,12 +663,7 @@ void HarmonicsView::drawHover (juce::Graphics& g, const pns::plot::Plot& p) cons
     const float cx = p.x (m_hovered + 1);
     const auto rows = readoutRows (m_hovered);
     float w = 0.0f;
-    for (const auto& row : rows)
-    {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (m_style.cursorFont, row, 0.0f, 0.0f);
-        w = juce::jmax (w, std::ceil (ga.getBoundingBox (0, -1, true).getWidth()));
-    }
+    for (const auto& row : rows) w = juce::jmax (w, textWidth (m_style.cursorFont, row));
     p.drawCursorBox (g, cx + p.rect().getWidth() / (float) kCols * 0.25f, p.rect().getY() + 28.0f,
                      w + 18.0f, rows, false, p.rect().getRight());
 }

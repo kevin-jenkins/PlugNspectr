@@ -224,9 +224,7 @@ private:
     int pillWidth() const
     {
         auto& pill = const_cast<juce::TextButton&> (m_pill);   // JUCE's font query isn't const
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (pill.getLookAndFeel().getTextButtonFont (pill, kPillH), m_pill.getButtonText(), 0.0f, 0.0f);
-        return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 34;
+        return (int) PnsTheme::textWidth (pill.getLookAndFeel().getTextButtonFont (pill, kPillH), m_pill.getButtonText()) + 34;
     }
 
     juce::TextButton m_pill, m_resetBtn;

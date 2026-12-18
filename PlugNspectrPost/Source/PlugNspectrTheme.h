@@ -6,6 +6,7 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include <cmath>
 
 namespace PnsTheme
 {
@@ -117,6 +118,20 @@ namespace PnsTheme
     static inline juce::String fmtPct (float v)
     {
         return juce::String (v, v < 0.1f ? 3 : (v < 1.0f ? 2 : 1)) + "%";
+    }
+
+    //──────────────────────────────────────────────────────────────────────────
+    // A line of text's width in f, as drawn: exact, and rounded up to whole
+    // pixels for laying out boxes around it.
+    static inline float textWidthExact (const juce::Font& f, const juce::String& t)
+    {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (f, t, 0.0f, 0.0f);
+        return ga.getBoundingBox (0, -1, true).getWidth();
+    }
+    static inline float textWidth (const juce::Font& f, const juce::String& t)
+    {
+        return std::ceil (textWidthExact (f, t));
     }
 
 }  // namespace PnsTheme

@@ -375,10 +375,7 @@ void SpectrumView::paint (juce::Graphics& g)
             if (mk.isBoost)
                 lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
             // 1.x's fixed widths, wider only when the style's font needs it.
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (pillFont, lbl, 0.0f, 0.0f);
-            const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f,
-                                                  std::ceil (ga.getBoundingBox (0, -1, true).getWidth()) + 8.0f);
+            const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f, PnsTheme::textWidth (pillFont, lbl) + 8.0f);
             layout.push_back ({ x, dotY, mk.alpha, markerPillW, lbl });
         }
 
@@ -534,11 +531,7 @@ void SpectrumView::paint (juce::Graphics& g)
         constexpr float pillPadY = 2.0f;
         const float pillH        = lineH + pillPadY * 2.0f;
 
-        auto strW = [&] (const juce::String& s) -> float {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (ttFont, s, 0.0f, 0.0f);
-            return ga.getBoundingBox (0, -1, true).getWidth();
-        };
+        auto strW = [&] (const juce::String& s) { return PnsTheme::textWidthExact (ttFont, s); };
 
         // The change pill: up (Post's colour) or down (the gain-change colour).
         // Held for this place in this signal; read again on a new frame only,

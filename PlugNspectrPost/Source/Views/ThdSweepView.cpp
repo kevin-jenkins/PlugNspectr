@@ -7,6 +7,7 @@
 
 namespace
 {
+using PnsTheme::textWidth;
 // The legend's names: THD through the plugin, over the level the
 // measurement's own noise would read as THD.
 const char* const kThdName   = "Through your plugin";
@@ -62,13 +63,6 @@ juce::String levelText (float pct)
 {
     if (pct < 0.0005f) return dbText (pctToDb (pct));
     return PnsTheme::fmtPct (pct) + " (" + dbText (pctToDb (pct)) + ")";
-}
-
-float textWidth (const juce::Font& f, const juce::String& t)
-{
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (f, t, 0.0f, 0.0f);
-    return std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
 }
 
 // 1.3.0's frozen curve (the stepped sweep): kLegacyBins %THD values on a

@@ -544,12 +544,7 @@ void TransferView::paintScope (juce::Graphics& g)
 
     if (! legend.empty())
     {
-        auto textW = [] (const juce::Font& font, const juce::String& t)
-        {
-            juce::GlyphArrangement ga;
-            ga.addLineOfText (font, t, 0.0f, 0.0f);
-            return ga.getBoundingBox (0, -1, true).getWidth();
-        };
+        const auto textW = PnsTheme::textWidthExact;
         // drawTitle's layout: 2 px in, the plain name, 8 px, the technical term.
         const float titleRight = gp.area().getX() + 2.0f + textW (m_style.titleFont, gainTitle.toUpperCase())
                                + 8.0f + textW (m_style.titleTechFont, gainTech);
