@@ -13,6 +13,8 @@
 
 <img src="docs/screenshots/spectrum-hero.png" width="900" alt="Biltroy Scope — the Tone tab comparing a mix before and after an EQ" />
 
+Every tab, with screenshots, is in the [Biltroy Scope manual](https://www.biltroyaudio.com/scope/manual).
+
 ---
 
 ## Table of Contents
@@ -178,7 +180,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
 Graph titles follow the same rule: the plain name first, the engineering term after it — **OUTPUT LEVEL vs INPUT LEVEL · transfer curve**, **MONO SAFETY · correlation**, **STEREO FIELD · goniometer**.
 
-The top-right **ⓘ** icon opens an **About** box (version, plugin format, OS, and a link back to this manual).
+The top-right **ⓘ** icon opens an **About** box (version, plugin format, OS, and a link to the [manual](https://www.biltroyaudio.com/scope/manual)).
 
 ### Analysis Channel
 
@@ -259,8 +261,6 @@ Deleting it is the same as Reset to factory plus the standard colors. A damaged 
 
 ### Tone Tab
 
-<img src="docs/screenshots/spectrum.png" width="820" alt="Tone tab — spectrum before and after an EQ, with its long-term averages" />
-
 Real-time FFT frequency analysis showing how the plugin is shaping your audio's frequency content.
 
 **What you see:**
@@ -279,8 +279,6 @@ Real-time FFT frequency analysis showing how the plugin is shaping your audio's 
 ---
 
 ### Dynamics Tab
-
-<img src="docs/screenshots/dynamics.png" width="820" alt="Dynamics tab — a compressor on a guitar track" />
 
 Reveals how the plugin is affecting dynamic range and level in real time.
 
@@ -306,8 +304,6 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 
 ### Waveform Tab
 
-<img src="docs/screenshots/oscilloscope.png" width="820" alt="Waveform tab — a guitar through soft saturation, level-matched" />
-
 The loudest moment of the last 2 seconds, going into the plugin and coming out of it, with the output's peak marked. Useful for transient shaping, clipping and saturation character.
 
 - **Pre** (gray, receding) vs **Post** (cyan) overlaid, centered on the loudest peak. A new picture is taken 4 times a second.
@@ -323,8 +319,6 @@ The loudest moment of the last 2 seconds, going into the plugin and coming out o
 ---
 
 ### Stereo Tab
-
-<img src="docs/screenshots/stereo.png" width="820" alt="Stereo tab — per-band width and correlation with goniometer" />
 
 What the plugin does to the **stereo image** — for wideners, imagers, M/S EQs, stereo bus compressors and reverbs.
 
@@ -393,8 +387,6 @@ What the plugin changed, as Post minus Pre, with Pre matched to Post in delay an
 
 ### Harmonics Tab
 
-<img src="docs/screenshots/harmonics.png" width="820" alt="Harmonics tab — a test tone through warm saturation, with the test-signal warning active" />
-
 Harmonic-distortion analysis using a pure sine test tone. Identifies the character and intensity of even and odd harmonics H2–H8.
 
 - **Sine · SMPTE · CCIF**, beside the title, picks the test: **Sine** for harmonics, or a two-tone intermodulation test (see [IMD](#imd-two-tone-intermodulation) below).
@@ -420,8 +412,6 @@ The tones have fixed frequencies, so the dock shows **LEVEL** alone. The tab sho
 
 ### EQ Curve Tab
 
-<img src="docs/screenshots/freq-response.png" width="820" alt="EQ Curve tab — magnitude, phase, group delay" />
-
 The full **linear transfer function** of the plugin, measured with a white-noise stimulus (cross-spectrum H1 = Pre→Post). Two stacked plots:
 
 - **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the Tone tab's averaging can show.
@@ -439,8 +429,6 @@ Over the plots, **Plugin delay** reports the measured Pre→Post delay in sample
 
 ### Compression Tab
 
-<img src="docs/screenshots/compression.png" width="820" alt="Compression tab — static transfer curve" />
-
 The **static transfer curve** (output level vs input level), measured by Pre ramping a tone's level up to 0 dBFS while Post reads output against input. Two plots side by side: output level against input level, and the gain change against input level, with the threshold marked. Reveals threshold, ratio, and knee at a glance:
 
 - A straight 1:1 diagonal = no compression; a bend = the knee; a shallower slope above it = the ratio; downward expansion/gating shows as a steeper region below the knee.
@@ -452,8 +440,6 @@ The **static transfer curve** (output level vs input level), measured by Pre ram
 ---
 
 ### Attack / Release Tab
-
-<img src="docs/screenshots/attack-release.png" width="820" alt="Attack / Release tab — gain reduction vs time" />
 
 The measured **time response** — gain reduction vs time — captured with a level-step stimulus (Pre steps the level up at 0 ms and back down at 500 ms, every second) and synchronously averaged. The curve shows the **attack** ramp when the level jumps up and the **release** decay when it drops, with the attack marked where it reached 90 % of the cut, so you can read a compressor's attack/release behavior. Cursor readout shows **time → gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 
@@ -474,8 +460,6 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 ---
 
 ### Distortion Tab
-
-<img src="docs/screenshots/distortion.png" width="820" alt="Distortion tab — THD vs frequency" />
 
 **THD vs frequency** — total harmonic distortion measured from one fast sine sweep that Pre plays at the dock's **LEVEL**. It is drawn from 20 Hz to a quarter of the sample rate, with **H2** and **H3** underneath. Shows how a plugin's distortion changes with frequency (e.g. more harmonic generation in the lows from tape/tube emulations), plotted log-log over three decades that follow the reading (e.g. 0.01–10% for a saturator, 0.001–1% for a clean EQ).
 
