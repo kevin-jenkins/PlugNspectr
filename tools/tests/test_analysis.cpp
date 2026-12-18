@@ -683,31 +683,36 @@ void checkStepRun (const std::vector<float>& pre, const std::vector<float>& post
 
 TEST_CASE ("Analysis: the step's delay at other tones, through compressors fast and slow (#169)")
 {
-    // From 500 Hz the delay is read; under it, a compressor's gain moves too
-    // much within a period to time the edge, and it isn't (no answer, never
-    // a wrong one: once it locked about 250 ms out).
+    // Under 500 Hz a compressor's gain moves too much within a period to
+    // time the edge, and no delay is read (once it locked about 250 ms out).
+    // Above, it is through a compressor slow enough to pass the edge's first
+    // period (10 ms attack); a faster one gives none. Never a wrong one.
     for (double sr : { 44100.0, 48000.0 })
-        for (double hz : { 100.0, 200.0, 500.0, 2000.0, 8000.0 })
+        for (double hz : { 100.0, 200.0, 500.0, 1000.0, 2000.0, 8000.0 })
             for (double attackMs : { 0.1, 3.0, 10.0, 30.0 })
                 for (int latency : { 0, 64 })
                 {
                     CAPTURE (sr); CAPTURE (hz); CAPTURE (attackMs); CAPTURE (latency);
                     const auto pre = levelSteps ((int) (12.0 * sr), sr, { -10.0, -40.0 }, 0.5, hz);
                     checkStepRun (pre, delayed (compressAt (pre, sr, attackMs), latency), sr, latency, hz,
-                                  hz >= 1000.0 && attackMs >= 1.0);
+                                  hz >= 1000.0 && attackMs >= 10.0);
                 }
 }
 
-TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay (#169)")
+TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, either way (#169)")
 {
+    // A cycle within the search: no answer, since a delay a cycle out
+    // matches as well as the truth (once, a plugin delay of 6000 read 1200).
+    // Past it, the delay is read.
     const double sr = 48000.0;
     for (double seconds : { 0.05, 0.1, 0.2 })
-        for (int latency : { 0, 30 })
+        for (int latency : { 0, 30, 4800, 6000, 9000 })
         {
             CAPTURE (seconds); CAPTURE (latency);
+            const bool readable = 2.0 * seconds > an::kMaxLagMs * 1.0e-3 + 0.001;
             const auto pre = levelSteps ((int) (8.0 * sr), sr, { -10.0, -40.0 }, seconds);
-            checkStepRun (pre, delayed (pre, latency), sr, latency);
-            checkStepRun (pre, delayed (compressAt (pre, sr), latency), sr, latency);
+            checkStepRun (pre, delayed (pre, latency), sr, latency, 1000.0, readable);
+            checkStepRun (pre, delayed (compressAt (pre, sr), latency), sr, latency, 1000.0, readable);
         }
 }
 

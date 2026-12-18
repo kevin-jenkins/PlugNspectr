@@ -380,10 +380,12 @@ namespace pns::analysis
     // it, with a period after it kMinStepDb over that peak: found locally,
     // so a step of three levels has two, and a middle level doesn't make
     // one. A quiet stretch of exact zeros is a gap in Pre's capture, not
-    // the step, and makes none. An edge is searched no further than a
-    // period short of the next one: the step repeats, and its next edge is
-    // the same edge. The answer is the median over the first kMaxEdges
-    // edges, or -1 with none. `stop` ends the search early (with -1).
+    // the step, and makes none. A step whose cycle is within kMaxLagMs gives
+    // no answer: its edges repeat within the search, so a delay a cycle out
+    // matches as well as the true one. The answer is the median over the
+    // first kMaxEdges edges, or -1 with none. `stop` ends the search early
+    // (with -1). What's found is the delay at the step's tone: a plugin that
+    // shifts the tone's phase reads its phase delay there too.
     namespace step
     {
         static constexpr double kMinStepDb = 12.0;   // a period after an edge, this far over the quiet before it
@@ -468,10 +470,11 @@ namespace pns::analysis
         {
             const int e = edges[k], a = e - quiet;
             if (a < 0) continue;
-            int limit = maxLag;
-            if (k + 1 < edges.size()) limit = std::min (limit, edges[k + 1] - e - period);
-            if (limit < 0 || a + w + limit > n) continue;   // Post's stretch at the last delay runs past the window
-            const int d = step::bestMatch (pre, post, a, w, limit, stop);
+            // The step's next edge within reach: the delay is only known to a
+            // whole cycle, and a cycle short would read as right as the truth.
+            if (k + 1 < edges.size() && edges[k + 1] - e <= maxLag + period) return -1;
+            if (a + w + maxLag > n) continue;   // Post's stretch at the last delay runs past the window
+            const int d = step::bestMatch (pre, post, a, w, maxLag, stop);
             if (d >= 0) found.push_back (d);
         }
         if (stop != nullptr && stop->load (std::memory_order_relaxed)) return -1;
