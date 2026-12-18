@@ -501,8 +501,8 @@ void TransferView::paintScope (juce::Graphics& g)
     const auto lp = levelPlot(), gp = gainPlot();
     if (! lp.isValid() || ! gp.isValid()) return;
 
-    // One legend for both plots, in the gain plot's header (or its well, if
-    // the header is too narrow for it beside the title).
+    // What both plots share: the input range, the fit, the curves shown and
+    // stored, and the one legend for both.
     const auto series = shownSeries();
     const ScopePass pass { inRange(), fit(), series, stored(), legendItems (series) };
     drawPlot (g, lp, false, pass, "Level in vs out", "dBFS");
@@ -515,7 +515,7 @@ void TransferView::paintScope (juce::Graphics& g)
 // One plot: its title, well and grid, the curves (Pre's unity line on the
 // level plot), the threshold mark and the zoom band and note.
 void TransferView::drawPlot (juce::Graphics& g, const scope::plot::Plot& p, bool gain, const ScopePass& pass,
-                             const juce::String& title, const juce::String& tech)
+                             const juce::String& title, const juce::String& tech) const
 {
     const auto& in = pass.in;
     p.drawTitle (g, title, tech);
@@ -549,8 +549,8 @@ void TransferView::drawPlot (juce::Graphics& g, const scope::plot::Plot& p, bool
     m_zoom.drawNote (g, gain ? 1 : 0, p, { gain ? p.legendBounds (pass.legend) : juce::Rectangle<float>() });
 }
 
-// The legend, in the gain plot's header beside its title, or in its well
-// when the header is too narrow.
+// One legend for both plots, in the gain plot's header beside its title,
+// or in its well when the header is too narrow for it.
 void TransferView::drawSharedLegend (juce::Graphics& g, const scope::plot::Plot& gp,
                                      const std::vector<scope::plot::LegendItem>& legend) const
 {
