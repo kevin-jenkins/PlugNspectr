@@ -379,6 +379,7 @@ What the plugin changed, as Post minus Pre, with Pre matched to Post in delay an
 
 - **The headline** gives how deep the two null: *Nulls to −90 dB* means Post is identical to Pre, below −60 dB is practically no change, and *Nulls only to −12 dB* means the plugin clearly changes the sound. It names the level match or polarity flip it applied, and the band that changed most (lows below 250 Hz, mids, or highs above 4 kHz).
 - **Solo difference** (the headphones) turns Post's output into the difference, so you hear only what the plugin adds or takes away. While it plays, the button turns amber and reads *Soloing difference*; press it again or leave the tab to stop. It works once the plugin's delay is known, and turns itself off if the delay is lost.
+- **When the difference holds most of the song**, a line above the graph says so. A null shallower than −20 dB leaves most of the music in the difference. If the plugin also keeps changing the level, as a compressor or a gate does, the line says that's why: a single level match can't follow a level that moves. A fixed EQ, trim or make-up gain doesn't count as changing the level.
 - **Start over** restarts the average, for example after changing the plugin's settings.
 
 ---

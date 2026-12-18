@@ -427,3 +427,298 @@ TEST_CASE ("Null through the processor: a channel switch doesn't let the old cha
     CHECK (r.nullDepthDb < -90.0);
 }
 
+
+//==============================================================================
+// What the difference holds (backlog #165): Deep, Shallow or Compressing.
+namespace
+{
+// Noise whose level steps between loud and quiet every `stepSamples`, like
+// music's phrases: a compressor's cut moves with it.
+std::vector<float> steppedNoise (int n, unsigned seed, int stepSamples)
+{
+    auto v = noise (n, seed, 1.0f);
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] *= ((i / (size_t) stepSamples) % 2 == 0) ? 0.5f : 0.05f;
+    return v;
+}
+
+// A feed-forward compressor: RMS detector (10 ms), hard knee, then make-up.
+// releaseMs > 0: the cut also eases back over that time once the level
+// falls, as a mix bus compressor's does. meanCutDb: its average cut over
+// the audio, before make-up.
+std::vector<float> compress (const std::vector<float>& x, double thresholdDb, double ratio, double& meanCutDb,
+                             double makeupDb = 0.0, double releaseMs = 0.0)
+{
+    std::vector<float> y (x.size());
+    const double k = std::exp (-1.0 / (0.010 * kSr));
+    const double rel = releaseMs > 0.0 ? std::exp (-1.0 / (releaseMs * 0.001 * kSr)) : 0.0;
+    double ms = 0.0, cutSum = 0.0, held = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        ms = k * ms + (1.0 - k) * (double) x[i] * x[i];
+        const double levelDb = 10.0 * std::log10 (juce::jmax (ms, 1e-12)) + 3.01;   // re a full-scale sine
+        const double target = juce::jmax (0.0, levelDb - thresholdDb) * (1.0 - 1.0 / ratio);
+        held = target >= held ? target : rel * held + (1.0 - rel) * target;
+        const double cutDb = held;
+        cutSum += cutDb;
+        y[i] = (float) (x[i] * std::pow (10.0, (makeupDb - cutDb) / 20.0));
+    }
+    meanCutDb = cutSum / (double) x.size();
+    return y;
+}
+
+// A second-order high-pass (RBJ), for a static cut in the lows.
+std::vector<float> highPass (const std::vector<float>& x, double f0)
+{
+    const double w = 2.0 * juce::MathConstants<double>::pi * f0 / kSr, al = std::sin (w) / (2.0 * 0.7071), c = std::cos (w);
+    const double a0 = 1.0 + al, b0 = (1.0 + c) / 2.0 / a0, b1 = -(1.0 + c) / a0, b2 = b0, a1 = -2.0 * c / a0, a2 = (1.0 - al) / a0;
+    std::vector<float> y (x.size());
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double o = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x[i]; y2 = y1; y1 = o; y[i] = (float) o;
+    }
+    return y;
+}
+
+// Music-like: the stepped noise through a low shelf, so the lows hold most
+// of the power, as in a mix.
+std::vector<float> bassHeavy (int n, unsigned seed)
+{
+    return Bell (80.0, 0.5, 15.0, kSr).run (steppedNoise (n, seed, 12000));
+}
+
+// A dense, steady mix: a pad that never stops under a hit on every beat
+// (120 bpm), as a loop is. Its level moves only within each beat, so a
+// compressor on it moves the level less than on music with phrases.
+std::vector<float> denseLoop (int n, unsigned seed)
+{
+    auto pad = Bell (200.0, 0.5, 9.0, kSr).run (noise (n, seed, 0.12f));
+    const auto hits = noise (n, seed + 1, 1.0f);
+    const int beat = (int) (kSr / 2.0);
+    for (int i = 0; i < n; ++i)
+        pad[(size_t) i] += hits[(size_t) i] * 0.6f * (float) std::exp (-(double) (i % beat) / kSr * 9.0);
+    return pad;
+}
+
+pns::NullEngine::Result measure (const std::vector<float>& pre, const std::vector<float>& post)
+{
+    pns::NullEngine e; e.prepare (kSr);
+    feed (e, pre, post);
+    pns::NullEngine::Result r;
+    e.getResult (r);
+    return r;
+}
+
+constexpr int kLen = 48000 * 8;
+} // namespace
+
+TEST_CASE ("Null depth: a compressor at about 8 dB of gain reduction reads Compressing, with make-up or not")
+{
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 41);
+    double meanCut = 0.0;
+    const auto y = compress (x, -26.0, 3.5, meanCut);
+    REQUIRE (meanCut > 6.0);
+    REQUIRE (meanCut < 12.0);
+    const auto r = measure (x, y);
+    REQUIRE (r.signalPresent);
+    CHECK (r.nullDepthDb > -pns::NullEngine::kShallowNullDb);
+    CHECK (r.movingLevelDb >= pns::NullEngine::kMovingLevelDb);
+    CHECK (r.depth == D::Compressing);
+
+    // Make-up gain moves the level up as a whole: the cut still moves.
+    const auto made = measure (x, compress (x, -26.0, 3.5, meanCut, 8.0));
+    CHECK (made.depth == D::Compressing);
+}
+
+TEST_CASE ("Null depth: a bus compressor on a dense loop reads Compressing")
+{
+    // Its level moves only within each beat and its release smooths the cut,
+    // so it moves less than one on music with phrases: about 1.8 dB, where an
+    // edge at 2 dB would call it a static change.
+    using D = pns::NullEngine::Depth;
+    const auto x = denseLoop (kLen, 61);
+    double meanCut = 0.0;
+    const auto r = measure (x, compress (x, -26.0, 3.5, meanCut, 0.0, 250.0));
+    REQUIRE (meanCut > 6.0);
+    CHECK (r.nullDepthDb > -pns::NullEngine::kShallowNullDb);
+    CHECK (r.movingLevelDb >= pns::NullEngine::kMovingLevelDb);
+    CHECK (r.movingLevelDb < 2.0);   // the case this edge is set for
+    CHECK (r.depth == D::Compressing);
+}
+
+TEST_CASE ("Null depth: a 3 dB EQ bell reads Deep")
+{
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 42);
+    const auto r = measure (x, Bell (1000.0, 2.0, 3.0, kSr).run (x));
+    REQUIRE (r.signalPresent);
+    CHECK (r.nullDepthDb <= -pns::NullEngine::kShallowNullDb);
+    CHECK (r.depth == D::Deep);
+}
+
+TEST_CASE ("Null depth: heavy static EQ and trims read Shallow, boost or cut")
+{
+    // None of these moves the level: the null is shallow, and each frame is
+    // what the plugin's fixed response predicts.
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 43);
+    for (const auto& [name, y] : { std::pair { std::string ("+12 dB bell"), Bell (2000.0, 0.7, 12.0, kSr).run (x) },
+                                   std::pair { std::string ("-12 dB low bell, trimmed 6 dB"), scaled (Bell (150.0, 0.5, -12.0, kSr).run (x), 0.5f) },
+                                   std::pair { std::string ("150 Hz high-pass"), highPass (x, 150.0) } })
+    {
+        CAPTURE (name);
+        const auto r = measure (x, y);
+        REQUIRE (r.signalPresent);
+        CHECK (r.nullDepthDb > -pns::NullEngine::kShallowNullDb);
+        CHECK (r.movingLevelDb < pns::NullEngine::kMovingLevelDb);
+        CHECK (r.depth == D::Shallow);
+    }
+}
+
+TEST_CASE ("Null depth: a compressor deep enough to null reads Deep")
+{
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 44);
+    double meanCut = 0.0;
+    const auto r = measure (x, compress (x, -9.0, 1.5, meanCut));
+    CHECK (r.nullDepthDb <= -pns::NullEngine::kShallowNullDb);
+    CHECK (r.depth == D::Deep);
+}
+
+TEST_CASE ("Null depth: the thresholds decide at their edges")
+{
+    using E = pns::NullEngine;
+    using D = E::Depth;
+    const double shallow = -E::kShallowNullDb + 0.1;
+    CHECK (E::depthOf (-E::kShallowNullDb, 10.0, E::kMinRideFrames) == D::Deep);
+    CHECK (E::depthOf (shallow, 0.0, E::kMinRideFrames) == D::Shallow);
+    CHECK (E::depthOf (shallow, E::kMovingLevelDb - 0.01, E::kMinRideFrames) == D::Shallow);
+    CHECK (E::depthOf (shallow, E::kMovingLevelDb, E::kMinRideFrames) == D::Compressing);
+    // Too few frames read to tell: not called moving yet.
+    CHECK (E::depthOf (shallow, 10.0, E::kMinRideFrames - 1) == D::Shallow);
+}
+
+TEST_CASE ("Null depth: the first second isn't called compressing")
+{
+    // A compressor, but only ~1 s of it: the warm-up and the minimum frames
+    // hold the call back, so one transient can't set it.
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (48000, 47);
+    double meanCut = 0.0;
+    const auto r = measure (x, compress (x, -26.0, 3.5, meanCut));
+    CHECK (r.rideFrames < pns::NullEngine::kMinRideFrames);
+    CHECK (r.depth != D::Compressing);
+}
+
+TEST_CASE ("Null depth: a muted stretch counts as a big move, not an endless one")
+{
+    // Post muted for the last half: each muted frame counts the cap at
+    // most (uncapped, it reads the floor's 200 dB).
+    const auto x = bassHeavy (kLen, 46);
+    auto y = x;
+    std::fill (y.begin() + kLen / 2, y.end(), 0.0f);
+    const auto r = measure (x, y);
+    REQUIRE (r.signalPresent);
+    CHECK (r.movingLevelDb > pns::NullEngine::kMovingLevelDb);
+    CHECK (r.movingLevelDb <= pns::NullEngine::kMaxFrameMoveDb);
+}
+
+TEST_CASE ("Null depth: a fade over a plugin's noise floor isn't read as a moving level")
+{
+    // A static EQ whose Post carries a noise floor of its own (-60 dBFS), on
+    // music that fades out over the second half: deep in the fade the noise
+    // floor, not the music, sets Post's level. Those frames are left out,
+    // so it still reads Shallow.
+    using D = pns::NullEngine::Depth;
+    auto x = bassHeavy (kLen, 48);
+    for (size_t i = (size_t) kLen / 2; i < x.size(); ++i)
+    {
+        const double t = (double) (i - (size_t) kLen / 2) / (double) (kLen / 2);   // 0..1 over the fade
+        x[i] *= (float) std::pow (10.0, -90.0 * t / 20.0);
+    }
+    auto y = highPass (x, 150.0);
+    const auto hiss = noise (kLen, 49, 1.0e-3f);
+    for (size_t i = 0; i < y.size(); ++i) y[i] += hiss[i];
+    const auto r = measure (x, y);
+    CHECK (r.movingLevelDb < pns::NullEngine::kMovingLevelDb);
+    CHECK (r.depth == D::Shallow);
+}
+
+TEST_CASE ("Null depth: one dropout doesn't make a static EQ read Compressing")
+{
+    // 400 ms of silence from the plugin (a preset change, a flushed buffer):
+    // a few frames at the cap, too few to carry the average.
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 50);
+    auto y = highPass (x, 150.0);
+    std::fill (y.begin() + 48000 * 4, y.begin() + 48000 * 4 + 19200, 0.0f);
+    for (int seconds : { 5, 8 })   // just after it, and later
+    {
+        CAPTURE (seconds);
+        const std::vector<float> xs (x.begin(), x.begin() + 48000 * seconds), ys (y.begin(), y.begin() + 48000 * seconds);
+        const auto r = measure (xs, ys);
+        CHECK (r.movingLevelDb < pns::NullEngine::kMovingLevelDb);
+        CHECK (r.depth == D::Shallow);
+    }
+}
+
+TEST_CASE ("Null depth: a delay's tail isn't read as a moving level")
+{
+    // A feedback delay, 30 % wet, 50 ms, feedback 0.6: after a loud phrase
+    // its tail spills into the quiet one, which no frame's own Pre predicts.
+    // That stays well under the edge; the null is shallow.
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen, 51);
+    std::vector<float> wet (x.size(), 0.0f), y (x.size());
+    const size_t d = 2400;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        wet[i] = x[i] + (i >= d ? 0.6f * wet[i - d] : 0.0f);
+        y[i] = 0.7f * x[i] + 0.3f * wet[i];
+    }
+    const auto r = measure (x, y);
+    CHECK (r.movingLevelDb < pns::NullEngine::kMovingLevelDb);
+    CHECK (r.depth == D::Shallow);
+}
+
+TEST_CASE ("Null depth: a shown case holds until the reading is past its edge by the hysteresis")
+{
+    using E = pns::NullEngine;
+    using D = E::Depth;
+    const int n = E::kMinRideFrames;
+    const double edge = -E::kShallowNullDb, h = E::kDepthHysteresisDb;
+    // Deep holds until the null is a hysteresis past the edge; then the
+    // other way.
+    CHECK (E::settle (D::Deep, edge + h - 0.01, 0.0, n) == D::Deep);
+    CHECK (E::settle (D::Deep, edge + h + 0.01, 0.0, n) == D::Shallow);
+    CHECK (E::settle (D::Shallow, edge - h + 0.01, 0.0, n) == D::Shallow);
+    CHECK (E::settle (D::Shallow, edge - h - 0.01, 0.0, n) == D::Deep);
+    // Compressing likewise, on the moving level.
+    const double shallow = edge + 5.0, m = E::kMovingLevelDb, mh = E::kMoveHysteresisDb;
+    CHECK (E::settle (D::Shallow, shallow, m + mh - 0.01, n) == D::Shallow);
+    CHECK (E::settle (D::Shallow, shallow, m + mh + 0.01, n) == D::Compressing);
+    CHECK (E::settle (D::Compressing, shallow, m - mh + 0.01, n) == D::Compressing);
+    CHECK (E::settle (D::Compressing, shallow, m - mh - 0.01, n) == D::Shallow);
+    CHECK (E::settle (D::Compressing, shallow, 10.0, n - 1) == D::Shallow);
+}
+
+TEST_CASE ("Null depth: Start over forgets the moving level")
+{
+    using D = pns::NullEngine::Depth;
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = bassHeavy (kLen, 45);
+    double meanCut = 0.0;
+    feed (e, x, compress (x, -26.0, 3.5, meanCut));
+    pns::NullEngine::Result r;
+    e.getResult (r);
+    REQUIRE (r.depth == D::Compressing);
+
+    e.reset();
+    feed (e, x, highPass (x, 150.0));   // another plugin now: a static EQ
+    e.getResult (r);
+    CHECK (r.movingLevelDb < pns::NullEngine::kMovingLevelDb);
+    CHECK (r.depth == D::Shallow);
+}

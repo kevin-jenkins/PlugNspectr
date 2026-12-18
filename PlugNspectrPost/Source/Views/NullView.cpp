@@ -39,7 +39,21 @@ void NullView::resized()
 
 void NullView::update()
 {
+    const auto noteWas = listenNote();
     m_proc.getNull (m_res);
+    settleDepth();
+    if (listenNote() != noteWas) repaint (noteArea());
+}
+
+juce::String NullView::listenNote() const
+{
+    return showing() ? pns::nullListenNote (m_shownDepth) : juce::String();
+}
+
+juce::Rectangle<int> NullView::noteArea() const
+{
+    const int left = PnsTheme::kPaddingSmall + 4;
+    return { left, PnsTheme::kPaddingSmall, juce::jmax (0, m_resetBtn.getX() - 8 - left), PnsTheme::kButtonHeight };
 }
 
 juce::Rectangle<float> NullView::plotArea() const
@@ -122,6 +136,12 @@ void NullView::paint (juce::Graphics& g)
                     "What the plugin changed",
                     "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
     well.drawWell (g);
+    if (const auto note = listenNote(); note.isNotEmpty())
+    {
+        g.setFont (m_style.messageFont);
+        g.setColour (m_style.legendText);
+        g.drawFittedText (note, noteArea(), juce::Justification::centredLeft, 2);
+    }
     g.setFont (m_style.tickFont);
 
     if (zoomed)   // round ticks for the range shown
