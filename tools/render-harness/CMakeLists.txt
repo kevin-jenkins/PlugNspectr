@@ -205,7 +205,7 @@ target_sources(ScopeShots PRIVATE
     ScopeShots.cpp
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
-    "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"

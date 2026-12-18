@@ -9,8 +9,12 @@
 // driven by clicking their buttons. Nothing is set from outside: every plot
 // is what the real engines measured.
 //
-// Usage:  ScopeShots <program.flac|wav> <guitar.wav> <out folder> [shot ...]
+// Usage:  ScopeShots <out folder> [--program <file> [--program-start <s>]]
+//                    [--guitar <file> [--guitar-start <s>]] [--quick] [shot ...]
 // With no shot names it renders them all. Each shot is one PNG named after it.
+// The music is an argument and stays out of the repository; without it the
+// shots play program material generated here. --quick plays a tenth as long
+// (the smoke test): the windows are right, the measurements thin.
 // ───────────────────────────────────────────────────────────────────────────
 #include <JuceHeader.h>
 #include "ScopeProcessor.h"
@@ -199,6 +203,7 @@ struct Chain
     std::vector<std::unique_ptr<Plugin>> plugin;
     const juce::AudioBuffer<float>* source = nullptr;
     int64_t sourcePos = 0;
+    static inline double timeScale = 1.0;   // 0.1 with --quick
 
     explicit Chain (double rate) : sr (rate)
     {
@@ -246,9 +251,12 @@ struct Chain
         head.samples += kBlk;
     }
 
+    // Plays a shot's `seconds` of audio (a tenth of it with --quick).
+    void play (double seconds) { playFor (seconds * timeScale); }
+
     // Plays `seconds` of audio at about real time, letting the windows'
     // timers run between blocks as a host's message thread does.
-    void play (double seconds)
+    void playFor (double seconds)
     {
         const int n = (int) std::ceil (seconds * sr / kBlk);
         const double blockMs = 1000.0 * kBlk / sr;
@@ -269,11 +277,13 @@ struct Chain
     // The window of the Scope after the plugin, once the two have their roles.
     scope::ScopeFrame& openPost()
     {
-        for (int k = 0; k < 400 && post->activeRole() != scope::Role::Post; ++k) play (0.02);
+        // About two seconds of audio. A quarter second at a time keeps to real
+        // time: each playFor ends with a 50 ms wait for the message thread.
+        for (int k = 0; k < 40 && post->activeRole() != scope::Role::Post; ++k) playFor (0.25);
         if (post->activeRole() != scope::Role::Post || pre->activeRole() != scope::Role::Pre)
             throw std::runtime_error ("the Scopes didn't take their roles");
         postEd.reset (dynamic_cast<BiltroyScopeEditor*> (post->createEditorIfNeeded()));
-        play (0.2);
+        playFor (0.2);
         auto* f = postEd->frameForTest();
         if (f == nullptr) throw std::runtime_error ("no Post window");
         return *f;
@@ -281,7 +291,7 @@ struct Chain
     BiltroyScopeEditor& openPre()
     {
         preEd.reset (dynamic_cast<BiltroyScopeEditor*> (pre->createEditorIfNeeded()));
-        play (0.3);
+        playFor (0.3);
         return *preEd;
     }
 };
@@ -342,6 +352,108 @@ juce::AudioBuffer<float> readAudio (const juce::File& f, double startS, double s
     return b;
 }
 
+// Scales `b` so its highest peak is at `peakDb`.
+void normalise (juce::AudioBuffer<float>& b, float peakDb)
+{
+    const float peak = b.getMagnitude (0, b.getNumSamples());
+    if (peak > 0.0f) b.applyGain (juce::Decibels::decibelsToGain (peakDb) / peak);
+}
+
+// Program material when no music is given: four bars of a band at 120 BPM,
+// looped. A kick and a snare (the transients Dynamics and Attack/Release
+// read), hi-hats panned right, a bass, and a chord pad spread wide (Stereo
+// has a side to show), over I-V-vi-IV in C. Each shot hears the same
+// seconds every run: the noise is seeded.
+juce::AudioBuffer<float> generatedProgram (double sr, double seconds)
+{
+    const int n = (int) (seconds * sr);
+    juce::AudioBuffer<float> b (2, n);
+    b.clear();
+    juce::Random rnd (2026);
+    const double beat = 60.0 / 120.0;
+    const double pi2 = juce::MathConstants<double>::twoPi;
+    static constexpr double kRoots[] = { 130.81, 196.00, 220.00, 174.61 };   // C, G, A, F (one bar each)
+    static constexpr double kThirds[] = { 4.0, 4.0, 3.0, 4.0 };               // major, major, minor, major
+    auto* l = b.getWritePointer (0);
+    auto* r = b.getWritePointer (1);
+    auto hatHp = Biquad::highPass (sr, 7000.0, 0.7071);
+    auto padLp = Biquad::lowPass (sr, 2500.0, 0.7071);
+    auto padLpR = padLp;
+    double kickPh = 0.0, bassPh = 0.0, padPh[6] = {};
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / sr;
+        const double inBeat = std::fmod (t, beat);
+        const int beatNo = (int) (t / beat);
+        const int bar = (beatNo / 4) % 4;
+        const double root = kRoots[bar];
+
+        // Kick on every beat: a falling sine, 120 to 50 Hz.
+        const double kf = 50.0 + 70.0 * std::exp (-inBeat * 30.0);
+        kickPh += pi2 * kf / sr;
+        const double kick = 0.9 * std::sin (kickPh) * std::exp (-inBeat * 9.0);
+        // Snare on 2 and 4: a noise burst over a 190 Hz body.
+        const double snEnv = (beatNo % 2 == 1) ? std::exp (-inBeat * 22.0) : 0.0;
+        const double snare = snEnv * (0.45 * (rnd.nextFloat() * 2.0 - 1.0) + 0.3 * std::sin (pi2 * 190.0 * inBeat));
+        // Hats on the eighths.
+        const double inEighth = std::fmod (t, beat * 0.5);
+        const double hat = hatHp.process (0.25 * (rnd.nextFloat() * 2.0 - 1.0) * std::exp (-inEighth * 60.0));
+        // Bass: the root an octave down, a rounded saw, on the eighths.
+        bassPh = std::fmod (bassPh + root * 0.5 / sr, 1.0);
+        const double bass = 0.35 * std::tanh (2.0 * (2.0 * bassPh - 1.0)) * (0.6 + 0.4 * std::exp (-inEighth * 8.0));
+        // Pad: the triad as detuned saws, three to each side.
+        const double third = root * std::pow (2.0, kThirds[bar] / 12.0), fifth = root * 1.4983;
+        const double notes[6] = { root * 1.003, third * 0.997, fifth * 1.002, root * 0.997, third * 1.003, fifth * 0.998 };
+        double padL = 0.0, padR = 0.0;
+        for (int k = 0; k < 6; ++k)
+        {
+            padPh[k] = std::fmod (padPh[k] + notes[k] / sr, 1.0);
+            (k < 3 ? padL : padR) += 2.0 * padPh[k] - 1.0;
+        }
+        padL = 0.08 * padLp.process (padL);
+        padR = 0.08 * padLpR.process (padR);
+
+        const double mid = kick + snare + bass;
+        l[i] = (float) (mid + padL + 0.4 * hat);
+        r[i] = (float) (mid + padR + 1.0 * hat);
+    }
+    normalise (b, -1.0f);
+    return b;
+}
+
+// A guitar when none is given: plucked strings (Karplus-Strong), an
+// arpeggio of open chords, two notes a second.
+juce::AudioBuffer<float> generatedGuitar (double sr, double seconds)
+{
+    const int n = (int) (seconds * sr);
+    juce::AudioBuffer<float> b (2, n);
+    b.clear();
+    juce::Random rnd (1971);
+    static constexpr double kNotes[] = { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63, 246.94, 207.65 };   // E major, up and down
+    const int step = (int) (0.5 * sr);
+    std::vector<float> line;
+    size_t pos = 0;
+    auto* l = b.getWritePointer (0);
+    for (int i = 0; i < n; ++i)
+    {
+        if (i % step == 0)
+        {
+            const double f = kNotes[(size_t) (i / step) % std::size (kNotes)];
+            line.assign ((size_t) juce::jmax (2.0, sr / f), 0.0f);
+            for (auto& s : line) s = rnd.nextFloat() * 2.0f - 1.0f;
+            pos = 0;
+        }
+        const size_t next = (pos + 1) % line.size();
+        const float out = line[pos];
+        line[pos] = 0.996f * 0.5f * (line[pos] + line[next]);
+        pos = next;
+        l[i] = out;
+    }
+    normalise (b, -3.0f);
+    b.copyFrom (1, 0, b, 0, 0, n);
+    return b;
+}
+
 using T = PostTabs;
 float g_scale = 1.0f;   // the hero candidates render at 2x
 } // namespace
@@ -353,20 +465,36 @@ int main (int argc, char* argv[])
     // About names the format, as in a VST3 host, whose wrapper sets it while
     // it creates the plugin (and the Pre and Post processors inside it).
     juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_VST3);
-    if (argc < 4) { std::cerr << "usage: ScopeShots <program> <guitar> <out folder> [shot ...]\n"; return 1; }
+    const char* usage = "usage: ScopeShots <out folder> [--program <file> [--program-start <s>]]\n"
+                        "                  [--guitar <file> [--guitar-start <s>]] [--quick] [shot ...]\n";
+    if (argc < 2) { std::cerr << usage; return 1; }
     // The standard palette and the factory defaults, whatever this machine's user chose.
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
 
-    const juce::File programFile { juce::String (argv[1]) }, guitarFile { juce::String (argv[2]) };
-    const juce::File outDir { juce::String (argv[3]) };
-    outDir.createDirectory();
+    const juce::File outDir { juce::String (argv[1]) };
+    juce::File programFile, guitarFile;
+    double programStart = 0.0, guitarStart = 0.0;
     juce::StringArray wanted;
-    for (int i = 4; i < argc; ++i) wanted.add (argv[i]);
+    for (int i = 2; i < argc; ++i)
+    {
+        const juce::String a (argv[i]);
+        const bool hasValue = i + 1 < argc;
+        if      (a == "--program"       && hasValue) programFile  = juce::File (juce::String (argv[++i]));
+        else if (a == "--guitar"        && hasValue) guitarFile   = juce::File (juce::String (argv[++i]));
+        else if (a == "--program-start" && hasValue) programStart = juce::String (argv[++i]).getDoubleValue();
+        else if (a == "--guitar-start"  && hasValue) guitarStart  = juce::String (argv[++i]).getDoubleValue();
+        else if (a == "--quick")                     Chain::timeScale = 0.1;
+        else if (a.startsWith ("--"))                { std::cerr << usage; return 1; }
+        else                                         wanted.add (a);
+    }
+    if (! outDir.createDirectory()) { std::cerr << "cannot create " << outDir.getFullPathName() << "\n"; return 1; }
 
     double sr = 48000.0, gsr = 48000.0;
-    const auto mix    = readAudio (programFile, 95.0, 40.0, sr);
-    const auto guitar = readAudio (guitarFile, 20.0, 20.0, gsr);
+    const auto mix    = programFile != juce::File() ? readAudio (programFile, programStart, 40.0, sr)
+                                                    : generatedProgram (sr, 8.0);
+    const auto guitar = guitarFile != juce::File()  ? readAudio (guitarFile, guitarStart, 20.0, gsr)
+                                                    : generatedGuitar (gsr, 8.0);
 
     std::map<std::string, std::function<void (const juce::File&)>> shots;
 
@@ -568,6 +696,8 @@ int main (int argc, char* argv[])
     }
 
     int failed = 0;
+    for (const auto& w : wanted)
+        if (shots.count (w.toStdString()) == 0) { std::cerr << "no shot \"" << w << "\"\n"; ++failed; }
     for (auto& [name, run] : shots)
     {
         if (! wanted.isEmpty() && ! wanted.contains (name)) continue;

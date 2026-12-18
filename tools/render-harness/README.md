@@ -42,15 +42,29 @@ standard colors, driven by clicking their buttons. Its segment names are its
 own, so it never meets a Scope a running host has open.
 
 ```powershell
-& tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe <mix.flac> <guitar.wav> <out folder> [shot ...]
+& tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe <out folder> [--program <file> [--program-start <s>]] [--guitar <file> [--guitar-start <s>]] [--quick] [shot ...]
 ```
 
 With no shot names it renders them all, one PNG each: `tone`, `dynamics`,
 `waveform`, `out-vs-in`, `stereo`, `null`, `harmonics`, `smpte`, `eq-curve`,
 `stored-curves`, `measuring-amber`, `by-level`, `compression`,
 `attack-release`, `distortion`, `pre-panel`, `about`, `social` (1200 x 630), and
-`hero-tone`, `hero-dynamics`, `hero-null`, `hero-stereo` at 2x. The mix is read
-from 95 s in, the guitar from 20 s.
+`hero-tone`, `hero-dynamics`, `hero-null`, `hero-stereo` at 2x. A full run
+plays about four minutes of audio in real time.
+
+The music is not in the repository. `--program` is the mix most shots play
+(40 s of it, from `--program-start`) and `--guitar` the guitar the Waveform
+shots play (20 s). Leave either out and the shots play material generated
+here: a band loop for the program, plucked strings for the guitar. The
+release screenshots used a mix from 95 s in and a guitar from 20 s:
+
+```powershell
+& tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe shots --program mix.flac --program-start 95 --guitar guitar.wav --guitar-start 20
+```
+
+`--quick` plays a tenth as long: the windows are right but the measurements
+thin. The test run uses it as a smoke test (`tone` and `pre-panel`, checked
+for their size), so the program builds and runs between releases.
 
 The PlugNspectr 1.x Post standalone app went with the 1.x plugins
 (kevin-jenkins/biltroy-bench-backlog#118).

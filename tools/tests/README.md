@@ -40,6 +40,25 @@ On macOS the binaries have no `.exe`.
 
 Each exe returns a non-zero exit code on failure (doctest), so it gates CI.
 
+The script also builds RenderHarness and ScopeShots and runs a quick
+ScopeShots smoke test: two screenshots on generated music, checked for their
+size.
+
+## Release screenshots (ScopeShots)
+
+The README's hero and the manual's screenshots come from `ScopeShots`, which
+runs two real Scopes around a small built-in plugin and saves Scope's own
+windows as PNGs. Re-render them for each release:
+
+```powershell
+cmake --build tools/render-harness/build --config Release --target ScopeShots
+& tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe shots --program mix.flac --guitar guitar.wav
+```
+
+The music stays out of the repository; without `--program` and `--guitar` it
+plays generated material. The shots, the options and the timings are in
+[tools/render-harness/README.md](../render-harness/README.md#scopeshots).
+
 ## Run automatically before every push
 
 A tracked pre-push hook (`.githooks/pre-push`) runs both suites and blocks the

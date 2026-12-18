@@ -59,4 +59,28 @@ foreach ($t in $suites) {
     & $exe
     if ($LASTEXITCODE -ne 0) { $fail = 1 }
 }
+
+# ScopeShots, the release screenshots (tools/render-harness/README.md): a
+# quick run of two shots on its generated music must write each window at
+# its size, so the program can't rot between releases.
+Write-Host "`n=== ScopeShots (smoke) ===" -ForegroundColor Cyan
+$shots = Join-Path $bld ("ScopeShots_artefacts/Release/$exeName" -f "ScopeShots")
+$shotDir = Join-Path ([IO.Path]::GetTempPath()) ("scopeshots-" + [Guid]::NewGuid().ToString("N"))
+if (-not (Test-Path $shots -PathType Leaf)) { Write-Host "$shots not found" -ForegroundColor Red; $fail = 1 }
+else {
+    & $shots $shotDir --quick tone pre-panel
+    if ($LASTEXITCODE -ne 0) { Write-Host "ScopeShots failed" -ForegroundColor Red; $fail = 1 }
+    foreach ($s in @(@{ Name = "tone"; W = 1280; H = 800 }, @{ Name = "pre-panel"; W = 0; H = 0 })) {
+        $png = Join-Path $shotDir "$($s.Name).png"
+        if (-not (Test-Path $png -PathType Leaf)) { Write-Host "no $png" -ForegroundColor Red; $fail = 1; continue }
+        # A PNG's size is in its IHDR chunk: big-endian width and height at bytes 16 and 20.
+        $h = [IO.File]::ReadAllBytes($png)[16..23]
+        $w = ($h[0] -shl 24) -bor ($h[1] -shl 16) -bor ($h[2] -shl 8) -bor $h[3]
+        $ht = ($h[4] -shl 24) -bor ($h[5] -shl 16) -bor ($h[6] -shl 8) -bor $h[7]
+        $ok = if ($s.W -gt 0) { $w -eq $s.W -and $ht -eq $s.H } else { $w -gt 0 -and $ht -gt 0 }
+        if ($ok) { Write-Host "$($s.Name).png: $w x $ht" }
+        else { Write-Host "$($s.Name).png is $w x $ht" -ForegroundColor Red; $fail = 1 }
+    }
+    Remove-Item -Recurse -Force -LiteralPath $shotDir -ErrorAction SilentlyContinue
+}
 exit $fail
