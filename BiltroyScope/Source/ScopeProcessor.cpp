@@ -158,11 +158,31 @@ scope::Role BiltroyScopeProcessor::activeRole() const
 void BiltroyScopeProcessor::setBlockClockForTest (uint32_t nowMs, uint64_t stamp)
 {
     m_testNowMs = nowMs; m_testStamp = stamp;
+    m_testPosition.reset();
     if (! std::exchange (m_testClock, true))
     {
         m_pre ->setIpcClockForTest (&m_testNowMs);
         m_post->setIpcClockForTest (&m_testNowMs);
     }
+}
+
+void BiltroyScopeProcessor::setBlockPositionForTest (uint32_t nowMs, const juce::AudioPlayHead::PositionInfo& pos)
+{
+    setBlockClockForTest (nowMs, 0);
+    m_testPosition = pos;
+}
+
+// The cycle stamp, the host-time witness and the CPU meter's cycle, from what
+// the host's play head says about this block.
+void BiltroyScopeProcessor::readPosition (const juce::AudioPlayHead::PositionInfo& pos, uint64_t& stamp, uint64_t& check)
+{
+    const auto samples = pos.getTimeInSamples();
+    const auto hostNs  = pos.getHostTimeNs();
+    stamp = scope::cycleStamp (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
+                               hostNs.hasValue(), hostNs.orFallback (0));
+    check = scope::checkStamp (pos.getIsPlaying(), hostNs.hasValue(), hostNs.orFallback (0));
+    m_cycle = pns::cpu::cycleFrom (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
+                                   hostNs.hasValue(), hostNs.orFallback (0));
 }
 
 scope::Role BiltroyScopeProcessor::onBlock()
@@ -173,21 +193,18 @@ scope::Role BiltroyScopeProcessor::onBlock()
     if (m_testClock)
     {
         nowMs = m_testNowMs;
-        stamp = m_testStamp;
-        m_cycle.position = stamp;
+        if (m_testPosition.has_value())
+            readPosition (*m_testPosition, stamp, check);
+        else
+        {
+            stamp = m_testStamp;
+            m_cycle.position = stamp;
+        }
     }
     else if (auto* ph = getPlayHead())
     {
         if (const auto pos = ph->getPosition())
-        {
-            const auto samples = pos->getTimeInSamples();
-            const auto hostNs  = pos->getHostTimeNs();
-            stamp = scope::cycleStamp (pos->getIsPlaying(), samples.hasValue(), samples.orFallback (0),
-                                       hostNs.hasValue(), hostNs.orFallback (0));
-            check = scope::checkStamp (pos->getIsPlaying(), hostNs.hasValue(), hostNs.orFallback (0));
-            m_cycle = pns::cpu::cycleFrom (pos->getIsPlaying(), samples.hasValue(), samples.orFallback (0),
-                                           hostNs.hasValue(), hostNs.orFallback (0));
-        }
+            readPosition (*pos, stamp, check);
     }
     m_detect.onBlock (nowMs, stamp, check);   // every block, whatever the setting, so the partner can tell
     return activeRole();
