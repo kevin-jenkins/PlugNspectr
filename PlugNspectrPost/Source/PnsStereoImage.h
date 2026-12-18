@@ -21,9 +21,11 @@
     under a lock it only ever tries (#139); readers take it.
 
     One block's cost (#163): L and R share one complex FFT (PnsPairFft.h),
-    and Pre's frames run half a frame behind Post's, so the two sides'
-    frames don't fill in the same block. Pre's first frame after a restart
-    is half old samples and is left out.
+    taken in steps over the blocks after a frame fills, so the two sides'
+    frames, which fill together, don't both land in one block. They are
+    still the same stretch of audio on both sides: a plugin that leaves the
+    image alone reads the same before and after. A frame is published when
+    its last step runs, with the broadband sums from when it filled.
   ==============================================================================
 */
 
@@ -103,18 +105,23 @@ namespace pns
                 if (++ch.pos >= kSize)
                 {
                     ch.pos = 0;
-                    if (ch.skipFrame) ch.skipFrame = false;   // filled before this side's offset
-                    else              accumulateFrame (ch);
+                    advance (s, kSteps);   // a block longer than a frame: finish the last one first
+                    captureFrame (s);
                 }
             }
+            advance (s, stepsFor (n));   // after: a frame this block filled starts now
         }
 
-        // Off the audio thread (prepare): the frames under way start over,
-        // Pre's half a frame behind Post's.
+        // Off the audio thread (prepare): the frames under way, filling or
+        // in their transform, start over.
         void restartFrames()
         {
-            m_ch[Post].pos = 0;               m_ch[Post].skipFrame = false;
-            m_ch[Pre].pos  = kPreOffset;      m_ch[Pre].skipFrame  = true;
+            for (int s : { Pre, Post })
+            {
+                m_ch[(size_t) s].pos = 0;
+                m_ch[(size_t) s].pending = false;
+                fftOf ((Side) s).cancel();
+            }
         }
 
         // Any thread: start the averages over. The live sums belong to the
@@ -211,11 +218,15 @@ namespace pns
         const juce::CriticalSection& lockForTest() const { return m_lock; }
         void setBeforePublishForTest (std::function<void()> f) { m_beforePublishForTest = std::move (f); }
         int  framesPublishedForTest() const { const juce::ScopedLock sl (m_lock); return m_ch[Post].accPub.frames; }
-        // FFTs run so far.
-        int  fftsForTest() const { return m_ffts; }
+        // Points transformed so far, both sides.
+        long long transformPointsForTest() const { return m_fftPre.pointsForTest() + m_fftPost.pointsForTest(); }
 
     private:
-        static constexpr int kPreOffset = kSize / 2;
+        // Steps a frame takes: the transform's, then the one into the average.
+        static constexpr int kSteps = StagedPairFft::kStages + 1;
+        // Steps for a block of n samples: enough that a frame is done before
+        // the next one fills, at least one.
+        static int stepsFor (int n) { return juce::jmax (1, (kSteps * n + kSize - 1) / kSize); }
 
         struct Accum
         {
@@ -231,7 +242,7 @@ namespace pns
         {
             std::array<float, kSize> l {}, r {};
             int       pos = 0;
-            bool      skipFrame = false;   // the frame under way began before this side's offset
+            bool      pending = false;     // a frame in this side's transform, or waiting for the average
             Accum     acc;      // audio thread only
             Accum     accPub;   // m_lock: as last published
             // Accumulated on the audio thread (private), then published as a
@@ -239,20 +250,43 @@ namespace pns
             // Correlation needs all three to come from the same moment, so they
             // cannot be separate atomics.
             Broadband bbLive;   // audio thread only
+            Broadband bbFrame;  // audio thread only: bbLive when the pending frame filled
             Broadband bbPub;    // m_lock
         };
 
-        // Transforms one L/R pair into the accumulator (called when a frame
-        // fills): |L|², |R|² and Re{L·conj(R)} per bin.
-        void accumulateFrame (Channel& ch)
+        StagedPairFft& fftOf (Side s) { return s == Pre ? m_fftPre : m_fftPost; }
+
+        // A side's frame has just filled: check it and hand it to its transform.
+        void captureFrame (Side s)
         {
+            auto& ch = m_ch[s];
             if (! allValid (ch.l.data(), ch.l.size()) || ! allValid (ch.r.data(), ch.r.size())) return;   // #138
+            Cf* z = fftOf (s).input();
             for (int i = 0; i < kSize; ++i)
-                m_z[(size_t) i] = Cf (ch.l[(size_t) i] * m_win[(size_t) i], ch.r[(size_t) i] * m_win[(size_t) i]);
-            m_fft.perform (m_z.data(), m_spec.data(), false);
-            ++m_ffts;
-            for (const auto& c : m_spec)
-                if (! std::isfinite (c.real()) || ! std::isfinite (c.imag())) return;
+                z[i] = Cf (ch.l[(size_t) i] * m_win[(size_t) i], ch.r[(size_t) i] * m_win[(size_t) i]);
+            ch.bbFrame = ch.bbLive;
+            fftOf (s).start();
+            ch.pending = true;
+        }
+
+        void advance (Side s, int steps)
+        {
+            auto& ch = m_ch[s];
+            auto& fft = fftOf (s);
+            for (; steps > 0 && ch.pending; --steps)
+            {
+                if (fft.stagesLeft() > 0) { fft.step(); continue; }
+                ch.pending = false;
+                accumulateFrame (ch, fft.result());
+            }
+        }
+
+        // One transformed L/R pair into the accumulator: |L|², |R|² and
+        // Re{L·conj(R)} per bin.
+        void accumulateFrame (Channel& ch, const Cf* spec)
+        {
+            for (int i = 0; i < kSize; ++i)
+                if (! std::isfinite (spec[i].real()) || ! std::isfinite (spec[i].imag())) return;
 
             // Exponential forgetting so the display tracks the material instead of
             // averaging the whole session. ~2 s at 2048-sample frames.
@@ -262,7 +296,7 @@ namespace pns
             for (int k = 0; k < kBins; ++k)
             {
                 double lr_, li, rr_, ri;
-                unpackPair (m_spec.data(), kSize, k, lr_, li, rr_, ri);
+                unpackPair (spec, kSize, k, lr_, li, rr_, ri);
 
                 const double sll   = lr_ * lr_ + li * li;
                 const double srr   = rr_ * rr_ + ri * ri;
@@ -274,13 +308,14 @@ namespace pns
             }
             ++acc.frames;
             // Publish, if no reader holds the lock (the next frame does otherwise),
-            // with the broadband triple from the same moment: correlation is
-            // meaningless if ll/rr/lr are mixed. Sums begun before a reset aren't.
+            // with the broadband triple from when the frame filled: correlation is
+            // meaningless if ll/rr/lr are mixed, and Pre's must be from the moment
+            // Post's are. Sums begun before a reset aren't.
             if (m_beforePublishForTest) m_beforePublishForTest();
             const juce::ScopedTryLock sl (m_lock);
             if (! sl.isLocked() || m_gen.load (std::memory_order_relaxed) != m_genSeen) return;
             ch.accPub = acc;
-            ch.bbPub = ch.bbLive;
+            ch.bbPub = ch.bbFrame;
         }
 
         void restartIfReset()
@@ -297,11 +332,9 @@ namespace pns
         }
 
 
-        juce::dsp::FFT                      m_fft    { kOrder };
         std::array<float, kSize>            m_win {};    // Hann, normalised
-        // L and R of one signal, packed and transformed together.
-        std::array<Cf, kSize>               m_z {}, m_spec {};
-        int                                 m_ffts = 0;  // audio thread only (a test reads it while none runs)
+        // Each side's L and R, packed and transformed together. Audio thread only.
+        StagedPairFft                       m_fftPre { kOrder }, m_fftPost { kOrder };
         std::array<Channel, 2>              m_ch {};
 
         // The audio thread only try-locks it to publish (#139): a frame finished

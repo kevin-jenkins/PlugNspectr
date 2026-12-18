@@ -83,43 +83,113 @@ TEST_CASE ("FFT spread: Null transforms at most a quarter frame in a small block
     }
 }
 
-TEST_CASE ("FFT spread: Stereo transforms at most one frame per block, one FFT for both channels of a side (#163)")
+TEST_CASE ("FFT spread: Stereo transforms at most a frame's worth per block across both sides, and keeps up (#163)")
 {
-    pns::StereoImage st;
-    const int blk = 256, total = 48000;
-    const auto l = noise (total, 4), r = noise (total, 5);
-    int most = 0;
-    for (int i = 0; i + blk <= total; i += blk)
+    for (int blk : { 64, 256, 512 })
     {
-        const int before = st.fftsForTest();
-        st.push (pns::StereoImage::Pre,  l.data() + i, r.data() + i, blk);
-        st.push (pns::StereoImage::Post, r.data() + i, l.data() + i, blk);
-        most = std::max (most, st.fftsForTest() - before);
+        CAPTURE (blk);
+        pns::StereoImage st;
+        const int total = 48000;
+        const auto l = noise (total, 4), r = noise (total, 5);
+        long long most = 0;
+        for (int i = 0; i + blk <= total; i += blk)
+        {
+            const long long before = st.transformPointsForTest();
+            st.push (pns::StereoImage::Pre,  l.data() + i, r.data() + i, blk);
+            st.push (pns::StereoImage::Post, r.data() + i, l.data() + i, blk);
+            most = std::max (most, st.transformPointsForTest() - before);
+        }
+        // One transform's worth for both sides together; before, two whole
+        // ones (a side's frames fill in the same block).
+        CHECK (most <= pns::StereoImage::kSize);
+        // Every frame but the last one, still in flight.
+        const int pushed = total / blk * blk;
+        CHECK (st.framesPublishedForTest() >= pushed / pns::StereoImage::kSize - 1);
     }
-    CHECK (most <= 1);
-    // A transform a frame a side: 2 x (total / 2048), less Pre's first.
-    const int pushed = total / blk * blk;
-    CHECK (st.fftsForTest() <= 2 * (pushed / pns::StereoImage::kSize));
-    CHECK (st.framesPublishedForTest() == pushed / pns::StereoImage::kSize);
 }
 
-TEST_CASE ("FFT spread: the Tone spectra transform at most one frame per block (#163)")
+TEST_CASE ("FFT spread: a plugin that leaves the stereo image alone reads the same before and after, every block (#163)")
 {
-    pns::ToneSpectrum tone (0);
-    const int blk = 256, total = 48000;
-    const auto pre = noise (total, 6), post = noise (total, 7);
-    int most = 0;
-    for (int i = 0; i + blk <= total; i += blk)
+    // Width that changes over time, so a Pre and a Post read from different
+    // moments would differ.
+    const int total = 48000 * 2;
+    auto l = noise (total, 8), r = noise (total, 9);
+    for (int i = 0; i < total; ++i)
+        if ((i / 4800) % 2 == 0) r[(size_t) i] = 0.9f * l[(size_t) i] + 0.1f * r[(size_t) i];
+    for (int blk : { 64, 256, 1024 })
     {
-        const int before = tone.fftsForTest();
-        tone.push (pns::ToneSpectrum::Post,   post.data() + i, blk, false);
-        tone.push (pns::ToneSpectrum::Pre,    pre.data()  + i, blk, false);
-        tone.push (pns::ToneSpectrum::PreRef, pre.data()  + i, blk, false);
-        most = std::max (most, tone.fftsForTest() - before);
+        CAPTURE (blk);
+        pns::StereoImage st;
+        int reads = 0, differ = 0;
+        for (int i = 0; i + blk <= total; i += blk)
+        {
+            st.push (pns::StereoImage::Post, l.data() + i, r.data() + i, blk);
+            st.push (pns::StereoImage::Pre,  l.data() + i, r.data() + i, blk);
+            pns::StereoImage::Result res;
+            st.read (res);
+            ++reads;
+            bool same = res.bbWidthPre == res.bbWidthPost && res.bbCorrPre == res.bbCorrPost
+                     && res.monoLossPre == res.monoLossPost;
+            for (int k = 0; k < pns::StereoImage::kBins; ++k)
+                same = same && res.widthPre[(size_t) k] == res.widthPost[(size_t) k]
+                            && res.corrPre[(size_t) k]  == res.corrPost[(size_t) k];
+            if (! same) ++differ;
+        }
+        CHECK (differ == 0);
+        CHECK (st.framesPublishedForTest() > 10);
     }
-    CHECK (most <= 1);
-    pns::ToneSpectrum::Spectrum a {}, b {}, c {};
-    tone.read (a, b, c);
-    CHECK (*std::max_element (a.begin(), a.end()) > 0.0f);   // Pre still publishes
-    CHECK (*std::max_element (b.begin(), b.end()) > 0.0f);   // and Post
+}
+
+TEST_CASE ("FFT spread: the Tone spectra transform at most a frame's worth per block across all three, and keep up (#163)")
+{
+    for (int blk : { 64, 256, 512 })
+    {
+        CAPTURE (blk);
+        pns::ToneSpectrum tone (0);
+        const int total = 48000;
+        const auto pre = noise (total, 6), post = noise (total, 7);
+        long long most = 0;
+        for (int i = 0; i + blk <= total; i += blk)
+        {
+            const long long before = tone.transformPointsForTest();
+            tone.push (pns::ToneSpectrum::Post,   post.data() + i, blk, false);
+            tone.push (pns::ToneSpectrum::Pre,    pre.data()  + i, blk, false);
+            tone.push (pns::ToneSpectrum::PreRef, pre.data()  + i, blk, false);
+            most = std::max (most, tone.transformPointsForTest() - before);
+        }
+        // Half what the three whole transforms cost in the block their frames
+        // filled, before.
+        CHECK (most <= 3 * pns::ToneSpectrum::kSize / 2);
+        pns::ToneSpectrum::Spectrum a {}, b {}, c {};
+        tone.read (a, b, c);
+        CHECK (*std::max_element (a.begin(), a.end()) > 0.0f);   // Pre publishes
+        CHECK (*std::max_element (b.begin(), b.end()) > 0.0f);   // and Post
+    }
+}
+
+TEST_CASE ("FFT spread: a plugin that changes nothing reads the same Tone spectrum before and after, every block (#163)")
+{
+    const int total = 48000;
+    auto x = noise (total, 10);
+    for (int i = 0; i < total; ++i) x[(size_t) i] *= (i / 3000) % 2 == 0 ? 1.0f : 0.01f;   // bursts
+    for (int blk : { 64, 256, 1024 })
+    {
+        CAPTURE (blk);
+        pns::ToneSpectrum tone (0);
+        tone.setChannel (1);   // off L+R, and a change: the frames start over
+        int differ = 0, published = 0;
+        for (int i = 0; i + blk <= total; i += blk)
+        {
+            tone.setChannel (1);
+            tone.push (pns::ToneSpectrum::Post,   x.data() + i, blk, false);
+            tone.push (pns::ToneSpectrum::Pre,    x.data() + i, blk, false);
+            tone.push (pns::ToneSpectrum::PreRef, x.data() + i, blk, false);
+            pns::ToneSpectrum::Spectrum a {}, b {}, c {};
+            tone.read (a, b, c);
+            if (a != b || a != c) ++differ;
+            if (*std::max_element (b.begin(), b.end()) > 0.0f) ++published;
+        }
+        CHECK (differ == 0);
+        CHECK (published > 0);
+    }
 }

@@ -45,6 +45,8 @@
     proportion to its length, so a frame is done before the next one fills;
     a small block takes one, about a quarter of one 8192-point FFT where it
     used to take two whole ones. The reading follows a few blocks later.
+    Post goes in at Pre's level and is scaled back after: in a shared FFT
+    the louder signal's rounding lands in both spectra.
 
     Threads: push() on the audio thread (owns the frame buffers, m_pos and
     every reset); getResult() and reset() from any thread. The audio thread
@@ -380,14 +382,23 @@ private:
         // NaN, Inf or a runaway level from the plugin: the frame is left out
         // of the listening gain and the average alike (#138).
         if (! allValid (m_pre.data(), (size_t) kFftSize) || ! allValid (m_post.data(), (size_t) kFftSize)) return;
-        double msPre = 0.0;
-        Cf* z = m_pair.input();
+        double msPre = 0.0, ePre = 0.0, ePost = 0.0;
         for (int i = 0; i < kFftSize; ++i)
         {
-            msPre += (double) m_pre[(size_t) i] * m_pre[(size_t) i];
-            z[i] = Cf (m_pre[(size_t) i] * m_win[(size_t) i], m_post[(size_t) i] * m_win[(size_t) i]);
+            const double p = m_pre[(size_t) i], w = m_win[(size_t) i], q = m_post[(size_t) i] * w;
+            msPre += p * p;
+            ePre  += p * w * p * w;
+            ePost += q * q;
         }
         if (msPre / kFftSize < kSilence) return;   // Pre silent: transport stopped, hold the reading
+        // Post at Pre's level in the transform: its rounding error goes with
+        // the louder of the two, so a quieter Post would carry Pre's error
+        // and a louder one swamp Pre with its own. Undone in analyseSpectrum.
+        const double scale = ePost > 0.0 ? std::sqrt (ePre / ePost) : 1.0;
+        m_postScale = std::isfinite (scale) && scale > 0.0 ? (float) scale : 1.0f;
+        Cf* z = m_pair.input();
+        for (int i = 0; i < kFftSize; ++i)
+            z[i] = Cf (m_pre[(size_t) i] * m_win[(size_t) i], m_post[(size_t) i] * m_win[(size_t) i] * m_postScale);
         m_pair.start();
         m_framePending = true;
     }
@@ -417,11 +428,13 @@ private:
         // Before the try-lock: a frame the reader makes us skip must still
         // update it. (m_sr only changes in prepare, with audio stopped.)
         const auto [k0, k1] = bandBins (m_sr);
+        const double unscale = 1.0 / (double) m_postScale;
         double fxy = 0.0, fxx = 0.0;
         double xr, xi, yr, yi;
         for (int k = k0; k <= k1; ++k)
         {
             unpackPair (z, kFftSize, k, xr, xi, yr, yi);
+            yr *= unscale; yi *= unscale;
             fxy += xr * yr + xi * yi;
             fxx += xr * xr + xi * xi;
         }
@@ -443,6 +456,7 @@ private:
         for (int k = 0; k < kNumBins; ++k)
         {
             unpackPair (z, kFftSize, k, xr, xi, yr, yi);
+            yr *= unscale; yi *= unscale;
             m_pxx[(size_t) k] += a * (xr * xr + xi * xi - m_pxx[(size_t) k]);
             m_pyy[(size_t) k] += a * (yr * yr + yi * yi - m_pyy[(size_t) k]);
             m_rxy[(size_t) k] += a * (xr * yr + xi * yi - m_rxy[(size_t) k]);
@@ -452,6 +466,7 @@ private:
     // Audio thread only:
     StagedPairFft       m_pair { kFftOrder };
     bool                m_framePending = false;   // a frame in m_pair, or waiting for the average
+    float               m_postScale = 1.0f;       // Post's scale in m_pair's input
     std::vector<float>  m_pre, m_post, m_win;
     int                 m_pos = 0;
     int                 m_dirty = 0;           // samples until a frame may be used again
