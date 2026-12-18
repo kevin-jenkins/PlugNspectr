@@ -290,3 +290,26 @@ TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes t
     REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
     CHECK (proc->eqFramesOnWorkerForTest() == 1);
 }
+
+// Stopping the EQ worker waits for the frame in hand, however long it takes.
+// A stop on a timeout kills the thread (TerminateThread), which can leave the
+// loader lock or the heap locked and the host hung as the project closes or
+// Scope is removed (#183, #160). The hook holds the worker longer than the old
+// 2 s timeout, as a busy machine can.
+TEST_CASE ("EQ worker (#183): closing waits for the frame in hand, however long it takes, and never kills the worker")
+{
+    static constexpr int kOutlastMs = 2500;
+    std::atomic<int> state { 0 };   // 0 not yet, 1 held, 2 let go
+    auto proc = std::make_unique<P>();
+    proc->setEqWorkerHookForTest ([&state]
+    {
+        int idle = 0;
+        if (state.compare_exchange_strong (idle, 1)) { juce::Thread::sleep (kOutlastMs); state = 2; }
+    });
+    proc->prepareToPlay (pnst::kSR, 128);   // it looks every 200 ms, so the hook runs without a frame
+    const auto end = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    while (state.load() == 0 && juce::Time::getMillisecondCounterHiRes() < end) juce::Thread::sleep (1);
+    REQUIRE (state.load() >= 1);
+    proc.reset();                  // the host removes Scope
+    CHECK (state.load() == 2);     // waited for, not killed
+}
