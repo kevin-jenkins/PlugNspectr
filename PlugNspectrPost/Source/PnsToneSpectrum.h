@@ -7,6 +7,12 @@
     The audio thread fills 2048-sample Hann frames and publishes each frame's
     magnitudes under a lock it only ever tries (#139); the editor copies all
     three from one moment.
+
+    One block's cost (#163): a frame's FFT is taken in steps over the blocks
+    after it fills (PnsPairFft.h), so the three sources' frames, which fill
+    together, don't all land in one block. They stay the same stretch of
+    audio while Pre arrives with Post, so Pre and Post build up together. A frame is published when its
+    last step runs.
   ==============================================================================
 */
 
@@ -14,6 +20,7 @@
 
 #include <JuceHeader.h>
 #include "PnsInvalidOutput.h"
+#include "PnsPairFft.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +40,12 @@ namespace pns
 
         // lrMode: the channel mode that is L+R, the one with no reference
         // spectrum; the spectra start out in it.
-        explicit ToneSpectrum (int lrMode) : m_lrMode (lrMode), m_mode (lrMode) {}
+        explicit ToneSpectrum (int lrMode) : m_lrMode (lrMode), m_mode (lrMode)
+        {
+            juce::dsp::WindowingFunction<float>::fillWindowingTables (m_win.data(), (size_t) kSize,
+                                                                      juce::dsp::WindowingFunction<float>::hann, true);
+            restartFrames();
+        }
 
         // Audio thread: append count samples of one source. hold = the
         // plugin's output is invalid (or in its hold after): no frame is
@@ -47,36 +59,18 @@ namespace pns
             for (int i = 0; i < count; ++i)
             {
                 accum[pos++] = src[i];
-
                 if (pos >= kSize)
                 {
                     pos = 0;
-
-                    std::copy (accum.begin(), accum.end(), m_work.begin());
-                    std::fill (m_work.begin() + kSize, m_work.end(), 0.0f);
-
-                    m_window.multiplyWithWindowingTable (m_work.data(), kSize);
-                    m_fft.performRealOnlyForwardTransform (m_work.data(), true);
-
-                    // A channel change still waiting to land, or the editor copying
-                    // the spectra: skip publishing this frame rather than label it
-                    // wrong or wait for the lock on the audio thread (#139).
-                    if (m_changePending) continue;
-                    // A NaN or Inf from the plugin, or a level so huge the FFT
-                    // overflows, would leave a view's average NaN for good.
-                    if (hold || ! allFinite (m_work.data(), (size_t) (2 * kBins))) continue;
-                    const juce::ScopedTryLock sl (m_lock);
-                    if (! sl.isLocked()) continue;
-                    auto& out = m_spectra[s];
-                    for (int k = 0; k < kBins; ++k)
-                    {
-                        // In double: a loud enough frame's re * re overflows a float.
-                        const double re = m_work[k * 2];
-                        const double im = m_work[k * 2 + 1];
-                        out[k] = (float) (std::sqrt (re * re + im * im) / (kSize / 2));
-                    }
+                    advance (s, kSteps, hold);   // a block longer than a frame: finish the last one first
+                    Cf* z = fftOf (s).input();
+                    for (int j = 0; j < kSize; ++j) z[j] = Cf (accum[(size_t) j] * m_win[(size_t) j], 0.0f);
+                    fftOf (s).start();
+                    m_pending[s] = true;
+                    m_held[s] = hold;
                 }
             }
+            advance (s, stepsFor (count), hold);   // after: a frame this block filled starts now
         }
 
         // Audio thread, every block: the analysis channel now. A new channel
@@ -88,7 +82,7 @@ namespace pns
             {
                 // Switched back before a pending change landed: the partial frames
                 // hold the other channel.
-                if (m_changePending) m_pos.fill (0);
+                if (m_changePending) restartFrames();
                 m_changePending = false;
                 return;
             }
@@ -96,7 +90,7 @@ namespace pns
             // frame mixes two channels. If the editor holds the lock, the change lands
             // on a later block and nothing is published until it does, rather than
             // wait for the lock on the audio thread (#139).
-            m_pos.fill (0);
+            restartFrames();
             const juce::ScopedTryLock sl (m_lock);
             m_changePending = ! sl.isLocked() || m_busyForTest;
             if (m_changePending) return;
@@ -121,19 +115,75 @@ namespace pns
         // Test seam: a channel change finds the lock busy, as if the editor
         // held it, while frames still publish (#139).
         void setBusyForTest (bool b) { m_busyForTest = b; }
+        // Points transformed so far, all three sources.
+        long long transformPointsForTest() const
+        {
+            return m_fft0.pointsForTest() + m_fft1.pointsForTest() + m_fft2.pointsForTest();
+        }
 
     private:
+        // Steps a frame takes: the transform's, then publishing it.
+        static constexpr int kSteps = StagedPairFft::kStages + 1;
+        // Steps for a block of n samples: enough that a frame is done before
+        // the next one fills, at least one.
+        static int stepsFor (int n) { return juce::jmax (1, (kSteps * n + kSize - 1) / kSize); }
+
+        StagedPairFft& fftOf (Source s) { return s == Post ? m_fft0 : s == Pre ? m_fft1 : m_fft2; }
+
+        // Every source's frame, filling or in its transform, starts over.
+        void restartFrames()
+        {
+            for (int s = 0; s < 3; ++s)
+            {
+                m_pos[(size_t) s] = 0;
+                m_pending[(size_t) s] = false;
+                fftOf ((Source) s).cancel();
+            }
+        }
+
+        void advance (Source s, int steps, bool hold)
+        {
+            auto& fft = fftOf (s);
+            for (; steps > 0 && m_pending[s]; --steps)
+            {
+                if (fft.stagesLeft() > 0) { fft.step(); continue; }
+                m_pending[s] = false;
+                publish (s, fft.result(), hold || m_held[s]);
+            }
+        }
+
+        void publish (Source s, const Cf* spec, bool hold)
+        {
+            // A channel change still waiting to land, or the editor copying
+            // the spectra: skip publishing this frame rather than label it
+            // wrong or wait for the lock on the audio thread (#139).
+            if (m_changePending || hold) return;
+            // A NaN or Inf from the plugin, or a level so huge the FFT
+            // overflows, would leave a view's average NaN for good.
+            for (int k = 0; k < kBins; ++k)
+                if (! std::isfinite (spec[k].real()) || ! std::isfinite (spec[k].imag())) return;
+            const juce::ScopedTryLock sl (m_lock);
+            if (! sl.isLocked()) return;
+            auto& out = m_spectra[s];
+            for (int k = 0; k < kBins; ++k)
+            {
+                // In double: a loud enough frame's re * re overflows a float.
+                const double re = spec[k].real();
+                const double im = spec[k].imag();
+                out[k] = (float) (std::sqrt (re * re + im * im) / (kSize / 2));
+            }
+        }
 
         const int m_lrMode;
 
-        juce::dsp::FFT                      m_fft    { kOrder };
-        juce::dsp::WindowingFunction<float> m_window { (size_t) kSize,
-                                                       juce::dsp::WindowingFunction<float>::hann };
+        std::array<float, kSize>            m_win {};   // Hann, normalised
 
         // Audio thread only.
         std::array<std::array<float, kSize>, 3> m_accum {};
         std::array<int, 3>                      m_pos {};
-        std::array<float, 2 * kSize>            m_work {};
+        std::array<bool, 3>                     m_pending {};   // a frame in the source's transform
+        std::array<bool, 3>                     m_held {};      // ... filled while the output was held
+        StagedPairFft                           m_fft0 { kOrder }, m_fft1 { kOrder }, m_fft2 { kOrder };
         bool                                    m_changePending = false;   // a channel change waits for the lock
         bool                                    m_busyForTest = false;
 

@@ -53,6 +53,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_references.cpp"
     "${TESTS_DIR}/test_null.cpp"
+    "${TESTS_DIR}/test_fft_spread.cpp"
     "${TESTS_DIR}/test_sweep.cpp"
     "${TESTS_DIR}/test_sweep_distortion.cpp"
     "${TESTS_DIR}/test_drive_family.cpp"

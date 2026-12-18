@@ -165,14 +165,30 @@ TEST_CASE ("Null: a change of alignment lag restarts the average")
 
 TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB")
 {
+    // A big gain too: Pre and Post share one FFT (#163), and the louder one's
+    // rounding must not land in the quieter one's spectrum.
+    for (float g : { 0.7f, 0.01f, 100.0f, 1.0e-6f })
+    {
+        CAPTURE (g);
+        pns::NullEngine e; e.prepare (kSr);
+        const auto x = noise (48000 * 2, 8);
+        const auto y = scaled (x, g);   // float rounding: not an exact null
+        feed (e, x, y);
+        pns::NullEngine::Result r; e.getResult (r);
+        CHECK (r.gain == doctest::Approx (g).epsilon (1e-5));
+        CHECK (r.nullDepthDb < -120.0);
+        CHECK (r.nullDepthDb > -190.0);    // a real floor, not the exact-zero -200
+    }
+}
+
+TEST_CASE ("Null: a Post all but silent next to Pre still counts, as all residual (#163)")
+{
     pns::NullEngine e; e.prepare (kSr);
-    const auto x = noise (48000 * 2, 8);
-    const auto y = scaled (x, 0.7f);   // float rounding: not an exact null
+    const auto x = noise (48000, 8);
+    const auto y = scaled (x, 1.0e-39f);   // past what float can scale back up to Pre's level
     feed (e, x, y);
     pns::NullEngine::Result r; e.getResult (r);
-    CHECK (r.gain == doctest::Approx (0.7).epsilon (1e-5));
-    CHECK (r.nullDepthDb < -120.0);
-    CHECK (r.nullDepthDb > -190.0);    // a real floor, not the exact-zero -200
+    CHECK (r.frames > 3);
 }
 
 TEST_CASE ("Null: a block of missing Pre doesn't cap the null")
@@ -205,8 +221,9 @@ TEST_CASE ("Null: silence leaves the average and its levels alone")
     const std::vector<float> quiet ((size_t) 48000 * 10, 0.0f);
     feed (e, quiet, quiet);
     pns::NullEngine::Result after; e.getResult (after);
-    // Only the frames that straddle the stop count; ten seconds of silence add nothing.
-    CHECK (after.frames <= before.frames + 2);
+    // Only the frames that straddle the stop count, and the one still being
+    // transformed when `before` was read (#163); ten seconds of silence add nothing.
+    CHECK (after.frames <= before.frames + 3);
     CHECK (std::abs (after.postDbfs - before.postDbfs) < 1.0);
 }
 
@@ -222,7 +239,7 @@ TEST_CASE ("Null: a Post tail after stop (Pre silent) doesn't wash out the null"
     const auto tail = noise (48000 * 10, 16, 0.001f);
     feed (e, quiet, tail);
     pns::NullEngine::Result after; e.getResult (after);
-    CHECK (after.frames <= before.frames + 2);
+    CHECK (after.frames <= before.frames + 3);   // the straddling frames, and the one in flight (#163)
     CHECK (after.nullDepthDb < -60.0);   // only the straddling frames carry any tail
 }
 
