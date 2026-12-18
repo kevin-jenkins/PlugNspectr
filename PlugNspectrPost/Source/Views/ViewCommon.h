@@ -18,9 +18,6 @@ struct CaptureChunk
 };
 
 //==============================================================================
-// The control row across a view's top (its title, buttons and legend) and
-// the sizes of the controls in it: one geometry for every view. Tests hold
-// the control sizes to the theme's.
 // A view whose Measure plays its own test signal (EQ curve, Compression,
 // Attack/Rel, Distortion): Scope's dock starts and stops it through this.
 struct MeasureControl
@@ -31,6 +28,9 @@ struct MeasureControl
 };
 
 //==============================================================================
+// The control row across a view's top (its title, buttons and legend) and
+// the sizes of the controls in it: one geometry for every view. Tests hold
+// the control sizes to the theme's.
 struct TitleRow
 {
     static constexpr float kTop = 4.0f, kGap = 8.0f, kInset = 8.0f;   // kGap: below it, to what follows
