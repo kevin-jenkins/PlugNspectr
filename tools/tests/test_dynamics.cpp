@@ -391,11 +391,11 @@ TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
             comp.env = 1.0;                                                // the plugin played something loud
             if (gap)
             {
-                // Pre bypassed for half a second: no Pre blocks, and its ramp
-                // goes on where it stopped (part way up, for up only).
+                // Pre bypassed for one block (0.1 s here): no Pre, and its
+                // ramp goes on where it stopped (part way up, for up only).
                 juce::AudioBuffer<float> post (1, pnst::kBlk);
                 post.clear();
-                for (int b = 0; b < 5; ++b) proc->injectPostOnlyBlockForTest (post);
+                proc->injectPostOnlyBlockForTest (post);
             }
             else
             {

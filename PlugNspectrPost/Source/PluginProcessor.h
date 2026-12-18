@@ -828,6 +828,7 @@ private:
     int64_t                              m_samplesWithoutPre = 0;    // audio thread: Post analysed since the last Pre block
     int                                  m_rampSettle = 0;           // audio thread: the settle the ramp's wait holds (samples)
     bool                                 m_rampWaiting = false;      // audio thread: the ramp's wait is under way
+    int64_t                              m_rampLastPreBlock = 0;     // audio thread: Pre's block before this one
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================

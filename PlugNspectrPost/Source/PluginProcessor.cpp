@@ -39,7 +39,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_sweep.prepare (sampleRate);
     m_sweepAnalyser.clearStatus();   // the captures it spoke of are gone
     m_eqWorker.start();
-    m_rampPlaying = false;   // Pre starts the ramp again at a new rate: so does its wait
+    m_rampPlaying = m_rampWaiting = false;   // Pre starts the ramp again at a new rate: so does its wait
 
     // The ring is a fixed size independent of the host block size — that
     // independence is the point, so there is no samplesPerBlock-derived
@@ -540,7 +540,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     // Pre reports the mode asked for; with the tone on it plays the tone,
     // and reports no ramp cycle.
     const bool rampPlays = dynMode == pns::StimLevelRamp && m_preIn.cycleLength > 0;
-    if (! rampPlays) m_rampPlaying = false;
+    if (! rampPlays) m_rampPlaying = m_rampWaiting = false;   // a wait cut off is not carried to the next start
     if (rampPlays)
     {
         // Only blocks Pre played with the ramp asked for, once the aligned
@@ -549,21 +549,23 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // played (#188); and no stale Pre. The wait starts again whenever
         // the ramp does: new settings, armed again, after the tone, a new
         // rate, or a break in Pre's ramp. A break is Pre's position further
-        // on than Post's own time without Pre explains (Pre started it again
-        // unseen), or a stretch of Post with no Pre (Pre bypassed or
-        // stopped, the plugin fed whatever came instead); either past a
-        // window and two of Pre's blocks, so a late or lost block, which
-        // only leaves its windows out, is none. Counted in Pre's samples, at
-        // Pre's rate. An Up only ramp that starts needs no settle: Pre starts
-        // it in its hold, which Post leaves out. A settle under way is never
-        // cut short.
+        // on than Post's own time without Pre explains, give or take two of
+        // Pre's blocks (Pre started it again unseen); or more than a window
+        // of Post that Pre's position didn't move on for (Pre bypassed or
+        // stopped, the plugin fed whatever came instead). A late or lost
+        // Pre block moves it on as long as Post went without: no break, its
+        // windows are only left out. Counted in Pre's samples, at Pre's rate.
+        // An Up only ramp that starts needs no settle: Pre starts it in its
+        // hold, which Post leaves out. A settle under way is never cut short.
         const uint32_t id = m_asked.stimulusId();
         const int64_t  cycleLen = m_preIn.cycleLength;
         const int64_t  rawPos   = ((int64_t) m_preIn.dynEnvPos + in.preOffset) % cycleLen;
-        const int64_t  slack    = m_samplesWithoutPre + 2 * (int64_t) m_preIn.numSamples;
+        const int64_t  preBlock = juce::jmax ((int64_t) m_preIn.numSamples, m_rampLastPreBlock);
         const int64_t  jump     = ((rawPos - m_rampNextPos) % cycleLen + cycleLen) % cycleLen;
-        const bool broke = m_rampPlaying && (jump > slack
-                                             || m_samplesWithoutPre > m_transfer.windowLength() + 2 * (int64_t) m_preIn.numSamples);
+        const int64_t  unmoved  = m_samplesWithoutPre - juce::jmin (jump, m_samplesWithoutPre);
+        const bool broke = m_rampPlaying && (jump > m_samplesWithoutPre + 2 * preBlock
+                                             || unmoved > m_transfer.windowLength());
+        m_rampLastPreBlock = m_preIn.numSamples;
         const bool again = id != m_stimulusSeen || ! m_rampPlaying || broke;
         m_rampNextPos = (rawPos + in.preSmp) % cycleLen;
         m_samplesWithoutPre = 0;
