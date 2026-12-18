@@ -63,15 +63,49 @@ TEST_CASE ("gr stats: one lane point per 1/kLaneRateHz s of audio, holding the d
     CHECK (g.readings().lane[3] == -2.0f);
 }
 
-TEST_CASE ("gr stats: the lane stops at kLaneFloorDb, and Pre missing draws no cut")
+TEST_CASE ("gr stats: the lane stops at kLaneFloorDb, and Pre missing for long draws no cut")
 {
     G g;
     g.add (tick (-40.0f), 0.0);
     CHECK (g.readings().lane[0] == G::kLaneFloorDb);
-    auto t = tick (-6.0f);
+    auto t = tick (-6.0f, (G::kGapHoldPoints + 1) * kPoint);
     t.preValid = false;
     g.add (t, 0.0);
-    CHECK (g.readings().lane[1] == 0.0f);
+    CHECK (g.readings().lanePos == G::kGapHoldPoints + 2);
+    CHECK (g.readings().lane[(size_t) G::kGapHoldPoints + 1] == 0.0f);
+}
+
+TEST_CASE ("gr stats: a gap with nothing to measure keeps the last point for kGapHoldPoints, then reads 0")
+{
+    G g;
+    g.add (tick (-5.0f), 0.0);
+    for (int i = 1; i <= G::kGapHoldPoints; ++i)
+    {
+        g.add (tick (0.0f, kPoint, false), 0.0);   // silent Pre: not measured
+        CHECK (g.readings().lane[(size_t) i] == -5.0f);
+    }
+    g.add (tick (0.0f, kPoint, false), 0.0);
+    CHECK (g.readings().lane[(size_t) G::kGapHoldPoints + 1] == 0.0f);
+    CHECK (g.readings().cutNow == -5.0f);   // still in the last half second
+}
+
+TEST_CASE ("gr stats: a measured point starts the gap's count over")
+{
+    G g;
+    g.add (tick (-5.0f), 0.0);
+    for (int i = 0; i < G::kGapHoldPoints; ++i) g.add (tick (0.0f, kPoint, false), 0.0);
+    g.add (tick (-3.0f), 0.0);
+    for (int i = 0; i < G::kGapHoldPoints; ++i) g.add (tick (0.0f, kPoint, false), 0.0);
+    CHECK (g.readings().lane[(size_t) (2 * G::kGapHoldPoints + 1)] == -3.0f);
+}
+
+TEST_CASE ("gr stats: restarting the readings forgets the held point")
+{
+    G g;
+    g.add (tick (-5.0f), 0.0);
+    g.resetReadings();
+    g.add (tick (0.0f, kPoint, false), 0.0);
+    CHECK (g.readings().lane[0] == 0.0f);
 }
 
 TEST_CASE ("gr stats: the peak hold takes the deepest point and decays kPeakDecay a point")
