@@ -6,7 +6,9 @@
 #include "doctest.h"
 #include "ScopeRole.h"
 
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <random>
 #include <vector>
@@ -480,4 +482,147 @@ TEST_CASE ("Scope role: the cycle stamp")
     CHECK (scope::cycleStamp (false, true, 512, true, 99) != scope::cycleStamp (true, true, 49, false, 0));
     CHECK (scope::cycleStamp (false, false, 0, false, 0) == 0u);
     CHECK (scope::cycleStamp (false, true, 512, false, 0) == 0u);
+}
+
+//==============================================================================
+// A host that hands a later insert the time of the audio it receives: its
+// timeline behind the earlier insert's by the latency of the plugin between
+// them (Cubase, #162). The two Scopes never see one stamp for a cycle; the
+// host's time for the cycle, the same for both, pairs them.
+namespace
+{
+struct Shifted
+{
+    Host h;
+    uint64_t ns = 9'000'000'000ull;
+    std::vector<int> blocks { 512 };   // block sizes, in turn
+    size_t next = 0;
+
+    // One block of `d`, its timeline `shift` samples off the cycle's, with
+    // the host time given.
+    void call (RoleDetector& d, int64_t cyclePos, uint64_t hostNs, int64_t shift)
+    {
+        d.onBlock (h.nowMs, scope::cycleStamp (true, true, cyclePos + shift, true, hostNs), scope::checkStamp (true, true, hostNs));
+    }
+    void advance()
+    {
+        const int b = blocks[next++ % blocks.size()];
+        h.pos += b; h.nowMs += 11; ns += (uint64_t) b * 20'833ull;
+    }
+    // The chain A then B, B's timeline shifted, `cycles` times. `bNs`: B's
+    // host time, from the cycle's (default: the same).
+    void run (RoleDetector& a, RoleDetector& b, int cycles, int64_t shift,
+              std::function<uint64_t (uint64_t cycleNs, uint64_t nextNs)> bNs = {})
+    {
+        for (int i = 0; i < cycles; ++i)
+        {
+            const int64_t p = h.pos; const uint64_t n = ns;
+            const uint64_t nextNs = n + (uint64_t) blocks[next % blocks.size()] * 20'833ull;
+            call (a, p, n, 0);
+            call (b, p, bNs ? bNs (n, nextNs) : n, shift);
+            advance();
+        }
+    }
+};
+} // namespace
+
+TEST_CASE ("Scope role: a later insert's timeline behind by less than a block, with one host time per cycle, locks (#162)")
+{
+    for (const auto& sizes : std::vector<std::vector<int>> { { 128 }, { 256 }, { 512 }, { 512, 384, 448, 256 } })
+    {
+        const int smallest = *std::min_element (sizes.begin(), sizes.end());
+        for (int lat : { 1, 67, smallest - 1 })
+        {
+            CAPTURE (sizes.size()); CAPTURE (smallest); CAPTURE (lat);
+            Shifted s;
+            s.blocks = sizes;
+            RoleDetector a (11), b (22);
+            a.attach (&s.h.shared); b.attach (&s.h.shared);
+            s.run (a, b, kLock + 10, -lat);
+            CHECK (a.lockedRole() == Role::Pre);
+            CHECK (b.lockedRole() == Role::Post);
+        }
+    }
+}
+
+TEST_CASE ("Scope role: a shifted timeline locks when the host runs each Scope two blocks at a time (#162)")
+{
+    // Pre, Pre, Post, Post: a host that processes ahead in pairs.
+    Shifted s;
+    RoleDetector a (11), b (22);
+    a.attach (&s.h.shared); b.attach (&s.h.shared);
+    for (int i = 0; i < kLock * 3; ++i)
+    {
+        const int64_t p0 = s.h.pos; const uint64_t n0 = s.ns; s.advance();
+        const int64_t p1 = s.h.pos; const uint64_t n1 = s.ns; s.advance();
+        s.call (a, p0, n0, 0);
+        s.call (a, p1, n1, 0);
+        s.call (b, p0, n0, -67);
+        s.call (b, p1, n1, -67);
+    }
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+}
+
+TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't vote (#162)")
+{
+    // A host time that differs per insert: nothing pairs the two.
+    {
+        Shifted s;
+        RoleDetector a (11), b (22);
+        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.run (a, b, kLock * 3, -67, [] (uint64_t n, uint64_t) { return n + 20'000; });
+        CHECK (a.lastVoteMs() == 0u);
+        CHECK (b.lastVoteMs() == 0u);
+    }
+    // Behind by a block or more: as far apart as the previous cycle.
+    for (int lat : { 512, 700 })
+    {
+        CAPTURE (lat);
+        Shifted s;
+        RoleDetector a (11), b (22);
+        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.run (a, b, kLock * 3, -lat);
+        CHECK (a.lockedRole() == Role::Unknown);
+        CHECK (b.lockedRole() == Role::Unknown);
+    }
+    // A later insert ahead of the earlier one: A,B,A,B with B ahead by L is
+    // B,A,B,A with B behind by a block minus L. Not taken.
+    for (int lat : { 1, 67, 511 })
+    {
+        CAPTURE (lat);
+        Shifted s;
+        RoleDetector a (11), b (22);
+        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.run (a, b, kLock * 3, lat);
+        CHECK (a.lockedRole() == Role::Unknown);
+        CHECK (b.lockedRole() == Role::Unknown);
+    }
+}
+
+TEST_CASE ("Scope role: a host time read per call that ticks between the two Scopes never locks them inverted (#162)")
+{
+    // A coarse clock read per call, ticking while the plugin runs: B's host
+    // time is the next cycle's. On the host time alone, B looks first.
+    for (int lat : { -67, -1, 0, 1, 67, 200, 511 })
+    {
+        CAPTURE (lat);
+        Shifted s;
+        RoleDetector a (11), b (22);
+        a.attach (&s.h.shared); b.attach (&s.h.shared);
+        s.run (a, b, kLock * 3, lat, [] (uint64_t, uint64_t next) { return next; });
+        CHECK (a.lockedRole() != Role::Post);
+        CHECK (b.lockedRole() != Role::Pre);
+    }
+}
+
+TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the other way (#162)")
+{
+    // B before A, A's timeline behind: the host time puts B first.
+    Shifted s;
+    RoleDetector a (11), b (22);
+    a.attach (&s.h.shared); b.attach (&s.h.shared);
+    s.run (b, a, kLock + 10, -67);
+    CHECK (b.lockedRole() == Role::Pre);
+    CHECK (a.lockedRole() == Role::Post);
 }

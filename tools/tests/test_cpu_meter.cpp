@@ -378,3 +378,23 @@ TEST_CASE ("CPU meter: blocks measured while the order can't be confirmed never 
     CHECK (r.peak  == doctest::Approx (0.1));
     CHECK (r.worst == doctest::Approx (0.1));
 }
+TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less than a block, is one cycle (#162)")
+{
+    // A host that hands a later insert the time of the audio it receives
+    // (Cubase): the host's time for the cycle pairs them, while Post is
+    // behind by less than its block.
+    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - 67 }, kBlk) == CycleMatch::Same);
+    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - (kBlk - 1) }, kBlk) == CycleMatch::Same);
+    // A block or more behind: as far as the previous cycle, so not told.
+    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - kBlk }, kBlk) == CycleMatch::Unknown);
+    // Post ahead: could be roles the wrong way round with a host time read
+    // per call. Not told.
+    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 + 67 }, kBlk) == CycleMatch::Unknown);
+    // No shared host time: the timeline alone can't pair a shifted cycle.
+    CHECK (matchCycles ({ 0, 48001 }, { 0, 48001 - 67 }, kBlk) == CycleMatch::Different);
+    CHECK (matchCycles ({ 900, 48001 }, { 901, 48001 - 67 }, kBlk) == CycleMatch::Different);
+
+    // judge() pairs by Post's block size.
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 })).verdict == Verdict::Measured);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - kBlk })).verdict == Verdict::Unconfirmed);
+}

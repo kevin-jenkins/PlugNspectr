@@ -18,12 +18,25 @@
       - the partner's stamp is this instance's previous stamp: the partner
         hasn't reached this cycle yet: a Pre vote;
       - anything else (the two see different times for one cycle, a host
-        that shifts a later insert's timeline by the plugin's latency, a
-        host time that differs per call, the first block): no vote.
+        time that differs per call, the first block): no vote.
     While playing, the host's time for the cycle (when it gives one) is a
     second witness: if it gives the opposite vote, the block abstains. That
     stops a host whose later insert sees a timeline exactly one block ahead
     from looking like the reverse order.
+
+    A host that compensates plugin delay hands a later insert the time of
+    the audio it receives: its timeline is behind the earlier insert's by
+    the latency of the plugin between them (Cubase, #162). No stamps pair.
+    There, the host's time votes alone, but only when the timelines say the
+    same, by less than a block: a Post vote needs the partner at or up to a
+    block ahead of this block; a Pre vote needs it at or up to a block
+    behind this instance's last. Anything else abstains:
+      - a block or more apart is as far as the previous cycle;
+      - a later insert ahead of the earlier one. The timelines can't tell
+        that one: A,B,A,B with B ahead by L looks exactly like B,A,B,A
+        with B behind by a block minus L, and a host time read per call
+        that ticks between the two would lock it inverted.
+    With no shared host time, such a host still gives no vote.
 
     An instance publishes a role as "ready" only while its last kLockBlocks
     votes agree. It locks only when its own streak is
@@ -211,17 +224,30 @@ private:
     }
 
     // This block's vote, from a new stamp against the partner's. The second
-    // witness, when it has something to say, must agree.
+    // witness, when it has something to say, must agree; when the stamps
+    // don't pair, it decides alone if the timelines put the later insert
+    // behind the earlier by less than a block (#162).
     Role voteOn (const Partner& theirs, uint64_t stamp, uint64_t check) const
     {
         if (stamp == 0 || stamp == m_lastStamp) return Role::Unknown;
         const Role vote = voteFrom (theirs.stamp, stamp, m_lastStamp);
-        if (vote != Role::Unknown && check != 0 && check != m_lastCheck)
-        {
-            const Role w = voteFrom (theirs.check, check, m_lastCheck);
-            if (w != Role::Unknown && w != vote) return Role::Unknown;
-        }
-        return vote;
+        if (check == 0 || check == m_lastCheck) return vote;
+        const Role w = voteFrom (theirs.check, check, m_lastCheck);
+        if (vote != Role::Unknown)
+            return (w != Role::Unknown && w != vote) ? Role::Unknown : vote;
+        if (w == Role::Post) return behindByLessThanABlock (stamp, theirs.stamp, stamp, m_lastStamp) ? w : Role::Unknown;
+        if (w == Role::Pre)  return behindByLessThanABlock (theirs.stamp, m_lastStamp, stamp, m_lastStamp) ? w : Role::Unknown;
+        return Role::Unknown;
+    }
+
+    // The later insert's timeline stamp at or behind the earlier's by less
+    // than this instance's last block (its last two stamps, `now` and
+    // `last`). False for anything but timeline stamps, or a timeline that
+    // didn't move forward (a locate back, a loop).
+    static bool behindByLessThanABlock (uint64_t later, uint64_t earlier, uint64_t now, uint64_t last)
+    {
+        if ((later & earlier & now & last & 1u) == 0 || now <= last || later > earlier) return false;
+        return earlier - later < now - last;
     }
 
     void publishStamps (RoleShared::Slot& mine, uint64_t stamp, uint64_t check)

@@ -644,3 +644,66 @@ TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can
     c.run (40);
     CHECK (postReading (*post).state == pns::cpu::Meter::State::Measuring);
 }
+
+//==============================================================================
+// Cubase with a plugin of some latency between the Scopes (#162): the later
+// insert's timeline is behind by that latency, the host's time for the
+// cycle is the same for both, and the block size varies.
+namespace
+{
+struct CubaseChain
+{
+    BiltroyScopeProcessor* first = nullptr;   // upstream insert
+    BiltroyScopeProcessor* second = nullptr;  // after the plugin
+    int64_t shift = -67;                      // the second's timeline, against the first's
+    std::vector<int> sizes { 512, 384, 448, 256 };
+    FakeCpuClock clock;
+    int64_t pos = 0, k = 0;
+    uint64_t ns = 7'000'000'000ull;
+
+    void run (int cycles)
+    {
+        juce::MidiBuffer midi;
+        for (int c = 0; c < cycles; ++c, ++k)
+        {
+            const int n = sizes[(size_t) k % sizes.size()];
+            const uint32_t ms = 5000u + (uint32_t) k * 11u;
+            clock.ticks = 1000000 + k * 20000;
+            for (auto* p : { first, second })
+            {
+                juce::AudioPlayHead::PositionInfo info;
+                info.setIsPlaying (true);
+                info.setTimeInSamples (pos + (p == second ? shift : 0));
+                info.setHostTimeNs (ns);
+                p->setCpuClockForTest (clock);
+                p->setBlockPositionForTest (ms, info);
+                juce::AudioBuffer<float> b (2, n);
+                b.clear();
+                p->processBlock (b, midi);
+                if (p == first) clock.ticks += 2000;   // the plugin
+            }
+            pos += n;
+            ns += (uint64_t) n * 20'833ull;
+        }
+    }
+};
+} // namespace
+
+TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock and Plugin CPU measures (#162)")
+{
+    for (int64_t shift : { -67, -1, -255 })
+    {
+        CAPTURE (shift);
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        CubaseChain c;
+        c.first = a.get(); c.second = b.get(); c.shift = shift;
+        c.run (scope::RoleDetector::kLockBlocks + 10);
+        CHECK (a->activeRole() == Role::Pre);
+        CHECK (b->activeRole() == Role::Post);
+        c.run (2 * pns::cpu::Meter::kMinBlocks);
+        const auto r = postReading (*b);
+        CHECK (r.state == pns::cpu::Meter::State::Measuring);
+        CHECK (r.blocks > 0);
+    }
+}

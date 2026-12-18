@@ -75,9 +75,14 @@ enum class CycleMatch { Same, Different, Unknown };
 
 // Same only when the witnesses both sides have agree, and none disagrees.
 // Different when every one they share disagrees. Unknown when they share
-// none, or one agrees and the other doesn't (a timeline shifted by latency,
-// a host time that changes per call): never a guess either way.
-inline CycleMatch matchCycles (const Cycle& a, const Cycle& b) noexcept
+// none, or one agrees and the other doesn't (a host time that changes per
+// call, a timeline shifted a block or more): never a guess either way.
+// One exception: the host's time agrees and the later insert's timeline
+// (`b`) is behind the earlier's (`a`) by less than `maxShift` samples
+// (Post's block). That is a host that hands a later insert the time of the
+// audio it receives, behind by the latency between them (Cubase, #162):
+// Same. A later insert ahead is never taken (see ScopeRole.h).
+inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;
     const bool byPos  = a.position   != 0 && b.position   != 0;
@@ -86,7 +91,8 @@ inline CycleMatch matchCycles (const Cycle& a, const Cycle& b) noexcept
     const bool posAgrees  = ! byPos  || a.position   == b.position;
     if (timeAgrees && posAgrees) return CycleMatch::Same;
     if (! timeAgrees && ! posAgrees) return CycleMatch::Different;
-    return (byTime && byPos) ? CycleMatch::Unknown : CycleMatch::Different;
+    if (! (byTime && byPos)) return CycleMatch::Different;
+    return (timeAgrees && b.position < a.position && a.position - b.position < maxShift) ? CycleMatch::Same : CycleMatch::Unknown;
 }
 
 // Which track an instance is on, as a hash of the name the host gives it
@@ -150,7 +156,7 @@ inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& 
     if (pre.track != 0 && post.track != 0 && pre.track != post.track) return { Verdict::OtherTrack };
     if (lastCount == 0)                      return { Verdict::First };
     if (pre.count != lastCount + 1u)         return { Verdict::NotBackToBack };   // Pre ran twice
-    switch (matchCycles (pre.cycle, post.cycle))
+    switch (matchCycles (pre.cycle, post.cycle, (uint64_t) post.numSamples))
     {
         case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
         case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess
