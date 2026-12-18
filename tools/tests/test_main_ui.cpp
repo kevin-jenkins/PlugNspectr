@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include <JuceHeader.h>
 #include "ScopeUserSettings.h"
+#include "ScopeUpdateCheck.h"
 #include "case_segments.h"
 
 REGISTER_LISTENER ("case-segments", 1, pnst::CaseSegments);
@@ -15,6 +16,9 @@ int main (int argc, char** argv)
     // tests never read or change the user's real choices (#73).
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
+    // The update check never goes online here (#172): no answer, unless a
+    // test gives one.
+    scope::update::Checker::fetchForTest() = [] (const std::function<bool()>&) { return std::optional<juce::String>(); };
     doctest::Context ctx (argc, argv);
     return ctx.run();
 }

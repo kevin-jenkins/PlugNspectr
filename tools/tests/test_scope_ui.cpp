@@ -1731,7 +1731,7 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
     auto traverser = about.closeButtonForTest().createKeyboardFocusTraverser();
     REQUIRE (traverser != nullptr);
     const auto all = traverser->getAllComponents (&about);
-    CHECK (all.size() == 1 + (size_t) about.linkCountForTest() + 4);   // close, the links, the palette's two segments (#73), the defaults' two buttons (#59)
+    CHECK (all.size() == 1 + (size_t) about.linkCountForTest() + 6);   // close, the links, the palette's two segments (#73), the defaults' two buttons (#59), the update check's two segments (#172)
     for (auto* c : all)
         CHECK (about.isParentOf (c));
     // Tab and Shift-Tab from inside About stay inside it: the walk from its
@@ -1745,8 +1745,8 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
         CHECK (about.isParentOf (at));
         REQUIRE (++seen <= 12);
     }
-    CHECK (seen == 1 + about.linkCountForTest() + 4);
-    CHECK (seen == 8);   // close, the two palette segments, Save as default, Reset to factory, Manual, biltroyaudio.com, Support
+    CHECK (seen == 1 + about.linkCountForTest() + 6);
+    CHECK (seen == 10);   // close, the two palette segments, Save as default, Reset to factory, Check for updates, Don't check, Manual, biltroyaudio.com, Support
 }
 
 TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it back on close (#98)")

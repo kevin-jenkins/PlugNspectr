@@ -119,6 +119,48 @@ public:
     }
 
     //==========================================================================
+    // The update check (#172, ScopeUpdateCheck.h): on unless turned off, for
+    // the machine; when any Scope last checked, and the newest version seen.
+
+    static constexpr const char* kUpdateCheckKey   = "updateCheck";
+    static constexpr const char* kUpdateCheckedKey = "updateCheckedAt";
+    static constexpr const char* kLatestVersionKey = "latestVersion";
+
+    static bool updateCheckOn() { return open()->getBoolValue (kUpdateCheckKey, true); }
+    // False if it can't be written.
+    static bool setUpdateCheckOn (bool on)
+    {
+        return change ([on] (juce::PropertiesFile& f) { f.setValue (kUpdateCheckKey, on); });
+    }
+    // True for the one caller that may ask the server now: the check is on,
+    // and the last check (by any Scope) was at least everyMs ago, or is
+    // dated after now (a clock set back). Takes the turn under the lock, so
+    // two Scopes opening together don't both ask. False also if the file
+    // can't be written: no turn can be kept, so no request.
+    static bool claimUpdateCheck (juce::int64 nowMs, juce::int64 everyMs)
+    {
+        // Not due: no write. Due: decided again under the lock.
+        if (! updateCheckDue (*open(), nowMs, everyMs)) return false;
+        bool mine = false;
+        const bool saved = change ([&] (juce::PropertiesFile& f)
+        {
+            mine = updateCheckDue (f, nowMs, everyMs);
+            if (mine) f.setValue (kUpdateCheckedKey, juce::String (nowMs));
+        });
+        return mine && saved;
+    }
+    static bool updateCheckDue (const juce::PropertiesFile& f, juce::int64 nowMs, juce::int64 everyMs)
+    {
+        const auto last = f.getValue (kUpdateCheckedKey).getLargeIntValue();
+        return f.getBoolValue (kUpdateCheckKey, true) && (last <= 0 || last > nowMs || nowMs - last >= everyMs);
+    }
+    static juce::String latestVersion() { return open()->getValue (kLatestVersionKey); }
+    static bool setLatestVersion (const juce::String& v)
+    {
+        return change ([&v] (juce::PropertiesFile& f) { f.setValue (kLatestVersionKey, v); });
+    }
+
+    //==========================================================================
     // Where the file is. A test points it elsewhere; an empty file goes back
     // to the user's own.
     static juce::File file()

@@ -242,6 +242,7 @@ void ScopeFrame::addAbout()
 {
     addAboutInfo();
     addAboutDefaults();
+    addUpdateCheck();
     addChildComponent (*m_about);
     m_about->addComponentListener (this);
 }
@@ -290,6 +291,34 @@ void ScopeFrame::addAboutDefaults()
         b->setLookAndFeel (&m_controlsLaf);
 }
 
+// Is a newer Scope out (#172)? The process's check starts with the first
+// window, at most once a day for the machine; About offers the new version
+// and the About button wears a dot. The setting is the machine's.
+void ScopeFrame::addUpdateCheck()
+{
+    m_about->setUpdateCheckOn (UserSettings::updateCheckOn());
+    m_about->onUpdateCheckChosen = [this] (bool on)
+    {
+        if (! UserSettings::setUpdateCheckOn (on)) { refreshUpdate(); return false; }   // back to what's saved
+        if (on) m_updates->restart();
+        m_updates->settingChanged();   // every open window, this one too
+        return true;
+    };
+    for (int i = 0; i < 2; ++i) m_about->updateCheckButton (i).setLookAndFeel (&m_controlsLaf);
+    m_updates->addListener (this);
+    m_updates->start();
+    refreshUpdate();
+}
+
+void ScopeFrame::refreshUpdate()
+{
+    m_about->setUpdateCheckOn (UserSettings::updateCheckOn());
+    const auto newer = UserSettings::updateCheckOn() ? update::newerThan (m_updates->newestVersion(), m_about->info().version)
+                                                     : juce::String();
+    m_about->setNewVersion (newer);
+    m_infoBtn->setDot (newer.isNotEmpty());
+}
+
 ScopeFrame::~ScopeFrame()
 {
     m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
@@ -301,6 +330,8 @@ ScopeFrame::~ScopeFrame()
     for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
     for (auto& k : m_knobs) k.setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
+    m_updates->removeListener (this);
+    for (int i = 0; i < 2; ++i) m_about->updateCheckButton (i).setLookAndFeel (nullptr);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
     // signal, the null and the gates as it goes.
