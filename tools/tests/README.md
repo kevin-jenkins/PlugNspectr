@@ -8,10 +8,10 @@ segment, Pre and Post in one binary):
 
 | Target            | Covers |
 |-------------------|--------|
-| `PnsTestsScope`   | Post's engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, saved state (round trip, foreign data, newer versions); Pre's stimulus generators (sine tone, white noise, level ramp, level step, THD log sweep) and saved state; Scope's role detection, wrapper, theme and frame. |
-| `PnsTestsScopeUi` | Scope's editor, frame and dock; Post's tabs and views inside it (`post_ui.h`): saved state through a real window (set up, close, save, load into a fresh processor, reopen), Null, THD+N, the THD sweep, and the shared plot. |
+| `ScopeTests`   | Post's engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, saved state (round trip, foreign data, newer versions); Pre's stimulus generators (sine tone, white noise, level ramp, level step, THD log sweep) and saved state; Scope's role detection, wrapper, theme and frame. |
+| `ScopeUiTests` | Scope's editor, frame and dock; Post's tabs and views inside it (`post_ui.h`): saved state through a real window (set up, close, save, load into a fresh processor, reopen), Null, THD+N, the THD sweep, and the shared plot. |
 
-`PnsTestsScope` is **editor-free**: `SCOPE_HEADLESS_TESTS` stubs out `createEditor`.
+`ScopeTests` is **editor-free**: `SCOPE_HEADLESS_TESTS` stubs out `createEditor`.
 The PlugNspectr 1.x Pre and Post plugins, and their own suites, are retired.
 
 ## Run
@@ -22,7 +22,7 @@ pwsh tools/tests/run-tests.ps1
 
 The same script runs on macOS with PowerShell 7 (`pwsh`); pass `-JuceDir` for
 your JUCE checkout, set `JUCE_DIR`, or tell the pre-push hook once per clone
-with `git config pns.juceDir /path/to/JUCE` (a GUI git client doesn't read your
+with `git config scope.juceDir /path/to/JUCE` (a GUI git client doesn't read your
 shell profile). CI runs it on `main` once per batch of merged PRs, by hand,
 on Windows and on Apple Silicon (`macos-15`); it doesn't run per pull request.
 
@@ -30,9 +30,9 @@ Or manually (the targets live in the render-harness CMake project):
 
 ```powershell
 cmake -S tools/render-harness -B tools/render-harness/build -DCMAKE_BUILD_TYPE=Release
-cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi
-./tools/render-harness/build/PnsTestsScope_artefacts/Release/PnsTestsScope.exe
-./tools/render-harness/build/PnsTestsScopeUi_artefacts/Release/PnsTestsScopeUi.exe
+cmake --build tools/render-harness/build --config Release --target ScopeTests ScopeUiTests
+./tools/render-harness/build/ScopeTests_artefacts/Release/ScopeTests.exe
+./tools/render-harness/build/ScopeUiTests_artefacts/Release/ScopeUiTests.exe
 ```
 
 On macOS the binaries have no `.exe`.
@@ -74,5 +74,5 @@ local setting, so each clone opts in once — `.git/hooks` itself isn't tracked.
 
 Add a `test_*.cpp` under `tools/tests/`, list it in the relevant target in
 `tools/render-harness/CMakeLists.txt`, and use the `inject*Block()` / `get*()`
-seams (Post) or the `setTestCmdBlock()` seam (Pre). Shared helpers (sample rate,
+seams (Post) or the `setTestCommand()` seam (Pre). Shared helpers (sample rate,
 block size, bin/deg) are in `helpers.h`.

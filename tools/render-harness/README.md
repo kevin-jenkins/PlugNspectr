@@ -6,7 +6,7 @@ them are in [tools/tests/README.md](../tests/README.md).
 
 ```powershell
 cmake -S tools/render-harness -B tools/render-harness/build -DJUCE_DIR="C:/Program Files/JUCE"
-cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi RenderHarness ScopeShots
+cmake --build tools/render-harness/build --config Release --target ScopeTests ScopeUiTests RenderHarness ScopeShots
 ```
 
 ## RenderHarness

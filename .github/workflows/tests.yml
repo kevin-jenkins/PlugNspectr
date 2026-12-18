@@ -52,7 +52,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(PlugNspectr VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(BiltroyScope VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           # -Aax: the Pro Tools plugin compiles too (unsigned; only the AAX release signs it).
           powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE" -Aax
           if ($LASTEXITCODE -ne 0) { exit 1 }

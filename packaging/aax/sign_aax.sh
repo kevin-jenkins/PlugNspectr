@@ -159,7 +159,7 @@ if [ -n "$dirty" ]; then
 fi
 # The plugin's version is CMakeLists.txt's project version, as the VST3's and AU's.
 # PLUGIN_VERSION (the release's) must agree with it, so a release never signs another.
-VERSION=$(sed -nE 's/^project\(PlugNspectr VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -1)
+VERSION=$(sed -nE 's/^project\(BiltroyScope VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -1)
 [ -n "$VERSION" ] || die "cannot read the project version from CMakeLists.txt"
 [ -z "${PLUGIN_VERSION:-}" ] || [ "$PLUGIN_VERSION" = "$VERSION" ] \
     || die "PLUGIN_VERSION is $PLUGIN_VERSION, but CMakeLists.txt says $VERSION: bump it first"

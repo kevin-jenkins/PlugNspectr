@@ -53,7 +53,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          project="$(sed -n 's/^project(PlugNspectr VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          project="$(sed -n 's/^project(BiltroyScope VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"
           elif [ -n "$INPUT_VERSION" ]; then v="$INPUT_VERSION"
           else v="$project"

@@ -12,7 +12,7 @@
     from the top-level CMakeLists.txt: the same source lists CI compiles and
     the macOS release uses.
 
-    -JuceDir defaults to $env:JUCE_DIR, then `git config pns.juceDir`, then
+    -JuceDir defaults to $env:JUCE_DIR, then `git config scope.juceDir` (or its old name, pns.juceDir), then
     the CMake default (C:/Program Files/JUCE).
 
     Fails if a bundle comes out without its VST3 manifest (moduleinfo.json).
@@ -40,7 +40,8 @@ if (-not $cmake) {
 }
 if (-not $cmake) { throw "cmake not found - install it or Visual Studio's CMake component" }
 
-if (-not $JuceDir) { $JuceDir = & git -C $repoRoot config --get pns.juceDir }
+if (-not $JuceDir) { $JuceDir = & git -C $repoRoot config --get scope.juceDir }
+if (-not $JuceDir) { $JuceDir = & git -C $repoRoot config --get pns.juceDir }   # its old name
 $cfg = @('-S', $repoRoot, '-B', $BuildDir, '-A', 'x64')
 if ($JuceDir) {
     if (-not (Test-Path (Join-Path $JuceDir 'CMakeLists.txt'))) { throw "No JUCE checkout at $JuceDir" }

@@ -1,18 +1,18 @@
 #!/bin/sh
-# PlugNspectr pre-push hook — run the unit suites and block the push on failure.
+# Biltroy Scope pre-push hook — run the unit suites and block the push on failure.
 # Enable once per clone:  git config core.hooksPath .githooks
 #   (or run tools/tests/install-hooks.ps1)
 # Bypass for a single push:  git push --no-verify
 sh tools/check-public-refs.sh || { echo "[pre-push] push aborted." >&2; exit 1; }
 
-echo "[pre-push] Running PlugNspectr unit tests..."
+echo "[pre-push] Running the unit tests..."
 
 # Windows PowerShell on Windows; PowerShell 7 (pwsh) on macOS. GUI git
 # clients on a Mac often start hooks without Homebrew's folders on PATH.
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 # Where JUCE is, set once per clone (a GUI client doesn't read your shell
-# profile):  git config pns.juceDir /path/to/JUCE
-juce="$(git config --get pns.juceDir || true)"
+# profile):  git config scope.juceDir /path/to/JUCE (pns.juceDir, its old name, still works)
+juce="$(git config --get scope.juceDir || git config --get pns.juceDir || true)"
 [ -n "$juce" ] && export JUCE_DIR="$juce"
 if command -v powershell >/dev/null 2>&1; then ps=powershell; else ps=pwsh; fi
 "$ps" -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1

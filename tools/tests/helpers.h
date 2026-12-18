@@ -1,4 +1,4 @@
-// Shared constants + tiny numeric helpers for the PlugNspectr unit tests.
+// Shared constants + tiny numeric helpers for the Biltroy Scope unit tests.
 #pragma once
 #include <cmath>
 #include <complex>

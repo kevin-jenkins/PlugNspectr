@@ -43,7 +43,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repoRoot $BuildDir }
 $name     = "BiltroyScope-$Version-Windows-x64"
-$stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "pns-pkg-$Version"
+$stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "scope-pkg-$Version"
 $staging  = Join-Path $stageDir $name
 $zipPath  = Join-Path $OutDir "$name.zip"
 
