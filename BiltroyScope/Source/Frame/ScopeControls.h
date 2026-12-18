@@ -17,6 +17,9 @@
                            b.getProperties().set (scope::ControlsLookAndFeel::kDashed, true);
                          no fill, a dashed outline: an offer, not a setting.
       ComboBox / menu    as they are; drawn in the same tokens.
+      Knob               a rotary Slider with setRotaryParameters (kKnobStart,
+                         kKnobEnd, true): a knobBody disc, a knobTrack ring,
+                         a knobArc arc to the value and a knobArc pointer.
 
     A Plain button that is on (a toggle, a chosen option) fills like a
     chosen segment and takes a bright outline. 1.x's "armed" property is not
@@ -45,6 +48,11 @@ class ControlsLookAndFeel : public juce::LookAndFeel_V4
 public:
     static constexpr const char* kDashed = "scope.dashed";
     static constexpr float kDisabledAlpha = 0.4f;
+
+    // A knob's sweep: 270 degrees, the gap at the bottom (angles clockwise
+    // from twelve o'clock, as JUCE's rotary sliders take them).
+    static constexpr float kKnobStart = juce::MathConstants<float>::pi * 1.25f;
+    static constexpr float kKnobEnd   = juce::MathConstants<float>::pi * 2.75f;
 
     // Whether keyboard focus is drawn: on after a key, off after a click.
     void setFocusVisible (bool v) { m_focusVisible = v; }
@@ -221,6 +229,55 @@ public:
             if (auto* n = joinedLeft (*b))  n->repaint();
             if (auto* n = joinedRight (*b)) n->repaint();
         }
+    }
+
+    // The dock's knobs: a flat knobBody disc inside a knobTrack ring that
+    // runs from kKnobStart to kKnobEnd, a knobArc arc over the ring up to the
+    // value, and a short knobArc pointer from near the centre to the ring.
+    // No thumb: the pointer and the arc's end say where the value is.
+    static juce::Rectangle<float> knobSquare (int x, int y, int w, int h)
+    {
+        return juce::Rectangle<int> (x, y, w, h).toFloat()
+                   .withSizeKeepingCentre ((float) juce::jmin (w, h), (float) juce::jmin (w, h));
+    }
+    static float knobRingRadius (juce::Rectangle<float> sq) { return sq.getWidth() * 0.5f - ::biltroy::theme::stroke::knob * 0.5f; }
+    static float knobDiscRadius (juce::Rectangle<float> sq) { return knobRingRadius (sq) - ::biltroy::theme::stroke::knob - 1.0f; }
+
+    void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
+                           float startAngle, float endAngle, juce::Slider& s) override
+    {
+        namespace tk = ::biltroy::theme;
+        using theme::colour;
+        const float alpha  = s.isEnabled() ? 1.0f : kDisabledAlpha;
+        const float stroke = tk::stroke::knob;
+        const auto  sq     = knobSquare (x, y, w, h);
+        const auto  c      = sq.getCentre();
+        const float ringR  = knobRingRadius (sq);
+        const float discR  = knobDiscRadius (sq);
+        const float angle  = startAngle + juce::jlimit (0.0f, 1.0f, pos) * (endAngle - startAngle);
+        const juce::PathStrokeType ringStroke (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+
+        g.setColour (colour (tk::colour::control::knobBody).withMultipliedAlpha (alpha));
+        g.fillEllipse (juce::Rectangle<float> (discR * 2.0f, discR * 2.0f).withCentre (c));
+
+        juce::Path track;
+        track.addCentredArc (c.x, c.y, ringR, ringR, 0.0f, startAngle, endAngle, true);
+        g.setColour (colour (tk::colour::control::knobTrack).withMultipliedAlpha (alpha));
+        g.strokePath (track, ringStroke);
+
+        g.setColour (colour (tk::colour::control::knobArc).withMultipliedAlpha (alpha));
+        if (angle > startAngle)
+        {
+            juce::Path arc;
+            arc.addCentredArc (c.x, c.y, ringR, ringR, 0.0f, startAngle, angle, true);
+            g.strokePath (arc, ringStroke);
+        }
+        // The pointer's round end stops at the ring's inner edge.
+        const auto from = c.getPointOnCircumference (discR * 0.25f, angle);
+        const auto to   = c.getPointOnCircumference (ringR - stroke, angle);
+        g.drawLine ({ from, to }, stroke);
+        g.fillEllipse (juce::Rectangle<float> (stroke, stroke).withCentre (from));
+        g.fillEllipse (juce::Rectangle<float> (stroke, stroke).withCentre (to));
     }
 
     juce::Font getTextButtonFont (juce::TextButton&, int) override
