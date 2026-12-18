@@ -101,8 +101,7 @@ static_assert (kNoNoiseDb > kNoiseLevelMaxDb, "kNoNoiseDb must be no level Pre c
 // The ramp's settle time (Pre's LevelRamp::kSettleSeconds): an Up only ramp
 // holds at its start level this long before each rise. Post waits as long
 // before it averages the ramp, whenever it starts or its stream breaks: the
-// plugin may come to it from anything loud, and still be releasing (#168,
-// #188).
+// plugin may come to it from anything loud, and still be releasing.
 inline constexpr double kRampSettleSeconds = 2.0;
 
 inline double clampNoiseLevelDb (double db)

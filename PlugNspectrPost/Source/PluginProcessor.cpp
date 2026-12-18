@@ -546,7 +546,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // Only blocks Pre played with the ramp asked for, once the aligned
         // Pre has caught up with them (alignLag), a window has passed and
         // the plugin has had the settle time to release from whatever it
-        // played (#188); and no stale Pre. The wait starts again whenever
+        // played; and no stale Pre. The wait starts again whenever
         // the ramp does: new settings, armed again, after the tone, a new
         // rate, or a break in Pre's ramp. A break is Pre's position further
         // on than Post's own time without Pre explains, give or take two of
