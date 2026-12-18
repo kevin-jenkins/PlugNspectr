@@ -659,6 +659,10 @@ public:
     };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
+    // Test seam: a Pre block of its own size (up to a payload) with a Post
+    // block of another (up to kAnaBlock), as when Pre's blocks are bigger.
+    void injectPreBlockForTest (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
+                                const PreStimulus& stim);
     // Test seam: a Post block with no new Pre block (Pre bypassed, stopped or late).
     void injectPostOnlyBlockForTest (juce::AudioBuffer<float>& post);
     void setTestTransportPlaying (bool p) { m_transportPlaying.store (p); }
@@ -829,6 +833,7 @@ private:
     int                                  m_rampSettle = 0;           // audio thread: the settle the ramp's wait holds (samples)
     bool                                 m_rampWaiting = false;      // audio thread: the ramp's wait is under way
     int64_t                              m_rampLastPreBlock = 0;     // audio thread: Pre's block before this one
+    int                                  m_rampPreAhead = 0;         // audio thread: Pre's last block past what Post analysed of it
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================

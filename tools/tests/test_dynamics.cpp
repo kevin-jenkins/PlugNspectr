@@ -429,6 +429,40 @@ TEST_CASE ("Compression: a lost Pre block now and then doesn't start the wait ag
     CHECK (lowEnd (r).first < 0.5);
 }
 
+// Pre's blocks bigger than Post's: Post analyses the start of each, and
+// goes without Pre for the rest of it. That is Pre moving on as it should,
+// no break; the curve goes on as it did.
+TEST_CASE ("Compression: Pre's blocks bigger than Post's are no break")
+{
+    auto proc = postAsking (true);
+    pns::LevelRamp ramp;
+    ramp.park();
+    double phase = 0.0;
+    pns::LevelRamp::Settings upDown;
+    upDown.back = true;
+    constexpr int kPre = 4096, kPost = 256;
+    juce::AudioBuffer<float> pre (1, kPre), post (1, kPost);
+    for (int b = 0; b < (int) (3.0 * 2.0 * upDown.seconds * pnst::kSR) / kPre; ++b)
+    {
+        ramp.render (pre.getWritePointer (0), kPre, pnst::kSR, phase, upDown);
+        P::PreStimulus stim;
+        stim.mode = pns::StimLevelRamp;
+        stim.position = ramp.blockStart();
+        stim.cycleLength = ramp.cycleLength();
+        stim.riseLength  = ramp.riseLength();
+        stim.stimulusId  = proc->askedStimulusIdForTest();
+        for (int at = 0; at < kPre; at += kPost)
+        {
+            post.copyFrom (0, 0, pre, 0, at, kPost);   // the plugin: unity
+            if (at == 0) proc->injectPreBlockForTest (pre, post, stim);
+            else         proc->injectPostOnlyBlockForTest (post);
+        }
+    }
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::AllWindows) > 0);
+}
+
 // New settings while a break's settle is under way don't cut it short,
 // though Pre plays them without starting again (they play as before).
 TEST_CASE ("Compression: new settings during a break's wait keep the settle time")
