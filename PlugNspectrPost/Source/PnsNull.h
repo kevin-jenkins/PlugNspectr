@@ -100,7 +100,11 @@ public:
     // is this far back past the edge, so a reading on an edge doesn't flicker.
     static constexpr double kDepthHysteresisDb = 1.0;
     static constexpr double kMoveHysteresisDb  = 0.25;
-    static constexpr int    kMinRideFrames    = 16;     // readings before the level can be called moving (~1.4 s)
+    // Readings before the level can be called moving: the whole average
+    // (~5.5 s). Before it, the mean of the first few readings swings, and a
+    // case entered on a swing is held: a clipper or one early dropout would
+    // read as moving.
+    static constexpr int    kMinRideFrames    = kMaxAvgFrames;
     static constexpr double kRideQuietDb      = 40.0;   // frames this far under the average Pre are left out (fades, noise)
     enum class Depth { Deep, Shallow, Compressing };
 

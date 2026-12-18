@@ -526,6 +526,36 @@ pns::NullEngine::Result measure (const std::vector<float>& pre, const std::vecto
 }
 
 constexpr int kLen = 48000 * 8;
+
+// The case the Null tab would show over the run, read as its view reads it
+// every 0.1 s: the first reading shown at the edges, later ones settled.
+struct Shown
+{
+    bool everCompressing = false;
+    pns::NullEngine::Depth last = pns::NullEngine::Depth::Deep;
+};
+Shown shownOver (const std::vector<float>& pre, const std::vector<float>& post)
+{
+    using E = pns::NullEngine;
+    E e; e.prepare (kSr);
+    Shown out;
+    bool shown = false;
+    constexpr int chunk = 4608;   // 9 blocks of 512: ~0.1 s
+    for (size_t at = 0; at + chunk <= pre.size(); at += chunk)
+    {
+        const std::vector<float> a (pre.begin() + (std::ptrdiff_t) at, pre.begin() + (std::ptrdiff_t) (at + chunk)),
+                                 b (post.begin() + (std::ptrdiff_t) at, post.begin() + (std::ptrdiff_t) (at + chunk));
+        feed (e, a, b);
+        E::Result r;
+        e.getResult (r);
+        if (r.frames == 0 || ! r.signalPresent) { shown = false; continue; }
+        out.last = shown ? E::settle (out.last, r.nullDepthDb, r.movingLevelDb, r.rideFrames)
+                         : E::depthOf (r.nullDepthDb, r.movingLevelDb, r.rideFrames);
+        shown = true;
+        out.everCompressing = out.everCompressing || out.last == E::Depth::Compressing;
+    }
+    return out;
+}
 } // namespace
 
 TEST_CASE ("Null depth: a compressor at about 8 dB of gain reduction reads Compressing, with make-up or not")
@@ -593,6 +623,43 @@ TEST_CASE ("Null depth: a gate that shuts now and then reads Compressing")
     CHECK (r.depth == D::Compressing);
 }
 
+TEST_CASE ("Null depth: a hard clipper is never shown as Compressing, though its first readings swing")
+{
+    // Memoryless: what it does to a frame depends on that frame alone, but
+    // the first readings, against an average of a few frames, swing over the
+    // edge. Called on the full average, it never shows.
+    using D = pns::NullEngine::Depth;
+    for (const unsigned seed : { 81u, 82u, 83u })
+    {
+        CAPTURE (seed);
+        const auto x = bassHeavy (kLen, seed);
+        std::vector<float> y (x.size());
+        for (size_t i = 0; i < x.size(); ++i) y[i] = juce::jlimit (-0.25f, 0.25f, x[i]);
+        const auto s = shownOver (x, y);
+        CHECK_FALSE (s.everCompressing);
+        CHECK (s.last == D::Shallow);
+    }
+}
+
+TEST_CASE ("Null depth: a dropout is let go soon, and one after the first seconds never shows")
+{
+    // 400 ms of silence from the plugin is a few readings at the cap. Early
+    // in a run, before the average is whole, those few weigh enough to show
+    // for a few seconds; the cap that would keep them out entirely would
+    // also hide a gate (above). Later, they never show.
+    using D = pns::NullEngine::Depth;
+    const auto x = bassHeavy (kLen * 3 / 2, 44);
+    for (const int at : { 1, 2, 3, 4, 6 })
+    {
+        CAPTURE (at);
+        auto y = highPass (x, 150.0);
+        std::fill (y.begin() + 48000 * at, y.begin() + 48000 * at + 19200, 0.0f);   // 400 ms
+        const auto s = shownOver (x, y);
+        if (at >= 3) CHECK_FALSE (s.everCompressing);
+        CHECK (s.last == D::Shallow);   // let go by 12 s
+    }
+}
+
 TEST_CASE ("Null depth: a 3 dB EQ bell reads Deep")
 {
     using D = pns::NullEngine::Depth;
@@ -647,8 +714,8 @@ TEST_CASE ("Null depth: the thresholds decide at their edges")
 
 TEST_CASE ("Null depth: the first second isn't called compressing")
 {
-    // A compressor, but only ~1 s of it: the warm-up and the minimum frames
-    // hold the call back, so one transient can't set it.
+    // A compressor, but only ~1 s of it: the minimum readings hold the call
+    // back, so one transient can't set it.
     using D = pns::NullEngine::Depth;
     const auto x = bassHeavy (48000, 47);
     double meanCut = 0.0;
