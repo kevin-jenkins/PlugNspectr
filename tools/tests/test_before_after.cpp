@@ -935,3 +935,32 @@ TEST_CASE ("Before/after: the match in force is the valid one, or after a drop t
     CHECK_FALSE (p->getMatchInForceDb (inForce));
     CHECK_FALSE (p->getLoudnessMatchDb (valid));
 }
+
+TEST_CASE ("Before/after: play after a stop starts a new match, and After isn't turned down by the old one")
+{
+    // Post 18 dB over Pre for 5 s, matched; the transport stops for 2 s; then
+    // play resumes with the plugin at unity.
+    const size_t n = 48000 * 12, stopAt = blockAt (5), playAt = blockAt (7);
+    const auto x = programme (n, 23);
+    std::vector<float> pre (x), post (x);
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (i < stopAt)                    post[i] = 7.943f * x[i];   // +18 dB
+        else if (i < playAt) pre[i] = post[i] = 0.0f;
+    }
+    auto p = monitoringProcessor();
+    p->setBeforeAfterOn (true);   // hearing After, matched
+    float matchAtStop = 0.0f;
+    const auto out = run (*p, pre, post, [&] (size_t s) {
+        if (s == stopAt) REQUIRE (p->getLoudnessMatchDb (matchAtStop));
+        p->setTestTransportPlaying (s < stopAt || s >= playAt);
+    });
+    CHECK (matchAtStop == doctest::Approx (18.0f).epsilon (0.02));
+    // Before the stop, After is turned down by the match.
+    CHECK (rmsOf (out, stopAt - 48000, stopAt) == doctest::Approx (rmsOf (x, stopAt - 48000, stopAt)).epsilon (0.03).scale (0.0));
+    // From the first moments of play, After is the plugin's output as it is.
+    const size_t a0 = playAt + kSettle, a1 = playAt + 48000;
+    CHECK (rmsOf (out, a0, a1) == doctest::Approx (rmsOf (post, a0, a1)).epsilon (0.01).scale (0.0));
+    // And what Dynamics reads as Post's level is the plugin's output, not the monitor's.
+    CHECK (std::abs (p->getRms().postDb - 20.0f * std::log10 (rmsOf (post, n - 512, n))) < 0.1f);
+}

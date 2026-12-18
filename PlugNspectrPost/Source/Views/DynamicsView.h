@@ -60,6 +60,7 @@ public:
     float avgGrForTest() const { return m_avgGr; }         // the 30 s average cut, dB
     float cutNowForTest() const { return m_instantGr; }    // "Cut now", dB
     float waveScaleForTest() const { return m_waveScale; }
+    juce::String edgeLabel() const;   // what the waveform's edges are labelled
     // Post-vs-Pre latency, measured once by the editor's LagTracker. Until it
     // has settled, gain reduction isn't recorded: unaligned transients would
     // read as cuts.
@@ -162,6 +163,10 @@ private:
     static constexpr int kGrLen = 90, kGrRateHz = 30;
     int   m_grClock  = 0;         // samples since the last history point
     float m_grDeepest = 0.0f;     // deepest cut since the last history point
+    bool  m_grHeard = false;      // something was measured since the last history point
+    int   m_grUnheard = 0;        // history points in a row with nothing measured
+    float m_grLastPoint = 0.0f;   // the last history point written
+    juce::int64 m_preMissingHeld = 0;   // samples held in a row over Pre missing from the capture
 
     std::array<float, kGrLen> m_gr {};
     int                       m_grPos = 0;

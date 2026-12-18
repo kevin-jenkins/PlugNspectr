@@ -77,6 +77,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_capReserve .store (0);
     m_capWritePos.store (0);
     m_capInvalidEnd.store (0);   // a position in the old numbering would hold readings for that long
+    m_capPreMissingEnd.store (0);
 
     resetMeasurement();
     resetStereoMeasurement();
@@ -1347,6 +1348,13 @@ float PlugNspectrPostProcessor::listenSample (const juce::AudioBuffer<float>& bu
 // aligned Pre, on real Pre only.
 void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
+    // Play after a stop starts a new match. The one held over the stop may
+    // be from other audio, or another setting of the plugin, and would turn
+    // After down until a new one formed. Before stays silent meanwhile.
+    const bool playing = m_transportPlaying.load();
+    if (playing && ! m_baWasPlaying) m_ba.forgetMatch();
+    m_baWasPlaying = playing;
+
     const int n = in.numSmp, outCh = buffer.getNumChannels();
     if (n <= 0 || outCh <= 0) return;
     const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
@@ -1478,6 +1486,8 @@ void PlugNspectrPostProcessor::writeCaptureRing (
                 if (pns::InvalidOutputWatch::invalid (src[i])) { lastBad = i; break; }
     if (lastBad >= 0)
         m_capInvalidEnd.store (w + (uint64_t) lastBad + 1, std::memory_order_relaxed);
+    if (preDerived == nullptr || preN < n)
+        m_capPreMissingEnd.store (w + (uint64_t) n, std::memory_order_relaxed);
 
     m_capWritePos.store (w + (uint64_t) n, std::memory_order_release);
 }

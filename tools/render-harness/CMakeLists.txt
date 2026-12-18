@@ -78,6 +78,7 @@ set(PNS_UI_TESTS
     "${TESTS_DIR}/test_drive_family_ui.cpp"
     "${TESTS_DIR}/test_before_after_ui.cpp"
     "${TESTS_DIR}/test_plugin_invalid_ui.cpp"
+    "${TESTS_DIR}/test_dynamics_holds_ui.cpp"
 )
 
 # ---------------------------------------------------------------------------

@@ -165,6 +165,11 @@ public:
     // (#138), 0 for none: a reader skips a reading whose samples reach past
     // it, whatever pluginOutputInvalid() says by the time it reads.
     uint64_t captureInvalidEnd() const { return m_capInvalidEnd.load (std::memory_order_acquire); }
+    // The ring position just past the last block written without (all of)
+    // its Pre, 0 for none: the host ran Post before Pre wrote, so Pre there
+    // is silence, not Pre's audio. A reader comparing Pre with Post skips a
+    // reading that reaches back into it.
+    uint64_t capturePreMissingEnd() const { return m_capPreMissingEnd.load (std::memory_order_acquire); }
     // Test seam: run between a read's copy and its check for being overtaken.
     void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
 
@@ -729,6 +734,7 @@ private:
     // reader may run any time): 0 = derived analysis signal, 1 = L, 2 = R.
     juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
     std::atomic<uint64_t>         m_capInvalidEnd { 0 };   // see captureInvalidEnd()
+    std::atomic<uint64_t>         m_capPreMissingEnd { 0 };   // see capturePreMissingEnd()
     std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
     std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
     std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
@@ -749,6 +755,7 @@ private:
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
+    bool                          m_baWasPlaying = true;   // audio thread: the transport, as measureBeforeAfter last saw it
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
