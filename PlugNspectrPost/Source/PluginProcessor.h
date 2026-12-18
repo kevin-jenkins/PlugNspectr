@@ -498,6 +498,7 @@ public:
                                levelDb, measuring, measSampleRate());
     }
     uint32_t harmonicsShape() const { return m_harmShape.load(); }
+    bool isHarmonicsMeasuringForTest() const { return m_harm.measuring(); }
     // Intermodulation: the twin tone's products in the Harmonics averages,
     // read by pns::imd::measure. Nothing (no standard) while the shape is the sine.
     using ImdResult = pns::imd::Result;
@@ -705,6 +706,7 @@ private:
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
+    juce::int64                   m_baStopped = 0;         // audio thread: samples the transport has been stopped for
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };

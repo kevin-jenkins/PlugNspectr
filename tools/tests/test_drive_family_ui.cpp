@@ -145,7 +145,7 @@ TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in tu
     REQUIRE (e->testPanelForTest().knobs.size() == 2);
     CHECK (e->testPanelForTest().knobs[0].label == "TOP");
     CHECK (e->testPanelForTest().knobs[1].label == "STEP");
-    CHECK (e->knobForTest (0).isVisible());
+    CHECK (e->knobForTest (1).isVisible());
     // The FFT size and the stored curves give way to the count.
     CHECK_FALSE (eq (*e).sizeButtonForTest (0).isVisible());
     CHECK_FALSE (eq (*e).storeButtonForTest().isShowing());
@@ -201,7 +201,7 @@ TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in tu
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
     CHECK (e->testPanelForTest().signal == "Pink noise");
     CHECK (e->testPanelForTest().knobs.empty());
-    CHECK_FALSE (e->knobForTest (0).isVisible());
+    CHECK_FALSE (e->knobForTest (1).isVisible());
     CHECK (eq (*e).sizeButtonForTest (0).isVisible());
 }
 
@@ -286,23 +286,23 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         REQUIRE (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
 
         // TOP: the loudest, the step kept. A new set starts over, at its quietest.
-        e->knobForTest (0).setValue (-10.0, juce::sendNotificationSync);
+        e->knobForTest (1).setValue (-10.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -34.0f, -22.0f, -10.0f });
         CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-34.0));
         runTimer (150);
         CHECK (eq (*e).legendForTest()[2].name == "-10 dBFS");
         // STEP.
-        e->knobForTest (1).setValue (6.0, juce::sendNotificationSync);
+        e->knobForTest (2).setValue (6.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -22.0f, -16.0f, -10.0f });
         // Five levels.
         click (eq (*e).countButtonForTest (2));
         CHECK (p->getDriveLevels() == std::vector<float> { -34.0f, -28.0f, -22.0f, -16.0f, -10.0f });
-        CHECK (e->knobForTest (1).getValue() == doctest::Approx (6.0));
+        CHECK (e->knobForTest (2).getValue() == doctest::Approx (6.0));
         // A step too wide to fit is closed up over the lowest level the
         // engine takes, and shown as it is; TOP back up gives the step asked for.
-        e->knobForTest (1).setValue (20.0, juce::sendNotificationSync);
+        e->knobForTest (2).setValue (20.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -47.5f, -35.0f, -22.5f, -10.0f });
-        CHECK (e->knobForTest (1).getValue() == doctest::Approx (12.5));   // the knob shows the step used
+        CHECK (e->knobForTest (2).getValue() == doctest::Approx (12.5));   // the knob shows the step used
         // Four levels, closed up onto the knob's half-dB grid: 50 / 3 is 16.5.
         click (eq (*e).countButtonForTest (1));
         CHECK (p->getDriveLevels() == std::vector<float> { -59.5f, -43.0f, -26.5f, -10.0f });
@@ -314,17 +314,17 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         CHECK (eq (*e).levelColourForTest (2) == juce::Colour (d.level4));
         CHECK (eq (*e).levelColourForTest (3) == juce::Colour (d.level5));
         click (eq (*e).countButtonForTest (2));
-        e->knobForTest (0).setValue (0.0, juce::sendNotificationSync);
+        e->knobForTest (1).setValue (0.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -45.0f, -30.0f, -15.0f, 0.0f });
-        e->knobForTest (0).setValue (-40.0, juce::sendNotificationSync);
+        e->knobForTest (1).setValue (-40.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -55.0f, -50.0f, -45.0f, -40.0f });
-        CHECK (e->knobForTest (1).getValue() == doctest::Approx (5.0));
-        e->knobForTest (0).setValue (-20.0, juce::sendNotificationSync);
+        CHECK (e->knobForTest (2).getValue() == doctest::Approx (5.0));
+        e->knobForTest (1).setValue (-20.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -50.0f, -40.0f, -30.0f, -20.0f });   // 20 asked, 10 fits
         // Back to three, the step asked for kept.
         click (eq (*e).countButtonForTest (0));
         CHECK (p->getDriveLevels() == std::vector<float> { -60.0f, -40.0f, -20.0f });
-        CHECK (e->knobForTest (0).getTextFromValue (e->knobForTest (0).getValue()).isNotEmpty());
+        CHECK (e->knobForTest (1).getTextFromValue (e->knobForTest (1).getValue()).isNotEmpty());
         e->pushStateForTest();
     }
     // Reopened from the project: by level, with its levels, its knobs, and not measuring.
@@ -337,8 +337,8 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
     CHECK (q->getDriveLevels() == std::vector<float> { -60.0f, -40.0f, -20.0f });
     CHECK (eq (*e).countButtonForTest (0).getToggleState());
     REQUIRE (e->testPanelForTest().knobs.size() == 2);
-    CHECK (e->knobForTest (0).getValue() == doctest::Approx (-20.0));
-    CHECK (e->knobForTest (1).getValue() == doctest::Approx (20.0));
+    CHECK (e->knobForTest (1).getValue() == doctest::Approx (-20.0));
+    CHECK (e->knobForTest (2).getValue() == doctest::Approx (20.0));
     CHECK_FALSE (q->isSweepMeasuring());
     CHECK_FALSE (q->isDriveFamilyOn());
     CHECK (q->lastCommandForTest().dynMeasureMode == pns::StimOff);
@@ -493,13 +493,13 @@ TEST_CASE ("EQ curve by level (#62): a project's levels are its own: the step as
     p->setDriveLevels ({ -30.0f, -18.0f, -6.0f });
     auto e = openPostUi (*p);
     byLevel (*e);
-    e->knobForTest (1).setValue (20.0, juce::sendNotificationSync);   // closes up to 20 at -6: {-46, -26, -6}
+    e->knobForTest (2).setValue (20.0, juce::sendNotificationSync);   // closes up to 20 at -6: {-46, -26, -6}
     p->setStateInformation (project.getData(), (int) project.getSize());
     for (int i = 0; i < 20 && p->getDriveLevels().front() != -24.0f; ++i) runTimer (50);
     runTimer (150);
     REQUIRE (p->getDriveLevels() == std::vector<float> { -24.0f, -18.0f, -12.0f });
     byLevel (*e);   // the project was saved showing one curve
-    e->knobForTest (0).setValue (-10.0, juce::sendNotificationSync);
+    e->knobForTest (1).setValue (-10.0, juce::sendNotificationSync);
     CHECK (p->getDriveLevels() == std::vector<float> { -22.0f, -16.0f, -10.0f });
 }
 

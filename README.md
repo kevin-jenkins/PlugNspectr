@@ -1,17 +1,19 @@
-# PlugNspectr
+# Biltroy Scope
 ### by Biltroy Audio
 
 [![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
-![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU-9cf)
+![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
 
-> A two-plugin signal-chain analyzer for Windows (VST3) and macOS (VST3 + AU).
-> Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
+> A signal-chain analyzer that runs as one plugin, for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
+> Put one Scope before any plugin — or a whole chain — and one after it, to see exactly what it's doing to your audio.
 
-> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The tabs and controls below are Scope's, where Pre and Post are the names of its two roles; the install steps are still 1.3.0's. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
-<img src="docs/screenshots/spectrum-hero.png" width="900" alt="PlugNspectr Post — the Tone tab comparing a mix before and after an EQ" />
+<img src="docs/screenshots/hero.png" width="900" alt="Biltroy Scope — the Stereo tab showing a widener on a mix: stereo width and mono safety by frequency, and the goniometer" />
+
+Every tab, with screenshots, is in the [Biltroy Scope manual](https://www.biltroyaudio.com/scope/manual).
 
 ---
 
@@ -24,14 +26,19 @@
 - [Setting Up the Signal Chain](#setting-up-the-signal-chain)
 - [The UI at a Glance](#the-ui-at-a-glance)
   - [Analysis Channel](#analysis-channel)
+  - [Before / After](#before--after)
   - [Measurement Safety](#measurement-safety)
   - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
+  - [Snapshot: PNG, Clipboard and CSV](#snapshot-png-clipboard-and-csv)
   - [Plugin CPU](#plugin-cpu)
+  - [Saved With Your Project](#saved-with-your-project)
+  - [Your Own Defaults and Colors](#your-own-defaults-and-colors)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
   - [Waveform](#waveform-tab)
   - [Stereo](#stereo-tab)
+  - [Null](#null-tab)
 - [Measurement Tabs](#measurement-tabs)
   - [Harmonics](#harmonics-tab)
   - [EQ Curve](#eq-curve-tab)
@@ -41,6 +48,7 @@
   - [Distortion](#distortion-tab)
 - [Test Signal Controls](#test-signal-controls)
 - [Tips and Best Practices](#tips-and-best-practices)
+- [Known Limits](#known-limits)
 - [Building from Source](#building-from-source)
 - [Architecture](#architecture)
 - [Roadmap](#roadmap)
@@ -49,81 +57,65 @@
 
 ## Overview
 
-PlugNspectr is a **before/after signal analyzer** that reveals exactly how any plugin — or any span of your chain — is affecting your audio. Unlike standalone analyzers, it works directly inside your DAW in real time: no test exports, no switching windows.
+Biltroy Scope is a **before/after signal analyzer** that reveals exactly how any plugin — or any span of your chain — is affecting your audio. Unlike standalone analyzers, it works directly inside your DAW in real time: no test exports, no switching windows.
 
-It consists of two companion VST3 plugins:
+It is one plugin that you insert twice, and each copy takes one of two roles:
 
-| Plugin | Role |
-|---|---|
-| **PlugNspectr Pre** | Insert before the plugin(s) you want to analyze. Captures the unprocessed reference signal and generates test stimuli on request. |
-| **PlugNspectr Post** | Insert after. Hosts the analysis UI and compares the reference (Pre) signal against the processed (Post) signal. |
+| Role | Where | What it does |
+|---|---|---|
+| **Pre** | The Scope before the plugin(s) you want to analyze | Captures the unprocessed reference signal and plays test signals on request. |
+| **Post** | The Scope after them | Hosts the analysis UI and compares the reference (Pre) signal against the processed (Post) signal. |
 
-Both communicate via lock-free named shared memory (Windows file mapping / POSIX `shm`), passing audio between them in real time with minimal latency impact.
+Each Scope's role switch is **Auto** by default: the two Scopes work out which is first from the order your host runs them in. You can also set **Pre** or **Post** by hand. The two copies talk through lock-free named shared memory (Windows file mapping / POSIX `shm`), passing audio between them in real time with minimal latency impact.
 
 Two complementary kinds of analysis:
 
 - **Live analysis** — driven by your actual program material as it plays (Tone, Dynamics, Waveform, Stereo).
-- **Measurement** — Post commands Pre to inject a controlled stimulus (sine, noise, level ramp/step, swept tone) and measures the plugin's exact response: frequency/phase, compression transfer, attack/release, and distortion. Because the stimulus runs through the *real* chain in your DAW, you measure the plugin exactly as it's configured in your session.
+- **Measurement** — the Scope after your plugin asks the one before it to inject a controlled stimulus (sine, noise, level ramp/step, swept tone) and measures the plugin's exact response: frequency/phase, compression transfer, attack/release, and distortion. Because the stimulus runs through the *real* chain in your DAW, you measure the plugin exactly as it's configured in your session.
 
 ---
 
 ## Requirements
 
 - **OS:** Windows 10 or later (64-bit), or macOS 11+ (Apple Silicon & Intel — universal binary)
-- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro)
+- **DAW:** Any VST3 host (developed and tested on Cubase 15 Pro); on macOS also any AU host (e.g. Logic Pro); Pro Tools through AAX on both
 - **Format:** VST3 (Windows & macOS) · Audio Unit (macOS)
 - **Sample Rates:** 44.1 kHz, 48 kHz, 88.2 kHz, 96 kHz
 - **Window:** Resizable, with sensible minimum/maximum bounds
 
-> **macOS status:** the build is universal and passes [pluginval](https://github.com/Tracktion/pluginval) in CI, but the Mac binaries are **not yet code-signed/notarized** and haven't been confirmed in a Mac DAW end-to-end. Treat macOS as beta for now.
+> **macOS:** the build is universal (Apple Silicon and Intel), passes [pluginval](https://github.com/Tracktion/pluginval) in CI, and releases are signed with Developer ID and notarized. It's tested with Apple's validation tools, but not yet checked in every Mac DAW.
 
 ---
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page as `BiltroyScope-<version>-Windows-x64.zip`, `BiltroyScope-<version>-macOS.pkg` and `BiltroyScope-<version>-macOS.zip`; its manual covers installing it. The steps below are for PlugNspectr Pre and Post; 1.3.0 (`PlugNspectr-1.3.0-Windows-x64.zip`) has both plugins, for Windows only. (Or [build from source](#building-from-source).)
+> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
 
-1. Unzip and copy **both** plugins to your plugin folder:
+**Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy `Biltroy Scope.aaxplugin` from the zip to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
-   **Windows** — copy the two `.vst3` folders to:
-   ```
-   C:\Program Files\Common Files\VST3\
-   ```
+**macOS 11 or later (VST3, AU and AAX, Apple Silicon and Intel):** either run `BiltroyScope-<version>-macOS.pkg`, which installs every format for all users in `/Library/Audio/Plug-Ins/VST3/`, `/Library/Audio/Plug-Ins/Components/` and, for Pro Tools, `/Library/Application Support/Avid/Audio/Plug-Ins/`, or unzip `BiltroyScope-<version>-macOS.zip` and copy the bundle in its `VST3` folder to `~/Library/Audio/Plug-Ins/VST3/`, the one in its `AU` folder to `~/Library/Audio/Plug-Ins/Components/`, and the one in its `AAX` folder to `/Library/Application Support/Avid/Audio/Plug-Ins/`. Both are signed and notarized by Apple. Use the `.pkg` or the zip, not both: two copies of a plugin can load the older one.
 
-   **macOS** — either run `PlugNspectr-<version>-macOS.pkg`, which installs every plugin for all users in `/Library/Audio/Plug-Ins/VST3/` and `/Library/Audio/Plug-Ins/Components/`. It isn't signed yet, so macOS blocks it the first time: open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Or, from the zip, copy the `.vst3` bundles to `~/Library/Audio/Plug-Ins/VST3/` and/or the
-   `.component` (AU) bundles to `~/Library/Audio/Plug-Ins/Components/`:
-   ```
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPre.vst3
-   ~/Library/Audio/Plug-Ins/VST3/PlugNspectrPost.vst3
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPre.component
-   ~/Library/Audio/Plug-Ins/Components/PlugNspectrPost.component
-   ```
-   > Since the Mac builds aren't notarized yet, macOS may quarantine the copied bundles — clear it with
-   > `xattr -dr com.apple.quarantine <bundle>` if your DAW won't load them. Use the `.pkg` or the zip, not both:
-   > two copies of a plugin can load the older one.
+Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live, AAX for Pro Tools (it lists Scope with no category; restart Pro Tools to find it).
 
-2. Open your DAW and perform a full plugin rescan.
+> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
 
-3. Both plugins will appear under **Biltroy Audio** in your plugin manager.
-
-> **Upgrading?** Replace both plugins at the same time. Pre and Post only connect when they're the same version, so a 1.3.0 Post won't talk to a 1.2.0 Pre.
-
-> **Both must be on the same track/bus** to communicate (see below). You can install both formats on macOS; use whichever your DAW prefers (AU for Logic, VST3 for Cubase/Reaper, etc.).
+> **Both copies of Scope must be on the same track or bus** to talk to each other (see below).
 
 ---
 
 ## How It Works
 
-PlugNspectr uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
-- **PlugNspectrPre** captures each audio block in its `processBlock()` and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, Pre replaces the signal with the requested stimulus so it passes through the plugin under analysis.
-- **PlugNspectrPost** reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
+- **Finding the roles.** With the role switch on **Auto**, the two Scopes watch the order your host runs them in while audio plays, and the first becomes Pre and the second Post. Until they know, both pass your audio through untouched and their windows say what they're waiting for. Where the host doesn't show the order (some hosts, or the two Scopes on different tracks), set the roles by hand with each Scope's role switch.
+- **Pre** (the Scope before your plugin) captures each audio block and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, it replaces the signal with the requested stimulus so it passes through the plugin under analysis. Its window shows what it's sending; the results show in the other Scope.
+- **Post** (the Scope after your plugin) reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
 - If no Pre heartbeat is detected within 500 ms, Post shows a setup-guidance overlay.
 - Post only analyzes new Pre audio. If Pre stops writing (bypassed, or the track stops), Post doesn't reuse its last block.
 - Host buffers up to 32,768 samples go across whole, so large buffers and offline renders get the full signal. Anything bigger shows a setup warning in Post.
-- **One Pre/Post pair at a time.** The first Pre you load owns the connection. A second Pre goes idle: audio passes through it unchanged and it ignores the test tone. Its window says "PlugNspectr Pre is idle," and Post shows **● CHECK YOUR SETUP** above the headline until you remove one.
+- **One pair at a time.** Only one Scope pair runs in a project. Any further Scope goes idle: audio passes through it unchanged, and its window says it's not in use until you remove it.
 
-> **Important:** Both plugins must be on the **same audio track or bus**, and you can only use one pair at a time. To analyze a different track, move the pair there.
+> **Important:** Both Scopes must be on the **same audio track or bus**, and you can only use one pair at a time. To analyze a different track, move the pair there.
 
 ---
 
@@ -134,11 +126,11 @@ The correct insert order is:
 ```
 Audio Signal
      ↓
-[ PlugNspectr Pre ]        ← Insert here first
+[ Biltroy Scope ]          ← Insert here first (Pre)
      ↓
 [ Plugin Under Analysis ]  ← The plugin (or chain) you want to inspect
      ↓
-[ PlugNspectr Post ]       ← Insert here last
+[ Biltroy Scope ]          ← Insert here last (Post)
      ↓
 Audio Output
 ```
@@ -146,25 +138,27 @@ Audio Output
 ### Step by Step in Cubase
 
 1. Open the **Insert FX** chain for your track or bus
-2. Add **PlugNspectr Pre** as insert slot 1
-3. Add the **plugin you want to analyze** as insert slot 2 (or several plugins — Pre/Post can wrap a whole span)
-4. Add **PlugNspectr Post** as insert slot 3
-5. Open **PlugNspectr Post** — the UI activates automatically when audio plays
+2. Add **Biltroy Scope** as insert slot 1
+3. Add the **plugin you want to analyze** as insert slot 2 (or several plugins — the two Scopes can wrap a whole span)
+4. Add **Biltroy Scope** again as insert slot 3
+5. Press play: the two Scopes take their roles. Open the **Scope after your plugin** to see the results
+
+The same steps work in any host: one Scope first, your plugin, one Scope last, on the same track. In Pro Tools the roles are set at the first Play.
 
 <img width="163" height="418" alt="Insert chain in Cubase" src="https://github.com/user-attachments/assets/0360b39d-8661-48d5-8fb4-18b862d39d9f" />
 
-> **Tip:** PlugNspectr works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
+> **Tip:** Scope works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
 
-### Adding Both Plugins at Once (FX Chain Preset)
+### Adding Both Scopes at Once (FX Chain Preset)
 
-A plugin can't insert its companion automatically — the DAW controls the insert chain. To add Pre and Post together in one step, save them as a **Cubase FX Chain Preset**:
+A plugin can't insert a second copy of itself — the DAW controls the insert chain. To add both Scopes in one step, save them as a **Cubase FX Chain Preset**:
 
-1. Set up the chain once — **Pre** → plugin under analysis → **Post**
+1. Set up the chain once — **Scope** → plugin under analysis → **Scope**
 2. In the **Inserts** rack header, open the preset menu and choose **Save FX Chain Preset…**
-3. Name it, e.g. `PlugNspectr Pre+Post`
+3. Name it, e.g. `Biltroy Scope pair`
 4. On any future track, load that preset to drop both inserts at once
 
-> **Tip:** Save a version with only **Pre → Post** (no middle plugin) — loading it gives you the empty analyzer pair, ready for you to drop a plugin into the slot between them.
+> **Tip:** Save a version with only **Scope → Scope** (no middle plugin) — loading it gives you the empty analyzer pair, ready for you to drop a plugin into the slot between them.
 
 ---
 
@@ -180,13 +174,13 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means a test signal is replacing your audio.
+**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
 Graph titles follow the same rule: the plain name first, the engineering term after it — **OUTPUT LEVEL vs INPUT LEVEL · transfer curve**, **MONO SAFETY · correlation**, **STEREO FIELD · goniometer**.
 
-The top-right **ⓘ** icon opens an **About** box (version, plugin format, OS, and a link back to this manual).
+The top-right **ⓘ** icon opens an **About** box (version, plugin format, OS, and a link to the [manual](https://www.biltroyaudio.com/scope/manual)).
 
 ### Analysis Channel
 
@@ -199,22 +193,30 @@ The top-right **`L+R · L · R · Side`** selector that picks which signal *all*
 | **R** | R | the right channel only | on the right only |
 | **Side** | (L − R) / 2 | the stereo difference — what lives only in the sides | anti-phase (L = −R), so all side and no mid |
 
-Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is greyed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
+Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is grayed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
+
+### Before / After
+
+**Before | After** in the title bar, beside the analysis channel, lets you hear your plugin bypassed and engaged, from any tab. **Before** plays what goes into your plugin, lined up for its delay. **After** plays your plugin. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+
+Louder usually sounds better, so **Match** (on by default, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
+
+The comparison never plays in an offline render, and the Null tab's **Listen to difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
 
 ### Measurement Safety
 
-The measurement tabs replace your audio with a test signal — dangerous on a master bus. PlugNspectr makes this impossible to miss:
+The measurement tabs replace your audio with a test signal — dangerous on a master bus. Scope makes this impossible to miss:
 
-- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active.
+- An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference and for [Before / After](#before--after) whenever it changes what you hear: Before playing, or After turned down to match.
 - The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
-Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
+Throughout, the color language is consistent: **gray = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
 ### Cursor Readouts, Zoom & Stored Curves
 
 - **Cursor readout:** hover any measurement plot for a hairline, a dot on the curve, and a value chip reading the exact value at that point (frequency + level/phase/delay, input→output level, time→gain-reduction, or frequency→THD%). **Click to lock** it; click again or move off to release.
-- **Zoom:** drag a rectangle over a plot to zoom to it (a flat one zooms frequency or time alone), or turn the mouse wheel over the plot (both axes, about the pointer) or over an axis's labels (that axis alone). **Double-click** goes back to the full range. Zoom never goes past the plot's own range, readouts and locked cursors read true values while zoomed, and plots that sit side by side keep their shared axis together (EQ Curve's two panels, Compression's two plots, Stereo's two lanes). Harmonics zooms its level only, Stereo its frequency only. The Dynamics tab's live meters scale themselves and don't zoom.
+- **Zoom:** drag a rectangle over a plot to zoom to it (a flat one zooms frequency or time alone), or turn the mouse wheel over the plot (both axes, about the pointer) or over an axis's labels (that axis alone). **Double-click** goes back to the full range. Zoom never goes past the plot's own range, readouts and locked cursors read true values while zoomed, and plots that sit side by side keep their shared axis together (EQ Curve's two panels, Compression's two plots, Stereo's two lanes). Harmonics zooms its level only, and says it's zoomed in the corner of the well; Stereo zooms its frequency only. Harmonics and IMD zoom their level no narrower than 10 dB. The Dynamics tab's live meters scale themselves and don't zoom.
 - **Keep a curve (A/B):** the TEST tabs (EQ Curve, Compression, Attack/Rel, Distortion, and Harmonics with a sine) have **+ Store curve**, which keeps the current measurement, drawn dashed under the live one. Each tab holds up to four, each with its own dash pattern and a name in the legend; **Stored N** beside it renames or clears them. Drop in plugin A, store it, swap to plugin B, and compare directly. An EQ curve stored as L/R or Mid/Side shows when that mode is chosen again.
 
 ### Snapshot: PNG, Clipboard and CSV
@@ -229,19 +231,19 @@ The file name holds the tab's name and the time.
 
 ### Plugin CPU
 
-At the right of the row under the headline, on every tab, Scope shows how long your plugin takes per buffer, as a share of the time each buffer has (its length over the sample rate): **typical** (the median) and **worst** (the 99th percentile) over the last 1024 buffers, and the **peak** since you last pressed **Reset**. It is the time from the end of the Scope before your plugin to the start of the Scope after it, so it only works when your host runs the two Scopes and your plugin one after another on one thread, in the same audio cycle. Where Scope can't confirm that, it says *can't measure here* and why (*your host runs this chain in parallel*, *the two Scopes run in separate processes*, *the two Scopes are on different tracks* where your host names its tracks, or *your host's timing can't confirm the order*), and shows no number.
+At the right of the row under the headline, on every tab, Scope shows how long your plugin takes per buffer, as a share of the time each buffer has (its length over the sample rate): **typical** (the median) and **worst** (the 99th percentile) over the last 1024 buffers, and the **peak** since you last pressed **Reset**. It is the time from the end of the Scope before your plugin to the start of the Scope after it, so it only works when your host runs the two Scopes and your plugin one after another on one thread, in the same audio cycle. Where Scope can't confirm that (your host runs the chain in parallel, the two Scopes run in separate processes or sit on different tracks, or your host's timing can't confirm the order), the readout and its Reset don't show at all. They come back with numbers as soon as your host runs the chain in order.
 
 What it counts: anything else your host runs between the two Scopes counts too (other plugins between them, other tracks if the Scopes sit on different tracks, and a little of the host's own work), and work your plugin does on its own background threads isn't counted. The peak includes any moment the host's thread was held up.
 
 ### Saved With Your Project
 
-PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
+Scope remembers how you left it. Save the project, reopen it, and the Scope after your plugin comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
 
-### Your Own Defaults and Colours
+### Your Own Defaults and Colors
 
 Set Scope up the way you like it (tab, analysis channel, test-tone frequency and level, view options, window size), then open **About and settings** (the info button, top right) and press **Save as default**. Every new Scope opens that way; a project you reopen still comes back as you saved it, and stored curves stay with their project. **Reset to factory** forgets your defaults.
 
-The same window offers **Colour-blind safe** curve colours, chosen so Pre, Post and their averages stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window (in a host that runs each plugin in a process of its own, the others take it up when you open their About), and is kept for every project after.
+The same window offers **Color-blind safe** curve colors, chosen so Pre, Post and their averages stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window (in a host that runs each plugin in a process of its own, the others take it up when you open their About), and is kept for every project after.
 
 Both are kept in one small file of your own:
 
@@ -251,7 +253,7 @@ Both are kept in one small file of your own:
 | macOS   | `~/Library/Application Support/Biltroy Audio/Biltroy Scope.settings` |
 | Linux   | `~/.config/Biltroy Audio/Biltroy Scope.settings` |
 
-Deleting it is the same as Reset to factory plus the standard colours. A damaged file is ignored.
+Deleting it is the same as Reset to factory plus the standard colors. A damaged file is ignored.
 
 ---
 
@@ -259,12 +261,10 @@ Deleting it is the same as Reset to factory plus the standard colours. A damaged
 
 ### Tone Tab
 
-<img src="docs/screenshots/spectrum.png" width="820" alt="Tone tab — spectrum before and after an EQ, with its long-term averages" />
-
 Real-time FFT frequency analysis showing how the plugin is shaping your audio's frequency content.
 
 **What you see:**
-- **Pre signal** (grey, dimmed) — the unprocessed spectrum
+- **Pre signal** (gray, dimmed) — the unprocessed spectrum
 - **Post signal** (cyan) — the processed spectrum
 - **Pre / Post Averages** — 10-second rolling averages, with a faint fill between them showing the cumulative EQ difference
 
@@ -280,11 +280,9 @@ Real-time FFT frequency analysis showing how the plugin is shaping your audio's 
 
 ### Dynamics Tab
 
-<img src="docs/screenshots/dynamics.png" width="820" alt="Dynamics tab — a compressor on a guitar track" />
-
 Reveals how the plugin is affecting dynamic range and level in real time.
 
-**Waveform comparison (top):** Pre (grey, background) vs Post (cyan, foreground) overlaid; where Post is smaller than Pre, compression/limiting is occurring, highlighted by the cyan fill. History (settings pill): **6 s** or **12 s** (default).
+**Waveform comparison (top):** Pre (gray, background) vs Post (cyan, foreground) overlaid; where Post is smaller than Pre, compression/limiting is occurring, highlighted by the cyan fill. History (settings pill): **6 s** or **12 s** (default).
 
 **Start over (settings pill):** clears all readings and history — waveform, the 30 s rolling average, GR history, and the In/Out levels — so measurement starts over after you tweak the plugin chain. The auto-zoom is kept so the view doesn't jump.
 
@@ -294,7 +292,7 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 |---|---|
 | **Cut now** | Instantaneous gain reduction — holds the last non-zero value |
 | **Loudness in / out** | RMS input / output level (dB) |
-| **Change** | Net level difference (cyan when the level changed, grey = unity) |
+| **Change** | Net level difference (cyan when the level changed, gray = unity) |
 
 > **Double-click** the chips for the same full reset as **Start over**.
 
@@ -306,24 +304,21 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 
 ### Waveform Tab
 
-<img src="docs/screenshots/oscilloscope.png" width="820" alt="Waveform tab — a guitar through soft saturation, level-matched" />
-
 The loudest moment of the last 2 seconds, going into the plugin and coming out of it, with the output's peak marked. Useful for transient shaping, clipping and saturation character.
 
-- **Pre** (grey, receding) vs **Post** (cyan) overlaid, centred on the loudest peak. A new picture is taken 4 times a second.
+- **Pre** (gray, receding) vs **Post** (cyan) overlaid, centered on the loudest peak. A new picture is taken 4 times a second.
 - The row above the graph sets the window: **5 ms** (single cycles and transients), **20 ms** (the default), or **100 ms** (slower events). Drag or turn the wheel to zoom further.
 - **Level-matched** (the default) draws Post at Pre's loudness, so only *shape* differences show. **As played** draws the real levels.
 - **Freeze** holds the picture to study it. Press it again to let it move.
 - **The headline names the shape change:** *Flat tops* (hard clipping), *Rounds off the peaks* (soft clipping / saturation), *Sharper peaks* (added edges or transients), or *Shape unchanged — just N dB quieter*. It says *Hitting 0 dBFS* when the output clips.
-- **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centres on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
+- **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centers on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
 - Pre is lined up with Post for the plugin's delay, so both traces show the same moment of audio. Until the delay is known the headline says *Lining up Pre and Post first* (see [Plugin Delay](#plugin-delay)).
 - Look for: lines overlaid = transparent; different shape = harmonic coloration; flat tops = clipping; with **As played**, a smaller Post = gain reduction.
+- **Test waves.** Waveform opens on your audio. To feed the plugin a known shape, pick one with **WAVE** in the dock (a sine, or a square, saw or triangle), set **TONE** and **LEVEL**, and press **Measure**. Pre replaces your audio with the wave, and the window turns amber while it plays, as on a TEST tab. The square, saw and triangle are band-limited: nothing above half the sample rate, so their top harmonics stop a little short of it. **LEVEL** is the wave's peak. Leaving the tab stops the wave, and a saved project opens with it off. Pre and Post are lined up by the plugin's delay as found from your music; if Scope hasn't found it yet, it finds it from the wave. Found that way, a square or triangle flipped in polarity looks the same as one delayed half a cycle, and a filter's phase shift moves the wave too, so for an exact delay play some music through the plugin first.
 
 ---
 
 ### Stereo Tab
-
-<img src="docs/screenshots/stereo.png" width="820" alt="Stereo tab — per-band width and correlation with goniometer" />
 
 What the plugin does to the **stereo image** — for wideners, imagers, M/S EQs, stereo bus compressors and reverbs.
 
@@ -338,7 +333,7 @@ Read together, they separate honest widening from a level trick.
 
 #### How to read the two lanes
 
-Both share the **same X axis as an EQ** — frequency, 20 Hz to 20 kHz — so you read them like a frequency response: *what happens at each frequency*. **Pre is grey, Post is cyan, and the faint cyan band between them is what the plugin did.**
+Both share the **same X axis as an EQ** — frequency, 20 Hz to 20 kHz — so you read them like a frequency response: *what happens at each frequency*. **Pre is gray, Post is cyan, and the faint cyan band between them is what the plugin did.**
 
 **WIDTH — how much stereo there is.** The Y axis is side energy relative to mid, in dB:
 
@@ -392,8 +387,6 @@ What the plugin changed, as Post minus Pre, with Pre matched to Post in delay an
 
 ### Harmonics Tab
 
-<img src="docs/screenshots/harmonics.png" width="820" alt="Harmonics tab — a test tone through warm saturation, with the test-signal warning active" />
-
 Harmonic-distortion analysis using a pure sine test tone. Identifies the character and intensity of even and odd harmonics H2–H8.
 
 - **Sine · SMPTE · CCIF**, beside the title, picks the test: **Sine** for harmonics, or a two-tone intermodulation test (see [IMD](#imd-two-tone-intermodulation) below).
@@ -419,40 +412,34 @@ The tones have fixed frequencies, so the dock shows **LEVEL** alone. The tab sho
 
 ### EQ Curve Tab
 
-<img src="docs/screenshots/freq-response.png" width="820" alt="EQ Curve tab — magnitude, phase, group delay" />
-
 The full **linear transfer function** of the plugin, measured with a white-noise stimulus (cross-spectrum H1 = Pre→Post). Two stacked plots:
 
 - **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the Tone tab's averaging can show.
 - **Phase shift (degrees)** — phase response, with bulk latency de-rotated out.
 
-Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
+Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay Scope has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
 
 **One curve · L / R · M / S · By level** picks one curve (on the analysis channel), two, or a curve per drive level (below). For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
 **16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a stored curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
 
-**By level** shows whether the plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays the Distortion tab's sweep at each level in turn, quietest first, and the tab draws one level-change curve per level, each in its own colour, with the levels named in the legend. **3 · 4 · 5** sets how many levels. In the dock, **TOP** sets the loudest level (−40 to 0 dBFS) and **STEP** the distance between levels (2 to 20 dB). If the levels would go below −60 dBFS, the step closes up to fit. A plugin that acts the same at every level draws the same curve at each one. The headline gives the **biggest spread** between the curves and the frequency where it is. A level where Post hears nothing, such as a gate that stays shut, is named, and its curve is left out. The levels are Pre's output, so a trim between Pre and the plugin shifts the real drive. The curves start over when the levels, the sweep length or the sample rate change. While the EQ Curve tab is measuring by level, the Distortion tab's result waits. Its Measure button takes the sweep back.
+**By level** shows whether the plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays the Distortion tab's sweep at each level in turn, quietest first, and the tab draws one level-change curve per level, each in its own color, with the levels named in the legend. **3 · 4 · 5** sets how many levels. In the dock, **TOP** sets the loudest level (−40 to 0 dBFS) and **STEP** the distance between levels (2 to 20 dB). If the levels would go below −60 dBFS, the step closes up to fit. A plugin that acts the same at every level draws the same curve at each one. The headline gives the **biggest spread** between the curves and the frequency where it is. A level where Post hears nothing, such as a gate that stays shut, is named, and its curve is left out. The levels are Pre's output, so a trim between Pre and the plugin shifts the real drive. The curves start over when the levels, the sweep length or the sample rate change. While the EQ Curve tab is measuring by level, the Distortion tab's result waits. Its Measure button takes the sweep back.
 
 ---
 
 ### Compression Tab
 
-<img src="docs/screenshots/compression.png" width="820" alt="Compression tab — static transfer curve" />
-
 The **static transfer curve** (output level vs input level), measured by Pre ramping a tone's level up to 0 dBFS while Post reads output against input. Two plots side by side: output level against input level, and the gain change against input level, with the threshold marked. Reveals threshold, ratio, and knee at a glance:
 
 - A straight 1:1 diagonal = no compression; a bend = the knee; a shallower slope above it = the ratio; downward expansion/gating shows as a steeper region below the knee.
 - In the dock, **FROM** sets where the ramp starts (−60 dBFS by default, down to −100) and **TONE** its frequency (100 Hz to 10 kHz, 1 kHz by default).
-- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second colour, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
+- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second color, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
 - Cursor readout shows **input → output + gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 - Lined up for plugin delay, so a lookahead compressor or limiter reads correctly (see [Plugin Delay](#plugin-delay)).
 
 ---
 
 ### Attack / Release Tab
-
-<img src="docs/screenshots/attack-release.png" width="820" alt="Attack / Release tab — gain reduction vs time" />
 
 The measured **time response** — gain reduction vs time — captured with a level-step stimulus (Pre steps the level up at 0 ms and back down at 500 ms, every second) and synchronously averaged. The curve shows the **attack** ramp when the level jumps up and the **release** decay when it drops, with the attack marked where it reached 90 % of the cut, so you can read a compressor's attack/release behavior. Cursor readout shows **time → gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 
@@ -462,7 +449,7 @@ Lined up for plugin delay, so lookahead doesn't show up as a fake spike at each 
 
 ### Plugin Delay
 
-Lots of plugins delay the audio: lookahead limiters, linear-phase EQs, oversampling saturators. Cubase keeps that delay even when the plugin is bypassed. If PlugNspectr compared Pre and Post sample for sample, a delayed Post would look like a different signal.
+Lots of plugins delay the audio: lookahead limiters, linear-phase EQs, oversampling saturators. Cubase keeps that delay even when the plugin is bypassed. If Scope compared Pre and Post sample for sample, a delayed Post would look like a different signal.
 
 So Post measures the delay from the audio itself, to the sample, and lines Pre up with Post before it compares them. That happens on **Dynamics**, **Waveform**, **Null**, **EQ Curve**, **Compression** and **Attack / Release**. It keeps measuring twice a second while audio plays. A plugin that shifts phase, such as an EQ, scatters each measurement a few samples around the true delay, so Post lines up with the value it measures most often and only changes it when that changes: a jump (a plugin swapped, its latency changed) within a couple of seconds, a shift of a few samples within several seconds. On Dynamics, Waveform, Compression and Attack / Release, the detail line under the headline tells you what it did:
 
@@ -473,8 +460,6 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 ---
 
 ### Distortion Tab
-
-<img src="docs/screenshots/distortion.png" width="820" alt="Distortion tab — THD vs frequency" />
 
 **THD vs frequency** — total harmonic distortion measured from one fast sine sweep that Pre plays at the dock's **LEVEL**. It is drawn from 20 Hz to a quarter of the sample rate, with **H2** and **H3** underneath. Shows how a plugin's distortion changes with frequency (e.g. more harmonic generation in the lows from tape/tube emulations), plotted log-log over three decades that follow the reading (e.g. 0.01–10% for a saturator, 0.001–1% for a clean EQ).
 
@@ -488,10 +473,11 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 
 ## Test Signal Controls
 
-On a TEST tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. The LISTEN tabs have none: no test signal plays there.
+On a TEST tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. Of the LISTEN tabs only Waveform has them, for its test waves; on the others no test signal plays.
 
 | Tab | Knobs |
 |---|---|
+| Waveform | **WAVE** (Sine, Square, Saw or Triangle), **TONE** (20 Hz – 20 kHz, 100 Hz by default) and **LEVEL** (−48 to −1 dBFS, the wave's peak), its own, not the Harmonics tab's |
 | Harmonics, Sine | **TONE** (20 Hz – 20 kHz, 1 kHz by default) and **LEVEL** (−48 to 0 dBFS) |
 | Harmonics, SMPTE or CCIF | **LEVEL** (the tones' frequencies are the standard's) |
 | EQ Curve | none; with **By level**, **TOP** (−40 to 0 dBFS) and **STEP** (2 to 20 dB) |
@@ -504,11 +490,11 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 ## Tips and Best Practices
 
 ### General
-- Insert Pre **before** the plugin and Post **after** — order matters; both on the **same track/bus**.
-- Use **one Pre/Post pair** in the project. If Post says **● CHECK YOUR SETUP**, read the message: it's either a second Pre or a buffer bigger than 32,768 samples.
+- Insert one Scope **before** the plugin and one **after** — both on the **same track/bus**.
+- Use **one Scope pair** in the project. If the Scope after your plugin says **● CHECK YOUR SETUP**, read the message: it's either another Scope or a buffer bigger than 32,768 samples.
 - **Live** tabs need audio playing. **Measurement** tabs generate their own stimulus, but the transport must be running (audio has to flow through the chain) — and they auto-stop when you leave the tab or stop playback.
 - Use the analysis-channel selector (**L+R · L · R · Side**) to check the whole signal, one side, or the stereo difference (works on every tab but Stereo).
-- Save the Pre/Post pair as an **FX Chain Preset** to add both inserts at once.
+- Save the Scope pair as an **FX Chain Preset** to add both inserts at once.
 
 ### Live tabs
 - **Tone:** use **Slow** smoothing for subtle EQ coloration; let audio run 10+ seconds before reading the averages and variance markers.
@@ -521,6 +507,15 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 - Use **+ Store curve** to A/B two plugins (or two settings) on EQ Curve, Compression, Attack / Release, Distortion and Harmonics.
 - Use the title bar's camera to save a graph as a PNG, copy it, or export its numbers as CSV.
 - **Harmonics:** start with the default 1 kHz tone for comparable readings; lower the frequency to inspect higher harmonics on plugins that generate many overtones.
+
+---
+
+## Known Limits
+
+- **Cubase: with a plugin that adds latency ahead of the Scope after it, set the roles by hand** (each Scope's role switch: **Pre** before, **Post** after). Plugin CPU won't show in that chain.
+- **Pro Tools: the two Scopes take their roles at the first Play**, because Pro Tools gives plugins no clock while stopped. They keep them after Stop, and the role switch sets them by hand at any time.
+- **Audio Unit (Logic, GarageBand): closing a project may not ask you to save Scope's settings.** A change to a setting that isn't an automatable parameter (the analysis channel, the role, stored curves, the test tone and view options) doesn't mark the project as changed, so save before closing. VST3 hosts aren't affected.
+- **Invalid samples from earlier in the chain are blamed on your plugin.** NaN that reaches the Scope before your plugin from a plugin ahead of it raises the warning as if your plugin made it.
 
 ---
 
@@ -549,7 +544,7 @@ Windows releases build with the same CMake project, so every source file CI comp
 
 ```powershell
 powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
-powershell -File packaging/make-release.ps1 -Version 1.3.0
+powershell -File packaging/make-release.ps1 -Version 2.0.0
 ```
 
 `build-release.ps1` builds Biltroy Scope (VST3, x64, Release) into `build-release/`, and with `-Aax` the AAX too. `make-release.ps1` checks the bundle's version and VST3 class ID and makes `BiltroyScope-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin target misses fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on the VST3, and its artifact is the zip.
@@ -647,31 +642,29 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - About box (info icon → version / format / OS / manual)
 - Resizable window
 - Headless render harness + standalone build + unit-test suites
-- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI (beta; see macOS status above)
+- **Cross-platform: macOS (VST3 + AU, universal) via portable lock-free IPC** — building + pluginval-validated in CI, signed and notarized
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-
-- Since 1.3.0, in Biltroy Scope: one plugin for both roles; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; zoom on every graph; PNG, clipboard and CSV snapshots; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing with a scan for where it starts on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; Out vs in and square, saw and triangle test waves on Waveform; the plugin's processing cost on every tab; your own defaults and color-blind-safe colors
 
 ### Planned
 - Linear-vs-minimum-phase readout
 - Performance tab — CPU and latency overview
-- macOS: code-signing / notarization + real-DAW (Logic/Cubase) confirmation
 
 ---
 
 ## License
 
-PlugNspectr is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License v3.0** as published by the Free Software Foundation.
+Biltroy Scope is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License v3.0** as published by the Free Software Foundation.
 
 See [LICENSE](LICENSE) for the full license text.
 
-PlugNspectr is built with the [JUCE](https://juce.com) framework, whose modules are used here under their **AGPLv3** open-source option — which is why this project is AGPLv3 rather than GPLv3. JUCE is © Raw Material Software Limited.
+Biltroy Scope is built with the [JUCE](https://juce.com) framework, whose modules are used here under their **AGPLv3** open-source option — which is why this project is AGPLv3 rather than GPLv3. JUCE is © Raw Material Software Limited.
 
 © 2026 Biltroy Audio
 
 ---
 
-*PlugNspectr is developed by Biltroy Audio using JUCE and C++.*
+*Biltroy Scope is developed by Biltroy Audio using JUCE and C++.*
 *Built with ❤️ for mixing / mastering engineers and producers who want to measure and see what their plugins are actually doing.*

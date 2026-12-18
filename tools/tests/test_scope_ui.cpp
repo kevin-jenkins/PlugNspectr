@@ -17,6 +17,8 @@
 
 #include <cstring>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 using scope::Role;
@@ -335,7 +337,8 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             {
                 auto& ft = f.tabForTest (i);
                 CAPTURE (ft.getName());
-                CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * scope::FrameTab::kLabelPad);
+                CHECK (textWidth (ft.labelFont(), ft.getName()) <= ft.getWidth() - 2 * ft.labelPad());
+                CHECK (ft.labelPad() >= 1);
                 // ...at (all but) its design size from 1280 up: "Compression" is a
                 // pixel or two wider than the 74 px design tab. Only a narrower
                 // window shrinks it further, and never to the floor.
@@ -358,6 +361,27 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
             CHECK (textWidth (scope::theme::font (tk::font::question), t.question) <= f.layoutForTest().question.getWidth());
             CHECK (rendersSomething (e));
         }
+    }
+}
+
+TEST_CASE ("Scope UI: at the smallest window, with three knob columns, every tab label fits at 75 % or more (#93, #67)")
+{
+    namespace tk = biltroy::theme;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    e.setSize (tk::size::windowMinW, tk::size::windowMinH);
+    juce::Array<scope::FrameTab*> tabs;
+    for (int i = 0; i < PostTabIds::TabCount; ++i) tabs.add (&f.tabForTest (i));
+    const float s = scope::FrameTab::sharedLabelScale (tabs);
+    CHECK (s >= 0.75f);
+    for (auto* t : tabs)
+    {
+        CAPTURE (t->getName());
+        CHECK (t->labelFitsAt (s));
+        CHECK (t->getWidth() >= scope::FrameTab::kIconSize);   // the icon, whole
     }
 }
 
@@ -532,13 +556,131 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     CHECK (f.headlineText().question.startsWith ("TEST"));
-    CHECK (f.knobForTest (0).isVisible());   // TONE
-    CHECK (f.knobForTest (1).isVisible());   // LEVEL, beside Measure
+    CHECK (f.knobForTest (1).isVisible());   // TONE
+    CHECK (f.knobForTest (2).isVisible());   // LEVEL, beside Measure
     CHECK (f.measureButtonForTest().isVisible());
 
     // A knob turn reaches the tabs' tone.
-    f.knobForTest (0).setValue (2000.0, juce::sendNotificationSync);
+    f.knobForTest (1).setValue (2000.0, juce::sendNotificationSync);
     CHECK (f.contentForTest().toneFreq() == doctest::Approx (2000.0));
+}
+
+namespace
+{
+// What a knob pixel is: the nearest of the knob's three colours and the dock.
+enum class KnobInk { Arc, Track, Body, Dock };
+KnobInk knobInk (juce::Colour c)
+{
+    namespace tk = biltroy::theme;
+    const std::pair<KnobInk, juce::uint32> inks[] = {
+        { KnobInk::Arc,   tk::colour::control::knobArc },
+        { KnobInk::Track, tk::colour::control::knobTrack },
+        { KnobInk::Body,  tk::colour::control::knobBody },
+        { KnobInk::Dock,  tk::colour::surface::bar } };
+    auto dist = [c] (juce::Colour o)
+    {
+        const int dr = c.getRed() - o.getRed(), dg = c.getGreen() - o.getGreen(), db = c.getBlue() - o.getBlue();
+        return dr * dr + dg * dg + db * db;
+    };
+    auto best = inks[0];
+    for (auto& i : inks)
+        if (dist (juce::Colour (i.second)) < dist (juce::Colour (best.second))) best = i;
+    return best.first;
+}
+std::string inkName (KnobInk k)
+{
+    switch (k) { case KnobInk::Arc: return "arc"; case KnobInk::Track: return "track";
+                 case KnobInk::Body: return "body"; case KnobInk::Dock: return "dock"; }
+    return "?";
+}
+} // namespace
+
+TEST_CASE ("Scope UI: a dock knob is a disc with a ring, and its arc and pointer follow the value")
+{
+    namespace tk = biltroy::theme;
+    using L = scope::ControlsLookAndFeel;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();
+    for (const int slot : { PostTabs::kMaxTestKnobs - 2, PostTabs::kMaxTestKnobs - 1 })
+    {
+        CHECK (f.knobForTest (slot).getRotaryParameters().startAngleRadians == doctest::Approx (L::kKnobStart));
+        CHECK (f.knobForTest (slot).getRotaryParameters().endAngleRadians   == doctest::Approx (L::kKnobEnd));
+    }
+
+    // TONE has a skewed range, LEVEL a straight one.
+    for (const int slot : { PostTabs::kMaxTestKnobs - 2, PostTabs::kMaxTestKnobs - 1 })
+    for (const double at : { 0.0, 0.5, 1.0 })
+    {
+        CAPTURE (slot);
+        CAPTURE (at);
+        auto& knob = f.knobForTest (slot);
+        REQUIRE (knob.isVisible());
+        const auto box    = e.getLocalArea (&knob, knob.getLocalBounds()).toFloat();
+        REQUIRE (box.getWidth() == doctest::Approx ((float) tk::size::knob));
+        const auto c      = box.getCentre();
+        const float ringR = L::knobRingRadius (box);           // the ring's centre line
+        const float discR = L::knobDiscRadius (box);
+        const float tipR  = ringR - tk::stroke::knob;          // the pointer's end, the centre of its round cap
+        const float sweep = L::kKnobEnd - L::kKnobStart;
+        knob.setValue (knob.proportionOfLengthToValue (at), juce::dontSendNotification);
+        const auto img = e.createComponentSnapshot (e.getLocalBounds());
+        auto inkAt = [&] (float radius, float angle)
+        {
+            const auto pt = c.getPointOnCircumference (radius, angle);
+            return knobInk (img.getPixelAt ((int) std::floor (pt.x), (int) std::floor (pt.y)));
+        };
+        auto expectInk = [&] (const char* where, float radius, float angle, KnobInk want)
+        {
+            const auto got = inkAt (radius, angle);
+            const auto msg = std::string (where) + ": " + inkName (got) + ", want " + inkName (want);
+            INFO (msg);
+            CHECK (got == want);
+        };
+        const float a = L::kKnobStart + (float) at * sweep;
+        // The pointer runs along the value's angle; across the centre is the bare disc.
+        expectInk ("pointer, half way out", discR * 0.6f, a, KnobInk::Arc);
+        expectInk ("pointer, at its end", tipR, a, KnobInk::Arc);
+        expectInk ("disc, opposite the pointer", discR * 0.6f, a + juce::MathConstants<float>::pi, KnobInk::Body);
+        // The arc fills the ring up to the value; the track shows past it.
+        if (at > 0.0)  expectInk ("ring below the value", ringR, L::kKnobStart + 0.5f * (a - L::kKnobStart), KnobInk::Arc);
+        if (at < 1.0)  expectInk ("ring above the value", ringR, a + 0.5f * (L::kKnobEnd - a), KnobInk::Track);
+        // The ring is open at the bottom.
+        expectInk ("the gap", ringR, juce::MathConstants<float>::pi, KnobInk::Dock);
+    }
+}
+
+// Writes the dock with two knobs at both window widths, to look at: set
+// PNS_RENDER_DIR to a folder.
+TEST_CASE ("Scope UI: render the dock's knobs at 960 and 1280 wide")
+{
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    if (dir.isEmpty()) return;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    f.tabForTest (PostTabIds::TabHarmonics).onClick();   // TONE and LEVEL
+    auto write = [&dir] (const juce::Image& img, const juce::String& name)
+    {
+        juce::File file = juce::File (dir).getChildFile (name);
+        file.deleteFile();
+        juce::FileOutputStream os (file);
+        juce::PNGImageFormat().writeImageToStream (img, os);
+    };
+    for (auto size : { juce::Point<int> (960, 600), juce::Point<int> (1280, 800) })
+    {
+        e.setSize (size.x, size.y);
+        const auto w = juce::String (size.x);
+        write (e.createComponentSnapshot (e.getLocalBounds()), "dock-knobs-" + w + ".png");
+        // The dock's right end, three times over, to see the knobs close up.
+        const auto dock = e.getLocalArea (&f, f.layoutForTest().dock);
+        write (e.createComponentSnapshot (dock.withLeft (dock.getRight() - 420), true, 3.0f), "dock-knobs-" + w + "-zoom.png");
+    }
 }
 
 TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals (#97)")
@@ -752,16 +894,16 @@ TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's action
         f.tabForTest (i).onClick();
         CHECK (f.contentForTest().activeTab() == i);
         CHECK_FALSE (f.tabForTest (i).iconForTest().isEmpty());
-        const bool isTest = i >= PostTabIds::kFirstMeasTab;
-        // TEST: the test-signal panel, naming the tab's signal. LISTEN: none of it.
+        // TEST, and Waveform's test wave (#67): the test-signal panel, naming
+        // the tab's signal. The other LISTEN tabs: none of it.
+        const bool isTest = i >= PostTabIds::kFirstMeasTab || i == PostTabIds::TabOscilloscope;
+        CHECK (PostTabs::hasTestSignal (i) == isTest);
         CHECK (f.measureButtonForTest().isVisible() == isTest);
         CHECK (f.measureButtonForTest().signal() == f.contentForTest().testPanel (i).signal);
         CHECK (f.measureButtonForTest().signal().isNotEmpty() == isTest);
         if (! isTest)
-        {
-            CHECK_FALSE (f.knobForTest (0).isVisible());
-            CHECK_FALSE (f.knobForTest (1).isVisible());
-        }
+            for (int k = 0; k < PostTabs::kMaxTestKnobs; ++k)
+                CHECK_FALSE (f.knobForTest (k).isVisible());
     }
 }
 
@@ -775,8 +917,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
 
     f.tabForTest (PostTabIds::kFirstMeasTab).onClick();
     const auto measureAt = f.measureButtonForTest().getBounds();
-    const auto slot0At   = f.knobForTest (0).getBounds();
-    const auto slot1At   = f.knobForTest (1).getBounds();
+    const auto slot0At   = f.knobForTest (1).getBounds();
+    const auto slot1At   = f.knobForTest (2).getBounds();
     CHECK (measureAt.getRight() == f.layoutForTest().dock.getRight() - biltroy::theme::size::margin);   // far right
     for (int i = PostTabIds::kFirstMeasTab; i < PostTabIds::TabCount; ++i)
     {
@@ -784,8 +926,8 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
         f.tabForTest (i).onClick();
         CHECK (f.measureButtonForTest().isVisible());
         CHECK (f.measureButtonForTest().getBounds() == measureAt);
-        CHECK (f.knobForTest (0).getBounds() == slot0At);
-        CHECK (f.knobForTest (1).getBounds() == slot1At);
+        CHECK (f.knobForTest (1).getBounds() == slot0At);
+        CHECK (f.knobForTest (2).getBounds() == slot1At);
         // The views' own Measure buttons are hidden: the dock's is the only one.
         CHECK (countShownButtons (f.contentForTest(), "Measure") == 0);
         CHECK (countShownButtons (f, "Measure") == 1);
@@ -1902,18 +2044,24 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (
     const auto at = w.getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
     auto mouse = [&] (juce::ModifierKeys m)
     {
-        // A touch source of its own: the main mouse source follows the real
-        // pointer on this desktop, which would take the click elsewhere.
-        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at, m,
+        // A pen, a source of its own: the main mouse source follows the real
+        // pointer on this desktop, which would take the click elsewhere. Not a
+        // touch: JUCE makes touch sources only where the system has touch
+        // (never on macOS), and drops a touch event elsewhere.
+        peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::pen, at, m,
                                 juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-                                juce::Time::currentTimeMillis(), {}, 7);
+                                juce::Time::currentTimeMillis(), {}, 0);
     };
     auto edge = [b] { return snap (*b).getPixelAt (b->getWidth() / 2, 0).getARGB(); };
 
     mouse (juce::ModifierKeys());   // over it first, as a real pointer arrives
-    mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
-    REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
-    mouse (juce::ModifierKeys());
+    {
+        // Released however this block ends: a pen left down would drag through
+        // the rest of the run.
+        const auto release = juce::ErasedScopeGuard ([&] { mouse (juce::ModifierKeys()); });
+        mouse (juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier));
+        REQUIRE (b->hasKeyboardFocus (false));   // the click took focus, as JUCE does
+    }
     CHECK_FALSE (b->getToggleState());   // its outline is the focus question alone
     CHECK_FALSE (f.controlsLookForTest().focusVisible());
     CHECK (edge() != tk::colour::text::cursor);
@@ -2401,34 +2549,51 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     CHECK (rendersSomething (*c.r.e));
 }
 
-TEST_CASE ("Scope UI: a host that runs the chain in parallel reads can't measure here, with no number (#72)")
+TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout and Reset, and it comes back with numbers when it can measure (#72)")
 {
     CpuRig c;
+    auto& f = *c.f;
     c.feed (40, 0.10, kOtherThread);
-    nextUpdate (*c.f);
-    CHECK (c.cpu().text().title.contains (scope::cpuText::kCantMeasure));
-    CHECK (c.cpu().text().value == scope::cpuText::kParallel);
-    CHECK_FALSE ((c.cpu().text().title + c.cpu().text().value).containsAnyOf ("0123456789%"));
+    nextUpdate (f);
+    CHECK_FALSE (c.cpu().text().shown);
+    CHECK_FALSE (c.cpu().isVisible());
+    CHECK_FALSE (c.cpu().resetButton().isVisible());
+    // Nothing in its place takes a click: the spot is the frame's own.
+    CHECK (f.getComponentAt (c.cpu().getBounds().getCentre()) == &f);
+    CHECK (f.getComponentAt (c.cpu().resetButton().getBounds().getCentre() + c.cpu().getPosition()) == &f);
+
+    // Back to back again: once the recent blocks say so, the numbers show.
+    c.feed (pns::cpu::Meter::kHistory, 0.20);
+    nextUpdate (f);
+    CHECK (c.cpu().text().shown);
+    CHECK (c.cpu().isVisible());
+    CHECK (c.cpu().text().value.startsWith ("20.0 typical"));
     CHECK (c.cpu().resetButton().isVisible());
 }
 
-TEST_CASE ("Scope UI: each reason there is no number reads in plain words, and 100 % and over lose the decimal (#72)")
+TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal (#72)")
 {
     using State = pns::cpu::Meter::State;
     pns::cpu::Meter::Reading r;
-    for (auto [state, text] : { std::pair { State::Parallel,   scope::cpuText::kParallel },
-                                std::pair { State::Separate,   scope::cpuText::kSeparate },
-                                std::pair { State::OtherTracks, scope::cpuText::kOtherTracks },
-                                std::pair { State::Unconfirmed, scope::cpuText::kUnconfirmed } })
+    for (auto state : { State::Parallel, State::Separate, State::OtherTracks, State::Unconfirmed })
     {
+        CAPTURE ((int) state);
         r.state = state;
         r.typical = r.worst = r.peak = 0.5f;   // never shown
         const auto t = scope::CpuReadout::textFor (r, true, true);
-        CHECK (t.title.contains (scope::cpuText::kCantMeasure));
-        CHECK (t.value == text);
-        CHECK_FALSE (t.value.containsAnyOf ("0123456789%"));
+        CHECK_FALSE (t.shown);
+        CHECK_FALSE (t.resettable);
+        CHECK (t.title.isEmpty());
+        CHECK (t.value.isEmpty());
     }
+    // Waiting, stopped audio and no Scope before still say so.
+    r.state = State::Waiting;
+    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
+    CHECK (scope::CpuReadout::textFor (r, true, true).value == scope::cpuText::kWaiting);
     r.state = State::Measuring;
+    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
+    CHECK (scope::CpuReadout::textFor (r, true, false).shown);
+    CHECK (scope::CpuReadout::textFor (r, false, true).shown);
     CHECK (scope::CpuReadout::textFor (r, true, false).value == scope::cpuText::kNoAudio);   // stopped
     CHECK (scope::CpuReadout::textFor (r, false, true).value == scope::cpuText::kNoPre);
     CHECK (scope::CpuReadout::percent (0.999f) == "99.9");
@@ -2468,15 +2633,16 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
     worst.state = pns::cpu::Meter::State::Measuring;
     worst.typical = worst.worst = worst.peak = 0.999f;   // "99.9": the widest numbers
     juce::StringArray lines;
-    for (auto state : { pns::cpu::Meter::State::Parallel, pns::cpu::Meter::State::Separate,
-                        pns::cpu::Meter::State::OtherTracks, pns::cpu::Meter::State::Unconfirmed,
-                        pns::cpu::Meter::State::Measuring })
+    for (auto state : { pns::cpu::Meter::State::Waiting, pns::cpu::Meter::State::Measuring })
     {
         auto r = worst;
         r.state = state;
-        const auto t = scope::CpuReadout::textFor (r, true, true);
-        lines.add (t.title);
-        lines.add (t.value);
+        for (auto [pre, flowing] : { std::pair { true, true }, std::pair { true, false }, std::pair { false, true } })
+        {
+            const auto t = scope::CpuReadout::textFor (r, pre, flowing);
+            lines.add (t.title);
+            lines.add (t.value);
+        }
     }
     for (const auto& s : lines)
     {
