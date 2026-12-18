@@ -290,8 +290,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         if (m_st.valid[(size_t) k])
         {
             juce::StringArray rows;
-            rows.add (f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz"
-                                  : juce::String ((int) f) + " Hz");
+            rows.add (PnsTheme::fmtHzCursor (f));
             rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
             rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
             lane.drawCursorLine (g, cx, { { valToY (post[(size_t) k]), m_style.post } });
@@ -581,7 +580,7 @@ PnsTheme::Summary StereoView::summary() const
     else
     {
         const float d = m_st.bbWidthPost - m_st.bbWidthPre;
-        hero = (d >= 0.0f ? "+" : "") + juce::String (d, 1);
+        hero = PnsTheme::fmtSigned (d);
         s = std::abs (d) < 1.0f ? juce::String ("Stereo width unchanged")
           : juce::String (d > 0.0f ? "Wider by " : "Narrower by ") + juce::String (std::abs (d), 1) + " dB";
     }

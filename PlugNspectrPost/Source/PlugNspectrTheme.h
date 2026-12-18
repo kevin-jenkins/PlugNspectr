@@ -111,9 +111,18 @@ namespace PnsTheme
         return f >= 1000.0 ? juce::String (f / 1000.0, 1) + " kHz"
                            : juce::String (juce::roundToInt (f)) + " Hz";
     }
+    // A cursor's frequency: kHz to two places; below 1 kHz, whole Hz cut down.
+    static inline juce::String fmtHzCursor (double f)
+    {
+        return f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String ((int) f) + " Hz";
+    }
+    static inline juce::String fmtSigned (float v, int dec = 1)   // "+2.3" / "-1.0"; zero reads "+0.0"
+    {
+        return (v >= 0.0f ? "+" : "") + juce::String (v, dec);
+    }
     static inline juce::String fmtDb (float v, int dec = 1)    // signed: "+2.3 dB" / "-1.0 dB"
     {
-        return (v >= 0.0f ? "+" : "") + juce::String (v, dec) + " dB";
+        return fmtSigned (v, dec) + " dB";
     }
     static inline juce::String fmtPct (float v)
     {

@@ -4,6 +4,12 @@
 #include <algorithm>
 #include <cmath>
 
+// A marker's or the hover's frequency: kHz to one place, whole Hz below.
+static juce::String markerHz (float f)
+{
+    return f >= 1000.0f ? juce::String (f / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz";
+}
+
 //==============================================================================
 // SpectrumView
 //==============================================================================
@@ -368,9 +374,7 @@ void SpectrumView::paint (juce::Graphics& g)
             const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
             if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
 
-            juce::String lbl = (displayFreq >= 1000.0f)
-                ? juce::String (displayFreq / 1000.0f, 1) + " kHz"
-                : juce::String (juce::roundToInt (displayFreq)) + " Hz";
+            juce::String lbl = markerHz (displayFreq);
             // Boost markers get a "↑" indicator and a slightly wider pill
             if (mk.isBoost)
                 lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
@@ -509,18 +513,14 @@ void SpectrumView::paint (juce::Graphics& g)
         drawDot (preDb,  m_style.pre);
 
         // Floating tooltip — freq + PRE + POST dB + delta pill
-        juce::String freqStr;
-        if (hFreq >= 1000.0f)
-            freqStr = juce::String (hFreq / 1000.0f, 1) + " kHz";
-        else
-            freqStr = juce::String (juce::roundToInt (hFreq)) + " Hz";
+        const juce::String freqStr = markerHz (hFreq);
 
         const bool postValid = (postDb > kValidFloorDb);
         const bool preValid  = (preDb  > kValidFloorDb);
 
         auto fmtDb = [] (float db, bool valid) -> juce::String {
             if (!valid) return "---";
-            return (db >= 0.0f ? "+" : "") + juce::String (db, 1) + " dB";
+            return PnsTheme::fmtDb (db);
         };
 
         const juce::Font ttFont  = m_style.cursorFont;
@@ -661,8 +661,7 @@ PnsTheme::Summary SpectrumView::summary() const
                   : "Creates content on " + chan + " in " + added.joinIntoString (", ");
 
     // Hero: the biggest real change; blank when only added content is left.
-    const juce::String hero = anyValid ? (biggest >= 0.0f ? "+" : "") + juce::String (biggest, 1)
-                                       : juce::String();
+    const juce::String hero = anyValid ? PnsTheme::fmtSigned (biggest) : juce::String();
     const juce::String unit = anyValid ? "dB" : "";
 
     if (parts.isEmpty())

@@ -421,9 +421,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
         r.setSkewForCentre (1000.0);
         return r;
     };
-    auto hzText = [] (double f) { return f >= 10000.0 ? juce::String (juce::roundToInt (f / 1000.0)) + " kHz"
-                                       : f >= 1000.0  ? juce::String (f / 1000.0, 1) + " kHz"
-                                                      : juce::String (juce::roundToInt (f)) + " Hz"; };
+    auto hzText = [] (double f) { return PnsTheme::fmtHz (f); };
     auto dbText = [] (double db) { return juce::String (db, 1) + " dB"; };
     auto toneKnob = [this, hzRange, hzText]
     {
