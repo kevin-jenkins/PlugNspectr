@@ -2,6 +2,7 @@
 #pragma once
 #include <cmath>
 #include <complex>
+#include <vector>
 
 namespace pnst
 {
@@ -84,4 +85,53 @@ struct Biquad
     }
     double magDb (double f, double sr) const { return 20.0 * std::log10 (std::abs (response (f, sr))); }
 };
+
+// The Attack/Release step as Pre plays it (#169): a tone stepping through
+// `levelsDb` in turn, `seconds` at each.
+inline std::vector<float> levelSteps (int n, double sr, std::vector<double> levelsDb,
+                                      double seconds = 0.5, double toneHz = 1000.0)
+{
+    std::vector<float> x ((size_t) n);
+    const int len = (int) std::lround (seconds * sr);
+    for (int i = 0; i < n; ++i)
+    {
+        const double amp = std::pow (10.0, levelsDb[(size_t) ((i / len) % (int) levelsDb.size())] / 20.0);
+        x[(size_t) i] = (float) (amp * std::sin (2.0 * 3.14159265358979323846 * toneHz * i / sr));
+    }
+    return x;
+}
+
+// The default step: 1 kHz, -10 and -40 dBFS, half a second each.
+inline std::vector<float> levelStep (int n, double sr, double loudDb = -10.0, double quietDb = -40.0)
+{
+    return levelSteps (n, sr, { loudDb, quietDb });
+}
+
+// A feed-forward peak gain computer with no delay of its own: above
+// `thresholdDb` at `ratio` (4: a compressor), or below it at `ratio`
+// (an expander or gate when `below`).
+inline std::vector<float> dynamicsAt (const std::vector<float>& x, double sr, double thresholdDb, double ratio,
+                                      double attackMs, double releaseMs, bool below)
+{
+    const double threshold = std::pow (10.0, thresholdDb / 20.0);
+    const double a = std::exp (-1.0 / (attackMs * 1.0e-3 * sr)), r = std::exp (-1.0 / (releaseMs * 1.0e-3 * sr));
+    std::vector<float> y (x.size());
+    double env = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double v = std::abs (x[i]);
+        env = v > env ? a * env + (1.0 - a) * v : r * env + (1.0 - r) * v;
+        double g = 1.0;
+        if (! below && env > threshold) g = std::pow (env / threshold, 1.0 / ratio - 1.0);
+        if (below && env < threshold)   g = env > 0.0 ? std::pow (env / threshold, ratio - 1.0) : 0.0;
+        y[i] = (float) (x[i] * g);
+    }
+    return y;
+}
+
+// A compressor: -30 dBFS, 4:1, 10 ms attack, 100 ms release.
+inline std::vector<float> compressAt (const std::vector<float>& x, double sr, double attackMs = 10.0)
+{
+    return dynamicsAt (x, sr, -30.0, 4.0, attackMs, 100.0, false);
+}
 } // namespace pnst

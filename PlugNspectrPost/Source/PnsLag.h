@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <vector>
@@ -353,6 +354,133 @@ namespace pns::analysis
         if (fromSmoothed < 0 || fromPeaks < 0) return std::max (fromSmoothed, fromPeaks);
         return lag::waveformMatch (pre, post, n, sampleRate, fromPeaks)
                    > lag::waveformMatch (pre, post, n, sampleRate, fromSmoothed) ? fromPeaks : fromSmoothed;
+    }
+
+    //==========================================================================
+    // The delay from the Attack/Release step (#169): a tone at `toneHz` that
+    // Pre steps in level. A tone is the same a period on, and the same
+    // inverted half a period on, so estimateLag can land a half or a whole
+    // period out on it (22 samples at 44.1 kHz through a compressor that
+    // adds none). A rising edge of the step can't be, if it is matched over
+    // the right stretch: the quiet tone just before the edge and the first
+    // loud period after it. Normalised over that stretch, Post matches Pre
+    // all but exactly at the plugin's delay, whatever the plugin's gain does
+    // over the periods after (a compressor clamping down, a gate opening):
+    // a period late, Post's quiet part holds a loud period Pre's doesn't; a
+    // half period either way, the loud parts are different lengths; and a
+    // window of steady tone matches at most sqrt (P / (quiet + P)), well
+    // under kMinMatch. A plugin whose gain swings within that first period
+    // (a gate opening) matches nowhere well enough, and gives no answer:
+    // its delay can't be told from its opening. Nor can a low tone's, whose
+    // period is long next to how fast a compressor's gain moves: a tone
+    // under 500 Hz (kMaxPeriodMs) gives no answer either. With no answer,
+    // the delay found before the step stands.
+    //
+    // An edge is the first sample at twice the peak of the kQuietMs before
+    // it, with a period after it kMinStepDb over that peak: found locally,
+    // so a step of three levels has two, and a middle level doesn't make
+    // one. A quiet stretch of exact zeros is a gap in Pre's capture, not
+    // the step, and makes none. A step whose cycle is within kMaxLagMs gives
+    // no answer: its edges repeat within the search, so a delay a cycle out
+    // matches as well as the true one. The answer is the median over the
+    // first kMaxEdges edges, or -1 with none. `stop` ends the search early
+    // (with -1). What's found is the delay at the step's tone: a plugin that
+    // shifts the tone's phase reads its phase delay there too.
+    namespace step
+    {
+        static constexpr double kMinStepDb = 12.0;   // a period after an edge, this far over the quiet before it
+        static constexpr double kQuietMs   = 5.0;    // the quiet stretch before an edge, at least two periods
+        static constexpr double kMinMatch  = 0.99;   // normalised match at the delay (1: a gain alone)
+        static constexpr int    kMaxEdges  = 3;      // edges a window is searched for
+        static constexpr double kMaxPeriodMs = 2.0;  // the longest period read (tones from 500 Hz)
+
+        // Rising edges in x: first samples at twice the peak of the `quiet`
+        // samples ending half a period before them (a low tone takes that
+        // long to rise), with a period after kMinStepDb over that peak.
+        inline std::vector<int> risingEdges (const float* x, int n, int quiet, int period)
+        {
+            const float step = (float) std::pow (10.0, kMinStepDb / 20.0);
+            const int half = period / 2;
+            std::vector<int> edges;
+            std::vector<int> q;   // the trailing window's falling maxima, oldest first from `head`
+            size_t head = 0;
+            int calm = 0;         // no edge before this: the last one's loud period
+            for (int i = 0; i < n; ++i)
+            {
+                const int in = i - half;   // the newest sample in the trailing window
+                if (in < 0) continue;
+                while (q.size() > head && std::abs (x[q.back()]) <= std::abs (x[in])) q.pop_back();
+                q.push_back (in);
+                while (q[head] <= in - quiet) ++head;
+                if (in + 1 < quiet || i < calm || i + period > n) continue;
+                const float qpk = std::abs (x[q[head]]);
+                if (! (qpk > 0.0f) || std::abs (x[i]) < 2.0f * qpk) continue;
+                float pk = 0.0f;
+                for (int j = i; j < i + period; ++j) pk = std::max (pk, std::abs (x[j]));
+                if (pk < step * qpk) continue;
+                edges.push_back (i);
+                calm = i + period;
+            }
+            return edges;
+        }
+
+        // The delay 0..limit at which Post best matches Pre's w samples from
+        // `a`, normalised; -1 if none reaches kMinMatch, or if stopped.
+        inline int bestMatch (const float* pre, const float* post, int a, int w, int limit,
+                              const std::atomic<bool>* stop)
+        {
+            double ePre = 0.0;
+            for (int t = a; t < a + w; ++t) ePre += (double) pre[t] * pre[t];
+            double ePost = 0.0;   // Post's energy under the stretch at delay d, kept running
+            for (int t = a; t < a + w; ++t) ePost += (double) post[t] * post[t];
+            int best = -1;
+            double bestM = kMinMatch;
+            for (int d = 0; d <= limit; ++d)
+            {
+                if (stop != nullptr && stop->load (std::memory_order_relaxed)) return -1;
+                if (d > 0)
+                {
+                    const double in = post[a + w + d - 1], out = post[a + d - 1];
+                    ePost += in * in - out * out;
+                }
+                const double den = std::sqrt (ePre * std::max (ePost, 0.0));
+                if (! (den > 0.0)) continue;
+                double c = 0.0;
+                for (int t = a; t < a + w; ++t) c += (double) pre[t] * post[t + d];
+                const double m = std::abs (c) / den;
+                if (m > bestM) { bestM = m; best = d; }
+            }
+            return best;
+        }
+    }
+
+    inline int stepLag (const float* pre, const float* post, int n, double sampleRate, double toneHz,
+                        const std::atomic<bool>* stop = nullptr)
+    {
+        if (! (sampleRate > 0.0) || ! (toneHz > 0.0) || n <= 0) return -1;
+        const int maxLag = (int) std::lround (kMaxLagMs * 1.0e-3 * sampleRate);
+        const int period = std::max (1, (int) std::lround (sampleRate / toneHz));
+        const int quiet  = std::max (2 * period, (int) std::lround (step::kQuietMs * 1.0e-3 * sampleRate));
+        if (period > step::kMaxPeriodMs * 1.0e-3 * sampleRate) return -1;
+        const int w      = quiet + period;
+
+        const auto edges = step::risingEdges (pre, n, quiet, period);
+        std::vector<int> found;
+        for (size_t k = 0; k < edges.size() && (int) found.size() < step::kMaxEdges; ++k)
+        {
+            const int e = edges[k], a = e - quiet;
+            if (a < 0) continue;
+            // The step's next edge within reach: the delay is only known to a
+            // whole cycle, and a cycle short would read as right as the truth.
+            if (k + 1 < edges.size() && edges[k + 1] - e <= maxLag + period) return -1;
+            if (a + w + maxLag > n) continue;   // Post's stretch at the last delay runs past the window
+            const int d = step::bestMatch (pre, post, a, w, maxLag, stop);
+            if (d >= 0) found.push_back (d);
+        }
+        if (stop != nullptr && stop->load (std::memory_order_relaxed)) return -1;
+        if (found.empty()) return -1;
+        std::nth_element (found.begin(), found.begin() + (long) (found.size() / 2), found.end());
+        return found[found.size() / 2];
     }
 
     //==========================================================================

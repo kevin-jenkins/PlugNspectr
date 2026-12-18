@@ -163,3 +163,78 @@ TEST_CASE ("Delay estimate (#154): an answer for the old rate that finished befo
     CHECK_FALSE (f.t.locked());
     CHECK (f.t.lagSamples() == 0);     // never applied
 }
+
+// kevin-jenkins/biltroy-bench-backlog#169: the Attack/Release step through a
+// compressor that adds no delay read 22 samples at 44.1 kHz, half a cycle of
+// its 1 kHz tone. While the step plays, the tracker finds the delay from
+// its edges.
+namespace
+{
+// Ticks a step through a compressor at `lag` into t for `seconds`.
+void feedStep (pns::LagTracker& t, int lag, double sr, double seconds)
+{
+    const auto pre = pnst::levelStep ((int) (seconds * sr), sr);
+    const auto comp = pnst::compressAt (pre, sr);
+    std::vector<float> post (pre.size(), 0.0f);
+    for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = comp[i - (size_t) lag];
+    const int n = (int) (sr / 60.0);
+    for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
+        t.update (pre.data() + at, post.data() + at, n, sr, (uint64_t) (at + (size_t) n));
+}
+} // namespace
+
+TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the plugin's, not half a cycle (#169)")
+{
+    for (int lag : { 0, 64 })
+    {
+        CAPTURE (lag);
+        pns::LagTracker t;
+        t.setWaitForEstimateForTest (true);
+        t.setStepTone (1000.0);
+        feedStep (t, lag, 44100.0, 20.0);
+        CHECK (t.locked());
+        CHECK (t.lagSamples() == lag);
+    }
+    // Without being told, the tracker lands half a cycle out: the test is not vacuous.
+    pns::LagTracker blind;
+    blind.setWaitForEstimateForTest (true);
+    feedStep (blind, 0, 44100.0, 20.0);
+    CHECK (blind.lagSamples() != 0);
+}
+
+TEST_CASE ("LagTracker: the step starting drops what was heard before it (#169)")
+{
+    Feed f (0, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    const int before = f.t.estimatesForTest();
+    f.t.setStepTone (1000.0);
+    // No estimate until a whole window of audio from after the switch.
+    const int need = pns::analysis::requiredLagSamples (kSr);
+    const int ticks = need / (int) (kSr / 60.0) - 1;
+    for (int i = 0; i < ticks; ++i) f.tick();
+    CHECK (f.t.estimatesForTest() == before);
+    CHECK (f.t.lagSamples() == 0);   // kept meanwhile
+}
+
+TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it (#169)")
+{
+    // A low tone through a compressor: once, this locked about 250 ms out
+    // over the right lag.
+    Feed f (64, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == 64);
+    f.t.setStepTone (100.0);
+    const auto pre = pnst::levelSteps ((int) (15.0 * kSr), kSr, { -10.0, -40.0 }, 0.5, 100.0);
+    const auto comp = pnst::compressAt (pre, kSr);
+    std::vector<float> post (pre.size(), 0.0f);
+    for (size_t i = 64; i < pre.size(); ++i) post[i] = comp[i - 64];
+    const int n = (int) (kSr / 60.0);
+    for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
+    {
+        f.pos += (uint64_t) n;
+        f.t.update (pre.data() + at, post.data() + at, n, kSr, f.pos);
+    }
+    CHECK (f.t.lagSamples() == 64);
+}
