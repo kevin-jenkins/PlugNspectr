@@ -1,6 +1,6 @@
 // Post's intermodulation measurement.
 //
-// The twin tone is made by Pre's own generator (PnsTwinTone.h), run through a
+// The twin tone is made by Pre's own generator (TwinTone.h), run through a
 // known "plugin" (a polynomial, a hard clip, silence) and fed to Post's
 // Harmonics averager, then read by pns::imd. The expected IMD of a polynomial
 // comes from its closed form: for x = A1·sin(w1 t) + A2·sin(w2 t),
@@ -9,8 +9,8 @@
 //         and lifts each tone: A1 + b·(¾A1³ + 3/2·A1·A2²), likewise A2.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Pre/PnsTwinTone.h"
+#include "Post/PostProcessor.h"
+#include "Pre/TwinTone.h"
 
 #include <functional>
 #include <memory>

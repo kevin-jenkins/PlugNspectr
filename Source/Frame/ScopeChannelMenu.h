@@ -19,7 +19,7 @@
 
 #include <JuceHeader.h>
 #include "Theme/ScopeTheme.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 namespace scope
 {

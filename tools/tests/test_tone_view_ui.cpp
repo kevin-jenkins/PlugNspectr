@@ -3,7 +3,7 @@
 // content from a near-mono input mustn't read as a huge tone change.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "Views/SpectrumView.h"
 #include "post_ui.h"
 

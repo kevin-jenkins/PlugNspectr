@@ -16,11 +16,11 @@
 #include <array>
 #include <functional>
 #include <optional>
-#include "Views/PlugNspectrTheme.h"
-#include "PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsLagTracker.h"
-#include "Engines/PnsWaveLag.h"
+#include "Views/ViewTheme.h"
+#include "PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/LagTracker.h"
+#include "Engines/WaveLag.h"
 #include "Views/ViewOptions.h"
 #include "Views/SpectrumView.h"
 #include "Views/DynamicsView.h"

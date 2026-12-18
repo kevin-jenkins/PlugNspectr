@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PnsCpuMeter.h"
+#include "Post/CpuMeter.h"
 #include "Transport/SharedMemoryBlock.h"
 
 #include <cstring>

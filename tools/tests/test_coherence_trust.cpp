@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsCoherenceTrust.h"
+#include "Engines/CoherenceTrust.h"
 
 #include <cmath>
 #include <vector>

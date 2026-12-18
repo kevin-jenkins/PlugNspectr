@@ -6,7 +6,7 @@
 // closed forms or from a direct, rectangular-window DFT of the same samples.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 #include <complex>
 #include <functional>

@@ -3,7 +3,7 @@
 // and nothing is left playing when the tab or the window goes away.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "post_ui.h"
 #include "Views/NullHeadline.h"
 #include "Theme/ScopePlotStyle.h"

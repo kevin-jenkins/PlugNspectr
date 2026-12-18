@@ -2,7 +2,7 @@
 // the hysteresis, the dedupe, and how markers glide and fade.
 
 #include "doctest.h"
-#include "Engines/PnsPeakMarkers.h"
+#include "Engines/PeakMarkers.h"
 
 #include <algorithm>
 #include <cmath>

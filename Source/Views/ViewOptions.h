@@ -1,9 +1,9 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
 
 //==============================================================================
 // ViewOptions — a live view's settings, folded behind one pill at the view's

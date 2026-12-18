@@ -5,7 +5,7 @@
 #include <cmath>
 #include <functional>
 #include "Transport/SharedMemoryBlock.h"   // pns::ToneShape
-#include "PlugNspectrTheme.h"
+#include "ViewTheme.h"
 
 //==============================================================================
 // The Harmonics tab's test signal, as segments at the left of its title row:

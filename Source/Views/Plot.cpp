@@ -5,7 +5,7 @@
 */
 
 #include "Plot.h"
-#include "PlugNspectrTheme.h"
+#include "ViewTheme.h"
 
 namespace pns::plot
 {

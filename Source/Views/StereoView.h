@@ -2,11 +2,11 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsGonioTrail.h"
-#include "Dsp/PnsOctaveSmooth.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/GonioTrail.h"
+#include "Dsp/OctaveSmooth.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Plot.h"
@@ -85,7 +85,7 @@ private:
     static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
     static constexpr float kLoHz = 20.0f, kHiHz = 20000.0f;
 
-    // Goniometer trail (PnsGonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
+    // Goniometer trail (GonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
     // Lissajous, and a long trail turns dense material into a solid scribble.
     // Classic goniometers show a comparable window.
     static constexpr int kGonioPoints = 1024;

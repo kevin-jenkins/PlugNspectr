@@ -4,10 +4,10 @@
 // and the shape kept with the project.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "post_ui.h"
 #include "Views/ImdView.h"
-#include "Pre/PnsTwinTone.h"
+#include "Pre/TwinTone.h"
 #include "view_rig.h"
 using pnst::countHue;
 

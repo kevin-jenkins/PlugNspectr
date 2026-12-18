@@ -1,4 +1,4 @@
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 #include "OscilloscopeView.h"
 #include "ChannelSilentText.h"
 
@@ -221,7 +221,7 @@ std::vector<float> OscilloscopeView::shownForTest (bool post) const
 }
 
 // On the tab on show: the moment looks again at most every refresh of the
-// view's clock (PnsLoudestMoment.h), and a new one is paired for the curve.
+// view's clock (LoudestMoment.h), and a new one is paired for the curve.
 void OscilloscopeView::update()
 {
     if (! isVisible() || ! m_moment.hasAudio()) return;

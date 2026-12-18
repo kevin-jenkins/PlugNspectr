@@ -2,7 +2,7 @@
 // order, the decimation, and the auto-gain that follows a decaying peak.
 
 #include "doctest.h"
-#include "Engines/PnsGonioTrail.h"
+#include "Engines/GonioTrail.h"
 
 #include <algorithm>
 #include <cmath>

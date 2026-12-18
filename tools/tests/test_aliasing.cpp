@@ -7,7 +7,7 @@
 // folds next to nothing. The last case runs the processor itself.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 #include <cmath>
 #include <functional>

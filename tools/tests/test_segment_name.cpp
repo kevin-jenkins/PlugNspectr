@@ -15,7 +15,7 @@
 // the test's own, not the wall clock a busy machine stalls.
 #include "doctest.h"
 #include "Transport/SharedMemoryBlock.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "helpers.h"
 #include "Plugin/ScopeRole.h"
 

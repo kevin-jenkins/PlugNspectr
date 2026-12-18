@@ -1,14 +1,14 @@
 // Distortion against frequency from the exponential sweep: THD and H2..H5 from
-// a sweep result (PnsSweepDistortion.h) against closed forms and against the
+// a sweep result (SweepDistortion.h) against closed forms and against the
 // single-tone Harmonics engine, and the worker that analyses each capture off
-// the message thread (PnsSweepAnalyser.h).
+// the message thread (SweepAnalyser.h).
 
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
-#include "Engines/PnsSweepDistortion.h"
-#include "Engines/PnsSweepAnalyser.h"
-#include "Post/PluginProcessor.h"
+#include "Engines/SweepDistortion.h"
+#include "Engines/SweepAnalyser.h"
+#include "Post/PostProcessor.h"
 
 #include <array>
 #include <chrono>

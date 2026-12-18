@@ -1,6 +1,6 @@
 #include "DynamicsView.h"
 #include "ChannelSilentText.h"
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +36,7 @@ void DynamicsView::update (const CaptureChunk& cap)
     // The column scan is up to 576k samples a frame, waste on the other
     // tabs: the zoom's calibration begins when the tab is opened.
     if (isVisible()) scanWaveform (cap.n);
-    // A tick that drained nothing is not a tick with no cut (PnsGrStats.h).
+    // A tick that drained nothing is not a tick with no cut (GrStats.h).
     if (cap.n > 0) measureCut (cap);
 }
 
@@ -50,7 +50,7 @@ void DynamicsView::scanWaveform (int samples)
     m_scale.follow (peak, samples, sr);
 }
 
-// Gain reduction over this tick's stretch (PnsCutWindow.h), Pre read back
+// Gain reduction over this tick's stretch (CutWindow.h), Pre read back
 // by the measured lag so both hold the same audio. The mean feeds the
 // averages; the deepest window feeds "cut now", the lane and the peak hold,
 // so a brief grab isn't missed. A stretch that reaches invalid output holds

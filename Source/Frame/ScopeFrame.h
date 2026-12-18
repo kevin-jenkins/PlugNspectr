@@ -20,7 +20,7 @@
 #include "FrameLayout.h"
 #include "ScopeChannelMenu.h"
 #include "Post/PostTabs.h"
-#include "Views/PlugNspectrTheme.h"
+#include "Views/ViewTheme.h"
 #include "ScopeControls.h"   // the tabs' own controls
 #include "ScopeSnapshot.h"
 #include "CpuReadout.h"

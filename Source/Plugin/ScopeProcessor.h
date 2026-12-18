@@ -19,8 +19,8 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "Pre/PluginProcessor.h"
-#include "Post/PluginProcessor.h"
+#include "Pre/PreProcessor.h"
+#include "Post/PostProcessor.h"
 #include "ScopeRole.h"
 
 #include <optional>

@@ -3,12 +3,12 @@
 #include <JuceHeader.h>
 #include <numeric>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsPeakMarkers.h"
-#include "Engines/PnsToneActivity.h"
-#include "Engines/PnsToneAverager.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/PeakMarkers.h"
+#include "Engines/ToneActivity.h"
+#include "Engines/ToneAverager.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "Theme/ScopePlotStyle.h"
@@ -137,7 +137,7 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPre  {};
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPost {};
 
-    // The display curves and the long-term averages (PnsToneAverager.h).
+    // The display curves and the long-term averages (ToneAverager.h).
     using Curves = pns::ToneAverager<PlugNspectrPostProcessor::kNumSpecBins>;
     Curves m_curves;
 
@@ -150,7 +150,7 @@ private:
     // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
     mutable pns::analysis::ToneEdgeState m_toneEdge;
-    // Silence, the warm-up and the markers' cadence (PnsToneActivity.h).
+    // Silence, the warm-up and the markers' cadence (ToneActivity.h).
     pns::ToneActivity m_activity;
 
     bool m_showAvg = true;
@@ -200,7 +200,7 @@ private:
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
-    // ── Fluctuation markers (PnsPeakMarkers.h) ────────────────────────────
+    // ── Fluctuation markers (PeakMarkers.h) ────────────────────────────
     pns::PeakMarkers<PlugNspectrPostProcessor::kNumSpecBins> m_markers;
     void pickMarkers();
     juce::String smoothingName() const;   // the export's Smoothing row

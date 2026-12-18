@@ -4,7 +4,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
-#include "Pre/PnsTestWave.h"
+#include "Pre/TestWave.h"
 
 #include <cmath>
 #include <numeric>

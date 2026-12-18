@@ -2,10 +2,10 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsLoudestMoment.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/LoudestMoment.h"
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "Theme/ScopePlotStyle.h"

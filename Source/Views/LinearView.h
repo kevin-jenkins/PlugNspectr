@@ -2,10 +2,10 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsCoherenceTrust.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/CoherenceTrust.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "Theme/ScopePlotStyle.h"
@@ -13,7 +13,7 @@
 #include <array>
 #include "ViewCommon.h"
 #include "ReferenceSlots.h"
-#include "Post/PnsState.h"
+#include "Post/State.h"
 
 //==============================================================================
 // EQ curve: the plugin's transfer function from Pre's noise, as level change
@@ -21,7 +21,7 @@
 // curve or two (L and R, or Mid and Side), on the shared plot component in
 // the style it is given. By level,
 // the level change alone, a curve per drive level from Pre's sweep
-// played at each level in turn (PnsDriveFamily.h). Its own controls (FFT
+// played at each level in turn (DriveFamily.h). Its own controls (FFT
 // size or the number of levels, curves, the stored curve) are plain JUCE
 // controls in the window's look. The view draws and forwards input only.
 //==============================================================================

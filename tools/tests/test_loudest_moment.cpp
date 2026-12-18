@@ -5,7 +5,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsLoudestMoment.h"
+#include "Engines/LoudestMoment.h"
 
 #include <cmath>
 #include <limits>

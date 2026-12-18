@@ -7,7 +7,7 @@
 #include "Views/LinearView.h"
 #include "Views/SpectrumView.h"
 #include "Theme/ScopePlotStyle.h"
-#include "Views/PlugNspectrTheme.h"
+#include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "helpers.h"
 

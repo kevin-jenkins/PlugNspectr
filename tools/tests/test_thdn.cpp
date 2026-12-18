@@ -6,8 +6,8 @@
 // of deviation s reads s * sqrt(band / Nyquist) / (A / sqrt 2).
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsThdn.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Thdn.h"
 
 #include <functional>
 #include <memory>

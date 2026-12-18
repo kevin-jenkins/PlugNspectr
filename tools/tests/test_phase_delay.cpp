@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Dsp/PnsPhaseDelay.h"
+#include "Dsp/PhaseDelay.h"
 
 #include <cmath>
 #include <vector>

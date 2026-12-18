@@ -6,7 +6,7 @@
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
-#include "Post/PnsNames.h"   // Post's names, Scope's build
+#include "Post/Names.h"   // Post's names, Scope's build
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 #include "waits.h"

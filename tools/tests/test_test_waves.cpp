@@ -2,10 +2,10 @@
 // level asked for, and read by the Waveform tab's shape verdict as a sine is.
 #include "doctest.h"
 #include "helpers.h"
-#include "Pre/PluginProcessor.h"
-#include "Pre/PnsTestWave.h"
-#include "Engines/PnsAnalysis.h"
-#include "Dsp/PnsFft.h"
+#include "Pre/PreProcessor.h"
+#include "Pre/TestWave.h"
+#include "Engines/Analysis.h"
+#include "Dsp/Fft.h"
 
 #include <cmath>
 #include <functional>

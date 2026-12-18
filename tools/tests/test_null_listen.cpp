@@ -2,8 +2,8 @@
 // that forgets the gain, and listening to the difference through the processor.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsNull.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Null.h"
 #include "Views/NullHeadline.h"
 
 #include <limits>

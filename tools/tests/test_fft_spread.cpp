@@ -1,10 +1,10 @@
 // The analysis FFTs spread over blocks, not piled into one.
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsNull.h"
-#include "Dsp/PnsPairFft.h"
-#include "Engines/PnsStereoImage.h"
-#include "Engines/PnsToneSpectrum.h"
+#include "Engines/Null.h"
+#include "Dsp/PairFft.h"
+#include "Engines/StereoImage.h"
+#include "Engines/ToneSpectrum.h"
 
 #include <algorithm>
 #include <cmath>

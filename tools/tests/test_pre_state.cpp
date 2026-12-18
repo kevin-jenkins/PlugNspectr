@@ -4,7 +4,7 @@
 #include "helpers.h"
 #include <atomic>
 #include <thread>
-#include "Pre/PluginProcessor.h"   // by path: the Scope tests build Pre and Post together
+#include "Pre/PreProcessor.h"   // by path: the Scope tests build Pre and Post together
 
 TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 {

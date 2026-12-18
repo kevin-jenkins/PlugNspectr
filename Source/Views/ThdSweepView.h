@@ -2,12 +2,12 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsSweepDistortion.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/SweepDistortion.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
-#include "Post/PnsState.h"
+#include "Post/State.h"
 #include "Plot.h"
 #include "PlotZoom.h"
 #include "ReferenceSlots.h"

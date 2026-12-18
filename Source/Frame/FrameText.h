@@ -14,7 +14,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 #include "Theme/ScopeTheme.h"
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 #include "Transport/SharedMemoryBlock.h"
 
 namespace scope::text

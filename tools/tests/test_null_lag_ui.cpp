@@ -5,7 +5,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "post_ui.h"
 
 #include <array>

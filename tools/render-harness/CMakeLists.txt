@@ -132,9 +132,9 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_frame_text.cpp"
     "${TESTS_DIR}/test_scope_panel_text.cpp"
     "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
-    "${SRC_DIR}/Pre/PluginProcessor.cpp"
-    "${SRC_DIR}/Post/PluginProcessor.cpp")
-# Source/ is the one include directory: a test includes "Post/PluginProcessor.h" by its path.
+    "${SRC_DIR}/Pre/PreProcessor.cpp"
+    "${SRC_DIR}/Post/PostProcessor.cpp")
+# Source/ is the one include directory: a test includes "Post/PostProcessor.h" by its path.
 target_include_directories(PnsTestsScope PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScope)
@@ -179,8 +179,8 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${SRC_DIR}/Plugin/ScopeEditor.cpp"
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${SRC_DIR}/Pre/PluginProcessor.cpp"
-    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Pre/PreProcessor.cpp"
+    "${SRC_DIR}/Post/PostProcessor.cpp"
     "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
@@ -206,7 +206,7 @@ target_sources(RenderHarness PRIVATE
     Main.cpp
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Post/PostProcessor.cpp"
     "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(RenderHarness PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
@@ -232,8 +232,8 @@ target_sources(ScopeShots PRIVATE
     "${SRC_DIR}/Plugin/ScopeEditor.cpp"
     ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
-    "${SRC_DIR}/Pre/PluginProcessor.cpp"
-    "${SRC_DIR}/Post/PluginProcessor.cpp"
+    "${SRC_DIR}/Pre/PreProcessor.cpp"
+    "${SRC_DIR}/Post/PostProcessor.cpp"
     "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(ScopeShots PRIVATE "${SRC_DIR}" "${TESTS_DIR}")

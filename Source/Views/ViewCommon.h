@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "PlugNspectrTheme.h"
+#include "ViewTheme.h"
 
 #include <cmath>
 

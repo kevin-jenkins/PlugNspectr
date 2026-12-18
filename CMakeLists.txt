@@ -75,8 +75,8 @@ target_sources(BiltroyScope PRIVATE
     "${SCOPE_SRC}/Frame/MeasureButton.cpp"
     "${SCOPE_SRC}/Frame/SoloButton.cpp"
     "${SCOPE_SRC}/Frame/ScopeSnapshot.cpp"
-    "${SCOPE_SRC}/Pre/PluginProcessor.cpp"
-    "${SCOPE_SRC}/Post/PluginProcessor.cpp"
+    "${SCOPE_SRC}/Pre/PreProcessor.cpp"
+    "${SCOPE_SRC}/Post/PostProcessor.cpp"
     "${SCOPE_SRC}/Post/PostTabs.cpp"
     ${scope_views})
 target_include_directories(BiltroyScope PRIVATE "${SCOPE_SRC}")
