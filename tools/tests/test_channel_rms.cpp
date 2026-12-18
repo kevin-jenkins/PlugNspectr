@@ -56,7 +56,7 @@ TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
 // open) — it isn't hermetic. Pre-connection is integration behavior, not a unit
 // test. The derivation check above stays hermetic: postDb comes from the buffer.
 
-// The levels go to the editor in one lock-free word (#139): each pair reads
+// The levels go to the editor in one lock-free word: each pair reads
 // back exactly, Post's level never mixes with another block's Pre level, and
 // a Pre level that isn't a number reads as no Pre, not as a NaN on the meter.
 TEST_CASE ("RMS: the published levels read back exactly")

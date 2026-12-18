@@ -1,5 +1,5 @@
-// What the Compression tab reads off its transfer curves (PnsTransferFit.h,
-// kevin-jenkins/biltroy-bench-backlog#108): the knee and ratio, limiting, no
+// What the Compression tab reads off its transfer curves (PnsTransferFit.h):
+// the knee and ratio, limiting, no
 // compression, and hysteresis between the ramp's ways up and down, over the
 // range the ramp played.
 
@@ -134,7 +134,7 @@ TEST_CASE ("Transfer fit: compressing already at the ramp's start reads as a kne
 {
     E::Curves c {};
     fill (c, E::AllWindows, -30.0, 0.0, comp (-40.0, 4.0));
-    CHECK (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x reads it the same way (#121)
+    CHECK (pns::fitTransfer (c, -30.0, 0.0).fromStart);   // 1.x reads it the same way
     auto f = pns::fitRamp (c, -27.0, 3.0);
     CHECK (f.compresses);
     CHECK (f.fromStart);
@@ -183,7 +183,7 @@ TEST_CASE ("Transfer fit: a floor at the start (a gate's silence, a noise floor)
 //==============================================================================
 // The knee is read from where the plugin tracks its input, not from the
 // quietest point: a gate's silence or a noise floor at the ramp's bottom is
-// reported as what it is (kevin-jenkins/biltroy-bench-backlog#121).
+// reported as what it is.
 namespace
 {
 // A 4:1 compressor at -20 dB over a noise floor at `floorDb` (power sum).
@@ -197,7 +197,7 @@ std::function<double (double)> overNoise (double floorDb, bool compress)
 }
 } // namespace
 
-TEST_CASE ("Transfer fit (#121): a compressor with a gate below -70 dB reports its real knee, and the gate")
+TEST_CASE ("Transfer fit: a compressor with a gate below -70 dB reports its real knee, and the gate")
 {
     E::Curves c {};
     fill (c, E::AllWindows, -100.0, 0.0, [] (double x) { return x < -70.0 ? -140.0 : comp (-20.0, 4.0) (x); });
@@ -210,7 +210,7 @@ TEST_CASE ("Transfer fit (#121): a compressor with a gate below -70 dB reports i
     CHECK (f.floorToDb == doctest::Approx (-70.0).epsilon (0.02));
 }
 
-TEST_CASE ("Transfer fit (#121): a noise floor at the ramp's bottom isn't compression")
+TEST_CASE ("Transfer fit: a noise floor at the ramp's bottom isn't compression")
 {
     E::Curves c {};
     fill (c, E::AllWindows, -100.0, 0.0, overNoise (-90.0, false));
@@ -230,7 +230,7 @@ TEST_CASE ("Transfer fit (#121): a noise floor at the ramp's bottom isn't compre
     CHECK (g.floor == pns::TransferFit::Floor::Raised);
 }
 
-TEST_CASE ("Transfer fit (#121): a clean compressor's knee is unchanged, with no floor")
+TEST_CASE ("Transfer fit: a clean compressor's knee is unchanged, with no floor")
 {
     E::Curves c {};
     fill (c, E::AllWindows, -60.0, 0.0, comp (-20.0, 4.0));
@@ -241,9 +241,10 @@ TEST_CASE ("Transfer fit (#121): a clean compressor's knee is unchanged, with no
 }
 
 //==============================================================================
-// #121, after review: the fit is three straight segments (an optional floor,
-// a stretch tracking the input, a compression segment), so it holds up under
-// jitter, sparse bins and the curves below.
+// A gate's silence or a noise floor at the ramp's bottom mustn't read as
+// compression starting there. The fit is three straight segments (an optional
+// floor, a stretch tracking the input, a compression segment), so it holds up
+// under jitter, sparse bins and the curves below.
 namespace
 {
 std::function<double (double)> softKnee (double t, double r, double w)
@@ -273,7 +274,7 @@ void fillJitter (E::Curves& c, double lo, double hi, const std::function<double 
 }
 } // namespace
 
-TEST_CASE ("Transfer fit (#121): with +-0.3 dB jitter, a noise floor is never a knee, and a real knee stays put")
+TEST_CASE ("Transfer fit: with +-0.3 dB jitter, a noise floor is never a knee, and a real knee stays put")
 {
     int falseKnee = 0, wrongKnee = 0;
     for (unsigned seed = 0; seed < 100; ++seed)
@@ -289,7 +290,7 @@ TEST_CASE ("Transfer fit (#121): with +-0.3 dB jitter, a noise floor is never a 
     CHECK (wrongKnee == 0);
 }
 
-TEST_CASE ("Transfer fit (#121): compression that never tracks its input, or tracks briefly, still reads")
+TEST_CASE ("Transfer fit: compression that never tracks its input, or tracks briefly, still reads")
 {
     auto knee = [] (const std::function<double (double)>& fn, double lo = -60.0, double hi = 0.0)
     {
@@ -337,7 +338,7 @@ TEST_CASE ("Transfer fit (#121): compression that never tracks its input, or tra
     CHECK (g.floor == pns::TransferFit::Floor::Gate);
 }
 
-TEST_CASE ("Transfer fit (#121): a gate with a range is a gate, and the knee above it is the compressor's")
+TEST_CASE ("Transfer fit: a gate with a range is a gate, and the knee above it is the compressor's")
 {
     for (const double range : { 10.0, 20.0, 40.0 })
     {
@@ -352,7 +353,7 @@ TEST_CASE ("Transfer fit (#121): a gate with a range is a gate, and the knee abo
     }
 }
 
-TEST_CASE ("Transfer fit (#121): below the tracking line, an expander, upward compression and a gate over noise read as such")
+TEST_CASE ("Transfer fit: below the tracking line, an expander, upward compression and a gate over noise read as such")
 {
     auto fit = [] (const std::function<double (double)>& fn)
     {
@@ -375,7 +376,7 @@ TEST_CASE ("Transfer fit (#121): below the tracking line, an expander, upward co
     CHECK_FALSE (n.compresses);
 }
 
-TEST_CASE ("Transfer fit (#121): parallel compression reads where it acts, not a knee at the top")
+TEST_CASE ("Transfer fit: parallel compression reads where it acts, not a knee at the top")
 {
     // 50/50 dry and 10:1 at -60: the curve leaves the line 3 dB lower by
     // -45 dB and tracks it there, which the curve alone can't tell from
@@ -392,7 +393,7 @@ TEST_CASE ("Transfer fit (#121): parallel compression reads where it acts, not a
     CHECK ((lowKnee || raised));
 }
 
-TEST_CASE ("Transfer fit (#121): sparse, jittered bins don't invent a knee mid-curve")
+TEST_CASE ("Transfer fit: sparse, jittered bins don't invent a knee mid-curve")
 {
     int wrong = 0;
     for (unsigned seed = 0; seed < 100; ++seed)
@@ -405,7 +406,7 @@ TEST_CASE ("Transfer fit (#121): sparse, jittered bins don't invent a knee mid-c
     CHECK (wrong == 0);
 }
 
-TEST_CASE ("Transfer fit (#121): a wide or smooth knee reads where it reduces 1 dB, with no floor")
+TEST_CASE ("Transfer fit: a wide or smooth knee reads where it reduces 1 dB, with no floor")
 {
     auto logSum = [] (double t, double r)   // an RMS/opto-style knee
     { return [=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }; };
@@ -433,7 +434,7 @@ TEST_CASE ("Transfer fit (#121): a wide or smooth knee reads where it reduces 1 
     }
 }
 
-TEST_CASE ("Transfer fit (#121): a gate closed onto the plugin's own noise is a gate, wherever the noise crosses the line")
+TEST_CASE ("Transfer fit: a gate closed onto the plugin's own noise is a gate, wherever the noise crosses the line")
 {
     for (const double gate : { -70.0, -75.0, -80.0, -85.0 })
         for (const double noise : { -90.0, -95.0 })
@@ -454,7 +455,7 @@ TEST_CASE ("Transfer fit (#121): a gate closed onto the plugin's own noise is a 
     CHECK (pns::fitTransfer (r, -100.0, -3.0).floor == pns::TransferFit::Floor::Gate);
 }
 
-TEST_CASE ("Transfer fit (#121): a brickwall or soft limiter reads as limiting, under jitter too")
+TEST_CASE ("Transfer fit: a brickwall or soft limiter reads as limiting, under jitter too")
 {
     int notLimiting = 0;
     for (unsigned seed = 0; seed < 100; ++seed)
@@ -469,7 +470,7 @@ TEST_CASE ("Transfer fit (#121): a brickwall or soft limiter reads as limiting, 
     CHECK (pns::fitTransfer (s, -60.0, 0.0).limiting);
 }
 
-TEST_CASE ("Transfer fit (#121): a noise floor just under the ramp's start leaves the compressor above it alone")
+TEST_CASE ("Transfer fit: a noise floor just under the ramp's start leaves the compressor above it alone")
 {
     for (const double nf : { -100.0, -102.0, -104.0, -105.0, -106.0, -108.0, -110.0 })
     {
@@ -483,7 +484,7 @@ TEST_CASE ("Transfer fit (#121): a noise floor just under the ramp's start leave
     }
 }
 
-TEST_CASE ("Transfer fit (#121): gentle expanders and upward compression are floors, under the right compressor")
+TEST_CASE ("Transfer fit: gentle expanders and upward compression are floors, under the right compressor")
 {
     auto fit = [] (const std::function<double (double)>& fn)
     {
@@ -509,7 +510,7 @@ TEST_CASE ("Transfer fit (#121): gentle expanders and upward compression are flo
     }
 }
 
-TEST_CASE ("Transfer fit (#121): a small-range gate, or one right under the threshold, leaves the knee where it is")
+TEST_CASE ("Transfer fit: a small-range gate, or one right under the threshold, leaves the knee where it is")
 {
     for (const double r : { 1.5, 2.0, 2.5 })
     {
@@ -532,7 +533,7 @@ TEST_CASE ("Transfer fit (#121): a small-range gate, or one right under the thre
     }
 }
 
-TEST_CASE ("Transfer fit (#121): a threshold near the ramp's top reads its ratio, not limiting")
+TEST_CASE ("Transfer fit: a threshold near the ramp's top reads its ratio, not limiting")
 {
     for (const double r : { 4.0, 6.0, 10.0 })
         for (const double t : { -5.0, -6.0, -9.0 })
@@ -547,7 +548,7 @@ TEST_CASE ("Transfer fit (#121): a threshold near the ramp's top reads its ratio
         }
 }
 
-TEST_CASE ("Transfer fit (#121): a gate's range or an expander over the plugin's noise, or the engine's -140 dB clamp, is named, and the compressor after it read")
+TEST_CASE ("Transfer fit: a gate's range or an expander over the plugin's noise, or the engine's -140 dB clamp, is named, and the compressor after it read")
 {
     auto withNoise = [] (double y, double nf)   // nf 0: no noise, the engine's clamp
     { return nf == 0.0 ? std::max (-140.0, y) : 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); };
@@ -591,7 +592,7 @@ TEST_CASE ("Transfer fit (#121): a gate's range or an expander over the plugin's
     }
 }
 
-TEST_CASE ("Transfer fit (#121): wide and opto knees read where they reduce 1 dB under +-0.3 dB jitter too")
+TEST_CASE ("Transfer fit: wide and opto knees read where they reduce 1 dB under +-0.3 dB jitter too")
 {
     auto logSum = [] (double t, double r)
     { return std::function<double (double)> ([=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }); };
@@ -623,7 +624,7 @@ TEST_CASE ("Transfer fit (#121): wide and opto knees read where they reduce 1 dB
         }
 }
 
-TEST_CASE ("Transfer fit (#121): a soft-knee expander before a compressor keeps its own threshold")
+TEST_CASE ("Transfer fit: a soft-knee expander before a compressor keeps its own threshold")
 {
     auto softExp = [] (double t, double r, double w)
     {
@@ -654,7 +655,7 @@ TEST_CASE ("Transfer fit (#121): a soft-knee expander before a compressor keeps 
             }
 }
 
-TEST_CASE ("Transfer fit (#121): a gate opening into a compressor already acting keeps both")
+TEST_CASE ("Transfer fit: a gate opening into a compressor already acting keeps both")
 {
     for (const double gT : { -50.0, -40.0, -30.0 })
         for (const double below : { 3.0, 10.0 })
@@ -677,7 +678,7 @@ TEST_CASE ("Transfer fit (#121): a gate opening into a compressor already acting
                 }
 }
 
-TEST_CASE ("Transfer fit (#121): a range gate over noise into a compressor reads past the noise's skirt")
+TEST_CASE ("Transfer fit: a range gate over noise into a compressor reads past the noise's skirt")
 {
     auto overNoise = [] (double y, double nf) { return 10.0 * std::log10 (std::pow (10.0, y / 10.0) + std::pow (10.0, nf / 10.0)); };
     for (const bool series : { false, true })
@@ -704,7 +705,7 @@ TEST_CASE ("Transfer fit (#121): a range gate over noise into a compressor reads
                     }
 }
 
-TEST_CASE ("Transfer fit (#121): wide and opto knees low in 1.x's window read under +-0.3 dB jitter, with no floor")
+TEST_CASE ("Transfer fit: wide and opto knees low in 1.x's window read under +-0.3 dB jitter, with no floor")
 {
     auto logSum = [] (double t, double r)
     { return std::function<double (double)> ([=] (double x) { return x - (1.0 - 1.0 / r) * 10.0 * std::log10 (1.0 + std::pow (10.0, (x - t) / 10.0)); }); };

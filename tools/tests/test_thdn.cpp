@@ -1,4 +1,4 @@
-// THD+N with a floor readout (kevin-jenkins/biltroy-bench-backlog#64).
+// THD+N with a floor readout.
 //
 // THD+N is everything in the band except the fundamental, over the
 // fundamental, read from one frame (the coherent average cancels noise).
@@ -270,7 +270,7 @@ TEST_CASE ("THD+N: the band is saved with the project")
     q->setStateInformation (state.getData(), (int) state.getSize());
     CHECK (q->thdnBand() == 2);
 
-    // A project from before #64 (no band), or with a band this build
+    // A project from before the THD+N band (no band), or with a band this build
     // doesn't know, gets the default: not the band the instance had (a
     // preset recall into a live instance must not carry it over).
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());

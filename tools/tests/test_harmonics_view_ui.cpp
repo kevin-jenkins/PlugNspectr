@@ -1,8 +1,7 @@
-// The Harmonics tab on the shared plot component (kevin-jenkins/biltroy-bench-
-// backlog#106): a bar per harmonic in dB below the tone, the tone alone beside
-// what came through the plugin, every colour from the PlotStyle it is given,
-// the THD+N band as segments in the title row, and in Scope the tab's question
-// and the Biltroy theme.
+// The Harmonics tab on the shared plot component: a bar per harmonic in dB
+// below the tone, the tone alone beside what came through the plugin, every
+// colour from the PlotStyle it is given, the THD+N band as segments in the
+// title row, and in Scope the tab's question and the Biltroy theme.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -71,7 +70,7 @@ struct HarmRig
 
 } // namespace
 
-TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend and the readout panel come from the plot style (#106)")
+TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend and the readout panel come from the plot style")
 {
     // Each field gets a colour nothing else on the tab uses. A view that went
     // back to a 1.x constant for any of them would leave its count at zero.
@@ -103,7 +102,7 @@ TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend
     }
 }
 
-TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title, in Scope's controls look (#106, #125)")
+TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title, in Scope's controls look")
 {
     HarmRig r;
     r.v->selectBandForTest (1);
@@ -148,7 +147,7 @@ TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title,
     }
 }
 
-TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none of their own (#106, #125)")
+TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none of their own")
 {
     HarmRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -156,7 +155,7 @@ TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none o
         CHECK (&r.v->bandButtonForTest (b).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
-TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's (#106)")
+TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alone beside the plugin's")
 {
     HarmRig r;
     juce::StringArray names;
@@ -195,7 +194,7 @@ TEST_CASE ("Harmonics: a bar per harmonic from the tone to the 8th, the tone alo
     CHECK_FALSE (colHas (3, post, rowOf (-100.0)));   // under the floor: no bar
 }
 
-TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the lower floor (#106)")
+TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the lower floor")
 {
     HarmRig r;
     struct Case { double preFloor, postFloor, lo; };
@@ -215,7 +214,7 @@ TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the
     CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-120.0));
 }
 
-TEST_CASE ("Harmonics: hovering a column reads it, both sides, in the style's readout box (#106)")
+TEST_CASE ("Harmonics: hovering a column reads it, both sides, in the style's readout box")
 {
     HarmRig r;
     const auto rows = r.v->readoutForTest (1);
@@ -234,7 +233,7 @@ TEST_CASE ("Harmonics: hovering a column reads it, both sides, in the style's re
     CHECK (countExact (r.snap(), box) > 100 * 40);
 }
 
-TEST_CASE ("Harmonics: the readouts keep their values, drawn in the style's fonts (#106)")
+TEST_CASE ("Harmonics: the readouts keep their values, drawn in the style's fonts")
 {
     // The panel's widest value fits beside the at-floor mark in Scope's font too.
     for (const char* text : { "-300.0 dB", "-151.0 dB", "-24.9 dB" })
@@ -254,13 +253,13 @@ TEST_CASE ("Harmonics: the readouts keep their values, drawn in the style's font
     CHECK (r.v->panelForTest().getBottom() <= r.v->getHeight());
 }
 
-TEST_CASE ("Harmonics: the floor reads below the tone and in dBFS, as the panel does (#106)")
+TEST_CASE ("Harmonics: the floor reads below the tone and in dBFS, as the panel does")
 {
     HarmRig r;
     CHECK (r.v->floorLabelForTest() == "floor -124 dB  (-130 dBFS)");
 }
 
-TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars and says why (#106)")
+TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars and says why")
 {
     HarmRig r;
     CHECK (r.v->wellMessageForTest().isEmpty());
@@ -301,7 +300,7 @@ TEST_CASE ("Harmonics: a tone the plugin mutes or buries draws no plugin bars an
     CHECK (countExact (r.snap().getClippedImage (bars), post) == 0);
 }
 
-TEST_CASE ("Harmonics: a harmonic over the tone reads signed (#106)")
+TEST_CASE ("Harmonics: a harmonic over the tone reads signed")
 {
     HarmRig r;
     auto res = harmResult();
@@ -311,14 +310,14 @@ TEST_CASE ("Harmonics: a harmonic over the tone reads signed (#106)")
     CHECK (r.v->readoutForTest (1)[1].startsWith ("Through your plugin  +12 dB"));
 }
 
-TEST_CASE ("Harmonics: the band's segments show labels, not the key a project saves (#106)")
+TEST_CASE ("Harmonics: the band's segments show labels, not the key a project saves")
 {
     for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
         CHECK (HarmonicsView::bandLabel (b).isNotEmpty());
     CHECK (HarmonicsView::bandLabel (2) != pns::analysis::kThdnBands[2].key);
 }
 
-TEST_CASE ("Harmonics: nothing measured says what to do, in the well (#106)")
+TEST_CASE ("Harmonics: nothing measured says what to do, in the well")
 {
     HarmRig r (false);
     CHECK (r.v->legendForTest().size() == 2);
@@ -333,7 +332,7 @@ TEST_CASE ("Harmonics: nothing measured says what to do, in the well (#106)")
         CHECK_FALSE (r.v->bandButtonForTest (b).isVisible());
 }
 
-TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws in the Biltroy theme (#106)")
+TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws in the Biltroy theme")
 {
     pnst::PostRig r;
     auto& f = r.frame();
@@ -360,7 +359,7 @@ TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws i
     CHECK (img.getPixelAt (seg.getBounds().getCentreX(), seg.getY() + 6).getARGB() == tk::colour::selection::segment);
 }
 
-TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.000 % (#106)")
+TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.000 %")
 {
     HarmRig r;
     auto res = harmResult();
@@ -381,7 +380,7 @@ TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.0
     CHECK (s.heroValue == PnsTheme::fmtPct ((float) harmResult().post.thdPct).dropLastCharacters (1));
 }
 
-TEST_CASE ("Harmonics (#55): a stored reading is a dashed line over the plugin's bars, H2 to H8, broken where one wasn't read")
+TEST_CASE ("Harmonics: a stored reading is a dashed line over the plugin's bars, H2 to H8, broken where one wasn't read")
 {
     HarmRig r;
     auto style = scope::theme::plotStyle();
@@ -409,7 +408,7 @@ TEST_CASE ("Harmonics (#55): a stored reading is a dashed line over the plugin's
     CHECK (countExact (r.snap(), style.reference) > 20);
 }
 
-TEST_CASE ("Harmonics (#55): no tone yet, nothing to store")
+TEST_CASE ("Harmonics: no tone yet, nothing to store")
 {
     HarmRig none (false);
     none.v->update();
@@ -418,7 +417,7 @@ TEST_CASE ("Harmonics (#55): no tone yet, nothing to store")
     CHECK_FALSE (none.v->hasStored());
 }
 
-TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at, not the one set since")
+TEST_CASE ("Harmonics: a stored reading keeps the tone it was measured at, not the one set since")
 {
     HarmRig r;
     r.v->setToneFreq (440.0);   // changed after the 1 kHz reading
@@ -428,7 +427,7 @@ TEST_CASE ("Harmonics (#55): a stored reading keeps the tone it was measured at,
     CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
 }
 
-TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments, at 1000 px and at the smallest window (#65)")
+TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments, at 1000 px and at the smallest window")
 {
     // In Scope: its title font, and its controls' font for the segments.
     pnst::PostRig s;
@@ -478,7 +477,7 @@ PlugNspectrPostProcessor::HarmResult aliasResult()
 }
 } // namespace
 
-TEST_CASE ("Harmonics (#66): the aliasing column, its label, its hover and the headline")
+TEST_CASE ("Harmonics: the aliasing column, its label, its hover and the headline")
 {
     HarmRig r;
     // Read, and none over a quiet floor: "none" over the column, nothing in the headline.
@@ -520,7 +519,7 @@ TEST_CASE ("Harmonics (#66): the aliasing column, its label, its hover and the h
     CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol).isEmpty());
 }
 
-TEST_CASE ("Harmonics (#66): aliasing when the tone's folds hide, when it's all there is, and when Pre has it too")
+TEST_CASE ("Harmonics: aliasing when the tone's folds hide, when it's all there is, and when Pre has it too")
 {
     HarmRig r;
     // Blind: "n/a", and the hover says why and what to do.
@@ -613,7 +612,7 @@ TEST_CASE ("Harmonics: the floor's label never sits on the labels over the bars,
         else                  CHECK (box.isEmpty());         // none: left off, not pushed up
     }
 
-    // Zoomed (#57) so the floor's line runs near the top, under the legend,
+    // Zoomed so the floor's line runs near the top, under the legend,
     // where the labels on the line move: clear of the legend and of them.
     r.v->setResultForTest (harmResult());
     for (double hi : { -100.0, -110.0, -115.0, -118.0, -120.0, -122.0 })
@@ -626,7 +625,7 @@ TEST_CASE ("Harmonics: the floor's label never sits on the labels over the bars,
     }
 }
 
-TEST_CASE ("Harmonics: a bar reaching the legend's row puts its label under the legend, loud or zoomed (#57)")
+TEST_CASE ("Harmonics: a bar reaching the legend's row puts its label under the legend, loud or zoomed")
 {
     HarmRig r;
     auto res = harmResult();
@@ -688,7 +687,7 @@ TEST_CASE ("Harmonics: THD with no harmonic over the floor reads <fl, as the row
 
 namespace
 {
-// Backlog #106, as read in Cubase: a -8 dBFS tone through a plugin adding
+// A reading taken in Cubase: a -8 dBFS tone through a plugin adding
 // 9 % THD, Pre clean down to a -206 dBFS floor, Post's floor -171 dBFS.
 PlugNspectrPostProcessor::HarmResult clippedResult()
 {
@@ -745,7 +744,7 @@ bool noteDrawn (HarmRig& r)
 }
 } // namespace
 
-TEST_CASE ("Harmonics (#106): the wheel can't zoom the level to a sliver, and a zoomed well says so")
+TEST_CASE ("Harmonics: the wheel can't zoom the level to a sliver, and a zoomed well says so")
 {
     HarmRig r (false);
     r.v->setToneActive (true);
@@ -796,7 +795,7 @@ TEST_CASE ("Harmonics (#106): the wheel can't zoom the level to a sliver, and a 
     CHECK (r.v->zoomNoteForTest() == HarmonicsView::kZoomNote);
 }
 
-TEST_CASE ("Harmonics (#106): at 10 dB, more wheel-in off the middle stays put, the pointer's level under it")
+TEST_CASE ("Harmonics: at 10 dB, more wheel-in off the middle stays put, the pointer's level under it")
 {
     HarmRig r (false);
     r.v->setToneActive (true);
@@ -820,7 +819,7 @@ TEST_CASE ("Harmonics (#106): at 10 dB, more wheel-in off the middle stays put, 
     }
 }
 
-TEST_CASE ("Harmonics (#106): a drag narrower than 10 dB zooms to 10 dB about its middle")
+TEST_CASE ("Harmonics: a drag narrower than 10 dB zooms to 10 dB about its middle")
 {
     HarmRig r (false);
     r.v->setToneActive (true);
@@ -835,7 +834,7 @@ TEST_CASE ("Harmonics (#106): a drag narrower than 10 dB zooms to 10 dB about it
     CHECK (0.5 * (a.lo + a.hi) == doctest::Approx (-100.0).epsilon (0.01));
 }
 
-TEST_CASE ("Harmonics (#106): the zoom note keeps above a label near the bottom")
+TEST_CASE ("Harmonics: the zoom note keeps above a label near the bottom")
 {
     HarmRig r (false);
     r.v->setToneActive (true);
@@ -857,7 +856,7 @@ TEST_CASE ("Harmonics (#106): the zoom note keeps above a label near the bottom"
 }
 
 // One rig a test: the processor is too big for two on the stack.
-TEST_CASE ("Harmonics (#106): with nothing measured (stored curves only), a zoomed level still says so")
+TEST_CASE ("Harmonics: with nothing measured (stored curves only), a zoomed level still says so")
 {
     HarmRig idle (false);
     const auto w2 = idle.v->plotRectForTest();
@@ -867,7 +866,7 @@ TEST_CASE ("Harmonics (#106): with nothing measured (stored curves only), a zoom
     CHECK (noteDrawn (idle));
 }
 
-TEST_CASE ("Harmonics (#106): the wheel over the scan plot doesn't zoom the bars hidden under it")
+TEST_CASE ("Harmonics: the wheel over the scan plot doesn't zoom the bars hidden under it")
 {
     HarmRig r;
     auto& scan = r.v->scanButtonForTest();

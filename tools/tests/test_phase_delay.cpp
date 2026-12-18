@@ -1,4 +1,4 @@
-// The EQ Curve's phase and group delay (#144): the bulk delay comes out of
+// The EQ Curve's phase and group delay: the bulk delay comes out of
 // the phase, the phase unwraps across +-180 degrees, and group delay is the
 // slope of what is left, central inside and one-sided at the ends.
 

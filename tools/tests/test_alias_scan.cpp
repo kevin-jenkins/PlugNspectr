@@ -1,6 +1,5 @@
-// Where aliasing starts (kevin-jenkins/biltroy-bench-backlog#63): the
-// stepped-tone scan through known "plugins", each step read by the
-// Harmonics engine itself, as Post reads it.
+// Where aliasing starts: the stepped-tone scan through known "plugins", each
+// step read by the Harmonics engine itself, as Post reads it.
 //
 // The tone is on its bin and the curves are memoryless, so the plugin's
 // output repeats once a frame: one frame, through the curve, is every frame.
@@ -116,7 +115,7 @@ double hardClip (double x) { return std::max (-0.45, std::min (0.45, x)); }
 double softClip (double x) { return std::tanh (3.0 * x) / 3.0; }
 } // namespace
 
-TEST_CASE ("Alias scan (#63): 1/3-octave steps from 500 Hz to the top of the tone's range")
+TEST_CASE ("Alias scan: 1/3-octave steps from 500 Hz to the top of the tone's range")
 {
     const auto hz = as::planHz();
     REQUIRE (hz.size() >= 17);
@@ -127,7 +126,7 @@ TEST_CASE ("Alias scan (#63): 1/3-octave steps from 500 Hz to the top of the ton
     CHECK (hz.back() / hz[hz.size() - 2] < std::pow (2.0, 1.0 / 3.0) * 1.01);
 }
 
-TEST_CASE ("Alias scan (#63): a clean plugin reads no aliasing up to the top")
+TEST_CASE ("Alias scan: a clean plugin reads no aliasing up to the top")
 {
     const auto steps = scan ([] (double x) { return 0.8 * x; }, 48000.0);
     const auto v = as::verdictOf (steps);
@@ -137,7 +136,7 @@ TEST_CASE ("Alias scan (#63): a clean plugin reads no aliasing up to the top")
     CHECK (v.text == "No aliasing found up to " + as::hzText (steps[(size_t) v.lastClean].hz));
 }
 
-TEST_CASE ("Alias scan (#63): a naive hard clipper's aliasing starts within one step of where its harmonics say")
+TEST_CASE ("Alias scan: a naive hard clipper's aliasing starts within one step of where its harmonics say")
 {
     for (double sr : { 48000.0, 96000.0 })
     {
@@ -154,7 +153,7 @@ TEST_CASE ("Alias scan (#63): a naive hard clipper's aliasing starts within one 
     }
 }
 
-TEST_CASE ("Alias scan (#63): a naive tanh saturator's aliasing starts within one step of where its harmonics say")
+TEST_CASE ("Alias scan: a naive tanh saturator's aliasing starts within one step of where its harmonics say")
 {
     const double sr = 48000.0;
     const auto steps = scan (softClip, sr);
@@ -166,7 +165,7 @@ TEST_CASE ("Alias scan (#63): a naive tanh saturator's aliasing starts within on
     CHECK (std::abs (v.onset - expect) <= 1);
 }
 
-TEST_CASE ("Alias scan (#63): the same tanh run at 8x reads no aliasing up to the top")
+TEST_CASE ("Alias scan: the same tanh run at 8x reads no aliasing up to the top")
 {
     const auto steps = scan (softClip, 48000.0, 8);
     const auto v = as::verdictOf (steps);
@@ -175,7 +174,7 @@ TEST_CASE ("Alias scan (#63): the same tanh run at 8x reads no aliasing up to th
     CHECK (v.text.startsWith ("No aliasing found up to"));
 }
 
-TEST_CASE ("Alias scan (#63): a step that can't be read says so, and the verdict doesn't pass over it")
+TEST_CASE ("Alias scan: a step that can't be read says so, and the verdict doesn't pass over it")
 {
     auto step = [] (double hz, as::StepState st, double db = -300.0)
     {
@@ -207,7 +206,7 @@ TEST_CASE ("Alias scan (#63): a step that can't be read says so, and the verdict
     CHECK (as::verdictOf (steps).text == "Aliasing starts at or below 500 Hz");
 }
 
-TEST_CASE ("Alias scan (#63): the steps survive being saved, and anything malformed reads as no scan")
+TEST_CASE ("Alias scan: the steps survive being saved, and anything malformed reads as no scan")
 {
     const auto steps = scan (hardClip, 48000.0);
     const auto back = as::fromString (as::toString (steps));
@@ -243,7 +242,7 @@ TEST_CASE ("Alias scan (#63): the steps survive being saved, and anything malfor
     }
 }
 
-TEST_CASE ("Alias scan (#63): a reading of another tone, or too few frames, isn't taken as the step's")
+TEST_CASE ("Alias scan: a reading of another tone, or too few frames, isn't taken as the step's")
 {
     pns::HarmonicsEngine::Result r;
     r.sampleRate = 48000.0;
@@ -282,7 +281,7 @@ static void checkOnset (const std::string& name, const Curve& curve, double sr, 
     CHECK (std::abs (v.onset - expect) <= 1);
 }
 
-TEST_CASE ("Alias scan (#63) sweep: hard clippers at every rate and depth start within a step of where their harmonics say")
+TEST_CASE ("Alias scan sweep: hard clippers at every rate and depth start within a step of where their harmonics say")
 {
     for (double sr : { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 })
         for (double c : { 0.2, 0.45 })
@@ -292,7 +291,7 @@ TEST_CASE ("Alias scan (#63) sweep: hard clippers at every rate and depth start 
         }
 }
 
-TEST_CASE ("Alias scan (#63) sweep: tanh at every drive and level, an odd cubic and an asymmetric curve")
+TEST_CASE ("Alias scan sweep: tanh at every drive and level, an odd cubic and an asymmetric curve")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
     {
@@ -314,7 +313,7 @@ TEST_CASE ("Alias scan (#63) sweep: tanh at every drive and level, an odd cubic 
 // A hard clipper's fall only as 1/n, and at 44.1 kHz the 22nd of a 16 kHz
 // tone folds about 8x the rate to under 1 kHz: 8x is not enough there, and
 // the scan says so where the curve says it should.
-TEST_CASE ("Alias scan (#63) sweep: run at 8x, a soft clipper reads none, and a hard clipper only where 8x itself folds")
+TEST_CASE ("Alias scan sweep: run at 8x, a soft clipper reads none, and a hard clipper only where 8x itself folds")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
     {
@@ -324,7 +323,7 @@ TEST_CASE ("Alias scan (#63) sweep: run at 8x, a soft clipper reads none, and a 
     }
 }
 
-TEST_CASE ("Alias scan (#63): a step with no reading in time is skipped as not read, and the scan goes on")
+TEST_CASE ("Alias scan: a step with no reading in time is skipped as not read, and the scan goes on")
 {
     const double sr = 48000.0;
     as::Scan s;
@@ -420,7 +419,7 @@ static std::vector<as::Step> scanIsolated (const Curve& curve, double sr, int de
     return out;
 }
 
-TEST_CASE ("Alias scan (#63): a plugin's latency, or an echo of the last step, doesn't move where aliasing starts")
+TEST_CASE ("Alias scan: a plugin's latency, or an echo of the last step, doesn't move where aliasing starts")
 {
     const double sr = 48000.0;
     const auto hard = [] (double x) { return std::max (-0.45, std::min (0.45, x)); };

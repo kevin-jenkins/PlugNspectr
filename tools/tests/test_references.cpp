@@ -1,6 +1,6 @@
-// Reference curves (kevin-jenkins/biltroy-bench-backlog#55), processor level:
-// up to four named curves per TEST tab, kept by the processor and saved with
-// the project; a state from before them loads with none, and no error.
+// Reference curves, processor level: up to four named curves per TEST tab, kept
+// by the processor and saved with the project; a state from before them loads
+// with none, and no error.
 #include "doctest.h"
 #include "PluginProcessor.h"
 #include "PnsReferences.h"
@@ -36,7 +36,7 @@ const refs::Tab kTabs[] { refs::Tab::Eq, refs::Tab::Compression, refs::Tab::Atta
                           refs::Tab::Distortion, refs::Tab::Harmonics };
 } // namespace
 
-TEST_CASE ("References (#55): four named slots per tab, a fifth refused")
+TEST_CASE ("References: four named slots per tab, a fifth refused")
 {
     refs::Store s;
     for (int i = 0; i < refs::Store::kMaxSlots; ++i)
@@ -63,7 +63,7 @@ TEST_CASE ("References (#55): four named slots per tab, a fifth refused")
     CHECK_FALSE (s.add (refs::Tab::Harmonics, empty));   // nothing measured: nothing kept
 }
 
-TEST_CASE ("References (#55): a name is trimmed, kept to its length, and never blank")
+TEST_CASE ("References: a name is trimmed, kept to its length, and never blank")
 {
     refs::Store s;
     REQUIRE (s.add (refs::Tab::Compression, curve ("  Before\tthe fix\n", 1.0f)));
@@ -78,7 +78,7 @@ TEST_CASE ("References (#55): a name is trimmed, kept to its length, and never b
     CHECK_FALSE (s.rename (refs::Tab::Compression, 1, "Nobody"));
 }
 
-TEST_CASE ("References (#55): every change moves the revision and tells the host")
+TEST_CASE ("References: every change moves the revision and tells the host")
 {
     refs::Store s;
     int told = 0;
@@ -94,7 +94,7 @@ TEST_CASE ("References (#55): every change moves the revision and tells the host
     s.rename (refs::Tab::Eq, 0, "C");            CHECK_FALSE (moved());   // nothing to rename
 }
 
-TEST_CASE ("References (#55): every tab's curves survive the processor's state, names, settings and data alike")
+TEST_CASE ("References: every tab's curves survive the processor's state, names, settings and data alike")
 {
     auto a = std::make_unique<P>();
     for (auto t : kTabs)
@@ -137,7 +137,7 @@ TEST_CASE ("References (#55): every tab's curves survive the processor's state, 
     CHECK (stateOf (*b) == blob);
 }
 
-TEST_CASE ("References (#55): a state from before them (version 1, 1.3.0's) loads with none, and no error")
+TEST_CASE ("References: a state from before them (version 1, 1.3.0's) loads with none, and no error")
 {
     auto p = std::make_unique<P>();
     p->references().add (refs::Tab::Eq, curve ("Kept from before", 1.0f));   // a live instance's
@@ -150,7 +150,7 @@ TEST_CASE ("References (#55): a state from before them (version 1, 1.3.0's) load
     CHECK (p->getUiState()["tab"].toString() == "distortion");
 }
 
-TEST_CASE ("References (#55): a damaged curve is left out, the rest load")
+TEST_CASE ("References: a damaged curve is left out, the rest load")
 {
     refs::Store s;
     s.add (refs::Tab::Distortion, curve ("Good", 1.0f));
@@ -177,7 +177,7 @@ TEST_CASE ("References (#55): a damaged curve is left out, the rest load")
     for (auto t : kTabs) if (t != refs::Tab::Distortion) CHECK (back.count (t) == 0);
 }
 
-TEST_CASE ("References (#55): an old project's frozen curves may come in once, also after a save without the editor")
+TEST_CASE ("References: an old project's frozen curves may come in once, also after a save without the editor")
 {
     juce::MemoryBlock v1;
     juce::AudioProcessor::copyXmlToBinary (*juce::parseXML (
@@ -205,7 +205,7 @@ TEST_CASE ("References (#55): an old project's frozen curves may come in once, a
     for (auto t : kTabs) CHECK_FALSE (s->references().takeLegacy (t));
 }
 
-TEST_CASE ("References (#55): an old project's permission belongs to its own load, not one the editor is still applying")
+TEST_CASE ("References: an old project's permission belongs to its own load, not one the editor is still applying")
 {
     refs::Store s;
     s.beginApply (1);        // the editor is applying load 1...
@@ -218,7 +218,7 @@ TEST_CASE ("References (#55): an old project's permission belongs to its own loa
     CHECK_FALSE (s.takeLegacy (refs::Tab::Compression));
 }
 
-TEST_CASE ("References (#55): a clear or rename checked against a revision acts only on the slots as they were then")
+TEST_CASE ("References: a clear or rename checked against a revision acts only on the slots as they were then")
 {
     refs::Store s;
     refs::Curve c; c.series["a"] = { 1.0f };

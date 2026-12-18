@@ -1,5 +1,5 @@
-// A window for keyboard and mouse tests that needs no real desktop
-// (kevin-jenkins/biltroy-bench-backlog#150). Its peer is the test's own:
+// A window for keyboard and mouse tests that needs no real desktop.
+// Its peer is the test's own:
 // always focused, never covered, so a developer typing in another window
 // during a run can't take the keyboard from a test, and a test never
 // steals it from them.

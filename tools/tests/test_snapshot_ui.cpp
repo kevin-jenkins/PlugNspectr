@@ -1,6 +1,6 @@
-// The snapshot menu (kevin-jenkins/biltroy-bench-backlog#58): Save PNG, Copy
-// image and Export CSV, built once in Scope's frame for every tab. Each tab
-// gives only its view and its table (pns::exporting::Source).
+// The snapshot menu: Save PNG, Copy image and Export CSV, built once in Scope's
+// frame for every tab. Each tab gives only its view and its table
+// (pns::exporting::Source).
 
 #include "doctest.h"
 #include "helpers.h"
@@ -68,7 +68,7 @@ struct Rig
 };
 } // namespace
 
-TEST_CASE ("Snapshot (#58): a table written as CSV reads back cell for cell, names and settings quoted")
+TEST_CASE ("Snapshot: a table written as CSV reads back cell for cell, names and settings quoted")
 {
     T t;
     t.tab = "Compression";
@@ -92,7 +92,7 @@ TEST_CASE ("Snapshot (#58): a table written as CSV reads back cell for cell, nam
     CHECK (! ex::fromCsv ("# only a comment\r\n").has_value());
 }
 
-TEST_CASE ("Snapshot (#58): a curve on its own x joins the table's rows, the others empty there")
+TEST_CASE ("Snapshot: a curve on its own x joins the table's rows, the others empty there")
 {
     T t;
     t.x = { 1.0, 2.0, 3.0 };
@@ -115,7 +115,7 @@ TEST_CASE ("Snapshot (#58): a curve on its own x joins the table's rows, the oth
     CHECK (u.columns[1].values[1] == 4.0);
 }
 
-TEST_CASE ("Snapshot (#58): numbers keep a decimal point whatever locale the host set")
+TEST_CASE ("Snapshot: numbers keep a decimal point whatever locale the host set")
 {
     const std::string was = std::setlocale (LC_NUMERIC, nullptr);
     const bool set = std::setlocale (LC_NUMERIC, "de-DE") != nullptr || std::setlocale (LC_NUMERIC, "de_DE.UTF-8") != nullptr;
@@ -128,7 +128,7 @@ TEST_CASE ("Snapshot (#58): numbers keep a decimal point whatever locale the hos
     if (! set || ! comma) MESSAGE ("no decimal-comma locale here: the check ran in the C locale");
 }
 
-TEST_CASE ("Snapshot (#58): the button sits in the title bar beside About, its menu names the three actions")
+TEST_CASE ("Snapshot: the button sits in the title bar beside About, its menu names the three actions")
 {
     Rig r;
     auto& f = *r.ui;
@@ -152,7 +152,7 @@ TEST_CASE ("Snapshot (#58): the button sits in the title bar beside About, its m
     CHECK (juce::File::createLegalFileName (name) == name);
 }
 
-TEST_CASE ("Snapshot (#58): Save PNG writes the graph at twice its size, as drawn")
+TEST_CASE ("Snapshot: Save PNG writes the graph at twice its size, as drawn")
 {
     Rig r;
     auto& f = *r.ui;
@@ -203,7 +203,7 @@ TEST_CASE ("Snapshot (#58): Save PNG writes the graph at twice its size, as draw
     CHECK (clear == 0);
 }
 
-TEST_CASE ("Snapshot (#58): Copy image puts the graph on the clipboard, Windows' bitmap bottom-up and opaque")
+TEST_CASE ("Snapshot: Copy image puts the graph on the clipboard, Windows' bitmap bottom-up and opaque")
 {
     Rig r;
     auto& f = *r.ui;
@@ -233,7 +233,7 @@ TEST_CASE ("Snapshot (#58): Copy image puts the graph on the clipboard, Windows'
     CHECK (scope::snapshot::dib (juce::Image()).getSize() == 0);
 }
 
-TEST_CASE ("Snapshot (#58): Export CSV is the tab's own table, named for the tab, and nothing on an empty tab")
+TEST_CASE ("Snapshot: Export CSV is the tab's own table, named for the tab, and nothing on an empty tab")
 {
     Rig r;
     auto& f = *r.ui;
@@ -280,7 +280,7 @@ TEST_CASE ("Snapshot (#58): Export CSV is the tab's own table, named for the tab
     CHECK (! f.exportCsv (juce::File::createTempFile (".csv")));
 }
 
-TEST_CASE ("Snapshot (#58): every tab exports the numbers it draws, and they read back from the CSV")
+TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back from the CSV")
 {
     Rig r;
     auto& f = *r.ui;

@@ -18,7 +18,7 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 using pnst::countShownButtons;
 
-TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears the top bar (#93)")
+TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears the top bar")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -172,7 +172,7 @@ TEST_CASE ("Scope UI: render the dock's knobs at 960 and 1280 wide")
     }
 }
 
-TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's actions (#94)")
+TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's actions")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -186,7 +186,7 @@ TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's action
         f.tabForTest (i).onClick();
         CHECK (f.contentForTest().activeTab() == i);
         CHECK_FALSE (f.tabForTest (i).iconForTest().isEmpty());
-        // TEST, and Waveform's test wave (#67): the test-signal panel, naming
+        // TEST, and Waveform's test wave: the test-signal panel, naming
         // the tab's signal. The other LISTEN tabs: none of it.
         const bool isTest = i >= PostTabIds::kFirstMeasTab || i == PostTabIds::TabOscilloscope;
         CHECK (PostTabs::hasTestSignal (i) == isTest);
@@ -199,7 +199,7 @@ TEST_CASE ("Scope UI: each dock tab selects its tab and shows its group's action
     }
 }
 
-TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, and no other Measure shows (#94)")
+TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, and no other Measure shows")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -237,7 +237,7 @@ TEST_CASE ("Scope UI: on every TEST tab the knobs and Measure sit in one place, 
     CHECK_FALSE (f.contentForTest().isStimulusActive());
 }
 
-TEST_CASE ("Scope UI: no test signal plays on a LISTEN tab (#94)")
+TEST_CASE ("Scope UI: no test signal plays on a LISTEN tab")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -251,7 +251,7 @@ TEST_CASE ("Scope UI: no test signal plays on a LISTEN tab (#94)")
     CHECK_FALSE (f.contentForTest().isStimulusActive());
 }
 
-TEST_CASE ("Scope UI: leaving a TEST tab stops its signal, and coming back doesn't restart it (#94)")
+TEST_CASE ("Scope UI: leaving a TEST tab stops its signal, and coming back doesn't restart it")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -275,7 +275,7 @@ TEST_CASE ("Scope UI: leaving a TEST tab stops its signal, and coming back doesn
         }
 }
 
-TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select, focus shows (#94)")
+TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select, focus shows")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -321,7 +321,7 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     CHECK (last.hasKeyboardFocus (false));
 }
 
-TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
+TEST_CASE ("Scope UI: the selected tab survives save and reopen")
 {
     juce::MemoryBlock saved;
     {
@@ -342,7 +342,7 @@ TEST_CASE ("Scope UI: the selected tab survives save and reopen (#94)")
     CHECK (f.measureButtonForTest().signal() == "Tone bursts");
 }
 
-TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last beside Measure (#94)")
+TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last beside Measure")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -379,7 +379,7 @@ TEST_CASE ("Scope UI: the dock shows the knobs each TEST tab describes, the last
     CHECK (f.contentForTest().testPanel (PostTabIds::TabSpectrum).knobs.empty());
 }
 
-TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value (#125)")
+TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);

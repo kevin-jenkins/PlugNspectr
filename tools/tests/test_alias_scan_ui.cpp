@@ -1,8 +1,7 @@
-// Where aliasing starts (kevin-jenkins/biltroy-bench-backlog#63), through
-// Scope's window: Scan on the Harmonics tab, Measure, and the tone Pre is
-// told to play, each step, through a known "plugin" into Post's Harmonics
-// engine, until the scan stops itself; then the verdict, a step that can't
-// be read, and the project saved and opened again.
+// Where aliasing starts, through Scope's window: Scan on the Harmonics tab,
+// Measure, and the tone Pre is told to play, each step, through a known
+// "plugin" into Post's Harmonics engine, until the scan stops itself; then the
+// verdict, a step that can't be read, and the project saved and opened again.
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
@@ -75,7 +74,7 @@ struct ScanRig
 };
 } // namespace
 
-TEST_CASE ("Alias scan in Scope's window (#63): Measure plays the steps, and the panel says where aliasing starts")
+TEST_CASE ("Alias scan in Scope's window: Measure plays the steps, and the panel says where aliasing starts")
 {
     ScanRig r;
     REQUIRE_FALSE (r.view().scanMode());
@@ -111,7 +110,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): Measure plays the steps, and the
     CHECK (img.isValid());
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): a step that can't be read says n/a, and the verdict doesn't pass over it")
+TEST_CASE ("Alias scan in Scope's window: a step that can't be read says n/a, and the verdict doesn't pass over it")
 {
     ScanRig r;
     r.scan (softClip);
@@ -132,7 +131,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): a step that can't be read says n
     CHECK (r.view().summary().heroValue == "5.0");
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): a clean plugin reads no aliasing up to the top")
+TEST_CASE ("Alias scan in Scope's window: a clean plugin reads no aliasing up to the top")
 {
     ScanRig r;
     r.scan ([] (double x) { return 0.7 * x; });
@@ -148,7 +147,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): a clean plugin reads no aliasing
     CHECK (r.view().summary().heroValue == "13");
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): saved with the project, the scan and its verdict come back")
+TEST_CASE ("Alias scan in Scope's window: saved with the project, the scan and its verdict come back")
 {
     juce::MemoryBlock saved;
     std::vector<as::Step> steps;
@@ -184,7 +183,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): saved with the project, the scan
     CHECK (eo->content().harmonicsView().scanSteps().empty());
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): stopped part-way it keeps what it read; Scan off, Measure plays the TONE knob's tone")
+TEST_CASE ("Alias scan in Scope's window: stopped part-way it keeps what it read; Scan off, Measure plays the TONE knob's tone")
 {
     ScanRig r;
     toggle (r.view().scanButtonForTest());
@@ -208,7 +207,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): stopped part-way it keeps what i
     CHECK (r.p->lastCommandForTest().testToneActive == 0u);
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): Scan sits in the readout panel, clear of its title and its first row, at any size")
+TEST_CASE ("Alias scan in Scope's window: Scan sits in the readout panel, clear of its title and its first row, at any size")
 {
     for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { biltroy::theme::size::windowMinW, biltroy::theme::size::windowMinH } })
     {
@@ -234,7 +233,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): Scan sits in the readout panel, 
     }
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): leaving the tab stops a scan, and the tone with it")
+TEST_CASE ("Alias scan in Scope's window: leaving the tab stops a scan, and the tone with it")
 {
     ScanRig r;
     toggle (r.view().scanButtonForTest());
@@ -247,7 +246,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): leaving the tab stops a scan, an
     CHECK (r.view().scanStatus() == "Stopped after 1 of 17 steps");
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): a new LEVEL mid-scan starts it over, and the verdict says the level")
+TEST_CASE ("Alias scan in Scope's window: a new LEVEL mid-scan starts it over, and the verdict says the level")
 {
     ScanRig r;
     toggle (r.view().scanButtonForTest());
@@ -269,7 +268,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): a new LEVEL mid-scan starts it o
     CHECK (again.view().scanStatus() == "Tone at -12.0 dBFS; counted from -60 dB below it");
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): a step with no reading in time is skipped, and the scan ends with the tone off")
+TEST_CASE ("Alias scan in Scope's window: a step with no reading in time is skipped, and the scan ends with the tone off")
 {
     ScanRig r;
     double now = 1000.0;
@@ -289,7 +288,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): a step with no reading in time i
     CHECK_FALSE (r.view().summary().text.contains ("isn't coming through"));
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): Export gives the scan's steps, and Store is off while Scan shows")
+TEST_CASE ("Alias scan in Scope's window: Export gives the scan's steps, and Store is off while Scan shows")
 {
     // Before any scan: the level is LEVEL's.
     {
@@ -338,7 +337,7 @@ TEST_CASE ("Alias scan in Scope's window (#63): Export gives the scan's steps, a
     CHECK (r.view().exportTable().xName != "Tone (Hz)");
 }
 
-TEST_CASE ("Alias scan in Scope's window (#63): aliasing from the first step says at or below it, in the verdict and the banner")
+TEST_CASE ("Alias scan in Scope's window: aliasing from the first step says at or below it, in the verdict and the banner")
 {
     ScanRig r;
     r.scan ([] (double x) { return std::max (-0.2, std::min (0.2, x)); });

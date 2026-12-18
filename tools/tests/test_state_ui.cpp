@@ -1,7 +1,6 @@
-// Saved state (kevin-jenkins/biltroy-bench-backlog#13), editor level: set
-// things up in one editor, close it, save the project, load it into a fresh
-// processor, open a new editor, and everything is back, including frozen
-// curves. Stimuli are never restored.
+// Saved state, editor level: set things up in one editor, close it, save the
+// project, load it into a fresh processor, open a new editor, and everything is
+// back, including frozen curves. Stimuli are never restored.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -149,7 +148,7 @@ TEST_CASE ("State UI: closing the editor right after a host load keeps the load"
     CHECK (b.getUiState()["tab"].toString() == "distortion");
 }
 
-TEST_CASE ("State UI (#127): the host releasing Post disarms a measurement")
+TEST_CASE ("State UI: the host releasing Post disarms a measurement")
 {
     auto pp = std::make_unique<P>(); auto& p = *pp;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
@@ -164,7 +163,7 @@ TEST_CASE ("State UI (#127): the host releasing Post disarms a measurement")
     CHECK (p.lastCommandForTest().measureActive == 0);   // and Pre is told to stop
 }
 
-TEST_CASE ("State UI (#127): turning the tone on while Post is released keeps the Harmonics result")
+TEST_CASE ("State UI: turning the tone on while Post is released keeps the Harmonics result")
 {
     auto pp = std::make_unique<P>(); auto& p = *pp;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
@@ -179,7 +178,7 @@ TEST_CASE ("State UI (#127): turning the tone on while Post is released keeps th
     CHECK (p.lastCommandForTest().testToneActive == 0);
 }
 
-TEST_CASE ("State UI (#55): a version-1 project's frozen EQ and Compression curves come in as first slots, once, and the permission goes")
+TEST_CASE ("State UI: a version-1 project's frozen EQ and Compression curves come in as first slots, once, and the permission goes")
 {
     // A version-1 project, as the build before the store saved it: one
     // frozen curve each on EQ (its own FFT size) and Compression (1.x's keys).

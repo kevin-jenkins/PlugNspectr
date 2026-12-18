@@ -1,7 +1,6 @@
-// Null tab (kevin-jenkins/biltroy-bench-backlog#53), through the real editor:
-// the null runs only while its tab shows, Post plays the difference only with
-// Listen on AND the plugin's delay known, and nothing is left playing when
-// the tab or the window goes away.
+// Null tab, through the real editor: the null runs only while its tab shows,
+// Post plays the difference only with Listen on AND the plugin's delay known,
+// and nothing is left playing when the tab or the window goes away.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -106,7 +105,7 @@ TEST_CASE ("Null tab: saved and restored by name")
 }
 
 //==============================================================================
-// Under the headline: why the difference holds most of the song (backlog #165).
+// Under the headline: why the difference holds most of the song.
 namespace
 {
 pns::NullEngine::Result shownResult (double depthDb, double movingDb)
@@ -135,7 +134,7 @@ bool sameImage (const juce::Image& a, const juce::Image& b)
 }
 } // namespace
 
-TEST_CASE ("Null tab: a shallow null says, under the headline, that most of the song comes through (#165)")
+TEST_CASE ("Null tab: a shallow null says, under the headline, that most of the song comes through")
 {
     using D = pns::NullEngine::Depth;
     P p;
@@ -162,7 +161,7 @@ TEST_CASE ("Null tab: a shallow null says, under the headline, that most of the 
     CHECK (v.listenNote().isEmpty());
 }
 
-TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge (#165)")
+TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge")
 {
     using NE = pns::NullEngine;
     P p;
@@ -196,7 +195,7 @@ TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge 
     CHECK (v.listenNote() == shallow);
 }
 
-TEST_CASE ("Null tab: the first reading shown is read at the edges, not held from before (#165)")
+TEST_CASE ("Null tab: the first reading shown is read at the edges, not held from before")
 {
     using NE = pns::NullEngine;
     P p;
@@ -214,7 +213,7 @@ TEST_CASE ("Null tab: the first reading shown is read at the edges, not held fro
     CHECK (v.listenNote() == pns::nullListenNote (NE::Depth::Shallow));
 }
 
-TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at the default and the smallest size (#165)")
+TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at the default and the smallest size")
 {
     using D = pns::NullEngine::Depth;
     namespace tk = biltroy::theme;
@@ -263,7 +262,7 @@ void playThrough (P& p, E& e, Plugin&& plugin, int seconds)
 }
 } // namespace
 
-TEST_CASE ("Null tab: music through a compressor or a static EQ shows the right note, from the engine (#165)")
+TEST_CASE ("Null tab: music through a compressor or a static EQ shows the right note, from the engine")
 {
     P p;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);

@@ -1,4 +1,4 @@
-// The Waveform tab's history ring (#144, #103): the count, the wrap, the
+// The Waveform tab's history ring: the count, the wrap, the
 // loudest sample read a delay earlier, and a stall's silence, capped at the
 // ring's length, marking where the last gap ended.
 

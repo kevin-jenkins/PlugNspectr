@@ -1,8 +1,7 @@
-// Intermodulation on the Harmonics tab (kevin-jenkins/biltroy-bench-backlog#65),
-// through Scope's own window: the tab's signal segments, the IMD view in the
-// Harmonics view's place, what Pre is told to play, the dock's test panel,
-// the reading drawn from a real measurement, and the shape kept with the
-// project.
+// Intermodulation on the Harmonics tab, through Scope's own window: the tab's
+// signal segments, the IMD view in the Harmonics view's place, what Pre is told
+// to play, the dock's test panel, the reading drawn from a real measurement,
+// and the shape kept with the project.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -65,7 +64,7 @@ struct ImdRig
 };
 } // namespace
 
-TEST_CASE ("IMD (#65): the Harmonics tab's signal segments swap in the IMD view, and Pre plays the twin tone")
+TEST_CASE ("IMD: the Harmonics tab's signal segments swap in the IMD view, and Pre plays the twin tone")
 {
     ImdRig r;
     auto& harm = r.tabs().harmonicsView();
@@ -105,7 +104,7 @@ TEST_CASE ("IMD (#65): the Harmonics tab's signal segments swap in the IMD view,
     CHECK (r.e->testPanelForTest().signal == "Sine");
 }
 
-TEST_CASE ("IMD (#65): the twin tone plays on the Harmonics tab only")
+TEST_CASE ("IMD: the twin tone plays on the Harmonics tab only")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
@@ -121,7 +120,7 @@ TEST_CASE ("IMD (#65): the twin tone plays on the Harmonics tab only")
     }
 }
 
-TEST_CASE ("IMD (#65): a real measurement reads in the view, the headline and its hero")
+TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
@@ -148,7 +147,7 @@ TEST_CASE ("IMD (#65): a real measurement reads in the view, the headline and it
     CHECK (rows[7] == "f2+240|<fl");
 }
 
-TEST_CASE ("IMD (#65): a clean plugin reads at the floor, and says so")
+TEST_CASE ("IMD: a clean plugin reads at the floor, and says so")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneCcif);
@@ -160,7 +159,7 @@ TEST_CASE ("IMD (#65): a clean plugin reads at the floor, and says so")
     CHECK (sm.heroValue.startsWith ("<"));
 }
 
-TEST_CASE ("IMD (#65): the view draws the spectrum around the products in the plot style's colours")
+TEST_CASE ("IMD: the view draws the spectrum around the products in the plot style's colours")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
@@ -187,7 +186,7 @@ TEST_CASE ("IMD (#65): the view draws the spectrum around the products in the pl
     CHECK (bx.hi > 21000.0);
 }
 
-TEST_CASE ("IMD (#65): nothing measured says what to do; CCIF under 44.1 kHz says why it can't")
+TEST_CASE ("IMD: nothing measured says what to do; CCIF under 44.1 kHz says why it can't")
 {
     {
         ImdRig r;
@@ -202,7 +201,7 @@ TEST_CASE ("IMD (#65): nothing measured says what to do; CCIF under 44.1 kHz say
     }
 }
 
-TEST_CASE ("IMD (#65): a muted twin tone has nothing to measure against")
+TEST_CASE ("IMD: a muted twin tone has nothing to measure against")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
@@ -212,7 +211,7 @@ TEST_CASE ("IMD (#65): a muted twin tone has nothing to measure against")
     CHECK (r.e->summaryForTest().text.startsWith ("Can't measure"));
 }
 
-TEST_CASE ("IMD (#65): the signal segments sit left of the title, clear of the THD+N band, at the smallest window")
+TEST_CASE ("IMD: the signal segments sit left of the title, clear of the THD+N band, at the smallest window")
 {
     ImdRig r;
     r.e->setSize (960, 600);
@@ -230,7 +229,7 @@ TEST_CASE ("IMD (#65): the signal segments sit left of the title, clear of the T
     CHECK (title.getRight() < (float) harm.bandButtonForTest (0).getX());
 }
 
-TEST_CASE ("IMD (#65): closing the window holds the reading, as the pure tone's is held")
+TEST_CASE ("IMD: closing the window holds the reading, as the pure tone's is held")
 {
     ImdRig r;
     r.tabs().setHarmonicsShape (pns::ToneSmpte);
@@ -253,7 +252,7 @@ TEST_CASE ("IMD (#65): closing the window holds the reading, as the pure tone's 
     CHECK (reopened.frames == before.frames);
 }
 
-TEST_CASE ("IMD (#65): leaving the tab holds the reading, as the pure tone's is held")
+TEST_CASE ("IMD: leaving the tab holds the reading, as the pure tone's is held")
 {
     for (int tab : { (int) E::TabSpectrum, (int) E::TabThd })
     {
@@ -275,7 +274,7 @@ TEST_CASE ("IMD (#65): leaving the tab holds the reading, as the pure tone's is 
     }
 }
 
-TEST_CASE ("IMD (#65): the signal survives save and reopen, and a load never starts it")
+TEST_CASE ("IMD: the signal survives save and reopen, and a load never starts it")
 {
     auto a = std::make_unique<P>();
     a->prepareToPlay (pnst::kSR, pnst::kBlk);

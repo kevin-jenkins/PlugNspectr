@@ -1,4 +1,4 @@
-// Aliasing in the Harmonics reading (kevin-jenkins/biltroy-bench-backlog#66).
+// Aliasing in the Harmonics reading.
 //
 // A tone through a known "plugin", one coherent frame, read the way the
 // Harmonics engine reads its averaged frame (amplitudeSpectrum, then
@@ -110,7 +110,7 @@ bool nearHarmonic (double hz, double f0, double sr, int n)
 }
 } // namespace
 
-TEST_CASE ("Aliasing (#66): a naive clipper at 5 kHz, 48 kHz shows its folded harmonics as alias peaks")
+TEST_CASE ("Aliasing: a naive clipper at 5 kHz, 48 kHz shows its folded harmonics as alias peaks")
 {
     const double sr = 48000.0;
     double f0 = 0.0;
@@ -139,7 +139,7 @@ TEST_CASE ("Aliasing (#66): a naive clipper at 5 kHz, 48 kHz shows its folded ha
     CHECK (r.aliasDb() < 0.0);
 }
 
-TEST_CASE ("Aliasing (#66): the same clipper run at 8x reads far less aliasing than the naive one")
+TEST_CASE ("Aliasing: the same clipper run at 8x reads far less aliasing than the naive one")
 {
     const double sr = 48000.0;
     const auto naive = read (sr, 5000.0, 0.9, [] (const auto& x) { return naiveClip (x, 0.5); });
@@ -151,7 +151,7 @@ TEST_CASE ("Aliasing (#66): the same clipper run at 8x reads far less aliasing t
     CHECK (over.amp[2] > 0.0);
 }
 
-TEST_CASE ("Aliasing (#66): harmonics are never called aliases, and noise alone isn't either")
+TEST_CASE ("Aliasing: harmonics are never called aliases, and noise alone isn't either")
 {
     const double sr = 48000.0;
     // A soft clipper at 1 kHz: every harmonic it makes sits below Nyquist up
@@ -200,7 +200,7 @@ TEST_CASE ("Aliasing (#66): harmonics are never called aliases, and noise alone 
     for (int i = 0; i < c.numAlias; ++i) CHECK_FALSE (nearHarmonic (c.alias[i].hz, f0, sr, n));
 }
 
-TEST_CASE ("Aliasing (#66): the processor's Harmonics result carries the aliasing reading")
+TEST_CASE ("Aliasing: the processor's Harmonics result carries the aliasing reading")
 {
     P proc;
     const double sr = 48000.0;
@@ -254,7 +254,7 @@ std::vector<double> withRisingNoise (const std::vector<double>& x, double level)
 }
 } // namespace
 
-TEST_CASE ("Aliasing (#66): noise that rises with frequency, and a tone's own modulation, aren't aliasing")
+TEST_CASE ("Aliasing: noise that rises with frequency, and a tone's own modulation, aren't aliasing")
 {
     const double sr = 48000.0;
     // Shaped noise far over the floor up high: no fold stands over its own floor.
@@ -283,7 +283,7 @@ TEST_CASE ("Aliasing (#66): noise that rises with frequency, and a tone's own mo
     }
 }
 
-TEST_CASE ("Aliasing (#66): at a tone whose folds land on its harmonics, the reading says it can't tell")
+TEST_CASE ("Aliasing: at a tone whose folds land on its harmonics, the reading says it can't tell")
 {
     const double sr = 48000.0;
     // 4 kHz at 48 kHz: 12 tone periods to the sample rate, nearly; every
@@ -297,7 +297,7 @@ TEST_CASE ("Aliasing (#66): at a tone whose folds land on its harmonics, the rea
     CHECK (s.aliasDb() > -40.0);
 }
 
-TEST_CASE ("Aliasing (#66): a high tone's folds below half of it are read")
+TEST_CASE ("Aliasing: a high tone's folds below half of it are read")
 {
     const double sr = 48000.0;
     // 15 kHz clipped: H3 (45 kHz) folds to 3 kHz, H5 (75 kHz) to 21 kHz.
@@ -309,7 +309,7 @@ TEST_CASE ("Aliasing (#66): a high tone's folds below half of it are read")
     CHECK (r.aliasDb() > -20.0);   // H3 of a hard clip: about -10 dB
 }
 
-TEST_CASE ("Aliasing (#66): a fold beside the tone, a harmonic or DC isn't read as its neighbour's lobe")
+TEST_CASE ("Aliasing: a fold beside the tone, a harmonic or DC isn't read as its neighbour's lobe")
 {
     const double sr = 48000.0;
     auto tanhCurve = [] (const auto& x)
@@ -349,7 +349,7 @@ TEST_CASE ("Aliasing (#66): a fold beside the tone, a harmonic or DC isn't read 
     }
 }
 
-TEST_CASE ("Aliasing (#66): the loudest fold is read even beside an empty slot; a partly hidden reading says so")
+TEST_CASE ("Aliasing: the loudest fold is read even beside an empty slot; a partly hidden reading says so")
 {
     const double sr = 48000.0;
     auto clipper = [] (const auto& x) { return naiveClip (x, 0.5); };
@@ -386,7 +386,7 @@ TEST_CASE ("Aliasing (#66): the loudest fold is read even beside an empty slot; 
     }
 }
 
-TEST_CASE ("Aliasing (#66): a low tone at a high rate still reads its folds")
+TEST_CASE ("Aliasing: a low tone at a high rate still reads its folds")
 {
     // Nyquist over 500 times the tone: the first fold is past H500.
     // Truly -90.9, -88.7 and -92.7 dB.

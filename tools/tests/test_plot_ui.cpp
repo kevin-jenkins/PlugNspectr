@@ -1,6 +1,6 @@
-// The shared plot component on screen (kevin-jenkins/biltroy-bench-backlog#96):
-// the cursor's hover, lock and flipping box; legend and marks; and the style
-// seam, Scope's theme in Scope and 1.x's look in PlugNspectr Post.
+// The shared plot component on screen: the cursor's hover, lock and flipping
+// box; legend and marks; and the style seam, Scope's theme in Scope and 1.x's
+// look in PlugNspectr Post.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -39,7 +39,7 @@ struct LinearRig
 };
 } // namespace
 
-TEST_CASE ("Plot cursor: hover follows the mouse, a click locks it, a second click lets go (#96)")
+TEST_CASE ("Plot cursor: hover follows the mouse, a click locks it, a second click lets go")
 {
     LinearRig r;
     auto& v = *r.v;
@@ -67,7 +67,7 @@ TEST_CASE ("Plot cursor: hover follows the mouse, a click locks it, a second cli
     CHECK_FALSE (v.cursorForTest().locked);
 }
 
-TEST_CASE ("Plot cursor: the readout box sits right of the line, and flips left near the edge (#96)")
+TEST_CASE ("Plot cursor: the readout box sits right of the line, and flips left near the edge")
 {
     LinearRig r;
     auto& v = *r.v;
@@ -95,7 +95,7 @@ TEST_CASE ("Plot cursor: the readout box sits right of the line, and flips left 
     }
 }
 
-TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed (#96)")
+TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
 {
     const auto style = scope::theme::plotStyle();
     juce::Image img (juce::Image::ARGB, 600, 300, true);
@@ -141,7 +141,7 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed (#96)"
     CHECK (roff > 20);
 }
 
-TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them (#96)")
+TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -192,7 +192,7 @@ int subPaths (const juce::Path& path)
 }
 } // namespace
 
-TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis are left out (#96)")
+TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis are left out")
 {
     PathRig rig;
     // 200 log-spaced points from 10 Hz to 30 kHz: some below and above the axis.
@@ -231,7 +231,7 @@ TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis ar
     CHECK (pieces[1].getX() <= rig.p.x (2500.0));
 }
 
-TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean (#96)")
+TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean")
 {
     PathRig rig;
     // Four points inside one pixel column at 1 kHz: +170, -170, -170, -170 deg style values.
@@ -245,7 +245,7 @@ TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean
     CHECK (mean.getBounds().getY()  == doctest::Approx (rig.p.y (-40.0)).epsilon (0.001));
 }
 
-TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the gap stays empty (#96)")
+TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the gap stays empty")
 {
     PathRig rig;
     juce::Path path;
@@ -266,7 +266,7 @@ TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the ga
     CHECK (img.getPixelAt ((int) rig.p.x (15000.0), (int) rig.p.rect().getBottom() - 2).getAlpha() == 255);
 }
 
-TEST_CASE ("Plot geometry: the default is Tone's (#96)")
+TEST_CASE ("Plot geometry: the default is Tone's")
 {
     const pns::plot::PlotGeometry tone;
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
@@ -274,7 +274,7 @@ TEST_CASE ("Plot geometry: the default is Tone's (#96)")
     CHECK (tone.dottedGrid);
 }
 
-TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style (#96)")
+TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -313,7 +313,7 @@ TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, 
     CHECK (differ > 50);   // the hairline is drawn only in the first
 }
 
-TEST_CASE ("Plot (#55): each stored curve's dash pattern is its own, in the legend as on the plot")
+TEST_CASE ("Plot: each stored curve's dash pattern is its own, in the legend as on the plot")
 {
     const auto style = scope::theme::plotStyle();
     // The on/off pattern along one dashed line, as a string of 0s and 1s.
@@ -348,7 +348,7 @@ TEST_CASE ("Plot (#55): each stored curve's dash pattern is its own, in the lege
     CHECK (runOf (pns::plot::kNumDashes + 3) == runOf (pns::plot::kNumDashes - 1));   // past the last: the last
 }
 
-TEST_CASE ("Plot (#55): a stored curve's break stays open, whatever the dash pattern")
+TEST_CASE ("Plot: a stored curve's break stays open, whatever the dash pattern")
 {
     const auto style = scope::theme::plotStyle();
     for (int dash = 0; dash < pns::plot::kNumDashes; ++dash)
@@ -374,7 +374,7 @@ TEST_CASE ("Plot (#55): a stored curve's break stays open, whatever the dash pat
     }
 }
 
-TEST_CASE ("Scope plots: the cursor readout stays inside a narrow plot (#118)")
+TEST_CASE ("Scope plots: the cursor readout stays inside a narrow plot")
 {
     using pns::plot::Plot;
     // Room on the right: beside the cursor.

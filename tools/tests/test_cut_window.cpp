@@ -1,5 +1,5 @@
 // How much audio a tick's cut is measured over, and whether it reaches the
-// plugin's invalid output (#144, #138).
+// plugin's invalid output.
 
 #include "doctest.h"
 #include "PnsCutWindow.h"

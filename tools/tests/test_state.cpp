@@ -1,6 +1,6 @@
-// Saved state (kevin-jenkins/biltroy-bench-backlog#13), processor level: the
-// Post processor's own settings and the editor's tree survive a round trip,
-// foreign or broken data is ignored, and a newer version still loads.
+// Saved state, processor level: the Post processor's own settings and the
+// editor's tree survive a round trip, foreign or broken data is ignored, and a
+// newer version still loads.
 #include "doctest.h"
 #include <atomic>
 #include <thread>
@@ -177,8 +177,8 @@ TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
 }
 
 //==============================================================================
-// #127: as Pre, release keeps the segment mapped for the editor's reads.
-TEST_CASE ("Post (#127): releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
+// As Pre, release keeps the segment mapped for the editor's reads.
+TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 256);
@@ -200,8 +200,8 @@ TEST_CASE ("Post (#127): releaseResources keeps the IPC segment mapped, and the 
     CHECK (p.ipcOpenForTest());
 }
 
-// #127: kept mapped, a released Post still reaches Pre, so it sends no start.
-TEST_CASE ("Post (#127): while the host has released Post, a command starts no stimulus")
+// Kept mapped, a released Post still reaches Pre, so it sends no start.
+TEST_CASE ("Post: while the host has released Post, a command starts no stimulus")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 256);

@@ -1,5 +1,5 @@
-// Curves clamped to an axis's end are drawn whole, inside the rounded well
-// (kevin-jenkins/biltroy-bench-backlog#153, after #134's Compression fix):
+// Curves clamped to an axis's end are drawn whole, inside the rounded well,
+// as the Compression tab's gain curve on its 0 dB floor already is. The cases:
 // the EQ curve's level at its top and phase at ±180°, the Waveform at full
 // scale, and Spectrum's curves and averages along the floor, corners too.
 
@@ -66,7 +66,7 @@ void alongEdge (const juce::Image& img, juce::Rectangle<float> r, bool top, floa
 }
 } // namespace
 
-TEST_CASE ("Plot edges (#153): the EQ curve's level at its top and phase at ±180° run inside the well, whole")
+TEST_CASE ("Plot edges: the EQ curve's level at its top and phase at ±180° run inside the well, whole")
 {
     auto p = processor();
     LinearView v (*p);
@@ -103,7 +103,7 @@ TEST_CASE ("Plot edges (#153): the EQ curve's level at its top and phase at ±18
     }
 }
 
-TEST_CASE ("Plot edges (#153): a Waveform trace at full scale runs inside the well, whole")
+TEST_CASE ("Plot edges: a Waveform trace at full scale runs inside the well, whole")
 {
     auto p = processor();
     OscilloscopeView v (*p);
@@ -134,7 +134,7 @@ TEST_CASE ("Plot edges (#153): a Waveform trace at full scale runs inside the we
     CHECK (we::outside (img, we::fromRect (r), s.wellRadius, green) == 0);
 }
 
-TEST_CASE ("Plot edges (#153): Spectrum's curves and averages on the floor run inside the well, corners too")
+TEST_CASE ("Plot edges: Spectrum's curves and averages on the floor run inside the well, corners too")
 {
     auto p = processor();
     SpectrumView v (*p);
@@ -164,7 +164,7 @@ TEST_CASE ("Plot edges (#153): Spectrum's curves and averages on the floor run i
     CHECK (row (img, bottom - 1, x0, w, we::hue (s.postAverage)) > 0);
 }
 
-TEST_CASE ("Plot edges (#153): zoomed onto the edge the data sits on, a curve is still drawn whole")
+TEST_CASE ("Plot edges: zoomed onto the edge the data sits on, a curve is still drawn whole")
 {
     SUBCASE ("Spectrum zoomed onto its floor, in silence")
     {
@@ -220,7 +220,7 @@ TEST_CASE ("Plot edges (#153): zoomed onto the edge the data sits on, a curve is
     }
 }
 
-TEST_CASE ("Plot edges (#153): a stored EQ curve on an edge stays inside the well's corners")
+TEST_CASE ("Plot edges: a stored EQ curve on an edge stays inside the well's corners")
 {
     auto p = processor();
     LinearView v (*p);
@@ -246,7 +246,7 @@ TEST_CASE ("Plot edges (#153): a stored EQ curve on an edge stays inside the wel
     }
 }
 
-TEST_CASE ("Plot edges (#153): Spectrum's hairline dots on the floor are drawn inside the well")
+TEST_CASE ("Plot edges: Spectrum's hairline dots on the floor are drawn inside the well")
 {
     auto p = processor();
     SpectrumView v (*p);

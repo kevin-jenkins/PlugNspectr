@@ -86,7 +86,7 @@ struct Biquad
     double magDb (double f, double sr) const { return 20.0 * std::log10 (std::abs (response (f, sr))); }
 };
 
-// The Attack/Release step as Pre plays it (#169): a tone stepping through
+// The Attack/Release step as Pre plays it: a tone stepping through
 // `levelsDb` in turn, `seconds` at each.
 inline std::vector<float> levelSteps (int n, double sr, std::vector<double> levelsDb,
                                       double seconds = 0.5, double toneHz = 1000.0)

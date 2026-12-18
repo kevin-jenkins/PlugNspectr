@@ -1,4 +1,4 @@
-// The Waveform tab's moment (#144, #103, #68): the engine on its own, with its
+// The Waveform tab's moment: the engine on its own, with its
 // own clock. The loudest sample of the look-back, the window round it, Pre
 // read the delay earlier, the silence gate, the refresh, the input's moment
 // when the plugin silences it, and what the curve may pair.

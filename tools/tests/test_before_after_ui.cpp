@@ -1,11 +1,10 @@
-// Before/after in Scope's window (kevin-jenkins/biltroy-bench-backlog#54):
-// Before | After and Match in the title bar, on every tab. Lit is the side
-// you hear; neither lit, the comparison is off. The match's dB beside Match,
-// "measuring..." until there is one. The calm Compare frame whenever it
-// changes what you hear, never the amber warning (#178); the question line
-// says what you hear in every state (#177).
-// Match is saved with the project and marks it changed; the side isn't, and
-// closing the window stops it.
+// Before/after in Scope's window: Before | After and Match in the title bar, on
+// every tab. Lit is the side you hear; neither lit, the comparison is off. The
+// match's dB beside Match, "measuring..." until there is one. The calm Compare
+// frame whenever it changes what you hear, never the amber warning; the
+// question line says what you hear in every state. Match is saved with the
+// project and marks it changed; the side isn't, and closing the window stops
+// it.
 
 #include "doctest.h"
 #include "helpers.h"
@@ -59,11 +58,11 @@ void play (P& p, float gain, double seconds = 4.0)
 
 bool lit (juce::Button& b) { return b.getToggleState(); }
 
-// Before/after changes what you hear: the Compare frame, never amber (#178).
+// Before/after changes what you hear: the Compare frame, never amber.
 bool compareFrame (E& e) { return e.frameKind() == scope::text::Frame::compare; }
 } // namespace
 
-TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit side again stops comparing, on any tab")
+TEST_CASE ("Before/after UI: Before and After switch sides, and the lit side again stops comparing, on any tab")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -103,7 +102,7 @@ TEST_CASE ("Before/after UI (#54): Before and After switch sides, and the lit si
     }
 }
 
-TEST_CASE ("Before/after UI (#54): until there is a match, the readout says measuring, and Before says it is silent")
+TEST_CASE ("Before/after UI: until there is a match, the readout says measuring, and Before says it is silent")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -117,7 +116,7 @@ TEST_CASE ("Before/after UI (#54): until there is a match, the readout says meas
     CHECK (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, and After turned down to match is framed")
+TEST_CASE ("Before/after UI: the readout shows how much louder After is, and After turned down to match is framed")
 {
     SUBCASE ("the plugin 6 dB quieter: Before is turned down to After")
     {
@@ -151,7 +150,7 @@ TEST_CASE ("Before/after UI (#54): the readout shows how much louder After is, a
     }
 }
 
-TEST_CASE ("Before/after UI (#54): Match is saved with the project and marks it changed; the side is not, and closing stops it")
+TEST_CASE ("Before/after UI: Match is saved with the project and marks it changed; the side is not, and closing stops it")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -188,7 +187,7 @@ TEST_CASE ("Before/after UI (#54): Match is saved with the project and marks it 
     CHECK (lit (reopened->matchButtonForTest()));
 }
 
-TEST_CASE ("Before/after UI (#54): an offline render or the difference playing is not before/after's frame")
+TEST_CASE ("Before/after UI: an offline render or the difference playing is not before/after's frame")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -201,7 +200,7 @@ TEST_CASE ("Before/after UI (#54): an offline render or the difference playing i
     CHECK (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): a project loaded into an open window stops the comparison, as it stops the difference")
+TEST_CASE ("Before/after UI: a project loaded into an open window stops the comparison, as it stops the difference")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -218,7 +217,7 @@ TEST_CASE ("Before/after UI (#54): a project loaded into an open window stops th
     CHECK_FALSE (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): a click leaves the keyboard to the host, Tab still reaches the buttons")
+TEST_CASE ("Before/after UI: a click leaves the keyboard to the host, Tab still reaches the buttons")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -229,7 +228,7 @@ TEST_CASE ("Before/after UI (#54): a click leaves the keyboard to the host, Tab 
     }
 }
 
-TEST_CASE ("Before/after UI (#54): with no Pre sending, Before says it is silent")
+TEST_CASE ("Before/after UI: with no Pre sending, Before says it is silent")
 {
     auto p = prepared();
     p->setTestPreActive (false);
@@ -240,7 +239,7 @@ TEST_CASE ("Before/after UI (#54): with no Pre sending, Before says it is silent
     CHECK (e->headlineText().question.contains ("Hearing before: silent"));
 }
 
-TEST_CASE ("Before/after UI (#54): the question line follows the match as it arrives")
+TEST_CASE ("Before/after UI: the question line follows the match as it arrives")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -252,7 +251,7 @@ TEST_CASE ("Before/after UI (#54): the question line follows the match as it arr
     CHECK (e->shownQuestionForTest().contains ("turned down 6.0 dB"));
 }
 
-TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing Scope, is not before/after's frame")
+TEST_CASE ("Before/after UI: the difference playing, or the host bypassing Scope, is not before/after's frame")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -271,7 +270,7 @@ TEST_CASE ("Before/after UI (#54): the difference playing, or the host bypassing
     CHECK (compareFrame (*e));
 }
 
-TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the frame agree: no -0.0, no frame for a turn too small to show")
+TEST_CASE ("Before/after UI: near 0 dB the readout, the headline and the frame agree: no -0.0, no frame for a turn too small to show")
 {
     CHECK (E::shownDbForTest (-0.04f) == 0.0f);
     CHECK_FALSE (std::signbit (E::shownDbForTest (-0.04f)));
@@ -290,7 +289,7 @@ TEST_CASE ("Before/after UI (#54): near 0 dB the readout, the headline and the f
     CHECK (e->headlineText().question.contains ("at the same loudness as after"));
 }
 
-TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After turned down, framed, while it measures again")
+TEST_CASE ("Before/after UI: a match the plugin leaves behind keeps After turned down, framed, while it measures again")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -314,7 +313,7 @@ TEST_CASE ("Before/after UI (#54): a match the plugin leaves behind keeps After 
     CHECK (e->headlineText().question.contains ("measuring again"));
 }
 
-TEST_CASE ("Before/after UI (#177, #178): the line says it compares everything between the Scopes and what you hear; only Before and After turned down are framed, never amber")
+TEST_CASE ("Before/after UI: the line says it compares everything between the Scopes and what you hear; only Before and After turned down are framed, never amber")
 {
     namespace tk = biltroy::theme;
     using scope::text::Frame;
@@ -373,7 +372,7 @@ TEST_CASE ("Before/after UI (#177, #178): the line says it compares everything b
     CHECK (e->afterButtonForTest().getTooltip().contains ("everything between the two Scopes"));
 }
 
-TEST_CASE ("Before/after UI (#178): the tick repaints for the Compare frame when the match turns After down, and when it stops, with nothing clicked")
+TEST_CASE ("Before/after UI: the tick repaints for the Compare frame when the match turns After down, and when it stops, with nothing clicked")
 {
     using scope::text::Frame;
     auto p = prepared();
@@ -394,7 +393,7 @@ TEST_CASE ("Before/after UI (#178): the tick repaints for the Compare frame when
     CHECK (e->frameChangesForTest() == before + 2);
 }
 
-TEST_CASE ("Before/after UI (#179): a match that wobbles around 0 dB doesn't make After's frame or line flicker")
+TEST_CASE ("Before/after UI: a match that wobbles around 0 dB doesn't make After's frame or line flicker")
 {
     using scope::text::Frame;
     auto p = prepared();

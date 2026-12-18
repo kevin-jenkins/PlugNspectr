@@ -159,9 +159,9 @@ TEST_CASE ("Pre: white-noise stimulus — level and bound")
     CHECK (peakAbs (buf) > 0.15f);
 }
 
-// The EQ Curve's noise level (kevin-jenkins/biltroy-bench-backlog#56): the
-// command's level, kept to -48..0 dBFS; anything else plays today's level.
-// Pre reports the level it plays, so Post can tell blocks at an old level.
+// The EQ Curve's noise level: the command's level, kept to -48..0 dBFS;
+// anything else plays today's level. Pre reports the level it plays, so Post
+// can tell blocks at an old level.
 TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
 {
     // Peak amplitude of uniform noise is sqrt(3) x its RMS.
@@ -257,7 +257,7 @@ TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")
     CHECK (last  > mid);
 }
 
-// The Compression ramp's settings (kevin-jenkins/biltroy-bench-backlog#69).
+// The Compression ramp's settings.
 namespace
 {
 // Level (dBFS RMS) of a sine over buf[from, from + n).
@@ -290,7 +290,7 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 17.0);
 
-    // 1 kHz, -60 dBFS for the settle time (#168), then -60 -> 0 dBFS over
+    // 1 kHz, -60 dBFS for the settle time, then -60 -> 0 dBFS over
     // 6 s, then the hold again, and so on. It starts in the hold.
     const double twoPi = 2.0 * juce::MathConstants<double>::pi;
     const double inc = twoPi * 1000.0 / pnst::kSR, len = 6.0 * pnst::kSR;
@@ -430,7 +430,7 @@ TEST_CASE ("Pre: level step — high then low across the 1 s cycle")
 TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
 {
     // 1.3.0's stepped THD sweep (StimThdSweep) is gone: the Distortion tab
-    // plays the exponential sweep (#61). A command still asking for it (an
+    // plays the exponential sweep. A command still asking for it (an
     // old Post) must not make Pre play anything.
     Pre pre;
     preparePre (pre);
@@ -446,7 +446,7 @@ TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
 }
 
 //==============================================================================
-// The exponential sine sweep (kevin-jenkins/biltroy-bench-backlog#60).
+// The exponential sine sweep.
 namespace
 {
 pns::PNS_CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
@@ -554,7 +554,7 @@ TEST_CASE ("Pre: the test tone wins over the sweep")
 }
 
 //==============================================================================
-// Stereo routing of the stimuli (kevin-jenkins/biltroy-bench-backlog#11).
+// Stereo routing of the stimuli.
 namespace
 {
 struct LR { double ll = 0, rr = 0, lr = 0; };
@@ -681,8 +681,8 @@ TEST_CASE ("Pre: the ramp publishes where it is")
     CHECK (pre.publishedRampRiseForTest()  == 0u);
 }
 
-// The step is editable (kevin-jenkins/biltroy-bench-backlog#70); its
-// default is the step Pre has always played, sample for sample.
+// The step is editable; its default is the step Pre has always played, sample
+// for sample.
 TEST_CASE ("Pre: the default step is today's, sample for sample")
 {
     Pre pre;

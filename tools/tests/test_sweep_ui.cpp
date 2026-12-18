@@ -1,7 +1,6 @@
-// The Distortion tab on the exponential sweep (kevin-jenkins/biltroy-bench-backlog#60, #61),
-// through the real editor: what Measure sends Pre, every way it stops, the
-// result drawn from a capture, and what survives save and reopen, 1.3.0's
-// frozen curve included.
+// The Distortion tab on the exponential sweep, through the real editor: what
+// Measure sends Pre, every way it stops, the result drawn from a capture, and
+// what survives save and reopen, 1.3.0's frozen curve included.
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
@@ -49,7 +48,7 @@ juce::MemoryBlock project130 (P& p, int validBins, int curveFloats = 120)
     juce::MemoryBlock blob = stateOf (p);
     auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
     root.removeProperty ("sweepLength", nullptr);
-    root.setProperty ("version", 1, nullptr);   // before the reference store (#55)
+    root.setProperty ("version", 1, nullptr);   // before the reference store
     root.removeChild (root.getChildWithName ("References"), nullptr);
     auto ui = root.getOrCreateChildWithName ("UI", nullptr);
     ui.setProperty ("tab", "distortion", nullptr);
@@ -125,7 +124,7 @@ TEST_CASE ("Distortion UI: Measure plays the sweep at the tone level, only while
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 
     // Another tab: Scope stops the sweep, and it doesn't come back by itself
-    // when the tab shows again (the frame's rule, #94).
+    // when the tab shows again (the frame's rule).
     measureDistortion (*e);
     REQUIRE (p->isSweepMeasuring());
     e->selectTabForTest (E::TabSpectrum);
@@ -280,7 +279,7 @@ TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve f
     auto src = prepared();
     juce::MemoryBlock blob = stateOf (*src);
     auto root = juce::ValueTree::fromXml (*P::getXmlFromBinary (blob.getData(), (int) blob.getSize()));
-    root.setProperty ("version", 1, nullptr);   // a project from before the reference store (#55)
+    root.setProperty ("version", 1, nullptr);   // a project from before the reference store
     root.removeChild (root.getChildWithName ("References"), nullptr);
     auto dist = root.getOrCreateChildWithName ("UI", nullptr).getOrCreateChildWithName ("Distortion", nullptr);
     std::vector<float> hz, thd;

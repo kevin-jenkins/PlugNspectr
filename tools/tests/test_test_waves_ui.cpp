@@ -1,4 +1,4 @@
-// The Waveform tab's test waves (#67) in Scope's window: WAVE, TONE and LEVEL
+// The Waveform tab's test waves in Scope's window: WAVE, TONE and LEVEL
 // in the dock, Measure plays the wave, the amber frame says so, and leaving
 // the tab or opening a project stops it.
 #include "doctest.h"
@@ -32,7 +32,7 @@ struct WaveRig
         open();
     }
     // Each estimate its time, as real time gives it: fed as fast as the test
-    // can, a busy machine's worker would fall behind the audio (#183).
+    // can, a busy machine's worker would fall behind the audio.
     void open()
     {
         tabs().lagTrackerForTest().setWaitForEstimateForTest (true);
@@ -48,7 +48,7 @@ struct WaveRig
 };
 } // namespace
 
-TEST_CASE ("Test waves in Scope's window (#67): WAVE, TONE and LEVEL in the dock, and Measure names the wave")
+TEST_CASE ("Test waves in Scope's window: WAVE, TONE and LEVEL in the dock, and Measure names the wave")
 {
     WaveRig r;
     auto& panel = r.e->testPanelForTest();
@@ -78,7 +78,7 @@ TEST_CASE ("Test waves in Scope's window (#67): WAVE, TONE and LEVEL in the dock
     CHECK (r.cmd().testToneActive == 0);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): Measure plays the wave at TONE and LEVEL, in amber")
+TEST_CASE ("Test waves in Scope's window: Measure plays the wave at TONE and LEVEL, in amber")
 {
     WaveRig r;
     r.waveKnob().setValue (2, juce::sendNotificationSync);   // saw
@@ -90,7 +90,7 @@ TEST_CASE ("Test waves in Scope's window (#67): Measure plays the wave at TONE a
     CHECK (r.cmd().toneShape == pns::ToneSaw);
     CHECK (r.cmd().testToneFrequency == 440.0);     // the knob's tone: no Harmonics bin to snap to
     CHECK (r.cmd().testToneLevelDb == -12.0);
-    // Amber, as on every TEST tab (#95): the frame, the question line, Measure.
+    // Amber, as on every TEST tab: the frame, the question line, Measure.
     CHECK (r.e->replacingAudio());
     CHECK (r.e->headlineText().warn);
     CHECK (r.e->headlineText().question.contains ("Test signal playing"));
@@ -106,7 +106,7 @@ TEST_CASE ("Test waves in Scope's window (#67): Measure plays the wave at TONE a
     CHECK_FALSE (r.e->measureButtonForTest().isAmber());
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): with no Pre to play it, Measure is on but not amber")
+TEST_CASE ("Test waves in Scope's window: with no Pre to play it, Measure is on but not amber")
 {
     WaveRig r (false);
     r.measure (true);
@@ -115,7 +115,7 @@ TEST_CASE ("Test waves in Scope's window (#67): with no Pre to play it, Measure 
     CHECK_FALSE (r.e->measureButtonForTest().isAmber());
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): the wave is no Harmonics tone; it starts no reading and no scan")
+TEST_CASE ("Test waves in Scope's window: the wave is no Harmonics tone; it starts no reading and no scan")
 {
     WaveRig r;
     // Scan on in Harmonics, then back to Waveform.
@@ -139,7 +139,7 @@ TEST_CASE ("Test waves in Scope's window (#67): the wave is no Harmonics tone; i
     CHECK (r.p->isHarmonicsMeasuringForTest());
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): leaving the tab stops the wave, to any tab")
+TEST_CASE ("Test waves in Scope's window: leaving the tab stops the wave, to any tab")
 {
     for (int to : { (int) PostTabs::TabSpectrum, (int) PostTabs::TabNull, (int) PostTabs::TabHarmonics, (int) PostTabs::TabThd })
     {
@@ -169,7 +169,7 @@ TEST_CASE ("Test waves in Scope's window (#67): leaving the tab stops the wave, 
     CHECK_FALSE (r.tabs().measureActive());
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): the tabs alone keep the wave to Waveform, and Harmonics' tone off it")
+TEST_CASE ("Test waves in Scope's window: the tabs alone keep the wave to Waveform, and Harmonics' tone off it")
 {
     // PostTabs' own rule, under the frame's: a switch with no frame to stop the measure first.
     for (int to : { (int) PostTabs::TabSpectrum, (int) PostTabs::TabDynamics, (int) PostTabs::TabHarmonics })
@@ -196,7 +196,7 @@ TEST_CASE ("Test waves in Scope's window (#67): the tabs alone keep the wave to 
     CHECK (r.cmd().testToneActive == 0);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): saved with the project, the wave comes back, not playing")
+TEST_CASE ("Test waves in Scope's window: saved with the project, the wave comes back, not playing")
 {
     juce::MemoryBlock saved;
     {
@@ -247,7 +247,7 @@ struct Alive
 };
 } // namespace
 
-TEST_CASE ("Test waves in Scope's window (#67): a knob whose set renews the dock's panel runs to its end alive")
+TEST_CASE ("Test waves in Scope's window: a knob whose set renews the dock's panel runs to its end alive")
 {
     WaveRig r;
     auto& panel = r.e->testPanelForTest();
@@ -267,7 +267,7 @@ TEST_CASE ("Test waves in Scope's window (#67): a knob whose set renews the dock
     CHECK (g_alive == 0);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): the wave's TONE and LEVEL are its own; Harmonics' stay put")
+TEST_CASE ("Test waves in Scope's window: the wave's TONE and LEVEL are its own; Harmonics' stay put")
 {
     WaveRig r;
     const double hz = r.tabs().toneFreq(), db = r.tabs().toneLevel();
@@ -297,7 +297,7 @@ TEST_CASE ("Test waves in Scope's window (#67): the wave's TONE and LEVEL are it
     CHECK (e->contentForTest().toneFreq() == 2500.0);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): a click of WAVE tells the host of the project with the new wave")
+TEST_CASE ("Test waves in Scope's window: a click of WAVE tells the host of the project with the new wave")
 {
     WaveRig r;
     juce::String seen;
@@ -369,7 +369,7 @@ void playMusic (WaveRig& r, int delay, double seconds)
 }
 } // namespace
 
-TEST_CASE ("Test waves in Scope's window (#67): a delay found from music before the wave stays, and the wave is shown by it")
+TEST_CASE ("Test waves in Scope's window: a delay found from music before the wave stays, and the wave is shown by it")
 {
     WaveRig r;
     playMusic (r, 200, 6.0);
@@ -389,7 +389,7 @@ TEST_CASE ("Test waves in Scope's window (#67): a delay found from music before 
     CHECK (worst < 0.01f);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): on a fresh session the Waveform tab shows the wave, Post beside the Pre that made it")
+TEST_CASE ("Test waves in Scope's window: on a fresh session the Waveform tab shows the wave, Post beside the Pre that made it")
 {
     for (uint32_t shape : { (uint32_t) pns::ToneSquare, (uint32_t) pns::ToneSaw, (uint32_t) pns::ToneTriangle })
         for (double hz : { 100.0, 440.0, 1000.0 })
@@ -420,7 +420,7 @@ TEST_CASE ("Test waves in Scope's window (#67): on a fresh session the Waveform 
         }
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): the wave's LEVEL stops at -1 dBFS, so a clean plugin never reads as clipping")
+TEST_CASE ("Test waves in Scope's window: the wave's LEVEL stops at -1 dBFS, so a clean plugin never reads as clipping")
 {
     WaveRig r;
     r.e->knobForTest (2).setValue (0.0, juce::sendNotificationSync);
@@ -448,7 +448,7 @@ float worstPair (OscilloscopeView& v, float sign)
 }
 } // namespace
 
-TEST_CASE ("Test waves in Scope's window (#67): reopened, with a kept delay not yet confirmed, the wave still lines up and Out vs in draws")
+TEST_CASE ("Test waves in Scope's window: reopened, with a kept delay not yet confirmed, the wave still lines up and Out vs in draws")
 {
     WaveRig r;
     playMusic (r, 200, 6.0);
@@ -472,7 +472,7 @@ TEST_CASE ("Test waves in Scope's window (#67): reopened, with a kept delay not 
     CHECK (v.curveReady());
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): a turn of TONE or WAVE keeps the delay found; it is the plugin's")
+TEST_CASE ("Test waves in Scope's window: a turn of TONE or WAVE keeps the delay found; it is the plugin's")
 {
     WaveRig r;
     r.tabs().setWave (pns::ToneSaw);
@@ -488,7 +488,7 @@ TEST_CASE ("Test waves in Scope's window (#67): a turn of TONE or WAVE keeps the
     CHECK (r.tabs().waveLagForTest() == -1);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): a plugin that flips the wave over is lined up flipped")
+TEST_CASE ("Test waves in Scope's window: a plugin that flips the wave over is lined up flipped")
 {
     WaveRig r;
     r.tabs().setWave (pns::ToneSaw);
@@ -500,7 +500,7 @@ TEST_CASE ("Test waves in Scope's window (#67): a plugin that flips the wave ove
     CHECK (worstPair (v, -1.0f) < 0.01f);
 }
 
-TEST_CASE ("Test waves in Scope's window (#67): a clean plugin is never drawn flipped, whatever its delay against the wave's half cycle")
+TEST_CASE ("Test waves in Scope's window: a clean plugin is never drawn flipped, whatever its delay against the wave's half cycle")
 {
     struct Case { uint32_t shape; double hz; int delay; };
     for (auto c : { Case { pns::ToneSquare, 100.0, 300 }, Case { pns::ToneTriangle, 100.0, 300 },

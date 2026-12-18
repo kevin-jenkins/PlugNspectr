@@ -1,7 +1,7 @@
-// Distortion against frequency from the exponential sweep (backlog #61):
-// THD and H2..H5 from a sweep result (PnsSweepDistortion.h) against closed
-// forms and against the single-tone Harmonics engine, and the worker that
-// analyses each capture off the message thread (PnsSweepAnalyser.h).
+// Distortion against frequency from the exponential sweep: THD and H2..H5 from
+// a sweep result (PnsSweepDistortion.h) against closed forms and against the
+// single-tone Harmonics engine, and the worker that analyses each capture off
+// the message thread (PnsSweepAnalyser.h).
 
 #include "doctest.h"
 #include "helpers.h"
@@ -301,7 +301,7 @@ TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it 
     CHECK (a.running());
     pushCycle (e, Shaper {});
     // A guard against a hang only: a busy machine can leave the thread
-    // waiting for seconds (#150).
+    // waiting for seconds.
     const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
     while (a.generation() == 0u && juce::Time::getMillisecondCounterHiRes() < deadline)
         std::this_thread::sleep_for (std::chrono::milliseconds (10));
@@ -333,7 +333,7 @@ TEST_CASE ("Sweep analyser: Post's processor analyses its captures once the edit
 TEST_CASE ("Sweep distortion: agrees with 1.3.0's stepped THD sweep, and with the closed form")
 {
     // The stepped sweep's readings, recorded from its engine before it was
-    // removed (#61), for the waveshaper then a 2 kHz low-pass at half gain,
+    // removed, for the waveshaper then a 2 kHz low-pass at half gain,
     // at 48 kHz: what mixers read on 1.3.0's Distortion tab.
     struct Ref { double hz, steppedPct; };
     const Ref refs[] = { { 100.0, 2.85889 }, { 1000.0, 1.80957 }, { 5000.0, 0.490265 } };
@@ -443,7 +443,7 @@ TEST_CASE ("Sweep distortion: the closed form at the ends of the new range, 30 H
 }
 
 //==============================================================================
-// The noise floor (backlog #86).
+// The noise floor.
 namespace
 {
 // Pre plays the sweep at amplitude 0.5; Post is `post (i, x)` for sample i

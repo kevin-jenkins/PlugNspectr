@@ -1,7 +1,7 @@
-// The Attack/Rel tab on the shared plot component (kevin-jenkins/biltroy-bench-
-// backlog#109): the plugin's gain over the level step as a cut below 0 dB,
-// the steps and the attack marked, every colour from the PlotStyle it is
-// given, and in Scope the tab's question and the Biltroy theme.
+// The Attack/Rel tab on the shared plot component: the plugin's gain over the
+// level step as a cut below 0 dB, the steps and the attack marked, every colour
+// from the PlotStyle it is given, and in Scope the tab's question and the
+// Biltroy theme.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -63,7 +63,7 @@ struct EnvRig
 
 } // namespace
 
-TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come from the plot style (#109)")
+TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come from the plot style")
 {
     // Each field gets a colour nothing else on the tab uses. A view that went
     // back to a 1.x constant for any of them would leave its count at zero.
@@ -90,7 +90,7 @@ TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come
     }
 }
 
-TEST_CASE ("Attack/Rel: the gain is drawn as a cut below 0 dB, the steps and the attack marked (#109)")
+TEST_CASE ("Attack/Rel: the gain is drawn as a cut below 0 dB, the steps and the attack marked")
 {
     EnvRig r;
     auto style = scope::theme::plotStyle();
@@ -119,7 +119,7 @@ TEST_CASE ("Attack/Rel: the gain is drawn as a cut below 0 dB, the steps and the
     CHECK (juce::String (EnvelopeView::kStepDown) == "Level steps back down");
 }
 
-TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, with a step over 0 (#109)")
+TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, with a step over 0")
 {
     EnvRig r;
     struct Case { float cut, lo, hi; };
@@ -144,7 +144,7 @@ TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, wit
     }
 }
 
-TEST_CASE ("Attack/Rel: a live cut hovering at a range's edge doesn't make the axis jump (#109)")
+TEST_CASE ("Attack/Rel: a live cut hovering at a range's edge doesn't make the axis jump")
 {
     EnvRig r;
     r.v->setResultForTest (envResult (10.01f));   // 12.01 wanted: 15
@@ -161,7 +161,7 @@ TEST_CASE ("Attack/Rel: a live cut hovering at a range's edge doesn't make the a
     CHECK (r.v->gainAxisForTest().lo == doctest::Approx (-20.0));
 }
 
-TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve still draws (#109)")
+TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve still draws")
 {
     // At 16 kHz the window ends in every other bin only; at 8 kHz every 4th.
     for (int every : { 2, 4 })
@@ -202,7 +202,7 @@ TEST_CASE ("Attack/Rel: bins never read at a rate are joined over, so the curve 
     }
 }
 
-TEST_CASE ("Attack/Rel: past the axis the dot stays on the line drawn, the readout gives the value (#109)")
+TEST_CASE ("Attack/Rel: past the axis the dot stays on the line drawn, the readout gives the value")
 {
     // Makeup gain: the gain rises past the axis top (-6 to +2) beside a
     // bin in range. The curve draws the first at +2; halfway the line is at
@@ -219,7 +219,7 @@ TEST_CASE ("Attack/Rel: past the axis the dot stays on the line drawn, the reado
     CHECK (r.v->readoutForTest (202.0f)[1] == "GR -3.00 dB");
 }
 
-TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing (#109)")
+TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing")
 {
     // Just after Measure the bins fill in from where the cycle is: read to
     // 396 ms only, so far.
@@ -243,7 +243,7 @@ TEST_CASE ("Attack/Rel: past the bins read so far the cursor reads nothing (#109
     CHECK (r.v->readoutForTest (100.0f).isEmpty());
 }
 
-TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109)")
+TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve")
 {
     EnvRig r;
     auto e = envResult();
@@ -259,7 +259,7 @@ TEST_CASE ("Attack/Rel: a bin that isn't a number is left out of the curve (#109
     CHECK (r.v->messageForTest().isNotEmpty());
 }
 
-TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box (#109)")
+TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the style's box")
 {
     EnvRig r;
     const auto rows = r.v->readoutForTest (303.0f);   // on the line from 300 ms to 304
@@ -281,7 +281,7 @@ TEST_CASE ("Attack/Rel: the cursor reads the time and the gain reduction, in the
     CHECK (countExact (r.snap(), box) > 60 * 30);
 }
 
-TEST_CASE ("Attack/Rel: the verdict keeps its readings and adds the cut (#109)")
+TEST_CASE ("Attack/Rel: the verdict keeps its readings and adds the cut")
 {
     EnvRig r;
     const auto s = r.v->summary();
@@ -297,7 +297,7 @@ TEST_CASE ("Attack/Rel: the verdict keeps its readings and adds the cut (#109)")
     CHECK (r.v->attackLabelForTest().isEmpty());
 }
 
-TEST_CASE ("Attack/Rel: nothing measured says what Measure does, in the well (#109)")
+TEST_CASE ("Attack/Rel: nothing measured says what Measure does, in the well")
 {
     EnvRig r (false);
     CHECK (r.v->messageForTest().contains ("Pre steps the level up and down"));
@@ -310,7 +310,7 @@ TEST_CASE ("Attack/Rel: nothing measured says what Measure does, in the well (#1
     CHECK (countHue (img.getClippedImage (r.v->plotRectForTest().toNearestInt()), text) > 200);
 }
 
-TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in the Biltroy theme (#109)")
+TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in the Biltroy theme")
 {
     pnst::PostRig r;
     auto& f = r.frame();
@@ -333,7 +333,7 @@ TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in t
     }
 }
 
-TEST_CASE ("Attack/Rel in Scope: the 1000 ms gridline and a right-edge cursor sit on the well's last column, nothing outside it (#133)")
+TEST_CASE ("Attack/Rel in Scope: the 1000 ms gridline and a right-edge cursor sit on the well's last column, nothing outside it")
 {
     namespace we = welledge;
     EnvRig r;
@@ -356,7 +356,7 @@ TEST_CASE ("Attack/Rel in Scope: the 1000 ms gridline and a right-edge cursor si
     CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
 }
 
-TEST_CASE ("Attack/Rel (#55): a stored gain curve is drawn dashed under the live one, named in the legend, and kept in view")
+TEST_CASE ("Attack/Rel: a stored gain curve is drawn dashed under the live one, named in the legend, and kept in view")
 {
     // One rig at a time: each holds a processor on the test thread's stack.
     auto style = scope::theme::plotStyle();
@@ -396,7 +396,7 @@ TEST_CASE ("Attack/Rel (#55): a stored gain curve is drawn dashed under the live
     }
 }
 
-TEST_CASE ("Attack/Rel: zoomed (#57), the step's name keeps clear of the legend, and an attack out of view isn't named")
+TEST_CASE ("Attack/Rel: zoomed, the step's name keeps clear of the legend, and an attack out of view isn't named")
 {
     EnvRig r;
     r.v->storeForTest();                       // "Your plugin" and "Curve 1": the legend at its widest

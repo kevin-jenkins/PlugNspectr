@@ -1,4 +1,4 @@
-// Post's intermodulation measurement (kevin-jenkins/biltroy-bench-backlog#65).
+// Post's intermodulation measurement.
 //
 // The twin tone is made by Pre's own generator (PnsTwinTone.h), run through a
 // known "plugin" (a polynomial, a hard clip, silence) and fed to Post's

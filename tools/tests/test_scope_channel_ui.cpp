@@ -12,7 +12,7 @@
 using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 
-TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals (#97)")
+TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals")
 {
     using P = PlugNspectrPostProcessor;
     ScopeRig r;
@@ -63,7 +63,7 @@ TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the t
     CHECK (r.p.postProcessor().getChannelMode() == P::ChanL);
 }
 
-TEST_CASE ("Scope UI: the test signals follow the channel (#97)")
+TEST_CASE ("Scope UI: the test signals follow the channel")
 {
     using P = PlugNspectrPostProcessor;
     ScopeRig r;
@@ -79,7 +79,7 @@ TEST_CASE ("Scope UI: the test signals follow the channel (#97)")
     CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == pns::StimLeft);
 }
 
-TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both channels and takes no input (#97)")
+TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both channels and takes no input")
 {
     using P = PlugNspectrPostProcessor;
     ScopeRig r;
@@ -115,7 +115,7 @@ TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both chann
     CHECK (chip.text() == "Both channels");
 }
 
-TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen reader (#97)")
+TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen reader")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -136,7 +136,7 @@ TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen 
     CHECK (h->getTitle() == "Channel: Side");
 }
 
-TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's saved channel (#97)")
+TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's saved channel")
 {
     using P = PlugNspectrPostProcessor;
     juce::MemoryBlock saved;
@@ -175,7 +175,7 @@ TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's sav
     }
 }
 
-TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and goes with the chip (#97)")
+TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and goes with the chip")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -225,7 +225,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
     CHECK_FALSE (juce::PopupMenu::dismissAllActiveMenus());
 }
 
-TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel chooses nothing (#97)")
+TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel chooses nothing")
 {
     using P = PlugNspectrPostProcessor;
     ScopeRig r;
@@ -244,7 +244,7 @@ TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel cho
     (void) P::ChanL;
 }
 
-TEST_CASE ("Scope UI: choosing a channel tells the host the project changed (#97)")
+TEST_CASE ("Scope UI: choosing a channel tells the host the project changed")
 {
     struct Watch : juce::AudioProcessorListener
     {

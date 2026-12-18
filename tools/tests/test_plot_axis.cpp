@@ -1,5 +1,5 @@
-// The shared plot component's arithmetic (kevin-jenkins/biltroy-bench-backlog#96):
-// axis mappings, tick choice and labels, and the per-column reduction.
+// The shared plot component's arithmetic: axis mappings, tick choice and
+// labels, and the per-column reduction.
 
 #include "doctest.h"
 #include "Views/PlotAxis.h"
@@ -156,8 +156,8 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
     const double msPerCurve = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / 10.0;
     MESSAGE ("64k-point reduction: " << msPerCurve << " ms, " << points << " points");
     CHECK (points <= 2 * 2561);
-    // ~1-2 ms here. Not a frame budget, which a loaded machine can miss
-    // (#150): a bound no load reaches, that a reduction gone quadratic
+    // ~1-2 ms here. Not a frame budget, which a loaded machine can miss:
+    // a bound no load reaches, that a reduction gone quadratic
     // over 64k points would still blow.
     CHECK (msPerCurve < 500.0);
 }

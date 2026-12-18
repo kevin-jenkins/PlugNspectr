@@ -13,7 +13,7 @@ using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 
-TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level (#99)")
+TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -58,7 +58,7 @@ TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and
     CHECK (edge() != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in (#99)")
+TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in")
 {
     PlugNspectrPreProcessor pre;
     pre.prepareToPlay (48000.0, 512);
@@ -130,7 +130,7 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     CHECK (b.getSample (0, 100) == in.getSample (0, 100));
 }
 
-TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forward, or says how (#99)")
+TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forward, or says how")
 {
     ScopeRig pre;
     pre.p.setRoleSetting (Setting::Pre);
@@ -156,7 +156,7 @@ TEST_CASE ("Scope UI: Show the main view brings the Scope after the plugin forwa
     CHECK (e.panelText().status.contains ("Brought"));
 }
 
-TEST_CASE ("Scope UI: the Show hint stays long enough to read, linked or not (#99)")
+TEST_CASE ("Scope UI: the Show hint stays long enough to read, linked or not")
 {
     ScopeRig pre;
     pre.p.setRoleSetting (Setting::Pre);
@@ -173,7 +173,7 @@ TEST_CASE ("Scope UI: the Show hint stays long enough to read, linked or not (#9
     CHECK (e.panelText().status.isEmpty());
 }
 
-TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and a runaway sample can't stick (#99)")
+TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and a runaway sample can't stick")
 {
     auto levelAt = [] (int block)
     {
@@ -213,7 +213,7 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     CHECK (l == PlugNspectrPreProcessor::kMaxInputLevel);
 }
 
-TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing is sent, the level still reads (#99)")
+TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing is sent, the level still reads")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Pre);
@@ -242,7 +242,7 @@ TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing
     CHECK_FALSE (pre.isSendingTestSignal());
 }
 
-TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it was closed (#99)")
+TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it was closed")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Pre);
@@ -258,7 +258,7 @@ TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it w
     CHECK (e.panelText().levelValue == juce::String::fromUTF8 ("\xe2\x80\x94"));
 }
 
-TEST_CASE ("Scope UI: with two Scopes after a plugin in one process, Show picks the linked one (#99)")
+TEST_CASE ("Scope UI: with two Scopes after a plugin in one process, Show picks the linked one")
 {
     ScopeRig pre, other, linked;
     pre.p.setRoleSetting (Setting::Pre);

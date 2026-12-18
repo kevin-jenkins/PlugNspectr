@@ -1,4 +1,4 @@
-// Null (difference) measurement: kevin-jenkins/biltroy-bench-backlog#51.
+// Null (difference) measurement in Post's engine.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -165,7 +165,7 @@ TEST_CASE ("Null: a change of alignment lag restarts the average")
 
 TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB")
 {
-    // A big gain too: Pre and Post share one FFT (#163), and the louder one's
+    // A big gain too: Pre and Post share one FFT, and the louder one's
     // rounding must not land in the quieter one's spectrum.
     for (float g : { 0.7f, 0.01f, 100.0f, 1.0e-6f })
     {
@@ -181,7 +181,7 @@ TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB
     }
 }
 
-TEST_CASE ("Null: a Post all but silent next to Pre still counts, as all residual (#163)")
+TEST_CASE ("Null: a Post all but silent next to Pre still counts, as all residual")
 {
     pns::NullEngine e; e.prepare (kSr);
     const auto x = noise (48000, 8);
@@ -222,7 +222,7 @@ TEST_CASE ("Null: silence leaves the average and its levels alone")
     feed (e, quiet, quiet);
     pns::NullEngine::Result after; e.getResult (after);
     // Only the frames that straddle the stop count, and the one still being
-    // transformed when `before` was read (#163); ten seconds of silence add nothing.
+    // transformed when `before` was read; ten seconds of silence add nothing.
     CHECK (after.frames <= before.frames + 3);
     CHECK (std::abs (after.postDbfs - before.postDbfs) < 1.0);
 }
@@ -239,7 +239,7 @@ TEST_CASE ("Null: a Post tail after stop (Pre silent) doesn't wash out the null"
     const auto tail = noise (48000 * 10, 16, 0.001f);
     feed (e, quiet, tail);
     pns::NullEngine::Result after; e.getResult (after);
-    CHECK (after.frames <= before.frames + 3);   // the straddling frames, and the one in flight (#163)
+    CHECK (after.frames <= before.frames + 3);   // the straddling frames, and the one in flight
     CHECK (after.nullDepthDb < -60.0);   // only the straddling frames carry any tail
 }
 
@@ -256,7 +256,7 @@ TEST_CASE ("Null: a change in the plugin shows within the averaging length")
     CHECK (r.gain == doctest::Approx (0.2525).epsilon (0.01));
 }
 
-// A plugin that outputs one NaN or Inf (backlog #138): the frames holding it
+// A plugin that outputs one NaN or Inf: the frames holding it
 // are left out, so the average and the listening gain carry on once it passes.
 TEST_CASE ("Null: one non-finite Post sample doesn't poison the average")
 {
@@ -429,7 +429,7 @@ TEST_CASE ("Null through the processor: a channel switch doesn't let the old cha
 
 
 //==============================================================================
-// What the difference holds (backlog #165): Deep, Shallow or Compressing.
+// What the difference holds: Deep, Shallow or Compressing.
 namespace
 {
 // Noise whose level steps between loud and quiet every `stepSamples`, like

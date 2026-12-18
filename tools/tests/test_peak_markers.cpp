@@ -1,4 +1,4 @@
-// The Tone tab's fluctuation markers (#144): the five slots, the spacing,
+// The Tone tab's fluctuation markers: the five slots, the spacing,
 // the hysteresis, the dedupe, and how markers glide and fade.
 
 #include "doctest.h"
@@ -123,7 +123,7 @@ TEST_CASE ("peak markers: of two slots that land close together the weaker goes"
     CHECK_FALSE (marked (p, 4));
 }
 
-TEST_CASE ("peak markers: a plugin that changes nothing gets no markers (#158)")
+TEST_CASE ("peak markers: a plugin that changes nothing gets no markers")
 {
     P p;
     Curves flat;
@@ -131,7 +131,7 @@ TEST_CASE ("peak markers: a plugin that changes nothing gets no markers (#158)")
     CHECK (p.markers().empty());
 }
 
-TEST_CASE ("peak markers: the upper slots mark a change from kHighMinDb (#158)")
+TEST_CASE ("peak markers: the upper slots mark a change from kHighMinDb")
 {
     P p;
     Curves c;
@@ -144,7 +144,7 @@ TEST_CASE ("peak markers: the upper slots mark a change from kHighMinDb (#158)")
     CHECK (p.markers().size() == 1);   // and nothing else, where nothing changed
 }
 
-TEST_CASE ("peak markers: an upper bin fallen under its hold gives way to a new change that doesn't beat it (#158)")
+TEST_CASE ("peak markers: an upper bin fallen under its hold gives way to a new change that doesn't beat it")
 {
     P p;
     Curves c;
@@ -160,7 +160,7 @@ TEST_CASE ("peak markers: an upper bin fallen under its hold gives way to a new 
     CHECK_FALSE (marked (p, 300));
 }
 
-TEST_CASE ("peak markers: a marked bin holds a little under the minimum, so it doesn't blink there (#158)")
+TEST_CASE ("peak markers: a marked bin holds a little under the minimum, so it doesn't blink there")
 {
     P p;
     Curves c;
@@ -177,7 +177,7 @@ TEST_CASE ("peak markers: a marked bin holds a little under the minimum, so it d
     CHECK_FALSE (marked (p, 300));
 }
 
-TEST_CASE ("peak markers: a stronger change takes the first upper slot; the held one stays marked too (#158)")
+TEST_CASE ("peak markers: a stronger change takes the first upper slot; the held one stays marked too")
 {
     P p;
     Curves c;
@@ -193,7 +193,7 @@ TEST_CASE ("peak markers: a stronger change takes the first upper slot; the held
     CHECK (marked (p, 300));
 }
 
-TEST_CASE ("peak markers: the upper markers hold as a set: two new changes that don't beat them by kScoreHysteresis wait (#158)")
+TEST_CASE ("peak markers: the upper markers hold as a set: two new changes that don't beat them by kScoreHysteresis wait")
 {
     P p;
     Curves c;
@@ -278,7 +278,7 @@ TEST_CASE ("peak markers: a boost whose Pre came back is no longer held as a boo
     CHECK_FALSE (find (p, 250)->isBoost);
 }
 
-TEST_CASE ("peak markers: the low and boost slots hold their bins down to their own holds (#158)")
+TEST_CASE ("peak markers: the low and boost slots hold their bins down to their own holds")
 {
     {
         P p;
