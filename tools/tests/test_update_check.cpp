@@ -231,3 +231,36 @@ TEST_CASE ("Update check (#172): the feed address is the one the release writes,
     CHECK (u.getParameterNames().isEmpty());
     CHECK_FALSE (juce::String (update::kFeedUrl).containsAnyOf ("?#"));
 }
+
+TEST_CASE ("Update check (#172): closing the last Scope window mid-request cancels it at once")
+{
+    // The real request, to a local server that takes the connection, reads
+    // the GET and never answers. Closing must end it at once, well inside the
+    // 5 s timeout, and wait for the thread rather than kill it (a killed
+    // thread can freeze the host: backlog #160).
+    OwnFile own;
+    juce::StreamingSocket server;
+    REQUIRE (server.createListener (0, "127.0.0.1"));
+    const auto beforeFetch = update::Checker::fetchForTest();
+    update::Checker::fetchForTest() = nullptr;   // the real fetch, on its thread
+    update::Checker::feedUrlForTest() = "http://127.0.0.1:" + juce::String (server.getBoundPort()) + "/scope/latest.json";
+
+    auto checker = std::make_unique<update::Checker>();
+    checker->start();
+    REQUIRE (server.waitUntilReady (true, 5000) == 1);
+    std::unique_ptr<juce::StreamingSocket> client (server.waitForNextConnection());
+    REQUIRE (client != nullptr);
+    REQUIRE (client->waitUntilReady (true, 5000) == 1);   // the GET has arrived
+    char request[512] = {};
+    CHECK (juce::String (request, (size_t) juce::jmax (0, client->read (request, (int) sizeof (request) - 1, false)))
+               .startsWith ("GET /scope/latest.json "));
+
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    checker.reset();   // as the last window closes
+    const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    CAPTURE (ms);
+    CHECK (ms < 2000.0);
+
+    update::Checker::feedUrlForTest() = {};
+    update::Checker::fetchForTest() = beforeFetch;
+}

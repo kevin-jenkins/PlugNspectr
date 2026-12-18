@@ -122,13 +122,15 @@ inline juce::String checkOnce (const Fetch& fetch, juce::int64 nowMs, const std:
     return UserSettings::latestVersion();
 }
 
-// The real fetch: a plain GET of kFeedUrl, with nothing added to it. `track`
-// is handed the request while it runs (then nullptr), so another thread can
-// cancel it.
-inline std::optional<juce::String> fetchFeed (std::function<void (juce::WebInputStream*)> track,
+// The real fetch: a plain GET of `url` (kFeedUrl), with nothing added to it.
+// `track` is handed the request before it connects (then nullptr), so another
+// thread can cancel it: a cancelled request won't connect, and one under way
+// stops at once (WinINet closes its handles; macOS cancels the task).
+inline std::optional<juce::String> fetchFeed (const juce::URL& url,
+                                              std::function<void (juce::WebInputStream*)> track,
                                               const std::function<bool()>& shouldStop)
 {
-    juce::WebInputStream in (juce::URL (kFeedUrl), false);
+    juce::WebInputStream in (url, false);
     in.withConnectionTimeout (kTimeoutMs).withNumRedirectsToFollow (0);
     track (&in);
     const bool ok = ! shouldStop() && in.connect (nullptr) && in.getStatusCode() == 200;
@@ -166,7 +168,11 @@ public:
             const juce::ScopedLock sl (m_streamLock);
             if (m_stream != nullptr) m_stream->cancel();
         }
-        stopThread (kTimeoutMs + 1000);
+        // Untimed: the cancel above ends the request at once, and every
+        // other wait is bounded by kTimeoutMs. A timed stopThread kills the
+        // thread when it runs out (TerminateThread on Windows), and a thread
+        // killed holding the loader lock freezes the host (backlog #160).
+        stopThread (-1);
     }
 
     struct Listener
@@ -198,6 +204,8 @@ public:
     // Set it before the first window opens (test_main_ui.cpp sets one that
     // never goes online).
     static Fetch& fetchForTest() { static Fetch f; return f; }
+    // Tests: the address the background check asks, in place of kFeedUrl.
+    static juce::String& feedUrlForTest() { static juce::String u; return u; }
     // Tests: forget that this process checked, so the next start() checks again.
     void resetForTest() { m_started = false; const juce::ScopedLock sl (m_resultLock); m_newest = {}; }
 
@@ -207,7 +215,9 @@ private:
         auto stop = [this] { return threadShouldExit(); };
         const Fetch fetch = [this] (const std::function<bool()>& shouldStop)
         {
-            return fetchFeed ([this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
+            const auto& testUrl = feedUrlForTest();
+            return fetchFeed (juce::URL (testUrl.isNotEmpty() ? testUrl : juce::String (kFeedUrl)),
+                              [this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
                               shouldStop);
         };
         const auto newest = checkOnce (fetch, juce::Time::currentTimeMillis(), stop);
