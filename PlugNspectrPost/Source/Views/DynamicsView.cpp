@@ -298,7 +298,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
         const bool  flashing = (m_clock() < m_grFlashEnd);
         const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
         juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
-                              : (delta >= 0.0f ? "+" : "") + juce::String (delta, 1) + " dB";
+                              : PnsTheme::fmtDb (delta);
 
         struct Chip { const char* label; juce::String value; juce::Colour col; };
         const Chip chips[] = {
