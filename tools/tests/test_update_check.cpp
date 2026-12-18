@@ -129,6 +129,15 @@ TEST_CASE ("Update check (#172): anything that isn't a feed gives nothing")
     CHECK_FALSE (update::parseFeed (juce::String::repeatedString ("[", update::kMaxFeedBytes)).has_value());
     CHECK_FALSE (update::parseFeed (R"({"version":"2.0.1","x":)" + juce::String::repeatedString ("[", update::kMaxFeedDepth)
                                     + juce::String::repeatedString ("]", update::kMaxFeedDepth) + "}").has_value());
+    // JUCE's parser also takes single-quoted strings: no quote hides
+    // brackets from the count, and a close with nothing open is refused.
+    const auto deep = juce::String::repeatedString ("[", 60000);
+    CHECK_FALSE (update::parseFeed ("['\"'," + deep).has_value());
+    CHECK_FALSE (update::parseFeed ("[\"'\"," + deep).has_value());
+    CHECK_FALSE (update::parseFeed ("['" + juce::String::repeatedString ("]", 100) + "',"
+                                    + juce::String::repeatedString ("[", 107)).has_value());
+    CHECK_FALSE (update::parseFeed (R"({"version":"2.0.1"}]]]]][[[[[)").has_value());
+    CHECK (update::parseFeed (R"({"notes":'[[[[[[[[[[ \' ]]]]',"version":'2.0.1'})") == Version { 2, 0, 1 });
     // Brackets inside text are text.
     CHECK (update::parseFeed (R"({"notes":"[[[[[[[[[[{{{{{{{{{{ \"[[[[[[[[[[","version":"2.0.1"})") == Version { 2, 0, 1 });
 }

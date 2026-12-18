@@ -93,20 +93,23 @@ inline std::optional<Version> parseFeed (const juce::String& text)
 {
     if (text.isEmpty() || text.getNumBytesAsUTF8() > (size_t) kMaxFeedBytes) return std::nullopt;
     // Nested past any feed, it isn't one: refused before the parser's
-    // recursion can run the thread out of stack.
+    // recursion can run the thread out of stack. Strings are read as JUCE's
+    // parser reads them (either quote, backslash escapes), and a close with
+    // nothing open is refused, so no string can hide brackets from the count.
     int depth = 0;
-    bool inString = false, escaped = false;
+    juce::juce_wchar quote = 0;
+    bool escaped = false;
     for (const auto c : text)
     {
-        if (inString)
+        if (quote != 0)
         {
             if (escaped) escaped = false;
             else if (c == '\\') escaped = true;
-            else if (c == '"') inString = false;
+            else if (c == quote) quote = 0;
         }
-        else if (c == '"') inString = true;
+        else if (c == '"' || c == '\'') quote = c;
         else if (c == '[' || c == '{') { if (++depth > kMaxFeedDepth) return std::nullopt; }
-        else if (c == ']' || c == '}') --depth;
+        else if (c == ']' || c == '}') { if (--depth < 0) return std::nullopt; }
     }
     juce::var feed;
     if (juce::JSON::parse (text, feed).failed() || ! feed.isObject()) return std::nullopt;

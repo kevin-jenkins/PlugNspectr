@@ -173,7 +173,7 @@ public:
                 if (! m_updateBtn[(size_t) i].getToggleState()) return;
                 const bool on = i == 0;
                 const bool ok = onUpdateCheckChosen && onUpdateCheckChosen (on);
-                if (! ok) { setUpdateCheckOn (! on); say ("Couldn't save the update setting"); }
+                if (! ok) say ("Couldn't save the update setting");   // the frame shows the saved setting again
                 else if (! on) say ("Scope won't check for updates");
             };
             addAndMakeVisible (b);

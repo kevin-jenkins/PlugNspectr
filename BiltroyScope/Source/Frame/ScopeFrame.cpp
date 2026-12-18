@@ -299,7 +299,7 @@ void ScopeFrame::addUpdateCheck()
     m_about->setUpdateCheckOn (UserSettings::updateCheckOn());
     m_about->onUpdateCheckChosen = [this] (bool on)
     {
-        if (! UserSettings::setUpdateCheckOn (on)) return false;
+        if (! UserSettings::setUpdateCheckOn (on)) { refreshUpdate(); return false; }   // back to what's saved
         if (on) m_updates->restart();
         m_updates->settingChanged();   // every open window, this one too
         return true;
