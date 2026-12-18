@@ -3,7 +3,11 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
+#include "../../PlugNspectrPre/Source/PnsLevelRamp.h"
 
+#include <algorithm>
+#include <cmath>
+#include <memory>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -65,14 +69,25 @@ namespace
 // A tone ramping between lowDb and highDb (RMS), `seconds` each way, `cycles`
 // times, through `plugin` (input level dB, sample -> output sample), into
 // Post as Pre's ramp, with its position. Back down after each rise when
-// `back`, else jump back to lowDb. The first sample is `startPos` into the
-// cycle; Pre reports `id` as the stimulus id it plays.
+// `back` (asked of Post first), else jump back to lowDb and stay there for
+// `holdSeconds`. The first sample is `startPos` into the cycle; Pre reports
+// `id` as the stimulus id it plays (kAskedId: the one Post asked for).
+constexpr uint32_t kAskedId = 0xffffffffu;
+
 template <typename Plugin>
 void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycles, bool back, Plugin&& plugin,
-                  int startPos = 0, uint32_t id = 0)
+                  int startPos = 0, uint32_t id = kAskedId, double holdSeconds = 0.0)
 {
     const double PI = 3.14159265358979323846;
-    const int half = (int) (seconds * pnst::kSR), cycle = back ? 2 * half : half;
+    const int half = (int) (seconds * pnst::kSR);
+    const int cycle = back ? 2 * half : half + (int) (holdSeconds * pnst::kSR);
+    if (back)
+    {
+        pns::PNS_CmdBlock c {};
+        c.rampBack = 1;
+        proc.setRamp (c);
+    }
+    if (id == kAskedId) id = proc.askedStimulusIdForTest();
     proc.setTestPreActive (true);
     proc.setAlignLag (0);
     juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
@@ -88,7 +103,7 @@ void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycl
     {
         const int pos = (int) ((i + startPos) % cycle);
         if (k == 0) stim.position = (uint32_t) pos;
-        const double t = pos < half ? (double) pos / half : 1.0 - (double) (pos - half) / half;
+        const double t = pos < half ? (double) pos / half : back ? 1.0 - (double) (pos - half) / half : 0.0;
         const double L = lowDb + (highDb - lowDb) * t;
         phase += inc; if (phase > 2.0 * PI) phase -= 2.0 * PI;
         const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
@@ -174,6 +189,95 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
     CHECK (countBins (r, P::Falling) == 0);
     CHECK (countBins (r, P::Rising) > 100);
     CHECK (outAt (r, P::Rising, -10.0) == doctest::Approx (-15.0).epsilon (0.02));
+}
+
+// Up only, a compressor is still releasing from the top when the ramp
+// starts again at the bottom, and the rise read that as expansion at the
+// low end (#168). Pre now holds at the bottom first (kSettleSeconds), and
+// Post leaves the hold out: the low end reads 1:1.
+namespace
+{
+// -30 dBFS, 4:1, 10 ms attack, `releaseMs` release (pnst::dynamicsAt, a
+// sample at a time).
+struct Releasing
+{
+    double a, r, env = 0.0, threshold = std::pow (10.0, -30.0 / 20.0);
+    explicit Releasing (double releaseMs)
+        : a (std::exp (-1.0 / (10.0e-3 * pnst::kSR))), r (std::exp (-1.0 / (releaseMs * 1.0e-3 * pnst::kSR))) {}
+    float operator() (double, float s)
+    {
+        const double v = std::abs (s);
+        env = v > env ? a * env + (1.0 - a) * v : r * env + (1.0 - r) * v;
+        return env > threshold ? (float) (s * std::pow (env / threshold, 1.0 / 4.0 - 1.0)) : s;
+    }
+};
+
+// How far the rising curve is from 1:1 at most, from -58 to -40 dBFS
+// (under the threshold).
+double worstLowEnd (const P::TransferResult& r)
+{
+    double worst = 0.0;
+    for (double L = -58.0; L <= -40.0; L += P::kTransferBinW)
+    {
+        const float out = outAt (r, P::Rising, L);
+        worst = std::max (worst, std::isfinite (out) ? std::abs (out - L) : 100.0);
+    }
+    return worst;
+}
+} // namespace
+
+TEST_CASE ("Compression: up only, the hold at the bottom lets a release finish before the rise")
+{
+    for (const double releaseMs : { 100.0, 400.0 })
+    {
+        CAPTURE (releaseMs);
+        auto withHold = std::make_unique<P>(), without = std::make_unique<P>();   // too big for two on the stack
+        withHold->prepareToPlay (pnst::kSR, pnst::kBlk);
+        without ->prepareToPlay (pnst::kSR, pnst::kBlk);
+        rampThrough (*withHold, -60.0, 0.0, 6.0, 3, false, Releasing (releaseMs), 0, kAskedId,
+                     pns::LevelRamp::kSettleSeconds);
+        rampThrough (*without,  -60.0, 0.0, 6.0, 3, false, Releasing (releaseMs));
+        P::TransferResult r, old;
+        withHold->getTransfer (r);
+        without ->getTransfer (old);
+        CHECK (worstLowEnd (r) < 0.5);
+        // The hold is on no curve: the bottom bin has the rise's windows only.
+        CHECK (countBins (r, P::Falling) == 0);
+        // Above the threshold, the release is long over: the hold changes nothing there.
+        CHECK (outAt (r, P::Rising, -10.0) < -20.0);
+        CHECK (std::abs (outAt (r, P::Rising, -10.0) - outAt (old, P::Rising, -10.0)) < 0.2);
+        // Without the hold, the release reads as expansion down there.
+        if (releaseMs > 100.0) CHECK (worstLowEnd (old) > 3.0);
+    }
+}
+
+// Post leaves out every window with any of the hold, whatever the plugin
+// does there; a ramp asked to come back down has no hold, and its way down
+// is the falling curve.
+TEST_CASE ("Compression: the hold's windows are on no curve")
+{
+    // The plugin is 1:1 on the rise and 20 dB down in the hold.
+    const double hold = pns::LevelRamp::kSettleSeconds;
+    P proc;
+    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    int at = 0;
+    const int rise = (int) (1.0 * pnst::kSR);
+    const int cycle = rise + (int) (hold * pnst::kSR);
+    rampThrough (proc, -60.0, -40.0, 1.0, 3, false,
+                 [&] (double, float s) { return at++ % cycle >= rise ? s * 0.1f : s; },
+                 0, kAskedId, hold);
+    P::TransferResult r;
+    proc.getTransfer (r);
+    REQUIRE (countBins (r, P::Rising) > 0);
+    CHECK (countBins (r, P::Falling) == 0);
+    int off = 0;
+    for (int b = 0; b < P::kTransferBins; ++b)
+        if (r.valid[P::AllWindows][(size_t) b])
+        {
+            const double L = P::kTransferMinDb + b * P::kTransferBinW;
+            off += std::abs (r.outDb[P::AllWindows][(size_t) b] - L) > 0.5 ? 1 : 0;
+        }
+    CHECK (off == 0);
 }
 
 TEST_CASE ("Compression: the curve Dynamics draws is the same as before, -60 to 0 dBFS")

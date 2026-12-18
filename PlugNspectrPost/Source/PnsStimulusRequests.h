@@ -43,6 +43,7 @@ namespace pns
                            && c.rampBack    == m_rampAsked.rampBack;
             if (same) return false;
             m_rampAsked = c;
+            m_rampBack  = c.rampBack != 0;
             ++m_stimulusId;
             return true;
         }
@@ -68,6 +69,7 @@ namespace pns
         // Any thread.
         uint32_t stimulusId() const    { return m_stimulusId.load(); }
         double   stepToneHz() const    { return m_stepToneHz.load(); }
+        bool     rampBack() const      { return m_rampBack.load(); }
         double   noiseLevelDb() const  { return m_noiseLevelDb.load(); }
         uint32_t noiseLevelGen() const { return m_noiseLevelGen.load(); }
 
@@ -76,6 +78,7 @@ namespace pns
         PNS_CmdBlock          m_stepAsked;   // message thread
         std::atomic<uint32_t> m_stimulusId { 0 };   // bumped on new ramp or step settings
         std::atomic<double>   m_stepToneHz { StepShape {}.toneHz };   // the step's tone, for the audio thread
+        std::atomic<bool>     m_rampBack { false };   // the ramp comes back down (else it holds at the bottom)
         std::atomic<double>   m_noiseLevelDb { kNoiseLevelDefaultDb };   // asked for
         std::atomic<uint32_t> m_noiseLevelGen { 0 };   // bumped on a new level
     };

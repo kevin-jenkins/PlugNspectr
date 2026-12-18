@@ -279,28 +279,60 @@ juce::AudioBuffer<float> playRamp (Pre& pre, double seconds)
 }
 } // namespace
 
-TEST_CASE ("Pre: the default ramp is today's, sample for sample")
+TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bottom")
 {
     Pre pre;
     preparePre (pre);
     pns::PNS_CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
-    const auto got = playRamp (pre, 7.0);
+    const auto got = playRamp (pre, 9.0);
 
-    // Today's generator: 1 kHz, -60 -> 0 dBFS over 6 s, then again.
+    // 1 kHz, -60 -> 0 dBFS over 6 s, then -60 dBFS for the settle time
+    // (#168), then up again.
     const double twoPi = 2.0 * juce::MathConstants<double>::pi;
     const double inc = twoPi * 1000.0 / pnst::kSR, len = 6.0 * pnst::kSR;
+    const double cycle = len + pns::LevelRamp::kSettleSeconds * pnst::kSR;
     double phase = 0.0, pos = 0.0;
     int differ = 0;
     for (int i = 0; i < got.getNumSamples(); ++i)
     {
         phase += inc; if (phase > twoPi) phase -= twoPi;
-        const float want = (float) (std::pow (10.0, (-60.0 + 60.0 * (pos / len)) / 20.0) * std::sin (phase));
+        const double tt = pos < len ? pos / len : 0.0;
+        const float want = (float) (std::pow (10.0, (-60.0 + 60.0 * tt) / 20.0) * std::sin (phase));
         if (got.getSample (0, i) != want) ++differ;
-        pos += 1.0; if (pos >= len) pos = 0.0;
+        pos += 1.0; if (pos >= cycle) pos = 0.0;
     }
     CHECK (differ == 0);
+}
+
+// The hold is the start level, for kSettleSeconds, after every rise of a
+// ramp that jumps back; one that comes back down has none.
+TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises again")
+{
+    CHECK (pns::LevelRamp::kSettleSeconds == 2.0);
+    Pre pre;
+    preparePre (pre);
+    pns::PNS_CmdBlock cmd {};
+    cmd.dynMeasureMode = pns::StimLevelRamp;
+    cmd.rampStartDb = -50.0; cmd.rampEndDb = -10.0; cmd.rampSeconds = 1.0;
+    pre.setTestCommand (cmd);
+    const auto got = playRamp (pre, 7.0);
+
+    const int w = (int) (0.02 * pnst::kSR);
+    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * pnst::kSR) - w / 2, w); };
+    struct Point { double t, db; };
+    // Up over 1 s, 2 s at -50, up again from 3 s, and so on.
+    for (const Point p : { Point { 0.5, -30.0 }, Point { 1.1, -50.0 }, Point { 2.0, -50.0 }, Point { 2.9, -50.0 },
+                           Point { 3.5, -30.0 }, Point { 4.5, -50.0 }, Point { 6.5, -30.0 } })
+    {
+        INFO ("t " << p.t << " s");
+        CHECK (at (p.t) == doctest::Approx (p.db).epsilon (0.01));
+    }
+    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    pump (pre, buf);
+    CHECK (pre.publishedRampRiseForTest()  == (uint32_t) pnst::kSR);
+    CHECK (pre.publishedRampCycleForTest() == (uint32_t) (3.0 * pnst::kSR));
 }
 
 TEST_CASE ("Pre: the ramp plays the command's range, tone and length, down to -100 dBFS and back")
@@ -764,7 +796,10 @@ TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
         cmd.rampSeconds = 1.0;
         pre.setTestCommand (cmd);
         juce::AudioBuffer<float> buf (1, pnst::kBlk);
-        for (int b = 0; b * pnst::kBlk < 52800; ++b) pump (pre, buf);   // past 48000 samples
+        // Past the cycle at 48 kHz: 1 s for the step, the 1 s rise and the
+        // hold for the ramp.
+        const int past = (int) ((mode == pns::StimLevelRamp ? 1.0 + pns::LevelRamp::kSettleSeconds : 1.0) * 48000.0) + 4800;
+        for (int b = 0; b * pnst::kBlk < past; ++b) pump (pre, buf);
         preparePre (pre);                                 // 48 kHz
         pump (pre, buf);
         CAPTURE ((int) mode);

@@ -131,9 +131,9 @@ struct PNS_CmdBlock
     double   noiseLevelDb      = kNoiseLevelDefaultDb;
     // The Compression ramp (StimLevelRamp): a tone from rampStartDb up to
     // rampEndDb (peak dBFS, -100..0) over rampSeconds, then back to the
-    // start: at once, or ramping down as long when rampBack is non-zero. Pre
-    // keeps each to what it can play; the defaults are the ramp it has
-    // always played.
+    // start: at once, holding there for LevelRamp::kSettleSeconds, or
+    // ramping down as long when rampBack is non-zero. Pre keeps each to
+    // what it can play.
     double   rampStartDb       = -60.0;
     double   rampEndDb         = 0.0;
     double   rampToneHz        = 1000.0;

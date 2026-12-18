@@ -555,8 +555,10 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // The aligned Pre is alignLag samples older: that much earlier in the cycle.
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = cycle > 0 ? (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle : 0;
+        // A ramp that jumps back holds at the bottom after the rise: the
+        // asked settings say which, and only blocks played with them count.
         m_transfer.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos,
-                         m_preIn.riseLength, (uint32_t) cycle, asked && real);
+                         m_preIn.riseLength, (uint32_t) cycle, asked && real, ! m_asked.rampBack());
     }
 
     // The step, as the ramp: only blocks Pre played with the step asked
