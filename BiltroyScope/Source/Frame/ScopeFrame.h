@@ -141,7 +141,11 @@ private:
     void syncChannelButtons();
     void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
     void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
-    text::Match match() const;       // from one read (a drop is never seen half-published)
+    // As the last tick read it (#179): the frame, the line and the readout
+    // all describe the match the louder side was decided from.
+    text::Match match() const { return m_match; }
+    text::Match readMatch() const;   // now, from one read (a drop is never seen half-published)
+    void        takeMatch();         // reads the match and moves the louder side, once a tick
     text::Monitor monitor() const;   // what may be changing what you hear, as the engine reports it
     void updateChannelEnable();
     void updateSetupWarning();
@@ -178,6 +182,8 @@ private:
     void         projectEdited();
     int          m_shownTab = -1;
     text::Frame  m_wasFrame = text::Frame::none;   // frameKind() at the last tick
+    text::Louder m_louder = text::Louder::neither; // the louder side, with hysteresis (#179)
+    text::Match  m_match;                          // the match it was decided from
     int          m_frameChanges = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
