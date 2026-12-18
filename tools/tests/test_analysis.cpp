@@ -3,6 +3,7 @@
 // Dynamics and Waveform headlines, so each is checked against a case with a
 // known answer.
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsAnalysis.h"
 #include "programme.h"
 
@@ -598,4 +599,69 @@ TEST_CASE ("Analysis: waveform shape changes are named correctly")
     for (float ceiling : { 0.6f, 0.5f, 0.35f })
         CHECK (through ([ceiling] (float v) { return std::clamp (v, -ceiling, ceiling); }) == an::ShapeChange::HardClip);
     CHECK (through ([] (float v) { return v * v * v; }) == an::ShapeChange::Sharper);   // expander-like
+}
+
+// kevin-jenkins/biltroy-bench-backlog#169: the Attack/Release step (a 1 kHz
+// tone stepping between -10 and -40 dBFS every half second) through a
+// compressor. The tone alone is the same half a period off, inverted: the
+// delay must still read the plugin's, not half a period.
+using pnst::levelStep;
+using pnst::compressAt;
+
+// The step's delay estimates over time, as the tracker takes them, through a LagHold.
+LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr)
+{
+    LagRun run;
+    an::LagHold hold (sr);
+    const int need = an::requiredLagSamples (sr);
+    const int step = (int) std::lround (an::kLagEstimateIntervalMs * 1.0e-3 * sr);
+    for (int end = need; end <= (int) pre.size(); end += step)
+    {
+        const int e = an::stepLag (pre.data() + end - need, post.data() + end - need, need, sr, 1000.0);
+        if (e < 0) continue;
+        ++run.estimates[e];
+        const int h = hold.offer (e);
+        if (run.held >= 0 && h != run.held) ++run.heldChanges;
+        run.held = h;
+    }
+    return run;
+}
+
+TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the compressor's delay, not half a period (#169)")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int latency : { 0, 1, 64, 1000 })
+        {
+            CAPTURE (sr); CAPTURE (latency);
+            const auto pre  = levelStep ((int) (30.0 * sr), sr);
+            const auto post = delayed (compressAt (pre, sr), latency);
+            const auto run  = stepLagOverTime (pre, post, sr);
+            REQUIRE_FALSE (run.estimates.empty());
+            for (auto [e, count] : run.estimates) { CAPTURE (e); CAPTURE (count); CHECK (e == latency); }
+            CHECK (run.held == latency);
+        }
+}
+
+TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or only changes its level (#169)")
+{
+    const double sr = 48000.0;
+    const auto pre = levelStep ((int) (10.0 * sr), sr);
+    const int need = an::requiredLagSamples (sr);
+    auto flipped = delayed (compressAt (pre, sr), 64);
+    for (auto& v : flipped) v = -v;
+    CHECK (an::stepLag (pre.data(), flipped.data(), need, sr, 1000.0) == 64);
+    const auto quieter = delayed (pre, 64, 0.1f);
+    CHECK (an::stepLag (pre.data(), quieter.data(), need, sr, 1000.0) == 64);
+}
+
+TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too small (#169)")
+{
+    const double sr = 48000.0;
+    const int need = an::requiredLagSamples (sr);
+    const auto tone = sine (need, 1000.0, 0.3f);
+    CHECK (an::stepLag (tone.data(), tone.data(), need, sr, 1000.0) == -1);
+    const std::vector<float> silent ((size_t) need, 0.0f);
+    CHECK (an::stepLag (silent.data(), silent.data(), need, sr, 1000.0) == -1);
+    const auto small = levelStep (need, sr, -10.0, -16.0);   // a 6 dB step
+    CHECK (an::stepLag (small.data(), small.data(), need, sr, 1000.0) == -1);
 }

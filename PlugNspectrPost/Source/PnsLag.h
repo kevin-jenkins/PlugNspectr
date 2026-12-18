@@ -356,6 +356,120 @@ namespace pns::analysis
     }
 
     //==========================================================================
+    // The delay from the Attack/Release step (#169): a tone at `toneHz` that
+    // Pre steps in level. A tone is the same a period on, and the same
+    // inverted half a period on, so estimateLag can land a half or a whole
+    // period out on it (22 samples at 44.1 kHz through a compressor that
+    // adds none). A rising edge of the step can't be: Pre's quiet stretch
+    // and the first periods of its loud one line up with Post's only at the
+    // plugin's delay (a compressor passes the jump before its gain moves).
+    // So each rising edge in Pre, a stretch of kQuietMs below the half-way
+    // level then kMatchPeriods periods from the first sample over it, is
+    // matched against Post at every delay 0..kMaxLagMs, normalised by both
+    // stretches' energies: a period off, a period of the loud part meets the
+    // quiet one; half a period off, the tone is inverted as well. The answer
+    // is the median over the window's edges, or -1 with none (no step of
+    // kMinStepDb, none whose delays the window holds, or no match of
+    // kMinMatch).
+    namespace step
+    {
+        static constexpr double kMinStepDb    = 12.0;   // the loud level at least this far over the quiet one
+        static constexpr double kQuietMs      = 5.0;    // below the half-way level this long before an edge
+        static constexpr int    kMatchPeriods = 4;      // the loud part's periods an edge is matched over
+        static constexpr double kQuietShare   = 0.1;    // the quiet level: this share of the periods' peaks
+        static constexpr double kMinMatch     = 0.5;    // normalised match at the delay (1: a gain alone)
+
+        // A signal's quiet and loud levels: the peak of its quietest periods
+        // (kQuietShare of them) and its peak overall.
+        inline void levels (const float* x, int n, int period, float& quiet, float& loud)
+        {
+            std::vector<float> peaks;
+            peaks.reserve ((size_t) (n / period + 1));
+            loud = 0.0f;
+            for (int i = 0; i + period <= n; i += period)
+            {
+                float pk = 0.0f;
+                for (int j = 0; j < period; ++j) pk = std::max (pk, std::abs (x[i + j]));
+                peaks.push_back (pk);
+                loud = std::max (loud, pk);
+            }
+            quiet = 0.0f;
+            if (peaks.empty()) return;
+            const auto at = peaks.begin() + (long) ((double) (peaks.size() - 1) * kQuietShare);
+            std::nth_element (peaks.begin(), at, peaks.end());
+            quiet = *at;
+        }
+
+        // The first sample in [from, to) where |x| reaches t after `quiet`
+        // samples below it; -1 if none.
+        inline int risingEdge (const float* x, int from, int to, float t, int quiet)
+        {
+            int below = 0;
+            for (int i = std::max (0, from); i < to; ++i)
+            {
+                if (std::abs (x[i]) < t) { ++below; continue; }
+                if (below >= quiet) return i;
+                below = 0;
+            }
+            return -1;
+        }
+
+        // The delay 0..maxLag at which Post best matches Pre's w samples
+        // from `a`, normalised; -1 if none reaches kMinMatch.
+        inline int bestMatch (const float* pre, const float* post, int a, int w, int maxLag)
+        {
+            double ePre = 0.0;
+            for (int t = a; t < a + w; ++t) ePre += (double) pre[t] * pre[t];
+            double ePost = 0.0;   // Post's energy under the stretch at delay d, kept running
+            for (int t = a; t < a + w; ++t) ePost += (double) post[t] * post[t];
+            int best = -1;
+            double bestM = kMinMatch;
+            for (int d = 0; d <= maxLag; ++d)
+            {
+                if (d > 0)
+                {
+                    const double in = post[a + w + d - 1], out = post[a + d - 1];
+                    ePost += in * in - out * out;
+                }
+                const double den = std::sqrt (ePre * std::max (ePost, 0.0));
+                if (! (den > 0.0)) continue;
+                double c = 0.0;
+                for (int t = a; t < a + w; ++t) c += (double) pre[t] * post[t + d];
+                const double m = std::abs (c) / den;
+                if (m > bestM) { bestM = m; best = d; }
+            }
+            return best;
+        }
+    }
+
+    inline int stepLag (const float* pre, const float* post, int n, double sampleRate, double toneHz)
+    {
+        if (! (sampleRate > 0.0) || ! (toneHz > 0.0) || n <= 0) return -1;
+        const int maxLag = (int) std::lround (kMaxLagMs * 1.0e-3 * sampleRate);
+        const int period = std::max (1, (int) std::lround (sampleRate / toneHz));
+        const int quiet  = std::max (period, (int) std::lround (step::kQuietMs * 1.0e-3 * sampleRate));
+        const int w      = quiet + step::kMatchPeriods * period;
+
+        float preQuiet, preLoud;
+        step::levels (pre, n, period, preQuiet, preLoud);
+        if (! (preLoud > preQuiet * (float) std::pow (10.0, step::kMinStepDb / 20.0))) return -1;
+        const float t = std::sqrt (std::max (preQuiet, 1.0e-9f) * preLoud);   // half way, in dB
+
+        std::vector<int> found;
+        for (int e = step::risingEdge (pre, 0, n, t, quiet); e >= 0; e = step::risingEdge (pre, e + 1, n, t, quiet))
+        {
+            const int a = e - quiet;
+            if (a < 0) continue;
+            if (a + w + maxLag > n) break;   // Post's stretch at the longest delay runs past the window
+            const int d = step::bestMatch (pre, post, a, w, maxLag);
+            if (d >= 0) found.push_back (d);
+        }
+        if (found.empty()) return -1;
+        std::nth_element (found.begin(), found.begin() + (long) (found.size() / 2), found.end());
+        return found[found.size() / 2];
+    }
+
+    //==========================================================================
     // Which lag to line Pre up with, given estimateLag's answers over time.
     //
     // On a plugin that shifts phase (an EQ) the estimates scatter around the

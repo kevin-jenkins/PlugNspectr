@@ -430,6 +430,8 @@ public:
     // The ramp the curves average: the last one Measure sent (peak dBFS).
     // New settings empty the curves only once Measure sends them, so a view
     // reads the curves over this, not over the settings it shows. Message thread.
+    // The Attack/Release step's tone, as Pre plays it.
+    double stepToneHz() const { return m_asked.stepToneHz(); }
     std::pair<double, double> rampMeasuredDb() const { return { m_asked.rampAsked().rampStartDb, m_asked.rampAsked().rampEndDb }; }
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);

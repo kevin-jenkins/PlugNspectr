@@ -10,6 +10,10 @@
     editor's tick, with that tick's capture. The processor owns it, so the
     lag outlives the window; a new window calls reconfirm().
 
+    While the Attack/Release step plays (setStepTone), the estimates come
+    from its edges instead (stepLag, #169): a tone, stepped or not, is no
+    music to find a delay from.
+
     The estimate itself (up to 70 ms at 192 kHz) runs on the tracker's own
     worker thread (#154): update() hands it a copy of the window and, on a
     later tick, applies its answer, unless the tracking started over
@@ -94,6 +98,20 @@ namespace pns
             }
         }
 
+        // Message thread: the Attack/Release step's tone while it plays, 0
+        // while anything else does. The step starting or stopping drops what
+        // was heard, and any estimate under way: a window of music and step
+        // together fits neither way of finding the delay. The lag found
+        // stays until a new estimate.
+        void setStepTone (double toneHz)
+        {
+            const double hz = toneHz > 0.0 ? toneHz : 0.0;
+            if (hz == m_stepToneHz) return;
+            m_stepToneHz = hz;
+            ++m_gen;
+            m_write = m_filled = m_sinceEstimate = 0;
+        }
+
         int  lagSamples() const { return m_lag; }
         // A lag a fresh estimate has confirmed: show what depends on it.
         bool locked()     const { return m_locked; }
@@ -173,6 +191,7 @@ namespace pns
             std::copy (m_ringPost.begin(),           m_ringPost.begin() + m_write, m_jobPost.end() - m_write);
             m_jobN = need;
             m_jobSr = m_sr;
+            m_jobToneHz = m_stepToneHz;
             m_jobGen = m_gen;
             if (! m_worker.joinable())
             {
@@ -217,7 +236,9 @@ namespace pns
                     m_jobGo = false;
                 }
                 if (m_estimateHookForTest) m_estimateHookForTest();
-                m_jobLag = analysis::estimateLag (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr);
+                m_jobLag = m_jobToneHz > 0.0
+                         ? analysis::stepLag     (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr, m_jobToneHz)
+                         : analysis::estimateLag (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr);
                 ++m_estimates;
                 m_jobDone.store (true, std::memory_order_release);
             }
@@ -229,7 +250,8 @@ namespace pns
         // the wake to m_jobDone, the message thread again after that.
         std::vector<float> m_jobPre, m_jobPost;
         int      m_jobN = 0, m_jobLag = -1;
-        double   m_jobSr = 0.0;
+        double   m_jobSr = 0.0, m_jobToneHz = 0.0;
+        double   m_stepToneHz = 0.0;        // message thread
         uint32_t m_jobGen = 0, m_gen = 0;   // m_gen: bumped when tracking starts over
         bool     m_jobBusy = false;         // message thread: handed over, not yet taken
         std::atomic<bool> m_jobDone { false };

@@ -592,6 +592,11 @@ void PostTabs::tick()
     // finds its own (m_waveLag, below).
     const bool waveOn = m_toneActive && m_toneIsWave;
     const bool feed   = heard && ! waveOn;
+    // The Attack/Release step is a tone too, and the tracker would land half
+    // a cycle out on it (#169): while it plays, the tracker finds the delay
+    // from its edges.
+    const bool stepOn = ! m_proc.isReleased() && m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive();
+    m_lagTracker.setStepTone (stepOn ? m_proc.stepToneHz() : 0.0);
     m_lagTracker.update (feed ? m_cap.pre.getReadPointer (0)  : nullptr,
                          feed ? m_cap.post.getReadPointer (0) : nullptr, feed ? m_cap.n : 0,
                          m_proc.getSampleRate(), m_capReadPos);

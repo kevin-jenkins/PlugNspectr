@@ -2,6 +2,7 @@
 #pragma once
 #include <cmath>
 #include <complex>
+#include <vector>
 
 namespace pnst
 {
@@ -84,4 +85,36 @@ struct Biquad
     }
     double magDb (double f, double sr) const { return 20.0 * std::log10 (std::abs (response (f, sr))); }
 };
+
+// The Attack/Release step as Pre plays it (#169): a 1 kHz tone stepping
+// between two levels every half second.
+inline std::vector<float> levelStep (int n, double sr, double loudDb = -10.0, double quietDb = -40.0)
+{
+    std::vector<float> x ((size_t) n);
+    const int half = (int) std::lround (0.5 * sr);
+    for (int i = 0; i < n; ++i)
+    {
+        const double amp = std::pow (10.0, ((i / half) % 2 == 0 ? loudDb : quietDb) / 20.0);
+        x[(size_t) i] = (float) (amp * std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / sr));
+    }
+    return x;
+}
+
+// A feed-forward peak compressor with no delay of its own: -30 dBFS, 4:1,
+// 10 ms attack, 100 ms release.
+inline std::vector<float> compressAt (const std::vector<float>& x, double sr)
+{
+    const double threshold = std::pow (10.0, -30.0 / 20.0), ratio = 4.0;
+    const double a = std::exp (-1.0 / (0.010 * sr)), r = std::exp (-1.0 / (0.100 * sr));
+    std::vector<float> y (x.size());
+    double env = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double v = std::abs (x[i]);
+        env = v > env ? a * env + (1.0 - a) * v : r * env + (1.0 - r) * v;
+        const double g = env > threshold ? std::pow (env / threshold, 1.0 / ratio - 1.0) : 1.0;
+        y[i] = (float) (x[i] * g);
+    }
+    return y;
+}
 } // namespace pnst
