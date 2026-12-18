@@ -23,75 +23,14 @@
 #include "ScopeControls.h"   // the tabs' own controls
 #include "ScopeSnapshot.h"
 #include "CpuReadout.h"
+#include "FrameTab.h"
+#include "MeasureButton.h"
+#include "FrameText.h"
 
 namespace scope
 {
 class AboutButton;
 class ScopeAbout;
-
-// A dock tab: the selected one sits on a lift with a short bar along its top.
-// An icon over its name; arrow keys move between tabs, Enter or Space selects.
-class FrameTab : public juce::Button
-{
-public:
-    // `iconSvgPath`: a 24 x 24 SVG path, drawn as a stroke.
-    FrameTab (const juce::String& label, const char* iconSvgPath);
-    void setActive (bool on) { if (on != m_active) { m_active = on; repaint(); } }
-    bool isActive() const noexcept { return m_active; }
-    // The label's font: the design size times the scale the frame shares
-    // across the dock, so every label shrinks alike in a narrow window.
-    juce::Font labelFont() const;
-    void setLabelScale (float s) { if (s != m_scale) { m_scale = s; repaint(); } }
-    // Whether the label, in its bolder (selected) weight, fits at scale s.
-    bool labelFitsAt (float s) const;
-    // The largest scale at which every one of these tabs' labels fits.
-    static float sharedLabelScale (const juce::Array<FrameTab*>& tabs);
-    static constexpr int kLabelPad = 2;
-    // The pad either side of the label: kLabelPad, or 1 px in a dock that
-    // tightened its spacing for labels that don't fit (FrameLayout).
-    void setLabelPad (int p) { if (p != m_labelPad) { m_labelPad = p; repaint(); } }
-    int  labelPad() const noexcept { return m_labelPad; }
-    static constexpr float kMinLabelHeight = 9.0f;
-    static constexpr int   kLabelBreath = 8;   // air either side of a label, inside its padding
-    int labelWidth() const;                    // the label's width at design size, selected weight
-    void paintButton (juce::Graphics&, bool over, bool down) override;
-    bool keyPressed (const juce::KeyPress&) override;
-    void focusGained (FocusChangeType) override { repaint(); }
-    void focusLost   (FocusChangeType) override { repaint(); }
-
-    std::function<void (int step)> onArrow;   // -1 left, +1 right: the frame moves focus
-    static constexpr int kIconSize = 22;
-    static constexpr int kIconGap  = 2;        // between icon and label
-    const juce::Path& iconForTest() const noexcept { return m_icon; }
-
-private:
-    juce::Font scaled (juce::Font f, float s) const;
-    juce::Path m_icon;
-    bool  m_active = false;
-    float m_scale  = 1.0f;
-    int   m_labelPad = kLabelPad;
-};
-
-// The TEST tabs' one way to start and stop a test signal: "Measure" with the
-// signal's name under it and a play icon; while measuring it fills amber,
-// reads "Measuring" and shows a stop icon.
-class MeasureButton : public juce::Button
-{
-public:
-    MeasureButton() : juce::Button ("Measure") {}
-    void setSignal (const juce::String& s) { if (s != m_signal) { m_signal = s; repaint(); } }
-    const juce::String& signal() const noexcept { return m_signal; }
-    juce::String label() const { return getToggleState() ? "Measuring" : "Measure"; }
-    // Amber only while the signal is heard (a Pre is there to play it), as
-    // the frame. Asked for and not heard: "Measuring", without the amber.
-    void setHeard (bool h) { if (h != m_heard) { m_heard = h; repaint(); } }
-    bool isAmber() const   { return getToggleState() && m_heard; }
-    void paintButton (juce::Graphics&, bool over, bool down) override;
-
-private:
-    juce::String m_signal;
-    bool m_heard = true;
-};
 
 class ScopeFrame : public juce::Component,
                    public PostTabIds,
@@ -121,7 +60,7 @@ public:
 
     // What the headline says, for the tab on show (tests read it).
     // warn: Scope is changing what you hear (amber). setup: a setup problem to fix.
-    struct HeadlineText { juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status; bool warn = false, setup = false; };
+    using HeadlineText = text::Headline;
     HeadlineText headlineText() const;
     // A test signal, Null's difference or the before/after monitor is
     // changing what you hear: the amber frame, the amber question line.
@@ -149,7 +88,7 @@ public:
     juce::TextButton&            matchButtonForTest()        { return m_matchBtn; }
     const juce::String&          matchTextForTest() const    { return m_matchText; }
     const juce::String&          shownQuestionForTest() const { return m_shownQuestion; }
-    static float                 shownDbForTest (float db)   { return shownDb (db); }
+    static float                 shownDbForTest (float db)   { return text::shownDb (db); }
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
@@ -170,6 +109,20 @@ public:
     CpuReadout&                  cpuReadoutForTest()         { return m_cpu; }
 
 private:
+    // The constructor's stages, in the order the children stack and take focus.
+    void addContent();
+    void addTabs();
+    void addKnobs();
+    void addMeasure();
+    void addChannelChoice();
+    void addBeforeAfter();
+    void wireEdits();
+    void addAboutButton();
+    void addSnapshotAndCpu();
+    void addAbout();
+    void addAboutInfo();
+    void addAboutDefaults();
+
     void timerCallback() override;
     void userPaletteChanged() override { applyPalette (UserSettings::paletteName()); }
     void applyPalette (const juce::String& name);   // every tab, and About's choice
@@ -184,18 +137,13 @@ private:
     void syncChannelButtons();
     void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
     void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
-    static float shownDb (float db); // the match to 0.1 dB, as shown
-    struct Match
-    {
-        bool valid = false, inForce = false;   // a match now; one still applied
-        float validDb = 0.0f, inForceDb = 0.0f;   // to 0.1 dB, 0 when there is none
-        bool drop() const { return inForce && ! valid; }   // left behind: measuring again
-    };
-    Match match() const;
+    text::Match match() const;       // from one read (a drop is never seen half-published)
+    text::Monitor monitor() const;   // what may be changing what you hear, as the engine reports it
     void updateChannelEnable();
     void updateSetupWarning();
-    void paintHeadline (juce::Graphics&);
-    void paintToolbar (juce::Graphics&);
+    void paintTitleBar (juce::Graphics&);
+    void paintHeadline (juce::Graphics&, const HeadlineText&);
+    void paintToolbar (juce::Graphics&, const HeadlineText&);
     void paintDock (juce::Graphics&);
 
     PlugNspectrPostProcessor& m_proc;

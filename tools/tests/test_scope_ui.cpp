@@ -428,6 +428,20 @@ TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by on
     }
 }
 
+TEST_CASE ("Scope UI: painting leaves the title bar where the layout put it (#148)")
+{
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    const auto bar = f.layoutForTest().titleBar;
+    REQUIRE (bar.getHeight() == biltroy::theme::size::titleBar);
+    for (int i = 0; i < 3; ++i)
+        (void) f.createComponentSnapshot (f.getLocalBounds());
+    CHECK (f.layoutForTest().titleBar == bar);
+}
+
 TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
 {
     juce::MemoryBlock saved;

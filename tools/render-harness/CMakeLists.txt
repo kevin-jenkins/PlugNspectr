@@ -89,6 +89,8 @@ set(PNS_UI_TESTS
 # shared view tests drive (tools/tests/post_ui.h).
 # ---------------------------------------------------------------------------
 set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
+# Scope's window frame and the controls it is built from.
+set(SCOPE_FRAME_SOURCES "${SCOPE_DIR}/Frame/ScopeFrame.cpp" "${SCOPE_DIR}/Frame/FrameTab.cpp" "${SCOPE_DIR}/Frame/MeasureButton.cpp")
 # The image clipboard on macOS (NSPasteboard), beside ScopeSnapshot.cpp where it is built.
 set(SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopeSnapshot.cpp")
 if(APPLE)
@@ -111,6 +113,8 @@ target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_scope_theme.cpp"
     "${TESTS_DIR}/test_user_defaults.cpp"
     "${TESTS_DIR}/test_scope_frame.cpp"
+    "${TESTS_DIR}/test_scope_frame_text.cpp"
+    "${TESTS_DIR}/test_scope_panel_text.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp")
@@ -148,7 +152,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_plot_edges_ui.cpp"
     "${SCOPE_DIR}/ScopeProcessor.cpp"
     "${SCOPE_DIR}/ScopeEditor.cpp"
-    "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
     "${PRE_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PluginProcessor.cpp"
@@ -175,7 +179,7 @@ juce_add_console_app(RenderHarness PRODUCT_NAME "RenderHarness")
 juce_generate_juce_header(RenderHarness)
 target_sources(RenderHarness PRIVATE
     Main.cpp
-    "${SCOPE_DIR}/Frame/ScopeFrame.cpp"
+    ${SCOPE_FRAME_SOURCES}
     ${SCOPE_SNAPSHOT_SOURCES}
     "${POST_DIR}/Source/PluginProcessor.cpp"
     "${POST_DIR}/Source/PostTabs.cpp"

@@ -41,6 +41,14 @@ inline juce::Font font (const tokens::FontStyle& s)
     return juce::Font (s.weight >= 600 ? o.withStyle ("Bold") : o);
 }
 
+// A line of text's width in f, as drawn.
+inline int textWidth (const juce::Font& f, const juce::String& t)
+{
+    juce::GlyphArrangement ga;
+    ga.addLineOfText (f, t, 0.0f, 0.0f);
+    return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
+}
+
 // The spaced middle dot that separates the parts of a line of text.
 inline const juce::String& separatorDot()
 {

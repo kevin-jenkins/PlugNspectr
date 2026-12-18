@@ -130,75 +130,17 @@ public:
     Role onBlock (uint32_t nowMs, uint64_t stamp, uint64_t check = 0)
     {
         if (m_shared == nullptr) return Role::Unknown;
-
-        if (m_slot >= 0 && m_shared->slots[m_slot].id.load (std::memory_order_acquire) != m_id)
-            m_slot = -1;   // silent long enough for another instance to take the slot
-        if (m_slot < 0 && ! claim (nowMs))
-        {
-            m_idle.store (true, std::memory_order_relaxed);
-            return Role::Idle;
-        }
-        m_idle.store (false, std::memory_order_relaxed);
+        if (! holdSlot (nowMs)) return Role::Idle;
         auto& mine  = m_shared->slots[m_slot];
         auto& other = m_shared->slots[1 - m_slot];
-        mine.beatMs.store (nowMs, std::memory_order_relaxed);
+        const bool partner = beat (mine, other, nowMs);
 
-        const bool partner = other.id.load (std::memory_order_acquire) != 0u
-                          && (uint32_t) (nowMs - other.beatMs.load (std::memory_order_relaxed)) < kAliveMs;
-        m_partner.store (partner, std::memory_order_relaxed);
-
-        // Read the partner's before writing ours.
-        const uint64_t theirs      = other.stamp.load (std::memory_order_acquire);
-        const uint64_t theirsCheck = other.check.load (std::memory_order_acquire);
-        const auto     theyLean    = (Role) other.lean.load (std::memory_order_acquire);
-        const auto     theyReady   = (Role) other.ready.load (std::memory_order_acquire);
-        Role vote = Role::Unknown;
-        if (partner && stamp != 0 && stamp != m_lastStamp)
-        {
-            vote = voteFrom (theirs, stamp, m_lastStamp);
-            // The second witness, when it has something to say, must agree.
-            if (vote != Role::Unknown && check != 0 && check != m_lastCheck)
-            {
-                const Role w = voteFrom (theirsCheck, check, m_lastCheck);
-                if (w != Role::Unknown && w != vote) vote = Role::Unknown;
-            }
-        }
-        mine.stamp.store (stamp, std::memory_order_release);
-        mine.check.store (check, std::memory_order_release);
-        if (stamp != 0) m_lastStamp = stamp;
-        if (check != 0) m_lastCheck = check;
-
-        if (vote != Role::Unknown)
-        {
-            m_lastVoteMs.store (nowMs == 0 ? 1u : nowMs, std::memory_order_relaxed);
-            mine.lean.store ((uint32_t) vote, std::memory_order_release);
-            // The streak only has to reach the lock: held there, it can't
-            // overflow however long the host plays (#141).
-            m_agree = (vote == m_vote) ? std::min (m_agree + 1, kLockBlocks) : 1;
-            m_vote  = vote;
-            // Both leaning the same way: one of them can't be right.
-            m_conflict.store (theyLean == vote, std::memory_order_relaxed);
-        }
-        // What this instance stands behind: a live full streak only. Not its
-        // lock: a lock from before the order changed is stale evidence, and
-        // a partner locking against it would hold the same role (PR #74
-        // review). In a steady chain the streak never breaks, so a locked
-        // pair stays ready.
-        const Role ready = (m_agree >= kLockBlocks) ? m_vote : Role::Unknown;
-        mine.ready.store ((uint32_t) ready, std::memory_order_release);
-        if (ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
-
-        if (vote != Role::Unknown && m_agree >= kLockBlocks)
-        {
-            const Role opposite = vote == Role::Pre ? Role::Post : Role::Pre;
-            if (theyReady == opposite)
-                m_locked.store (vote, std::memory_order_release);
-            else if (m_locked.load (std::memory_order_relaxed) == opposite)
-                // A full streak against my lock and no partner to pair with
-                // (it leans my way too: the two now run side by side). The
-                // lock is stale; holding it would leave both in one role.
-                m_locked.store (Role::Unknown, std::memory_order_release);
-        }
+        const auto theirs = readPartner (other);   // the partner's, before ours is written
+        const Role vote = partner ? voteOn (theirs, stamp, check) : Role::Unknown;
+        publishStamps (mine, stamp, check);
+        if (vote != Role::Unknown) recordVote (mine, vote, theirs.lean, nowMs);
+        publishReady (mine, theirs.ready);
+        if (vote != Role::Unknown) updateLock (vote, theirs.ready);
         return m_locked.load (std::memory_order_relaxed);
     }
 
@@ -227,6 +169,106 @@ public:
     int      streakForTest() const { return m_agree; }
 
 private:
+    // What the partner last published, read in one go before ours is written.
+    struct Partner
+    {
+        uint64_t stamp = 0, check = 0;
+        Role lean = Role::Unknown, ready = Role::Unknown;
+    };
+
+    // Keeps this instance's slot, or claims one; false (Idle) while a third.
+    bool holdSlot (uint32_t nowMs)
+    {
+        if (m_slot >= 0 && m_shared->slots[m_slot].id.load (std::memory_order_acquire) != m_id)
+            m_slot = -1;   // silent long enough for another instance to take the slot
+        if (m_slot < 0 && ! claim (nowMs))
+        {
+            m_idle.store (true, std::memory_order_relaxed);
+            return false;
+        }
+        m_idle.store (false, std::memory_order_relaxed);
+        return true;
+    }
+
+    // This instance's heartbeat; whether a partner beats too.
+    bool beat (RoleShared::Slot& mine, const RoleShared::Slot& other, uint32_t nowMs)
+    {
+        mine.beatMs.store (nowMs, std::memory_order_relaxed);
+        const bool partner = other.id.load (std::memory_order_acquire) != 0u
+                          && (uint32_t) (nowMs - other.beatMs.load (std::memory_order_relaxed)) < kAliveMs;
+        m_partner.store (partner, std::memory_order_relaxed);
+        return partner;
+    }
+
+    static Partner readPartner (const RoleShared::Slot& other)
+    {
+        Partner p;
+        p.stamp = other.stamp.load (std::memory_order_acquire);
+        p.check = other.check.load (std::memory_order_acquire);
+        p.lean  = (Role) other.lean.load (std::memory_order_acquire);
+        p.ready = (Role) other.ready.load (std::memory_order_acquire);
+        return p;
+    }
+
+    // This block's vote, from a new stamp against the partner's. The second
+    // witness, when it has something to say, must agree.
+    Role voteOn (const Partner& theirs, uint64_t stamp, uint64_t check) const
+    {
+        if (stamp == 0 || stamp == m_lastStamp) return Role::Unknown;
+        const Role vote = voteFrom (theirs.stamp, stamp, m_lastStamp);
+        if (vote != Role::Unknown && check != 0 && check != m_lastCheck)
+        {
+            const Role w = voteFrom (theirs.check, check, m_lastCheck);
+            if (w != Role::Unknown && w != vote) return Role::Unknown;
+        }
+        return vote;
+    }
+
+    void publishStamps (RoleShared::Slot& mine, uint64_t stamp, uint64_t check)
+    {
+        mine.stamp.store (stamp, std::memory_order_release);
+        mine.check.store (check, std::memory_order_release);
+        if (stamp != 0) m_lastStamp = stamp;
+        if (check != 0) m_lastCheck = check;
+    }
+
+    void recordVote (RoleShared::Slot& mine, Role vote, Role theyLean, uint32_t nowMs)
+    {
+        m_lastVoteMs.store (nowMs == 0 ? 1u : nowMs, std::memory_order_relaxed);
+        mine.lean.store ((uint32_t) vote, std::memory_order_release);
+        // The streak only has to reach the lock: held there, it can't
+        // overflow however long the host plays (#141).
+        m_agree = (vote == m_vote) ? std::min (m_agree + 1, kLockBlocks) : 1;
+        m_vote  = vote;
+        // Both leaning the same way: one of them can't be right.
+        m_conflict.store (theyLean == vote, std::memory_order_relaxed);
+    }
+
+    // What this instance stands behind: a live full streak only. Not its
+    // lock: a lock from before the order changed is stale evidence, and a
+    // partner locking against it would hold the same role (PR #74 review).
+    // In a steady chain the streak never breaks, so a locked pair stays ready.
+    void publishReady (RoleShared::Slot& mine, Role theyReady)
+    {
+        const Role ready = (m_agree >= kLockBlocks) ? m_vote : Role::Unknown;
+        mine.ready.store ((uint32_t) ready, std::memory_order_release);
+        if (ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
+    }
+
+    // A full streak locks the role once the partner stands behind the other.
+    void updateLock (Role vote, Role theyReady)
+    {
+        if (m_agree < kLockBlocks) return;
+        const Role opposite = vote == Role::Pre ? Role::Post : Role::Pre;
+        if (theyReady == opposite)
+            m_locked.store (vote, std::memory_order_release);
+        else if (m_locked.load (std::memory_order_relaxed) == opposite)
+            // A full streak against my lock and no partner to pair with
+            // (it leans my way too: the two now run side by side). The
+            // lock is stale; holding it would leave both in one role.
+            m_locked.store (Role::Unknown, std::memory_order_release);
+    }
+
     // The partner's stamp is this cycle: it ran first (Post). It is this
     // instance's previous cycle: it hasn't run yet (Pre). Else nothing.
     static Role voteFrom (uint64_t theirs, uint64_t mine, uint64_t myLast)

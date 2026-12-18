@@ -10,13 +10,13 @@
 #include "ScopeAbout.h"
 #include "../ScopeUserSettings.h"
 #include "ScopeBrand.h"
-#include "../../../PlugNspectrPost/Source/PnsNames.h"
 
 namespace scope
 {
 namespace tk = biltroy::theme;
 using theme::colour;
 using theme::font;
+using theme::textWidth;
 
 namespace
 {
@@ -37,15 +37,6 @@ const char* const kTabIcons[PostTabIds::TabCount] = {
     "M3 18h4l2-12h6l2 12h4",                                                  // Attack/Rel
     "M3 19c6 0 12-4 18-14" };                                                 // Distortion
 
-const juce::String& kDot = theme::separatorDot();
-
-int textWidth (const juce::Font& f, const juce::String& t)
-{
-    juce::GlyphArrangement ga;
-    ga.addLineOfText (f, t, 0.0f, 0.0f);
-    return (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth());
-}
-
 void styleKnob (juce::Slider& s)
 {
     s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -57,168 +48,31 @@ void styleKnob (juce::Slider& s)
 } // namespace
 
 //==============================================================================
-FrameTab::FrameTab (const juce::String& label, const char* iconSvgPath)
-    : juce::Button (label),
-      m_icon (juce::Drawable::parseSVGPath (iconSvgPath))
-{
-    // Reached with the keyboard only: a mouse click mustn't leave a tab
-    // holding the focus, or it would take Space and the arrows from the host.
-    setWantsKeyboardFocus (true);
-    setMouseClickGrabsKeyboardFocus (false);
-}
-
-bool FrameTab::keyPressed (const juce::KeyPress& k)
-{
-    if (k == juce::KeyPress::leftKey  && onArrow) { onArrow (-1); return true; }
-    if (k == juce::KeyPress::rightKey && onArrow) { onArrow (+1); return true; }
-    if (k == juce::KeyPress::returnKey || k == juce::KeyPress::spaceKey)
-    {
-        if (onClick) onClick();
-        return true;
-    }
-    return juce::Button::keyPressed (k);
-}
-
-int FrameTab::labelWidth() const
-{
-    return textWidth (scaled (font (tk::font::tabSelected), 1.0f), getName());   // as drawn
-}
-
-juce::Font FrameTab::scaled (juce::Font f, float s) const
-{
-    // One pixel height for every label, bold or not: the tab style's, times
-    // the dock's scale. A point size alone isn't enough: each weight of a
-    // typeface turns points into pixels by its own metrics, and on macOS the
-    // bold label came out 2 px taller than the rest at the same 12 pt.
-    const float h = font (tk::font::tab).getHeight() * juce::jmin (1.0f, s);
-    return f.withHeight (juce::jmax (kMinLabelHeight, h));
-}
-
-bool FrameTab::labelFitsAt (float s) const
-{
-    return textWidth (scaled (font (tk::font::tabSelected), s), getName()) <= getWidth() - 2 * m_labelPad;
-}
-
-float FrameTab::sharedLabelScale (const juce::Array<FrameTab*>& tabs)
-{
-    // The largest scale at which every label fits its tab. Text width isn't
-    // exactly linear in height (hinting, rounding), so step down until each
-    // one really fits.
-    float scale = 1.0f;
-    for (auto* t : tabs)
-    {
-        const int room = t->getWidth() - 2 * t->labelPad();
-        const int need = t->labelWidth();
-        if (need > room && need > 0)
-            scale = juce::jmin (scale, (float) juce::jmax (0, room) / (float) need);
-    }
-    for (int step = 0; step < 32; ++step)
-    {
-        bool fits = true;
-        for (auto* t : tabs)
-            fits = fits && t->labelFitsAt (scale);
-        if (fits) break;
-        scale *= 0.98f;
-    }
-    return scale;
-}
-
-juce::Font FrameTab::labelFont() const
-{
-    return scaled (font (m_active ? tk::font::tabSelected : tk::font::tab), m_scale);
-}
-
-void FrameTab::paintButton (juce::Graphics& g, bool over, bool)
-{
-    const auto b = getLocalBounds();
-    if (m_active)
-    {
-        g.setColour (colour (tk::colour::selection::tab));
-        g.fillRect (b);
-        g.setColour (colour (tk::colour::accent::brand));
-        g.fillRect (b.withHeight (tk::size::tabBar));
-    }
-
-    // The icon over the name, the pair centred in the tab.
-    const auto f = labelFont();
-    const int labelH = (int) std::ceil (f.getHeight());
-    const int blockH = kIconSize + kIconGap + labelH;
-    auto block = b.withSizeKeepingCentre (b.getWidth(), blockH);
-    const auto iconBox = block.removeFromTop (kIconSize).withSizeKeepingCentre (kIconSize, kIconSize).toFloat();
-    block.removeFromTop (kIconGap);
-
-    const auto iconInk = m_active ? tk::colour::accent::brand
-                       : over     ? tk::colour::text::primary
-                                  : tk::colour::text::secondary;
-    g.setColour (colour (iconInk));
-    auto icon = m_icon;
-    icon.applyTransform (juce::AffineTransform::scale (kIconSize / 24.0f).translated (iconBox.getX(), iconBox.getY()));
-    g.strokePath (icon, juce::PathStrokeType (tk::stroke::icon * kIconSize / 24.0f,
-                                              juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    const auto ink = (m_active || over) ? tk::colour::text::primary : tk::colour::text::secondary;
-    g.setColour (colour (ink));
-    g.setFont (f);
-    g.drawText (getName(), block.reduced (m_labelPad, 0), juce::Justification::centredTop, false);
-
-    // Keyboard focus shows as a ring inside the tab.
-    if (hasKeyboardFocus (false))
-    {
-        g.setColour (colour (tk::colour::text::cursor));
-        g.drawRoundedRectangle (b.toFloat().reduced (1.5f), (float) tk::size::radiusSegment, (float) tk::size::hairline);
-    }
-}
-
-void MeasureButton::paintButton (juce::Graphics& g, bool over, bool)
-{
-    const auto b = getLocalBounds().toFloat();
-    const bool on = isAmber();
-    const float r = (float) tk::size::radiusControl;
-    const auto fill = on ? tk::colour::accent::warning : tk::colour::surface::control;
-    const auto ink  = on ? tk::colour::text::onWarning : tk::colour::text::primary;
-    g.setColour (colour (fill));
-    g.fillRoundedRectangle (b, r);
-    if (! on)
-    {
-        const auto edge = over ? tk::colour::text::secondary : tk::colour::surface::hairline;
-        g.setColour (colour (edge));
-        g.drawRoundedRectangle (b.reduced (0.5f), r, (float) tk::size::hairline);
-    }
-
-    // A play triangle, or a stop square while measuring, then the two lines.
-    const auto lf = font (tk::font::measure);
-    const auto sf = font (tk::font::measureSignal);
-    const auto words = label();
-    const int  textW = juce::jmax (textWidth (lf, words), textWidth (sf, m_signal));
-    constexpr float kIcon = 12.0f, kGap = 8.0f;
-    const float x0 = b.getCentreX() - (kIcon + kGap + (float) textW) / 2.0f;
-    const juce::Rectangle<float> iconBox (x0, b.getCentreY() - kIcon / 2.0f, kIcon, kIcon);
-    g.setColour (colour (ink));
-    if (getToggleState())   // stop, while measuring, heard or not
-        g.fillRect (iconBox.reduced (1.5f));
-    else
-    {
-        juce::Path tri;
-        tri.addTriangle (iconBox.getX() + 2.0f, iconBox.getY() + 1.0f,
-                         iconBox.getRight() - 1.0f, iconBox.getCentreY(),
-                         iconBox.getX() + 2.0f, iconBox.getBottom() - 1.0f);
-        g.fillPath (tri);
-    }
-
-    const float tx = iconBox.getRight() + kGap;
-    const float lh = lf.getHeight(), sh = sf.getHeight();
-    const float ty = b.getCentreY() - (lh + 1.0f + sh) / 2.0f;
-    g.setFont (lf);
-    g.drawText (words, juce::Rectangle<float> (tx, ty, (float) textW + 2.0f, lh), juce::Justification::centredLeft, false);
-    g.setFont (sf);
-    g.drawText (m_signal, juce::Rectangle<float> (tx, ty + lh + 1.0f, (float) textW + 2.0f, sh), juce::Justification::centredLeft, false);
-}
-
-//==============================================================================
 ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     : m_proc (p), m_content (p), m_cpu (p.cpuMeter()),
       m_infoBtn (std::make_unique<AboutButton>()),
       m_about (std::make_unique<ScopeAbout>())
+{
+    // In this order: it is the order the children stack and take focus in.
+    addContent();
+    addTabs();
+    addKnobs();
+    addMeasure();
+    addChannelChoice();
+    addBeforeAfter();
+    wireEdits();
+    addAboutButton();
+    addSnapshotAndCpu();
+    addAbout();
+
+    syncChannelButtons();
+    m_content.switchTab (0);
+    updateSetupWarning();
+    startTimerHz (60);
+}
+
+// The tabs' views, in the theme and the Scope look, and what they tell the frame.
+void ScopeFrame::addContent()
 {
     m_content.setLookAndFeel (&m_controlsLaf);
     m_content.setPlotStyle (theme::plotStyle (UserSettings::palette()));   // every tab in the theme, in the user's palette (#73)
@@ -227,7 +81,10 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
     m_content.onHeadlineChanged = [this] { repaint (0, 0, getWidth(), tk::size::plotTop); };
     m_content.onTestPanelChanged = [this] { refreshTestPanel(); };
+}
 
+void ScopeFrame::addTabs()
+{
     for (int i = 0; i < TabCount; ++i)
     {
         auto* t = m_tabs.add (new FrameTab (kTabLabels[i], kTabIcons[i]));
@@ -236,7 +93,11 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         t->onArrow = [this, i] (int step) { moveTabFocus (i, step); };
         addAndMakeVisible (t);
     }
+}
 
+// The TEST tab's knobs, shown by rebuildTestPanel.
+void ScopeFrame::addKnobs()
+{
     for (int j = 0; j < kKnobSlots; ++j)
     {
         auto& k = m_knobs[(size_t) j];
@@ -267,15 +128,21 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             }
         };
     }
+}
 
-    // The dock's Measure stands in for each TEST view's own.
+// The dock's Measure stands in for each TEST view's own.
+void ScopeFrame::addMeasure()
+{
     m_content.setViewMeasureButtonsShown (false);
     m_measureBtn.setClickingTogglesState (false);
     m_measureBtn.setMouseClickGrabsKeyboardFocus (false);   // a stray Enter mustn't start a signal
     m_measureBtn.onClick = [this] { m_content.setMeasureActive (! m_content.measureActive()); };
     addAndMakeVisible (m_measureBtn);
+}
 
-    // The channel Post analyses, for every tab; the test signals follow it.
+// The channel Post analyses, for every tab; the test signals follow it.
+void ScopeFrame::addChannelChoice()
+{
     m_channel.onChoose = [this] (int mode)
     {
         m_proc.setChannelMode (mode);
@@ -283,10 +150,13 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         if (onProjectChanged) onProjectChanged();   // saved with the project: the host should know
     };
     addAndMakeVisible (m_channel);
+}
 
-    // Before | After (#54): hear the plugin bypassed or engaged, matched in
-    // loudness. Lit is the side you hear; neither lit, the comparison is off,
-    // and clicking the lit side turns it off. Match is saved with the project.
+// Before | After (#54): hear the plugin bypassed or engaged, matched in
+// loudness. Lit is the side you hear; neither lit, the comparison is off,
+// and clicking the lit side turns it off. Match is saved with the project.
+void ScopeFrame::addBeforeAfter()
+{
     m_beforeBtn.setConnectedEdges (juce::Button::ConnectedOnRight);
     m_afterBtn.setConnectedEdges (juce::Button::ConnectedOnLeft);
     m_beforeBtn.setTooltip ("Hear your plugin bypassed. Click again to stop comparing.");
@@ -308,15 +178,21 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
         addAndMakeVisible (*b);
     }
     syncBeforeAfter();
+}
 
-    // A setting only the tabs keep (#137): saved now, and the host told.
-    // A knob tells once, as its drag ends, not on every step of it.
+// A setting only the tabs keep (#137): saved now, and the host told.
+// A knob tells once, as its drag ends, not on every step of it.
+void ScopeFrame::wireEdits()
+{
     m_content.onEdited = [this]
     {
         if (m_knobDragging) { m_editPending = true; return; }
         projectEdited();
     };
+}
 
+void ScopeFrame::addAboutButton()
+{
     m_infoBtn->onClick = [this]
     {
         // The palette as saved now: another process's Scope may have changed it.
@@ -333,6 +209,11 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
             fc->giveAwayKeyboardFocus();
     };
     addAndMakeVisible (*m_infoBtn);
+}
+
+// The snapshot menu (#58) and the plugin's processing cost (#72).
+void ScopeFrame::addSnapshotAndCpu()
+{
     m_snapBtn.onClick = [this]
     {
         juce::Component::SafePointer<ScopeFrame> safe (this);
@@ -343,6 +224,20 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     addAndMakeVisible (m_snapBtn);
     m_cpu.resetButton().setLookAndFeel (&m_controlsLaf);
     addAndMakeVisible (m_cpu);
+}
+
+// About, hidden until its button opens it: what this build is, the palette
+// and the user's defaults.
+void ScopeFrame::addAbout()
+{
+    addAboutInfo();
+    addAboutDefaults();
+    addChildComponent (*m_about);
+    m_about->addComponentListener (this);
+}
+
+void ScopeFrame::addAboutInfo()
+{
     // The version is the build's, from the CMake project version: the one
     // place it is defined. A build with no plugin wrapper (the tests) says so.
 #ifdef JucePlugin_VersionString
@@ -364,8 +259,12 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     };
     UserSettings::addListener (this);
     for (int i = 0; i < 2; ++i) m_about->paletteButton (i).setLookAndFeel (&m_controlsLaf);
-    // The user's defaults (#59): this window's settings, as the project would
-    // keep them, for every new Scope.
+}
+
+// The user's defaults (#59): this window's settings, as the project would
+// keep them, for every new Scope.
+void ScopeFrame::addAboutDefaults()
+{
     m_about->onSaveDefaults = [this]
     {
         // A project the host loaded that this window hasn't shown yet would be
@@ -379,13 +278,6 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     m_about->onResetDefaults = [] { return UserSettings::resetDefaults(); };
     for (auto* b : { &m_about->saveDefaultsButton(), &m_about->resetDefaultsButton() })
         b->setLookAndFeel (&m_controlsLaf);
-    addChildComponent (*m_about);
-    m_about->addComponentListener (this);
-
-    syncChannelButtons();
-    m_content.switchTab (0);
-    updateSetupWarning();
-    startTimerHz (60);
 }
 
 ScopeFrame::~ScopeFrame()
@@ -506,7 +398,7 @@ void ScopeFrame::chooseSnapshot (int itemId)
 //==============================================================================
 void ScopeFrame::applyHostState()
 {
-    const auto ui = m_content.applyHostState();
+    const auto size = m_content.applyHostState();
     // A load is a fresh session, as it is for the difference: the comparison
     // stops, or a project with Match off would play Before at its own level (#54).
     m_proc.setBeforeAfterOn (false);
@@ -516,8 +408,8 @@ void ScopeFrame::applyHostState()
     rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
     // The window size only when the window opens: a preset load must not
     // resize an open window.
-    if (! m_sizeApplied && ui.hasProperty ("width") && ui.hasProperty ("height") && onSavedSize)
-        onSavedSize ((int) ui["width"], (int) ui["height"]);
+    if (! m_sizeApplied && size.has_value() && onSavedSize)
+        onSavedSize (size->width, size->height);
     m_sizeApplied = true;
     updateChannelEnable();
     m_content.writeCmdBlock();
@@ -560,17 +452,13 @@ void ScopeFrame::timerCallback()
 
 void ScopeFrame::updateSetupWarning()
 {
-    const juce::String warning =
-        (m_proc.getSampleRate() > 0.0 && m_proc.isVersionClash())
-            ? juce::String (PnsNames::kVersionClash)
-      : m_proc.isSecondPreActive()
-            ? juce::String (PnsNames::kTwoPres)
-      : m_proc.isHostBlockTooLarge()
-            ? "The host buffer is over " + juce::String (pns::kMaxSamples)
-              + " samples, so part of each block isn't analyzed. Use a smaller buffer."
-      : m_proc.pluginOutputInvalid()
-            ? juce::String (PnsNames::kPluginOutputInvalid)
-            : juce::String();
+    text::SetupFacts f;
+    f.prepared            = m_proc.getSampleRate() > 0.0;
+    f.versionClash        = f.prepared && m_proc.isVersionClash();   // probed only once prepared
+    f.secondPre           = m_proc.isSecondPreActive();
+    f.hostBlockTooLarge   = m_proc.isHostBlockTooLarge();
+    f.pluginOutputInvalid = m_proc.pluginOutputInvalid();
+    const auto warning = text::setupWarning (f);
     if (warning != m_setupWarning)
     {
         m_setupWarning = warning;
@@ -645,50 +533,30 @@ void ScopeFrame::refreshTestPanel()
     else      { rebuildTestPanel(); repaint(); }
 }
 
-// What is heard, not only what was asked for: a test signal plays only while
-// a Pre is there to play it, and the difference only while the null runs, in
-// real time, with the host not bypassing Scope.
-bool ScopeFrame::replacingAudio() const
-{
-    const bool bypassed = hostBypassed && hostBypassed();
-    const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
-    const bool diff   = m_proc.isNullListening() && m_proc.isNullActive()
-                     && ! m_proc.isNonRealtime() && ! bypassed;
-    return signal || diff || (beforeAfterHeard() && ! bypassed);
-}
+bool ScopeFrame::replacingAudio() const   { return text::replacingAudio (monitor()); }
+bool ScopeFrame::beforeAfterHeard() const { return text::beforeAfterHeard (monitor()); }
 
-bool ScopeFrame::beforeAfterHeard() const
+text::Match ScopeFrame::match() const
 {
-    // As the engine plays it: never offline, and the difference wins.
-    if (! m_proc.isBeforeAfterOn() || m_proc.isNonRealtime()
-        || (m_proc.isNullListening() && m_proc.isNullActive()))
-        return false;
-    if (m_proc.isHearingBefore()) return true;
-    // After is touched only when it is the louder, by the match in force: a
-    // dropped one still turns it down while a new one is measured.
-    const auto m = match();
-    return m_proc.isLoudnessMatchOn() && m.inForce && m.inForceDb > 0.0f;
-}
-
-// The match from one read (a drop is never seen half-published), to 0.1 dB.
-ScopeFrame::Match ScopeFrame::match() const
-{
-    Match m;
     float valid = 0.0f, inForce = 0.0f;
     m_proc.getMatchReadout (valid, inForce);
-    m.valid   = ! std::isnan (valid);
-    m.inForce = ! std::isnan (inForce);
-    m.validDb   = m.valid   ? shownDb (valid)   : 0.0f;
-    m.inForceDb = m.inForce ? shownDb (inForce) : 0.0f;
-    return m;
+    return text::matchFrom (valid, inForce);
 }
 
-// The match as the readout shows it, to 0.1 dB, so the readout, the headline
-// and the amber agree: under 0.05 dB is 0.0, never "-0.0".
-float ScopeFrame::shownDb (float db)
+text::Monitor ScopeFrame::monitor() const
 {
-    const float r = std::round (db * 10.0f) / 10.0f;
-    return r == 0.0f ? 0.0f : r;
+    text::Monitor m;
+    m.stimulusActive = m_content.isStimulusActive();
+    m.preActive      = m_proc.isPreActive();
+    m.nullListening  = m_proc.isNullListening();
+    m.nullActive     = m_proc.isNullActive();
+    m.nonRealtime    = m_proc.isNonRealtime();
+    m.bypassed       = hostBypassed && hostBypassed();
+    m.beforeAfterOn  = m_proc.isBeforeAfterOn();
+    m.hearingBefore  = m_proc.isHearingBefore();
+    m.matchOn        = m_proc.isLoudnessMatchOn();
+    m.match          = match();
+    return m;
 }
 
 void ScopeFrame::chooseSide (bool before)
@@ -710,9 +578,8 @@ void ScopeFrame::syncBeforeAfter()
     m_beforeBtn.setToggleState (on && before, juce::dontSendNotification);
     m_afterBtn.setToggleState (on && ! before, juce::dontSendNotification);
     m_matchBtn.setToggleState (m_proc.isLoudnessMatchOn(), juce::dontSendNotification);
-    float db = 0.0f;
     const auto m = match();
-    db = m.validDb;
+    const float db = m.validDb;
     // A drop measures again: the headline says why, the readout has no room.
     const auto text = m.valid ? (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB"
                               : juce::String::fromUTF8 ("measuring\xe2\x80\xa6");
@@ -760,100 +627,40 @@ void ScopeFrame::onStimulusChanged()
 //==============================================================================
 ScopeFrame::HeadlineText ScopeFrame::headlineText() const
 {
-    HeadlineText t;
-    const auto& s = m_content.summary();
-    const bool  isTest = m_content.activeTab() >= kFirstMeasTab;
-    const auto dot = juce::String::fromUTF8 ("\xe2\x97\x8f  ");
-    if (m_setupWarning.isNotEmpty())
-    {
-        // First: it explains why a signal asked for may not play. Not amber:
-        // amber only ever means Scope is changing what you hear (the frame
-        // still says so while it does).
-        t.question = dot + "Check your setup" + kDot + m_setupWarning;
-        t.setup = true;
-    }
-    else if (replacingAudio())
-    {
-        const bool signal = m_content.isStimulusActive() && m_proc.isPreActive();
-        const bool diff   = m_proc.isNullListening() && m_proc.isNullActive();
-        if (! signal && ! diff && beforeAfterHeard())
-        {
-            const auto m = match();
-            const bool matched = m.valid;
-            const float db = m.validDb;
-            const auto dB = juce::String (std::abs (db), 1) + " dB";
-            const juce::String again ("your plugin's level changed: measuring again");
-            if (! m_proc.isHearingBefore())
-                t.question = dot + "Hearing after, turned down " + juce::String (m.inForceDb, 1) + " dB" + kDot
-                           + (m.drop() ? again : juce::String ("to the same loudness as before"));
-            else if (! m_proc.isPreActive())
-                t.question = dot + "Hearing before: silent" + kDot + "no Scope before your plugin is sending";
-            else if (! m_proc.isLoudnessMatchOn())
-                t.question = dot + "Hearing before: your plugin bypassed" + kDot + "at its own level, not matched";
-            else if (! matched)
-                t.question = dot + "Hearing before: silent" + kDot
-                           + (m.drop() ? again : juce::String ("until the loudness is measured"));
-            else
-                t.question = dot + "Hearing before: your plugin bypassed" + kDot
-                           + (db < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
-        }
-        else
-            t.question = dot + (m_content.isStimulusActive() ? "Test signal playing" : "Listening to the difference")
-                       + kDot + "your audio is replaced until you stop or leave this tab";
-        t.warn = true;
-    }
-    else
-    {
-        t.question = juce::String (isTest ? "TEST" : "LISTEN") + kDot + PostTabs::tabQuestion (m_content.activeTab());
-    }
-
-    // The verdict's first clause is the finding; the rest supports it.
-    const juce::String sep ("  -  ");
-    t.finding = s.text.upToFirstOccurrenceOf (sep, false, false);
-    t.subline = s.text.fromFirstOccurrenceOf (sep, false, false).replace (sep, kDot);
-    t.heroLabel = s.heroLabel.toUpperCase();
-    t.heroValue = s.heroValue;
-    t.heroUnit  = s.heroUnit;
-    t.status = m_proc.isPreActive() ? m_content.delayNote() : juce::String (PnsNames::kSearching);
-    return t;
+    text::HeadlineFacts f;
+    f.setupWarning = m_setupWarning;
+    f.monitor      = monitor();
+    f.isTest       = m_content.activeTab() >= kFirstMeasTab;
+    f.tabQuestion  = PostTabs::tabQuestion (m_content.activeTab());
+    const auto& s  = m_content.summary();
+    f.verdict      = { s.text, s.heroLabel, s.heroValue, s.heroUnit };
+    f.delayNote    = m_content.delayNote();
+    return text::headline (f);
 }
 
 void ScopeFrame::paint (juce::Graphics& g)
 {
     g.fillAll (colour (tk::colour::surface::window));
-
-    // Title bar: the monogram, then "Scope".
-    g.setColour (colour (tk::colour::surface::bar));
-    g.fillRect (m_layout.titleBar);
-    g.setColour (colour (tk::colour::surface::hairline));
-    g.fillRect (m_layout.titleBar.removeFromBottom (tk::size::hairline));
-    {
-        const auto& L = m_layout;
-        const float markH = (float) tk::size::logoMark;
-        const float markW = brand::mark().widthFor (markH);
-        const auto  area  = L.logo.toFloat();
-        brand::drawMark (g, { area.getX(), area.getCentreY() - markH * 0.5f, markW, markH },
-                         juce::RectanglePlacement::centred);
-        g.setColour (colour (tk::colour::text::primary));
-        g.setFont (font (tk::font::productName));
-        g.drawText ("Scope", area.withTrimmedLeft (markW + (float) tk::size::logoGap),
-                    juce::Justification::centredLeft, false);
-    }
-
-    // The match beside its toggle (#54): how much louder After is, measured
-    // whether or not it is applied; dimmer while Match is off.
-    g.setColour (colour (tk::colour::text::secondary).withMultipliedAlpha (m_proc.isLoudnessMatchOn() ? 1.0f : 0.5f));
-    g.setFont (font (tk::font::control));
-    g.drawText (m_matchText, m_layout.matchDb, juce::Justification::centredLeft, false);
-
-    paintHeadline (g);
-    paintToolbar (g);
+    paintTitleBar (g);
+    const auto headline = headlineText();
+    paintHeadline (g, headline);
+    paintToolbar (g, headline);
     paintDock (g);
 }
 
-void ScopeFrame::paintHeadline (juce::Graphics& g)
+// The monogram and "Scope", then the match beside its toggle (#54): how much
+// louder After is, measured whether or not it is applied; dimmer while Match
+// is off.
+void ScopeFrame::paintTitleBar (juce::Graphics& g)
 {
-    const auto t = headlineText();
+    brand::drawTitleBar (g, m_layout.titleBar, m_layout.logo, (float) tk::size::logoMark);
+    g.setColour (colour (tk::colour::text::secondary).withMultipliedAlpha (m_proc.isLoudnessMatchOn() ? 1.0f : 0.5f));
+    g.setFont (font (tk::font::control));
+    g.drawText (m_matchText, m_layout.matchDb, juce::Justification::centredLeft, false);
+}
+
+void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
+{
     const auto& L = m_layout;
 
     g.setFont (font (tk::font::question));
@@ -892,9 +699,8 @@ void ScopeFrame::paintHeadline (juce::Graphics& g)
     }
 }
 
-void ScopeFrame::paintToolbar (juce::Graphics& g)
+void ScopeFrame::paintToolbar (juce::Graphics& g, const HeadlineText& t)
 {
-    const auto t = headlineText();
     g.setFont (font (tk::font::legend));
     g.setColour (colour (tk::colour::text::secondary));
     g.drawText (t.status, m_layout.status, juce::Justification::centredLeft, true);
