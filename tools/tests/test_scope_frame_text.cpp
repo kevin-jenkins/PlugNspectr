@@ -1,6 +1,6 @@
-// What Scope's frame says (kevin-jenkins/biltroy-bench-backlog#148): the setup
-// warning and its order, the headline's question line, and whether Scope is
-// changing what you hear, from the facts alone, with no window.
+// What Scope's frame says: the setup warning and its order, the headline's
+// question line, and whether Scope is changing what you hear, from the facts
+// alone, with no window.
 
 #include "doctest.h"
 #include "Frame/FrameText.h"
@@ -125,7 +125,7 @@ TEST_CASE ("Scope frame text: what changes what you hear")
         CHECK (beforeAfterHeard (b));
         CHECK_FALSE (replacingAudio (b));
     }
-    SUBCASE ("the frame: amber for a test signal or the difference only; Compare while before/after changes what you hear (#178)")
+    SUBCASE ("the frame: amber for a test signal or the difference only; Compare while before/after changes what you hear")
     {
         CHECK (frameFor (beforeAfter (true, 1.0f, 1.0f)) == Frame::compare);       // Before
         CHECK (frameFor (beforeAfter (false, 2.0f, 2.0f)) == Frame::compare);      // After turned down
@@ -178,7 +178,7 @@ TEST_CASE ("Scope frame text: the question line")
         d.nullListening = d.nullActive = true;
         CHECK (question (d) == bullet() + "Listening to the difference" + dot + "your audio is replaced until you stop or leave this tab");
     }
-    SUBCASE ("before/after says it compares, which side, what it spans, and at what level (#177)")
+    SUBCASE ("before/after says it compares, which side, what it spans, and at what level")
     {
         const auto head = bullet() + "Comparing" + dot;
         const auto before = head + "Hearing before: everything between the Scopes bypassed" + dot;
@@ -247,7 +247,7 @@ TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and t
     CHECK (headline (f).status == "Plugin delay 64 samples");
 }
 
-TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the match is back to kLouderOffDb (#179)")
+TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the match is back to kLouderOffDb")
 {
     auto at = [] (float db) { return matchFrom (db, db); };
     SUBCASE ("the thresholds, both ways, on the unrounded match")

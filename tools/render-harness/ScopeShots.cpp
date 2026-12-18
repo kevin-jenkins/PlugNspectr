@@ -592,7 +592,7 @@ int main (int argc, char* argv[])
         save (*c.postEd, out, g_scale);
     };
     // A compressor riding the level: most of the song is in the difference,
-    // the tab says why, and Solo plays it (#165, #166).
+    // the tab says why, and Solo plays it.
     shots["null-solo"] = [&] (const juce::File& out)
     {
         Chain c (sr);

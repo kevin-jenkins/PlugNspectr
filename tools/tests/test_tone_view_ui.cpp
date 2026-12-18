@@ -1,5 +1,6 @@
 // Tone view headline, driven end to end: processor fed with programme audio,
-// SpectrumView updated as the editor's timer would (#29 and its follow-up).
+// SpectrumView updated as the editor's timer would. A plugin that makes Side
+// content from a near-mono input mustn't read as a huge tone change.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -62,7 +63,7 @@ std::unique_ptr<P> preparedProc()
 }
 } // namespace
 
-TEST_CASE ("Tone view: silence long enough to start over takes the markers away (#144)")
+TEST_CASE ("Tone view: silence long enough to start over takes the markers away")
 {
     auto proc = preparedProc();
     SpectrumView view (*proc);
@@ -73,7 +74,7 @@ TEST_CASE ("Tone view: silence long enough to start over takes the markers away 
     CHECK (view.markerCountForTest() == 0);
 }
 
-TEST_CASE ("Tone view: a plugin that changes nothing gets no peak markers (#158)")
+TEST_CASE ("Tone view: a plugin that changes nothing gets no peak markers")
 {
     auto proc = preparedProc();
     SpectrumView view (*proc);
@@ -88,7 +89,7 @@ TEST_CASE ("Tone view: a plugin that changes nothing gets no peak markers (#158)
     CHECK (seen.markerCountForTest() > 0);
 }
 
-TEST_CASE ("Tone view: a new channel starts the long average from zero, not from a frame (#29, #144)")
+TEST_CASE ("Tone view: a new channel starts the long average from zero, not from a frame")
 {
     auto proc = preparedProc();
     SpectrumView view (*proc);
@@ -173,7 +174,7 @@ TEST_CASE ("Tone view: a faint, bursty trace on Side still reads as no Side cont
     CHECK (text.startsWith ("Side is silent on this track"));
 }
 
-// The hairline reads the curves that are drawn (#145): with the long-term
+// The hairline reads the curves that are drawn: with the long-term
 // average shown, the average lines as smoothed for drawing, not one raw
 // bin of the average; with it hidden, the live curves.
 TEST_CASE ("Tone view: the hairline reads the curves that are drawn")
@@ -208,7 +209,7 @@ TEST_CASE ("Tone view: the hairline reads the curves that are drawn")
     CHECK (r.preDb  == doctest::Approx (db (live (bin, false))).epsilon (1.0e-5));
 }
 
-// The change pill (#145): a change in dB only where both sides stand over
+// The change pill: a change in dB only where both sides stand over
 // the floor; in words where one side is missing; never an arrow, which is
 // the boost markers' mark.
 TEST_CASE ("Tone view: the change pill says added or removed in words, with no figure and no arrow")

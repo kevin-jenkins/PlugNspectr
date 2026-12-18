@@ -1,6 +1,6 @@
-// The plugin's processing cost (kevin-jenkins/biltroy-bench-backlog#72): when
-// a block can be read as the plugin's time, and what the meter makes of a run
-// of them. The clock, the threads and the host's cycles are the test's own.
+// The plugin's processing cost: when a block can be read as the plugin's time,
+// and what the meter makes of a run of them. The clock, the threads and the
+// host's cycles are the test's own.
 
 #include "doctest.h"
 #include "PnsCpuMeter.h"
@@ -378,7 +378,7 @@ TEST_CASE ("CPU meter: blocks measured while the order can't be confirmed never 
     CHECK (r.peak  == doctest::Approx (0.1));
     CHECK (r.worst == doctest::Approx (0.1));
 }
-TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less than a block, is one cycle (#162)")
+TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less than a block, is one cycle")
 {
     // A host that hands a later insert the time of the audio it receives
     // (Cubase): the host's time for the cycle pairs them, while Post is

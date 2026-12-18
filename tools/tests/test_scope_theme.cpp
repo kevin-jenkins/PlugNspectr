@@ -1,4 +1,4 @@
-// The Biltroy theme tokens (backlog #92): direction A on charcoal, generated
+// The Biltroy theme tokens: direction A on charcoal, generated
 // from theme/biltroy-theme.json. Checks the decided values, the contrast of
 // every text and line pair the theme lists, and that Scope's source takes its
 // colours from the tokens only.
@@ -76,7 +76,7 @@ TEST_CASE ("Theme: selection is a grey lift, and no data colour is the warning a
 }
 
 //==============================================================================
-// The colour-blind-safe palette (#73)
+// The colour-blind-safe palette
 
 TEST_CASE ("Colour vision: CIEDE2000 matches Sharma's reference pairs, and the simulation folds red onto green")
 {
@@ -117,7 +117,7 @@ double seenContrast (std::uint32_t a, std::uint32_t b, colour_vision::Vision v)
 }
 }
 
-TEST_CASE ("Palette (#73): colour-blind safe: every pair of curves stays apart with protanopia and deuteranopia")
+TEST_CASE ("Palette: colour-blind safe: every pair of curves stays apart with protanopia and deuteranopia")
 {
     namespace cv = colour_vision;
     const auto curves = solidCurves (tk::palette::colourBlindSafe);
@@ -140,7 +140,7 @@ TEST_CASE ("Palette (#73): colour-blind safe: every pair of curves stays apart w
     CHECK ((d.postFill >> 24) == (tk::palette::standard.postFill >> 24));
 }
 
-TEST_CASE ("Palette (#73): colour-blind safe: every curve keeps its contrast on the well, and stays off the chrome, with protanopia and deuteranopia")
+TEST_CASE ("Palette: colour-blind safe: every curve keeps its contrast on the well, and stays off the chrome, with protanopia and deuteranopia")
 {
     namespace cv = colour_vision;
     const auto& d = tk::palette::colourBlindSafe;
@@ -163,7 +163,7 @@ TEST_CASE ("Palette (#73): colour-blind safe: every curve keeps its contrast on 
     }
 }
 
-TEST_CASE ("Palette (#73): why the option exists: with deuteranopia the standard palette's Pre and second curve look alike")
+TEST_CASE ("Palette: why the option exists: with deuteranopia the standard palette's Pre and second curve look alike")
 {
     namespace cv = colour_vision;
     const auto& d = tk::palette::standard;
@@ -171,7 +171,7 @@ TEST_CASE ("Palette (#73): why the option exists: with deuteranopia the standard
     CHECK (cv::apart (d.pre, d.second, cv::Vision::normal) > kApart);
 }
 
-TEST_CASE ("Palette (#73): every palette's curves meet their contrast on the well and in the tooltip")
+TEST_CASE ("Palette: every palette's curves meet their contrast on the well and in the tooltip")
 {
     // The contrast list names each palette's colours (biltroy-theme.json).
     for (const auto& p : tk::palette::all)
@@ -191,7 +191,7 @@ TEST_CASE ("Palette (#73): every palette's curves meet their contrast on the wel
     }
 }
 
-TEST_CASE ("Palette (#62): the drive levels' curves are told apart in every palette, the colour-blind-safe ones with protanopia and deuteranopia too")
+TEST_CASE ("Palette: the drive levels' curves are told apart in every palette, the colour-blind-safe ones with protanopia and deuteranopia too")
 {
     // EQ curve by level draws up to five of them together: the quietest, the
     // loudest and the steps between.
@@ -241,14 +241,15 @@ TEST_CASE ("Theme: the data palette is Pre grey, Post cyan with a 10 % fill, ref
     CHECK (d.reference == 0xFFB7BEC6u);
     CHECK ((d.postFill & 0x00FFFFFFu) == (d.post & 0x00FFFFFFu));
     CHECK ((d.postFill >> 24) == 0x1Au);   // 10 % of 255
-    // Tone's long-term averages: paler than the live curves, so they never read as them (#101).
+    // Tone's long-term averages: paler than the live curves, so they never read as them.
     CHECK (d.preAverage  == 0xFFC9CED6u);
     CHECK (d.postAverage == 0xFFA8E4F8u);
     for (auto avg : { d.preAverage, d.postAverage })
         for (auto live : { d.pre, d.post, d.reference })
             CHECK (avg != live);
-    // A second live curve beside Post's (EQ curve's R or Side, #107): the
-    // colour-blind-safe reddish purple that pairs with sky blue, none of the others.
+    // A second live curve beside Post's (EQ curve's R or Side): the
+    // colour-blind-safe reddish purple that pairs with sky blue, none of the
+    // others.
     CHECK (d.second == 0xFFCC79A7u);
     for (auto other : { d.pre, d.post, d.reference, d.preAverage, d.postAverage })
         CHECK (d.second != other);

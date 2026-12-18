@@ -1,5 +1,5 @@
-// Settings kept only in the UI tree mark the project changed
-// (kevin-jenkins/biltroy-bench-backlog#137): the tone and its level, the
+// Settings kept only in the UI tree mark the project changed:
+// the tone and its level, the
 // Compression tab's ramp and the EQ curve's curves. No host parameter carries
 // them, so without a note to the host it would close the project without
 // asking to save. A load, a tab switch or a resize changes nothing of yours.
@@ -42,7 +42,7 @@ struct Rig
 };
 } // namespace
 
-TEST_CASE ("Project changed (#137): the tone, its level, the ramp and the curves each tell the host, saved at once")
+TEST_CASE ("Project changed: the tone, its level, the ramp and the curves each tell the host, saved at once")
 {
     Rig r;
     auto& f = *r.ui;
@@ -87,7 +87,7 @@ TEST_CASE ("Project changed (#137): the tone, its level, the ramp and the curves
     }
 }
 
-TEST_CASE ("Project changed (#137): switching tabs, resizing and loading a project don't mark it changed")
+TEST_CASE ("Project changed: switching tabs, resizing and loading a project don't mark it changed")
 {
     // A project with other settings on each, saved.
     juce::MemoryBlock state;
@@ -122,7 +122,7 @@ TEST_CASE ("Project changed (#137): switching tabs, resizing and loading a proje
     CHECK (r.changed == 0);
 }
 
-TEST_CASE ("Project changed (#137): the Harmonics signal and each tab's saved options tell the host too")
+TEST_CASE ("Project changed: the Harmonics signal and each tab's saved options tell the host too")
 {
     auto rig = std::make_unique<Rig>();
     auto& r = *rig;
@@ -161,7 +161,7 @@ TEST_CASE ("Project changed (#137): the Harmonics signal and each tab's saved op
     CHECK (r.changed == 5);
 }
 
-TEST_CASE ("Project changed (#137): a knob dragged tells the host once, as the drag ends")
+TEST_CASE ("Project changed: a knob dragged tells the host once, as the drag ends")
 {
     auto rig = std::make_unique<Rig>();
     auto& r = *rig;
@@ -187,7 +187,7 @@ TEST_CASE ("Project changed (#137): a knob dragged tells the host once, as the d
     CHECK (r.changed == 2);
 }
 
-TEST_CASE ("Project changed (#137): a change the host's fresh load refuses doesn't mark the project changed")
+TEST_CASE ("Project changed: a change the host's fresh load refuses doesn't mark the project changed")
 {
     auto rig = std::make_unique<Rig>();
     auto& r = *rig;

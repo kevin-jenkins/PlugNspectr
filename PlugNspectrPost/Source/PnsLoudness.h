@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsLoudness.h - short-term loudness (ITU-R BS.1770 / EBU R128), for the
-    loudness-matched before/after (kevin-jenkins/biltroy-bench-backlog#54).
+    loudness-matched before/after.
 
     K-weighting (BS.1770's high shelf and high-pass, designed for the sample
     rate as libebur128 does, so it is exact at 48 kHz and close elsewhere),

@@ -1,7 +1,6 @@
 /*
   ==============================================================================
-    PnsSweepFloor.h - the noise floor of one analysed sweep
-    (kevin-jenkins/biltroy-bench-backlog#86): how large a response read from
+    PnsSweepFloor.h - the noise floor of one analysed sweep: how large a response read from
     the deconvolved sweep would be if Post held only noise, so the
     Distortion tab can tell a harmonic from the noise around it, and a
     response from no response at all (Post not hearing Pre).

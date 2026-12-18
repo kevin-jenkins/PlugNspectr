@@ -1,4 +1,4 @@
-// Biltroy Scope role detection (backlog #77): which instance is Pre and which
+// Biltroy Scope role detection: which instance is Pre and which
 // is Post, from the order the host processes them in. Headless, over plain
 // memory, with a simulated host: each cycle has one stamp, and the host calls
 // the inserts in chain order.
@@ -58,7 +58,7 @@ TEST_CASE ("Scope role: A before B makes A Pre and B Post, and locks")
 TEST_CASE ("Scope role: a long steady chain stays locked, its streak held at the lock")
 {
     // The streak counts blocks voting the same way; left to count, it would
-    // overflow after weeks of playback (#141). Held at the lock, the pair
+    // overflow after weeks of playback. Held at the lock, the pair
     // stays locked and ready however long it runs.
     Host h;
     RoleDetector a (11), b (22);
@@ -180,8 +180,8 @@ TEST_CASE ("Scope role: once locked, a glitch doesn't move it, but moving a Scop
     h.cycles (10, { &a, &b });
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
-    // The user drags A below the plugin: the roles follow (PR #74 review),
-    // instead of every measurement coming out inverted.
+    // The user drags A below the plugin: the roles follow, instead of every
+    // measurement coming out inverted.
     h.cycles (kLock + 5, { &b, &a });
     CHECK (b.lockedRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Post);
@@ -192,7 +192,7 @@ TEST_CASE ("Scope role: when the two see different times for one cycle, nothing 
     // A host that shifts a later insert's timeline by the latency of the
     // plugin between them: B's stamp for a cycle is A's minus L. Neither
     // "same cycle" nor "previous cycle" holds, so nobody votes, rather than
-    // both voting Pre (PR #74 review).
+    // both voting Pre.
     for (int lat : { 64, 1024 })
     {
         CAPTURE (lat);
@@ -234,7 +234,7 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     // Different tracks on different cores: each reads the other's stamp
     // before the other writes this cycle's, so both see "the previous
     // cycle" and lean Pre. The cross-check on the partner's lean stops
-    // either from locking, and the conflict shows (PR #74 review).
+    // either from locking, and the conflict shows.
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
@@ -258,8 +258,8 @@ TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both
 {
     // Different tracks whose threads mostly overlap, now and then one
     // finishing before the other starts, either way. A single stray vote
-    // used to satisfy the partner check and both locked Pre (PR #74
-    // review): a lock now needs the partner's full streak the other way.
+    // used to satisfy the partner check and both locked Pre: a lock
+    // now needs the partner's full streak the other way.
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
@@ -291,8 +291,8 @@ TEST_CASE ("Scope role: parallel Scopes whose order changes in stretches never h
 {
     // Sticky runs of A first, B first or overlapping, hundreds of cycles
     // each. A lock advertised as "ready" after its streak broke let the
-    // partner lock against it, both holding one role for seconds (PR #74
-    // review). "Ready" is now a live streak only.
+    // partner lock against it, both holding one role for seconds.
+    // "Ready" is now a live streak only.
     for (uint32_t seed = 1; seed <= 100; ++seed)
     {
         CAPTURE (seed);
@@ -330,8 +330,7 @@ TEST_CASE ("Scope role: a later insert one block ahead on the timeline doesn't l
 {
     // The downstream insert's timeline exactly one block ahead looks like
     // the reverse order on the timeline alone. The host's time for the
-    // cycle, the same for both, says otherwise, so those blocks abstain
-    // (PR #74 review).
+    // cycle, the same for both, says otherwise, so those blocks abstain.
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
@@ -487,7 +486,7 @@ TEST_CASE ("Scope role: the cycle stamp")
 //==============================================================================
 // A host that hands a later insert the time of the audio it receives: its
 // timeline behind the earlier insert's by the latency of the plugin between
-// them (Cubase, #162). The two Scopes never see one stamp for a cycle; the
+// them (Cubase does). The two Scopes never see one stamp for a cycle; the
 // host's time for the cycle, the same for both, pairs them.
 namespace
 {
@@ -533,7 +532,7 @@ struct Shifted
 };
 } // namespace
 
-TEST_CASE ("Scope role: a later insert's timeline behind by less than a block, with one host time per cycle, locks (#162)")
+TEST_CASE ("Scope role: a later insert's timeline behind by less than a block, with one host time per cycle, locks")
 {
     for (const auto& sizes : std::vector<std::vector<int>> { { 128 }, { 256 }, { 512 }, { 512, 384, 448, 256 } })
     {
@@ -552,7 +551,7 @@ TEST_CASE ("Scope role: a later insert's timeline behind by less than a block, w
     }
 }
 
-TEST_CASE ("Scope role: a shifted timeline locks when the host runs each Scope two blocks at a time (#162)")
+TEST_CASE ("Scope role: a shifted timeline locks when the host runs each Scope two blocks at a time")
 {
     // Pre, Pre, Post, Post: a host that processes ahead in pairs.
     Shifted s;
@@ -571,7 +570,7 @@ TEST_CASE ("Scope role: a shifted timeline locks when the host runs each Scope t
     CHECK (b.lockedRole() == Role::Post);
 }
 
-TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't vote (#162)")
+TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't vote")
 {
     // A host time that differs per insert: nothing pairs the two.
     {
@@ -607,7 +606,7 @@ TEST_CASE ("Scope role: a shifted timeline the host time can't vouch for doesn't
     }
 }
 
-TEST_CASE ("Scope role: a host time read per call that ticks between the two Scopes never locks them inverted (#162)")
+TEST_CASE ("Scope role: a host time read per call that ticks between the two Scopes never locks them inverted")
 {
     // A coarse clock read per call, ticking while the plugin runs: B's host
     // time is the next cycle's. On the host time alone, B looks first.
@@ -623,7 +622,7 @@ TEST_CASE ("Scope role: a host time read per call that ticks between the two Sco
     }
 }
 
-TEST_CASE ("Scope role: in a host not known to shift later inserts back, a shifted timeline never votes (#162)")
+TEST_CASE ("Scope role: in a host not known to shift later inserts back, a shifted timeline never votes")
 {
     // A,B,A,B with B ahead by one to two blocks and a per-call host time
     // looks exactly like B,A,B,A with A behind by less than one: only the
@@ -647,7 +646,7 @@ TEST_CASE ("Scope role: in a host not known to shift later inserts back, a shift
         }
 }
 
-TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the other way (#162)")
+TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the other way")
 {
     // B before A, A's timeline behind: the host time puts B first.
     Shifted s;

@@ -78,7 +78,7 @@ bool PlugNspectrPostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8
 void PlugNspectrPostProcessor::releaseResources()
 {
     // The segment stays mapped: a host may call this off the message thread
-    // while the editor reads the link status from it (#127). Post's
+    // while the editor reads the link status from it. Post's
     // heartbeat stops with its blocks; the destructor unmaps it. Kept
     // mapped, it would still carry the editor's commands to Pre, so no
     // stimulus starts until the host prepares Post again.
@@ -158,7 +158,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
 {
     m = juce::jlimit (0, 3, m);
     if (m_channelMode.exchange (m) == m) return;
-    m_silentChannel.store (kNoSilentChannel);   // the old channel's finding, even with no audio running (#164)
+    m_silentChannel.store (kNoSilentChannel);   // the old channel's finding, even with no audio running
     // The derived signal changed: restart what averages it, rather than
     // blending two channels' readings (the two-curve EQ reads raw L/R).
     resetHarmonics();
@@ -332,7 +332,7 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
     const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
-    m_tone.setChannel (in.mode);   // a new channel drops the old one's spectra (#29)
+    m_tone.setChannel (in.mode);   // a new channel drops the old one's spectra
     deriveAnalysisChannel (buffer, in);
     writeCaptureBlock (buffer, in);
     m_tone.push (pns::ToneSpectrum::Post, m_anaPost.data(), in.numSmp, m_invalidOut.holding());
@@ -369,14 +369,14 @@ PlugNspectrPostProcessor::AnaBlock PlugNspectrPostProcessor::anaBlockInputs (con
 }
 
 // The analysis channel and the alignment lag, read once per block: every use
-// must agree. While Post is playing the difference (#53), a change to either
+// must agree. While Post is playing the difference, a change to either
 // is held until the difference has faded out: it replaces the difference from
 // the first sample of a block, too late for a fade that starts there to hide.
 void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
-    // Before/after's Pre too (#54): it plays the whole programme, not a residual.
+    // Before/after's Pre too: it plays the whole programme, not a residual.
     m_listen.holdMode (mode, alignLag, m_ba.preAudible());
     in.mode = mode;
     in.alignLag = alignLag;
@@ -436,7 +436,7 @@ void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>
                      in.numSmp, in.preSmp);
 }
 
-// Intermodulation (#65): the twin tone's two sides, from the Harmonics averages.
+// Intermodulation: the twin tone's two sides, from the Harmonics averages.
 void PlugNspectrPostProcessor::getImd (ImdResult& out) const
 {
     HarmResult h;
@@ -546,7 +546,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         // Only blocks Pre played with the ramp asked for, once the aligned
         // Pre has caught up with them (alignLag), a window has passed and
         // the plugin has had the settle time to release from whatever it
-        // played (#188); and no stale Pre. The wait starts again whenever
+        // played; and no stale Pre. The wait starts again whenever
         // the ramp does: new settings, armed again, after the tone, a new
         // rate, or a break in Pre's ramp. A break is Pre's position further
         // on than Post's own time without Pre explains, give or take two of
@@ -655,7 +655,7 @@ pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock 
 // RMS for the dynamics display, on the derived analysis channel.
 // The mean square of x's valid samples (pns::InvalidOutputWatch), or -1 when
 // none is or the sum overflows: such a block is left out, so a level read
-// from it holds rather than turning NaN for good in a view's smoothing (#138).
+// from it holds rather than turning NaN for good in a view's smoothing.
 static double validMeanSquare (const float* x, int n)
 {
     double sumSq = 0.0;
@@ -704,17 +704,17 @@ static double loudestRawMeanSquare (const juce::AudioBuffer<float>& buffer, int 
 void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const double most = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
-    if (most < 0.0) return;   // held: nothing valid from the plugin (#138)
+    if (most < 0.0) return;   // held: nothing valid from the plugin
     m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
 }
 
-// Whether the analysis channel is silent while Post has audio (#164). Read
+// Whether the analysis channel is silent while Post has audio. Read
 // before playDifference or Before/After replace Post's output.
 void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const pns::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
                                              validMeanSquare (m_anaPost.data(), in.numSmp) };
-    if (post.inputMs < 0.0 || post.channelMs < 0.0) return;   // held: nothing valid from the plugin (#138)
+    if (post.inputMs < 0.0 || post.channelMs < 0.0) return;   // held: nothing valid from the plugin
     pns::ChannelSilence::Levels pre;
     const bool hasPre = in.preSmp > 0 && preLevels (in, pre);
     m_channelSilence.push (post, hasPre ? &pre : nullptr, in.numSmp, getSampleRate(), in.mode);
@@ -730,7 +730,7 @@ bool PlugNspectrPostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilenc
     return out.inputMs >= 0.0 && out.channelMs >= 0.0;
 }
 
-// Listen to the difference (backlog #53; PnsListen.h). Never in an offline
+// Listen to the difference (PnsListen.h). Never in an offline
 // render: a bounce must be the track.
 void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
@@ -968,7 +968,7 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
     setThdnBand    (pns::postState::thdnBand    (root["thdnBand"]));
     setSweepLength (pns::postState::sweepLength (root["sweepLength"]));
     {
-        // The drive levels (#62): the project's, or the defaults for one
+        // The drive levels: the project's, or the defaults for one
         // saved before them or holding a set DriveFamily refuses.
         std::vector<float> levels;
         if (! (pns::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))

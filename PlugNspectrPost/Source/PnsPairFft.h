@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsPairFft.h  -  two real signals through one complex FFT, at once or in
-    steps (kevin-jenkins/biltroy-bench-backlog#163).
+    steps.
 
     Two real frames a and b packed as z = a + i*b take one complex FFT, and
     the two spectra fall out of it exactly:

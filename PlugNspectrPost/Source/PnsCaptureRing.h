@@ -11,7 +11,7 @@
     is a ring the consumers drain, so no audio is lost and the timebase is
     exact at any buffer size.
 
-    A single-producer ring (#139): the audio thread writes, readers copy
+    A single-producer ring: the audio thread writes, readers copy
     without a lock. A write first raises m_reserve to where it will end, then
     writes, then publishes m_writePos; a reader that finds m_reserve moved
     past what it copied knows which samples may have been overwritten under
@@ -87,7 +87,7 @@ namespace pns
 
             // src == nullptr writes silence, so a missing Pre still advances the ring and
             // stays time-aligned with Post rather than skewing it. NaN and Inf are
-            // written as silence too, so no view draws or sums one (#138); a finite
+            // written as silence too, so no view draws or sums one; a finite
             // runaway level is drawn as it is, and the views' readings skip it while
             // pluginOutputInvalid().
             auto clean = [] (float x) { return std::isfinite (x) ? x : 0.0f; };
@@ -108,7 +108,7 @@ namespace pns
             put (m_pre,  kR, preR,        preN);
 
             // Where the last invalid sample went, before the write position that
-            // publishes it (#138).
+            // publishes it.
             int lastBad = -1;
             for (const auto* src : { postDerived, postL, postR })
                 if (src != nullptr)
@@ -142,7 +142,7 @@ namespace pns
         }
 
         // The ring position just past the last NaN, Inf or runaway sample
-        // written (#138), 0 for none.
+        // written, 0 for none.
         uint64_t invalidEnd() const { return m_invalidEnd.load (std::memory_order_acquire); }
 
         // Test seam: run between a read's copy and its check for being overtaken.

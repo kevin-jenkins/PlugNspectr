@@ -62,9 +62,9 @@ TEST_CASE ("Dynamics: 2:1 compressor (T=-20) transfer points")
     CHECK (std::abs (at (-4)  - (-12.0f)) < 0.7f);   // 16 dB over → 8 dB out → -12
 }
 
-// The ramp can reach -100 dBFS and come back down (kevin-jenkins/biltroy-
-// bench-backlog#69). Post keeps the rising and falling halves apart, so a gate
-// or expander with hysteresis shows both of its thresholds.
+// The ramp can reach -100 dBFS and come back down. Post keeps the rising and
+// falling halves apart, so a gate or expander with hysteresis shows both of its
+// thresholds.
 namespace
 {
 // A tone ramping between lowDb and highDb (RMS), `seconds` each way, `cycles`
@@ -194,7 +194,7 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
 
 // Up only, a compressor is still releasing from the top when the ramp
 // starts again at the bottom, and the rise read that as expansion at the
-// low end (#168). Pre now holds at the bottom first (kSettleSeconds), and
+// low end. Pre now holds at the bottom first (kSettleSeconds), and
 // Post leaves the hold out: the low end reads 1:1.
 namespace
 {
@@ -332,7 +332,7 @@ TEST_CASE ("Compression: up only, the first rise after the ramp starts is settle
 
 // Up and down starts with its rise, so Post waits the settle time before
 // it averages, whenever the ramp starts: the bottom of the first rise is
-// left out, and the rest of the curve is the compressor's (#188).
+// left out, and the rest of the curve is the compressor's.
 TEST_CASE ("Compression: up and down, the first rise after the ramp starts is settled too")
 {
     CHECK (pns::kRampSettleSeconds == pns::LevelRamp::kSettleSeconds);
@@ -369,7 +369,7 @@ TEST_CASE ("Compression: up and down, the first rise after the ramp starts is se
 // Post may not see the ramp start again: Pre deactivated and back, or
 // re-inserted, while Post plays on; or Pre bypassed, the plugin fed the
 // music meanwhile. A break in Pre's ramp, or a stretch of Post with no Pre,
-// starts the wait again, in both ways the ramp goes (#188).
+// starts the wait again, in both ways the ramp goes.
 TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
 {
     for (const bool back : { true, false })
@@ -739,9 +739,9 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     CHECK (topOf (r, P::Rising) < -40.0);                   // the noise (-20 dB) is not on it
 }
 
-// A runaway level from the plugin (backlog #138), finite but far past any
-// real gain: its windows are no point, not a point 400 dB up for the
-// average to take its time over.
+// A runaway level from the plugin, finite but far past any real gain: its
+// windows are no point, not a point 400 dB up for the average to take its time
+// over.
 TEST_CASE ("Compression: windows holding a runaway level are left out")
 {
     // 1e6 in one sample leaves the window's level under +100 dBFS: the

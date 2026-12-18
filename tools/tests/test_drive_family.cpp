@@ -1,4 +1,4 @@
-// The frequency response at several drive levels (backlog #62): the sweep
+// The frequency response at several drive levels: the sweep
 // played at each level in turn, each capture filed under the level Pre
 // played it at (PnsDriveFamily.h, through Post's processor).
 
@@ -75,7 +75,7 @@ int indexNear (const pns::DriveFamilyResult& r, double hz)
 }
 } // namespace
 
-TEST_CASE ("Drive family (#62): three to five levels, set by the user, quietest first")
+TEST_CASE ("Drive family: three to five levels, set by the user, quietest first")
 {
     pns::DriveFamily f;
     CHECK (f.levels() == pns::drive::defaultLevels());
@@ -102,7 +102,7 @@ TEST_CASE ("Drive family (#62): three to five levels, set by the user, quietest 
     CHECK (p->getDriveLevels().size() == 4);
 }
 
-TEST_CASE ("Drive family (#62): the sweep steps through the levels, each capture filed under the level played")
+TEST_CASE ("Drive family: the sweep steps through the levels, each capture filed under the level played")
 {
     auto p = familyPost();
     std::vector<float> played;
@@ -128,7 +128,7 @@ TEST_CASE ("Drive family (#62): the sweep steps through the levels, each capture
     CHECK (p->withSweepCommand ({}).testToneLevelDb == next);
 }
 
-TEST_CASE ("Drive family (#62): off, the sweep plays at its own level and nothing is filed; on again, it starts over")
+TEST_CASE ("Drive family: off, the sweep plays at its own level and nothing is filed; on again, it starts over")
 {
     auto p = familyPost();
     playNext (*p, dry);
@@ -147,7 +147,7 @@ TEST_CASE ("Drive family (#62): off, the sweep plays at its own level and nothin
     CHECK (p->withSweepCommand ({}).testToneLevelDb == -30.0f);
 }
 
-TEST_CASE ("Drive family (#62): the THD result keeps the user's own level while the family steps")
+TEST_CASE ("Drive family: the THD result keeps the user's own level while the family steps")
 {
     auto p = pnst::sweepPost (kLength);
     p->setSweepLevelDb (-12.0f);
@@ -175,7 +175,7 @@ TEST_CASE ("Drive family (#62): the THD result keeps the user's own level while 
     CHECK (after.capture != before.capture);
 }
 
-TEST_CASE ("Drive family (#62): a level where Post is silent is filed as heard nothing, and the steps go on")
+TEST_CASE ("Drive family: a level where Post is silent is filed as heard nothing, and the steps go on")
 {
     // A gate shut below -20 dBFS: nothing at all comes out at -30.
     auto p = familyPost();
@@ -191,7 +191,7 @@ TEST_CASE ("Drive family (#62): a level where Post is silent is filed as heard n
     CHECK (r.curves[2].heard);
 }
 
-TEST_CASE ("Drive family (#62): a capture taken before the curves start over isn't filed")
+TEST_CASE ("Drive family: a capture taken before the curves start over isn't filed")
 {
     auto p = familyPost();
     playNext (*p, dry, false);   // recorded, its analysis not yet run
@@ -221,7 +221,7 @@ TEST_CASE ("Drive family (#62): a capture taken before the curves start over isn
     CHECK (familyOf (*p).validCount() == 1);
 }
 
-TEST_CASE ("Drive family (#62): a channel change starts the curves over, so one family never mixes two channels")
+TEST_CASE ("Drive family: a channel change starts the curves over, so one family never mixes two channels")
 {
     auto p = familyPost();
     playNext (*p, dry);
@@ -235,7 +235,7 @@ TEST_CASE ("Drive family (#62): a channel change starts the curves over, so one 
     CHECK (p->withSweepCommand ({}).testToneLevelDb == -30.0f);
 }
 
-TEST_CASE ("Drive family (#62): a new sweep length starts the curves over")
+TEST_CASE ("Drive family: a new sweep length starts the curves over")
 {
     auto p = familyPost();
     playNext (*p, dry);
@@ -247,7 +247,7 @@ TEST_CASE ("Drive family (#62): a new sweep length starts the curves over")
     CHECK (r.curves[2].valid);
 }
 
-TEST_CASE ("Drive family (#62): the levels are saved with the project; a project always loads with the family off")
+TEST_CASE ("Drive family: the levels are saved with the project; a project always loads with the family off")
 {
     juce::MemoryBlock saved;
     {
@@ -290,7 +290,7 @@ TEST_CASE ("Drive family (#62): the levels are saved with the project; a project
     CHECK_FALSE (q->isDriveFamilyOn());
 }
 
-TEST_CASE ("Drive family (#62): a linear EQ gives the same curve at every level, within 0.1 dB")
+TEST_CASE ("Drive family: a linear EQ gives the same curve at every level, within 0.1 dB")
 {
     auto p = familyPost();
     const auto eq = filtered ([] { return pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0); },
@@ -315,7 +315,7 @@ TEST_CASE ("Drive family (#62): a linear EQ gives the same curve at every level,
     CHECK (worst < 0.1);
 }
 
-TEST_CASE ("Drive family (#62): a level-dependent device gives a distinct curve at each level")
+TEST_CASE ("Drive family: a level-dependent device gives a distinct curve at each level")
 {
     // A dynamic EQ: a low-pass band mixed in by how hard it is driven, so
     // the lows rise with level and the highs stay put.

@@ -5,8 +5,7 @@
 # time into <build>/generated/biltroy-theme/ (never committed: the JSON is the one
 # copy), and CMake reconfigures when the JSON changes.
 #
-# A TypeScript output for Bench joins this generator when Bench's UI starts
-# (kevin-jenkins/biltroy-bench-backlog#92).
+# A TypeScript output for Bench joins this generator when Bench's UI starts.
 
 set(BILTROY_THEME_JSON "${CMAKE_CURRENT_LIST_DIR}/biltroy-theme.json")
 set(BILTROY_THEME_DIR  "${CMAKE_BINARY_DIR}/generated/biltroy-theme")
@@ -133,7 +132,7 @@ function(_bt_emit_colours json out)
 endfunction()
 
 # Every palette must name the same members, so swapping one for another is all a
-# palette option needs (biltroy-bench-backlog#73).
+# palette option needs.
 function(_bt_emit_palettes json out)
     _bt_members("${json}" palettes dataPalettes)
     list(GET palettes 0 first)

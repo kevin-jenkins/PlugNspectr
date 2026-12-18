@@ -15,7 +15,7 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 using pnst::countShownButtons;
 
-TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and the question line (#93)")
+TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and the question line")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -53,7 +53,7 @@ juce::uint32 edgeOf (juce::Component& e)
 }
 } // namespace
 
-TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and only while it's heard (#95)")
+TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and only while it's heard")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -106,7 +106,7 @@ TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and o
     CHECK (edgeOf (e) != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: Null's Solo difference: its label and icon, amber while heard, off when the tab is left (#166)")
+TEST_CASE ("Scope UI: Null's Solo difference: its label and icon, amber while heard, off when the tab is left")
 {
     namespace tk = biltroy::theme;
     using Icon = scope::SoloButton::Icon;
@@ -191,7 +191,7 @@ TEST_CASE ("Scope UI: Null's Solo difference: its label and icon, amber while he
     CHECK (fillOf() != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever changed it (#95)")
+TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever changed it")
 {
     // A stop that goes round the views (the processor directly, Pre going
     // away) is caught by the frame's own tick: nothing else would repaint.
@@ -232,7 +232,7 @@ TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever 
     CHECK_FALSE (f.measureButtonForTest().isAmber());
 }
 
-TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it (#95)")
+TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -260,7 +260,7 @@ TEST_CASE ("Scope UI: the amber warning follows what plays, whatever stops it (#
     }
 }
 
-TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber (#95)")
+TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -278,7 +278,7 @@ TEST_CASE ("Scope UI: a test signal with no Pre to play it isn't amber (#95)")
     CHECK (edgeOf (e) != tk::colour::accent::warning);
 }
 
-TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced (#95)")
+TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -295,7 +295,7 @@ TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced (
     f.showAboutForTest (false);
 }
 
-TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere (#95)")
+TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -320,7 +320,7 @@ TEST_CASE ("Scope UI: with nothing playing, no amber shows anywhere (#95)")
     }
 }
 
-TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is replaced (#95)")
+TEST_CASE ("Scope UI: a reopened window shows the warning exactly when audio is replaced")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;

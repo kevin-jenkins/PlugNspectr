@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsLoudestMoment.h
-    The Waveform tab's moment (kevin-jenkins/biltroy-bench-backlog#103): the
+    The Waveform tab's moment: the
     loudest sample of Post over the last kLookBackSeconds, with the longest
     window round it held, Pre read the plugin's delay earlier. Holding the
     longest window means every shorter one is a slice of the same moment,
@@ -13,7 +13,7 @@
     not: with no output there is no delay to find. Otherwise silence keeps
     the last moment.
 
-    The curve (#68) needs the delay confirmed (`locked`), and pairs only audio
+    The curve needs the delay confirmed (`locked`), and pairs only audio
     heard since: a kept delay can be a swapped plugin's, audio from before a
     relock had the old one, and a stall's silence pairs with nothing.
 
@@ -66,7 +66,7 @@ public:
     // since the last push (n, plus any lost to a stall, put in as silence so
     // Pre and Post stay in step). A runaway level from the plugin is kept as
     // silence: the window would centre on it and diagnose clipping that
-    // isn't there (#138).
+    // isn't there.
     void push (const std::array<const float*, MomentRing::kChannels>& src, int n, uint64_t elapsed)
     {
         if (m_ring.length() == 0 || n <= 0) return;

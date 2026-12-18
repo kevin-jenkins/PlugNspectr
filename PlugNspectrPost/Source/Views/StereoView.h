@@ -26,7 +26,7 @@ class StereoView : public juce::Component,
 public:
     explicit StereoView (PlugNspectrPostProcessor& p);
     void paint   (juce::Graphics& g) override;
-    // #58: Frequency, then width and correlation, Pre and Post.
+    // Frequency, then width and correlation, Pre and Post.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
@@ -97,7 +97,7 @@ private:
     int                      m_pendingN = 0;
 
     HoverCursor m_cursor;
-    // #57: the lanes zoom in frequency, together; their value scales are
+    // the lanes zoom in frequency, together; their value scales are
     // fixed (each end means something). The lanes' areas as last drawn.
     pns::plot::Zoom m_zoom;
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes

@@ -1,4 +1,4 @@
-// The Dynamics waveform's zoom (#144): it follows the start of playback,
+// The Dynamics waveform's zoom: it follows the start of playback,
 // locks after kCalibSeconds of audio, holds through quiet passages, widens
 // for audio past its edges, and calibrates again after a stop.
 

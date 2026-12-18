@@ -6,7 +6,7 @@
 #include <vector>
 
 //==============================================================================
-// Saved-state helpers (kevin-jenkins/biltroy-bench-backlog#13).
+// Saved-state helpers.
 //
 // State is an XML tree, so it stays readable by eye and by later releases.
 // The root carries `version`: a reader takes the properties it knows and

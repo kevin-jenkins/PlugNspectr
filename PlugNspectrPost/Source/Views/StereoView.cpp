@@ -95,7 +95,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
 
     constexpr float kML = 42.0f;
     // The lane maps its own y (valToY, with an inset), and its x through the
-    // zoom (freqToX, #57): the plot draws the well, title, traces and
+    // zoom (freqToX): the plot draws the well, title, traces and
     // cursor.
     const auto lane = lanePlot (area, vMin, vMax);
     const juce::Rectangle<float> plot = lane.rect();
@@ -275,7 +275,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         lane.strokePost (g, pPost);
     m_zoom.drawBand (g, lane);
     g.restoreState();
-    // #161: once, in the lower lane (the upper carries the key), over its low tag.
+    // once, in the lower lane (the upper carries the key), over its low tag.
     if (! spec.legend)
         m_zoom.drawNote (g, lane, { lowTagBox (plot).toFloat() });
 

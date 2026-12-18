@@ -1,4 +1,4 @@
-// Waits for the unit tests that don't depend on how fast the machine is (#152).
+// Waits for the unit tests that don't depend on how fast the machine is.
 // A test waits for a condition, never for a fixed time or a fixed number of
 // tries: on a machine running other suites or builds, a low-priority thread or
 // the message loop can go seconds without running. The deadline is only a

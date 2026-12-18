@@ -1,4 +1,4 @@
-// The Tone tab's curves (#144): the display average at the Smoothing
+// The Tone tab's curves: the display average at the Smoothing
 // option's speed, the slow long-term averages, Pre's L+R only when asked
 // for, and the seed and clear a reset and a channel change use.
 

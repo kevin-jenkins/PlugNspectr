@@ -16,7 +16,7 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 using pnst::textWidth;
 
-TEST_CASE ("Scope UI: the theme draws with the embedded Inter and Bebas Neue (#93)")
+TEST_CASE ("Scope UI: the theme draws with the embedded Inter and Bebas Neue")
 {
     namespace tk = biltroy::theme;
     for (const auto* s : { &tk::font::body, &tk::font::headline, &tk::font::tab })
@@ -100,7 +100,7 @@ float counterOpenness (const brand::Mark& m, int height, float rowInFrame)
 }
 } // namespace
 
-TEST_CASE ("Scope UI: the monogram is drawn from its SVGs, in the theme's colours (#98, #100)")
+TEST_CASE ("Scope UI: the monogram is drawn from its SVGs, in the theme's colours")
 {
     namespace tk = biltroy::theme;
     const auto& small = brand::smallMark();
@@ -136,7 +136,7 @@ TEST_CASE ("Scope UI: the monogram is drawn from its SVGs, in the theme's colour
     CHECK (at (tallestX, small.wave.getBounds().getY() - 0.8f).getAlpha() == 0);   // nothing above it
 }
 
-TEST_CASE ("Scope UI: the small cut is the master, scaled, but for its counters and bar width (#100)")
+TEST_CASE ("Scope UI: the small cut is the master, scaled, but for its counters and bar width")
 {
     const auto& small = brand::smallMark();
     const auto& master = brand::masterMark();
@@ -158,7 +158,7 @@ TEST_CASE ("Scope UI: the small cut is the master, scaled, but for its counters 
     CHECK (sw.getWidth() < mw.getWidth());   // the bars are slimmer
 }
 
-TEST_CASE ("Scope UI: the small cut is drawn up to 32 physical px, the master above (#100)")
+TEST_CASE ("Scope UI: the small cut is drawn up to 32 physical px, the master above")
 {
     CHECK (&brand::markFor (16.0f) == &brand::smallMark());
     CHECK (&brand::markFor (20.0f) == &brand::smallMark());   // the title bar at 1x
@@ -188,7 +188,7 @@ TEST_CASE ("Scope UI: the small cut is drawn up to 32 physical px, the master ab
     CHECK (ink == doctest::Approx (11.0f * s).epsilon (0.03));
 }
 
-TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and the counters open, more than the master (#100)")
+TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and the counters open, more than the master")
 {
     const auto& small = brand::smallMark();
     const auto& master = brand::masterMark();
@@ -222,7 +222,7 @@ TEST_CASE ("Scope UI: from 16 to 24 px the small cut keeps the bars apart and th
     MESSAGE ("gaps small " << smallGaps << " master " << masterGaps << "; counters small " << smallCounters << " master " << masterCounters);
 }
 
-TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)")
+TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -258,7 +258,7 @@ TEST_CASE ("Scope UI: the title bar shows the mark, 20 px tall, then Scope (#98)
             CHECK (img.getPixelAt (x, y).getARGB() == tk::colour::surface::bar);
 }
 
-TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its links (#98)")
+TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its links")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -331,7 +331,7 @@ TEST_CASE ("Scope UI: About shows the build's version, format and OS, and its li
     CHECK (about.isVisible());
 }
 
-TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls (#98)")
+TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -346,7 +346,7 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
     auto traverser = about.closeButtonForTest().createKeyboardFocusTraverser();
     REQUIRE (traverser != nullptr);
     const auto all = traverser->getAllComponents (&about);
-    CHECK (all.size() == 1 + (size_t) about.linkCountForTest() + 6);   // close, the links, the palette's two segments (#73), the defaults' two buttons (#59), the update check's two segments (#172)
+    CHECK (all.size() == 1 + (size_t) about.linkCountForTest() + 6);   // close, the links, the palette's two segments, the defaults' two buttons, the update check's two segments
     for (auto* c : all)
         CHECK (about.isParentOf (c));
     // Tab and Shift-Tab from inside About stay inside it: the walk from its
@@ -364,7 +364,7 @@ TEST_CASE ("Scope UI: while About shows, Tab moves only between its own controls
     CHECK (seen == 10);   // close, the two palette segments, Save as default, Reset to factory, Check for updates, Don't check, Manual, biltroyaudio.com, Support
 }
 
-TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it back on close (#98)")
+TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it back on close")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -412,7 +412,7 @@ TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it ba
     CHECK (f.aboutButtonForTest().hasKeyboardFocus (false));
 }
 
-TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About (#98)")
+TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -440,7 +440,7 @@ TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About (#
         if (c != &about) { CAPTURE (c->getName()); CHECK (c->isAccessible()); }
 }
 
-TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipboard and says so (#98)")
+TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipboard and says so")
 {
     CHECK (juce::String (scope::ScopeAbout::kSupportUrl) == juce::String ("mailto:") + scope::ScopeAbout::kSupportAddress);
     ScopeRig r;
@@ -451,7 +451,7 @@ TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipbo
     juce::URL opened;
     about.launch = [&opened] (const juce::URL& u) { opened = u; return false; };   // no mail client
     juce::String copied;
-    about.copyText = [&copied] (const juce::String& t) { copied = t; };   // not the machine's clipboard (#150)
+    about.copyText = [&copied] (const juce::String& t) { copied = t; };   // not the machine's clipboard
     about.linkButtonForTest (2).onClick();
     CHECK (opened.toString (false) == scope::ScopeAbout::kSupportUrl);
     CHECK (copied == scope::ScopeAbout::kSupportAddress);

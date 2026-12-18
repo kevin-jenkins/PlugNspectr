@@ -1,4 +1,4 @@
-// The Dynamics tab's audio history (#144): absolute positions through a
+// The Dynamics tab's audio history: absolute positions through a
 // stall, the column envelope with Pre read the delay back, and the aligned
 // copy the cut is measured on.
 
@@ -150,7 +150,7 @@ TEST_CASE ("wave history: clear forgets everything")
     CHECK_FALSE (h->alignedCopy (1, 0, pre, post));
 }
 
-// The Dynamics tab scans its columns every frame (#163): whole bins are kept,
+// The Dynamics tab scans its columns every frame: whole bins are kept,
 // so a frame scans the bins that are new, not 12 s of audio.
 namespace
 {

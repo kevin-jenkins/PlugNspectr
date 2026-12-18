@@ -2,10 +2,10 @@
   ==============================================================================
     Biltroy Scope  -  Theme/ScopePlotStyle.h
 
-    The shared plot component's look in Scope (kevin-jenkins/biltroy-bench-
-    backlog#96): every colour, stroke and font from the Biltroy theme tokens,
+    The shared plot component's look in Scope: every colour, stroke and
+    font from the Biltroy theme tokens,
     the curves in a data palette: the standard one, or the colour-blind-safe
-    one (backlog#73).
+    one.
   ==============================================================================
 */
 
@@ -67,7 +67,7 @@ inline pns::plot::PlotStyle plotStyle (const ::biltroy::theme::DataPalette& pal 
     s.averageAlpha = 1.0f;                               // opaque: at 75 % Pre Avg greys into Pre
     s.gainChange  = colour (pal.postAverage);            // the cut trace and cut pills: paler than Post's own line
     s.ceiling     = colour (pal.reference);              // the ceiling (clip) line
-    s.warn        = colour (tk::colour::text::primary);   // a result worth acting on: bright, not amber (#95)
+    s.warn        = colour (tk::colour::text::primary);   // a result worth acting on: bright, not amber
     s.panel       = colour (tk::colour::surface::tooltip);
     s.panelBorder = colour (tk::colour::surface::hairline);
     s.panelRadius = (float) tk::size::radiusWell;

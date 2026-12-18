@@ -1,5 +1,4 @@
-// The analysis FFTs spread over blocks, not piled into one
-// (kevin-jenkins/biltroy-bench-backlog#163).
+// The analysis FFTs spread over blocks, not piled into one.
 #include "doctest.h"
 #include "PnsNull.h"
 #include "PnsPairFft.h"
@@ -23,7 +22,7 @@ std::vector<float> noise (int n, unsigned seed, float amp = 0.25f)
 }
 } // namespace
 
-TEST_CASE ("FFT spread: two real frames through one staged complex FFT match their own real FFTs (#163)")
+TEST_CASE ("FFT spread: two real frames through one staged complex FFT match their own real FFTs")
 {
     for (int order : { 11, 13 })
     {
@@ -59,7 +58,7 @@ TEST_CASE ("FFT spread: two real frames through one staged complex FFT match the
     }
 }
 
-TEST_CASE ("FFT spread: Null transforms at most a quarter frame in a small block, and still keeps up (#163)")
+TEST_CASE ("FFT spread: Null transforms at most a quarter frame in a small block, and still keeps up")
 {
     for (int blk : { 64, 256, 512 })
     {
@@ -83,7 +82,7 @@ TEST_CASE ("FFT spread: Null transforms at most a quarter frame in a small block
     }
 }
 
-TEST_CASE ("FFT spread: Stereo transforms at most a frame's worth per block across both sides, and keeps up (#163)")
+TEST_CASE ("FFT spread: Stereo transforms at most a frame's worth per block across both sides, and keeps up")
 {
     for (int blk : { 64, 256, 512 })
     {
@@ -108,7 +107,7 @@ TEST_CASE ("FFT spread: Stereo transforms at most a frame's worth per block acro
     }
 }
 
-TEST_CASE ("FFT spread: a plugin that leaves the stereo image alone reads the same before and after, every block (#163)")
+TEST_CASE ("FFT spread: a plugin that leaves the stereo image alone reads the same before and after, every block")
 {
     // Width that changes over time, so a Pre and a Post read from different
     // moments would differ.
@@ -140,7 +139,7 @@ TEST_CASE ("FFT spread: a plugin that leaves the stereo image alone reads the sa
     }
 }
 
-TEST_CASE ("FFT spread: the Tone spectra transform at most a frame's worth per block across all three, and keep up (#163)")
+TEST_CASE ("FFT spread: the Tone spectra transform at most a frame's worth per block across all three, and keep up")
 {
     for (int blk : { 64, 256, 512 })
     {
@@ -167,7 +166,7 @@ TEST_CASE ("FFT spread: the Tone spectra transform at most a frame's worth per b
     }
 }
 
-TEST_CASE ("FFT spread: a plugin that changes nothing reads the same Tone spectrum before and after, every block (#163)")
+TEST_CASE ("FFT spread: a plugin that changes nothing reads the same Tone spectrum before and after, every block")
 {
     const int total = 48000;
     auto x = noise (total, 10);

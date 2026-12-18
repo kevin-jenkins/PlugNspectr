@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PnsImd.h - intermodulation distortion (kevin-jenkins/biltroy-bench-backlog#65):
+    PnsImd.h - intermodulation distortion:
     the two twin-tone test signals and how their products are read.
 
     SMPTE: 60 Hz and 7 kHz at 4:1. A nonlinearity modulates the 7 kHz tone

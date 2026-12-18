@@ -16,7 +16,7 @@ using pnst::ScopeRig;
 using pnst::rendersSomething;
 using pnst::textWidth;
 
-// The plugin's processing cost in the toolbar (#72), through the real
+// The plugin's processing cost in the toolbar, through the real
 // editor: the meter is fed as Post's audio thread would feed it.
 namespace
 {
@@ -63,7 +63,7 @@ struct CpuRig
 };
 } // namespace
 
-TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak share of the buffer, and Reset starts again (#72)")
+TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak share of the buffer, and Reset starts again")
 {
     CpuRig c;
     auto& f = *c.f;
@@ -106,7 +106,7 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     CHECK (rendersSomething (*c.r.e));
 }
 
-TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout and Reset, and it comes back with numbers when it can measure (#72)")
+TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout and Reset, and it comes back with numbers when it can measure")
 {
     CpuRig c;
     auto& f = *c.f;
@@ -128,7 +128,7 @@ TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout a
     CHECK (c.cpu().resetButton().isVisible());
 }
 
-TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal (#72)")
+TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal")
 {
     using State = pns::cpu::Meter::State;
     pns::cpu::Meter::Reading r;
@@ -158,7 +158,7 @@ TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, an
     CHECK (scope::CpuReadout::percent ((float) pns::cpu::kMaxShare) == "400");
 }
 
-TEST_CASE ("Scope UI: when blocks stop arriving, the readout stops showing the last reading (#72)")
+TEST_CASE ("Scope UI: when blocks stop arriving, the readout stops showing the last reading")
 {
     CpuRig c;
     c.feed (40, 0.10);
@@ -172,7 +172,7 @@ TEST_CASE ("Scope UI: when blocks stop arriving, the readout stops showing the l
     CHECK (c.cpu().text().value.startsWith ("10.0 typical"));
 }
 
-TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the status note keeps its width (#72)")
+TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the status note keeps its width")
 {
     namespace tk = biltroy::theme;
     CpuRig c;
@@ -208,7 +208,7 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
     }
 }
 
-TEST_CASE ("Scope UI: with no Scope before the plugin, the readout waits for one (#72)")
+TEST_CASE ("Scope UI: with no Scope before the plugin, the readout waits for one")
 {
     CpuRig c (false);
     c.feed (40, 0.10);   // an old reading

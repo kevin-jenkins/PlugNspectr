@@ -17,7 +17,7 @@ if (-not $cmake) { Write-Host "cmake not found on PATH" -ForegroundColor Red; ex
 
 $src = Join-Path $PSScriptRoot "../render-harness"
 $bld = Join-Path $src "build"
-$suites = @("PnsTestsScope", "PnsTestsScopeUi")   # the Scope build: the only one that ships (backlog #118)
+$suites = @("PnsTestsScope", "PnsTestsScopeUi")   # the Scope build: the only one that ships
 
 # Release either way: multi-config generators (Visual Studio, Xcode) take it
 # from --config and ignore this; single-config ones (Makefiles, Ninja) build

@@ -1,7 +1,7 @@
-// The Distortion tab on the shared plot component (kevin-jenkins/biltroy-bench-
-// backlog#110): THD by frequency over the measurement's own floor, every
-// colour from the PlotStyle it is given, the level in dB below the tone, and
-// in Scope the tab's question and the Biltroy theme.
+// The Distortion tab on the shared plot component: THD by frequency over the
+// measurement's own floor, every colour from the PlotStyle it is given, the
+// level in dB below the tone, and in Scope the tab's question and the Biltroy
+// theme.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -74,7 +74,7 @@ struct DistRig
 
 } // namespace
 
-TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen curve and the legend come from the plot style (#110)")
+TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen curve and the legend come from the plot style")
 {
     // Each field gets a colour nothing else on the tab uses. A view that went
     // back to a 1.x constant for any of them would leave its count at zero.
@@ -105,7 +105,7 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
     }
 }
 
-TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in Scope's controls look (#110, #125)")
+TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in Scope's controls look")
 {
     using Look = scope::ControlsLookAndFeel;
     pnst::PostRig r;
@@ -165,7 +165,7 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     CHECK (inView (stored).getRight() < inView (freeze).getX());
 }
 
-TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab (#110, #106, #109)")
+TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab")
 {
     pnst::PostRig r;
     r.e->setSize (1280, 800);
@@ -189,7 +189,7 @@ TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same he
     CHECK (c.harmonicsView().panelForTest().getBottom() <= c.harmonicsView().getHeight());
 }
 
-TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own (#110, #125)")
+TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of their own")
 {
     DistRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -198,7 +198,7 @@ TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of thei
     CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
-TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor and the frozen curve (#110)")
+TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor and the frozen curve")
 {
     DistRig r;
     auto names = [&r]
@@ -214,7 +214,7 @@ TEST_CASE ("Distortion: the legend names the plugin's THD, the measurement floor
     CHECK (r.v->plotTitleForTest() == "Distortion by frequency");
 }
 
-TEST_CASE ("Distortion: the level axis is in dB below the tone, 80 dB tall, topped a decade over the worst reading (#110)")
+TEST_CASE ("Distortion: the level axis is in dB below the tone, 80 dB tall, topped a decade over the worst reading")
 {
     DistRig r;
     struct Case { float worstPct, lo, hi; };
@@ -231,7 +231,7 @@ TEST_CASE ("Distortion: the level axis is in dB below the tone, 80 dB tall, topp
     }
 }
 
-TEST_CASE ("Distortion: the cursor reads THD in % and dB below the tone, then H2 and H3 (#110)")
+TEST_CASE ("Distortion: the cursor reads THD in % and dB below the tone, then H2 and H3")
 {
     DistRig r;
     const auto rows = r.v->readoutForTest (0);   // 20 Hz: 2 % and over
@@ -253,7 +253,7 @@ TEST_CASE ("Distortion: the cursor reads THD in % and dB below the tone, then H2
     CHECK (countExact (r.snap(), box) > 60 * 40);
 }
 
-TEST_CASE ("Distortion: nothing measured says what Measure does, in the well (#110)")
+TEST_CASE ("Distortion: nothing measured says what Measure does, in the well")
 {
     DistRig r;
     r.v->setResultForTest ({});
@@ -266,7 +266,7 @@ TEST_CASE ("Distortion: nothing measured says what Measure does, in the well (#1
     CHECK (countHue (r.snap(), text) > 200);
 }
 
-TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in the Biltroy theme (#110)")
+TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in the Biltroy theme")
 {
     pnst::PostRig r;
     auto& f = r.frame();
@@ -330,7 +330,7 @@ pns::plot::PlotStyle onlyOne (bool thd, juce::Colour well, juce::Colour mark)
 }
 } // namespace
 
-TEST_CASE ("Distortion: THD under the floor breaks the line and leaves no fill, to the axis's end too (#110)")
+TEST_CASE ("Distortion: THD under the floor breaks the line and leaves no fill, to the axis's end too")
 {
     DistRig r;
     auto d = sweepResult();
@@ -350,7 +350,7 @@ TEST_CASE ("Distortion: THD under the floor breaks the line and leaves no fill, 
     CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 11000.0), well) == 0);
 }
 
-TEST_CASE ("Distortion: a floor with no finite level there breaks its line (#110)")
+TEST_CASE ("Distortion: a floor with no finite level there breaks its line")
 {
     DistRig r;
     auto d = sweepResult();
@@ -365,7 +365,7 @@ TEST_CASE ("Distortion: a floor with no finite level there breaks its line (#110
     CHECK (marksInColumn (*r.v, img, xOfHz (*r.v, 400.0), well) == 0);
 }
 
-TEST_CASE ("Distortion: the status line sits under the legend, the cursor's THD reads in dB when % rounds to nothing (#110)")
+TEST_CASE ("Distortion: the status line sits under the legend, the cursor's THD reads in dB when % rounds to nothing")
 {
     DistRig r;
     const auto well = r.v->plotRectForTest();
@@ -384,7 +384,7 @@ TEST_CASE ("Distortion: the status line sits under the legend, the cursor's THD 
     CHECK (rows[3] == "H3 0.020% (-74 dB)");
 }
 
-TEST_CASE ("Distortion: the floor's legend key is as strong as its line (#110)")
+TEST_CASE ("Distortion: the floor's legend key is as strong as its line")
 {
     DistRig r;
     auto style = scope::theme::plotStyle();
@@ -393,7 +393,7 @@ TEST_CASE ("Distortion: the floor's legend key is as strong as its line (#110)")
     CHECK (r.v->legendForTest().front().colour == style.pre.withMultipliedAlpha (0.5f));
 }
 
-TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not 0.000 % (#110)")
+TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not 0.000 %")
 {
     DistRig r;
     auto d = sweepResult();
@@ -412,7 +412,7 @@ TEST_CASE ("Distortion: a sweep cleaner than 0.0005 % gives its worst in dB, not
     CHECK (r.v->summary().heroValue == "<-180");
 }
 
-TEST_CASE ("Distortion in Scope: the grid and a right-edge cursor sit inside the well, the cursor on its last column (#133)")
+TEST_CASE ("Distortion in Scope: the grid and a right-edge cursor sit inside the well, the cursor on its last column")
 {
     namespace we = welledge;
     DistRig r;

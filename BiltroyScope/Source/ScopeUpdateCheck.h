@@ -2,7 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  ScopeUpdateCheck.h
 
-    Is a newer Scope out? (kevin-jenkins/biltroy-bench-backlog#172)
+    Is a newer Scope out?
 
     Scope reads https://download.biltroyaudio.com/scope/latest.json, the feed
     PlugNspectr's "Publish downloads" workflow writes for each release
@@ -206,7 +206,7 @@ public:
         // Untimed: the cancel above ends the request at once, and every
         // other wait is bounded by kTimeoutMs. A timed stopThread kills the
         // thread when it runs out (TerminateThread on Windows), and a thread
-        // killed holding the loader lock freezes the host (backlog #160).
+        // killed holding the loader lock freezes the host.
         stopThread (-1);
     }
 

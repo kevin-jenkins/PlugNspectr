@@ -103,7 +103,7 @@ TEST_CASE ("Scope UI: choosing a role tells the host the project changed")
     auto& e = r.open();
     r.p.addListener (&watch);
     // The role is saved with the project: a host that isn't told may close
-    // it without asking, and the choice is lost (#141).
+    // it without asking, and the choice is lost.
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationSync);   // Pre
     CHECK (watch.changes == 1);
     e.roleBoxForTest().setSelectedId (1, juce::sendNotificationSync);   // Auto
@@ -131,7 +131,7 @@ TEST_CASE ("Scope UI: a role picked from the menu survives a refresh before its 
     auto& e = r.open();
     r.p.addListener (&watch);
     // The popup sets its pick with an asynchronous change, as a host's menu
-    // does; the editor's timer can tick in between (#141).
+    // does; the editor's timer can tick in between.
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationAsync);   // Pre
     e.refreshForTest();
     pnst::pumpMessages (50);
@@ -190,7 +190,7 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     CHECK (e->panelText().detail.contains ("Press play"));
 }
 
-TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme (#92)")
+TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme")
 {
     namespace tk = biltroy::theme;
     {

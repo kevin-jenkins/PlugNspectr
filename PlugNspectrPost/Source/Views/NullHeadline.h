@@ -14,7 +14,7 @@ namespace pns
 {
 
 //==============================================================================
-// The null view's headline, in words (backlog #53). `depthDb` is what it
+// The null view's headline, in words. `depthDb` is what it
 // quotes; identical Pre and Post (a null below kNullIdenticalDb) say so.
 struct NullHeadline
 {
@@ -69,7 +69,7 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
     return h;
 }
 
-// What you'll hear in the difference, in plain words (backlog #165): nothing
+// What you'll hear in the difference, in plain words: nothing
 // for a deep null, where it holds only what the plugin adds.
 inline juce::String nullListenNote (NullEngine::Depth d)
 {

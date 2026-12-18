@@ -120,7 +120,7 @@ void NullView::paint (juce::Graphics& g)
     // The view maps its own x (log frequency) and y (Y below); the plot draws
     // the well, title, trace and cursor.
     const auto well = nullPlot();
-    const bool zoomed = well.zoomed();   // #57: zoomed, the plot's axes map both, unclamped
+    const bool zoomed = well.zoomed();   // zoomed, the plot's axes map both, unclamped
     const float px = plot.getX(), py = plot.getY(), pw = plot.getWidth(), ph = plot.getHeight();
     auto Y = [&] (float db) { return zoomed ? well.y (db)
                                             : py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
@@ -131,7 +131,7 @@ void NullView::paint (juce::Graphics& g)
     auto traceY = [&] (float db) { return zoomed ? Y (db) : inside (Y (db), 0.5f * m_style.postStroke); };
 
     // The curve is the difference left after matching delay AND gain: say so,
-    // since the fitted gain comes from the music (#53).
+    // since the fitted gain comes from the music.
     well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
                     "What the plugin changed",
                     "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
@@ -185,7 +185,7 @@ void NullView::paint (juce::Graphics& g)
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
         g.drawText (summary().text, plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
-        m_zoom.drawNote (g, well);   // #161: zoomed with nothing to show yet, still said
+        m_zoom.drawNote (g, well);   // zoomed with nothing to show yet, still said
         return;
     }
 
@@ -206,7 +206,7 @@ void NullView::paint (juce::Graphics& g)
         well.strokePost (g, path);   // the style's Post width and glow
         m_zoom.drawBand (g, well);
     }
-    m_zoom.drawNote (g, well);   // under the cursor's box (#161)
+    m_zoom.drawNote (g, well);   // under the cursor's box
     if (m_cursor.x < 0.0f || v.size() < 2) return;
 
     // The readout is at the mouse; the line is drawn where the well shows it
@@ -230,7 +230,7 @@ void NullView::paint (juce::Graphics& g)
 
 PnsTheme::Summary NullView::summary() const
 {
-    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+    if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };
     if (! m_lagLocked)
         return { "Finding the plugin's delay  -  play music with some movement; the null needs Pre and Post lined up" };

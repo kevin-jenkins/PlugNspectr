@@ -47,7 +47,7 @@ struct PostTabIds
     };
     static constexpr int kFirstMeasTab = TabHarmonics;   // first tab in the dock's TEST group
     // A tab whose dock plays a test signal with Measure: every TEST tab, and
-    // the Waveform tab, a LISTEN tab that can also play a test wave (#67).
+    // the Waveform tab, a LISTEN tab that can also play a test wave.
     static constexpr bool hasTestSignal (int tab) { return tab >= kFirstMeasTab || tab == TabOscilloscope; }
 };
 
@@ -66,7 +66,7 @@ public:
     // ── Tabs
     void switchTab (int index);
     int  activeTab() const noexcept { return m_activeTab; }
-    // The active tab's view, and its numbers if it exports any (#58).
+    // The active tab's view, and its numbers if it exports any.
     juce::Component& activeView();
     const pns::exporting::Source* activeExport();
     static const char* tabQuestion (int tab);
@@ -89,11 +89,11 @@ public:
     bool   toneActive() const noexcept { return m_toneActive; }
     bool   isStimulusActive() const;
     // The Harmonics tab's test signal (pns::ToneShape): the pure tone, or a
-    // twin tone for intermodulation (backlog #65), which the IMD view shows.
+    // twin tone for intermodulation, which the IMD view shows.
     // Saved with the project. The twin tone plays on the Harmonics tab only.
     void     setHarmonicsShape (uint32_t shape);
     uint32_t harmonicsShape() const noexcept { return m_harmShape; }
-    // The Waveform tab's test wave (#67): the sine, or a band-limited square,
+    // The Waveform tab's test wave: the sine, or a band-limited square,
     // saw or triangle (pns::ToneShape), at TONE and LEVEL. Saved with the
     // project; it plays on the Waveform tab only, while its Measure is on.
     static constexpr uint32_t kWaves[] = { pns::ToneSine, pns::ToneSquare, pns::ToneSaw, pns::ToneTriangle };
@@ -160,7 +160,7 @@ public:
     std::function<void()> onHeadlineChanged;   // summary or delay note changed
     std::function<void()> onTestPanelChanged;  // the active tab's testPanel() changed (EQ curve by level)
     // You changed a setting saved with the project that no host parameter
-    // carries (the tone, its level, the ramp, Linear's curves, #137): the
+    // carries (the tone, its level, the ramp, Linear's curves): the
     // host should mark the project changed. Not for a load or a tab switch.
     std::function<void()> onEdited;
 
@@ -212,7 +212,7 @@ private:
     MeasureControl*       measureControl (int tab);
     const MeasureControl* measureControl (int tab) const;
     bool toneIsTabs (int tab) const;   // the tone plays as that tab's own signal
-    void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known (#53)
+    void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known
     void stimulusChanged();
     void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds
 
@@ -227,12 +227,12 @@ private:
 
     bool     m_toneActive = false;
     uint32_t m_harmToneRev = 0;     // processor harmonicsToneRevision() last sent
-    float    m_sentDriveDb = 0.0f;  // the drive level last sent with the sweep (EQ curve by level, #62)
+    float    m_sentDriveDb = 0.0f;  // the drive level last sent with the sweep (EQ curve by level)
     int      m_familyChannel = 0;   // the analysis channel the family's curves are on
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
-    uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape, #67)
+    uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape)
     double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
     double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
     // The plugin's delay found from the wave itself, for the Waveform view

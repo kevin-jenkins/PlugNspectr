@@ -2,7 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  ScopeControls.h
 
-    The look of the tabs' own controls (kevin-jenkins/biltroy-bench-backlog#125).
+    The look of the tabs' own controls.
     The frame sets it on the tab content, so a view draws none of its own:
     it builds plain JUCE controls and says what they are with JUCE's flags.
 
@@ -24,7 +24,7 @@
     A Plain button that is on (a toggle, a chosen option) fills like a
     chosen segment and takes a bright outline. 1.x's "armed" property is not
     drawn amber here: in Scope amber means only that Scope is changing what
-    you hear, and the frame says that (#95).
+    you hear, and the frame says that.
 
     Hover and keyboard focus brighten the outline (text.secondary, then
     text.cursor). Joined segments share one hairline at each seam, which

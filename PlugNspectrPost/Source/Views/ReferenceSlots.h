@@ -6,7 +6,7 @@
 #include "Plot.h"
 
 //==============================================================================
-// A TEST tab's reference curves (kevin-jenkins/biltroy-bench-backlog#55), the
+// A TEST tab's reference curves, the
 // one control every tab uses: "+ Store curve" keeps the tab's measurement in
 // the next free slot of the processor's store (dashed while it offers; gone
 // once the slots are full), and "Stored N" opens the slots' menu: rename or

@@ -3,7 +3,7 @@
     PnsNoiseLevel.h
     Which blocks the EQ Curve may average while Pre plays its noise.
 
-    The noise level is selectable (kevin-jenkins/biltroy-bench-backlog#56), and
+    The noise level is selectable, and
     a dynamic or saturating EQ changes shape with level, so one curve must not
     mix two levels. After Post asks for a new level, Pre keeps playing the old
     one until it reads the command; the aligned Pre trails Pre by the

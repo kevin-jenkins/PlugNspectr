@@ -1,5 +1,5 @@
-// The plugin's transfer curve (kevin-jenkins/biltroy-bench-backlog#68): each
-// sample out of the plugin against the sample into it that made it.
+// The plugin's transfer curve: each sample out of the plugin against the sample
+// into it that made it.
 
 #include "doctest.h"
 #include "PnsWaveshaper.h"

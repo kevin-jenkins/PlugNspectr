@@ -91,7 +91,7 @@ ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p)
     m_measureBtn.getProperties().set ("armed", true);
     m_measureBtn.onClick = [this]
     {
-        // The EQ curve's family by level (#62) gives the sweep back first: the
+        // The EQ curve's family by level gives the sweep back first: the
         // capture it began is filed under neither.
         if (m_measureBtn.getToggleState()) m_proc.setDriveFamilyOn (false);
         m_proc.setSweepMeasuring (m_measureBtn.getToggleState());
@@ -374,7 +374,7 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
 // What the tab is doing, in words: empty when there is a curve and nothing new.
 juce::String ThdSweepView::statusText() const
 {
-    // The EQ curve's family by level has the sweep (#62): this tab's result
+    // The EQ curve's family by level has the sweep: this tab's result
     // waits.
     if (m_proc.isSweepMeasuring() && m_proc.isDriveFamilyOn())
         return "The sweep is busy measuring drive levels for the EQ curve tab. Measure here takes it back.";
@@ -444,7 +444,7 @@ void ThdSweepView::paint (juce::Graphics& g)
     m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawStatus (g, p);
-    m_zoom.drawNote (g, p, { p.legendBounds (legend()), statusRect (p) });   // #161
+    m_zoom.drawNote (g, p, { p.legendBounds (legend()), statusRect (p) });
     drawCursor (g, p);   // over the status: it's what the mouse asked for
 }
 
@@ -524,7 +524,7 @@ PnsTheme::Summary ThdSweepView::summary() const
 }
 
 //==============================================================================
-// Saved: nothing of its own; the stored curves are the processor's (#55).
+// Saved: nothing of its own; the stored curves are the processor's.
 // The old frozen-curve keys go, so a cleared curve can't come back from them.
 void ThdSweepView::saveState (juce::ValueTree& v) const
 {
@@ -548,7 +548,7 @@ static bool loadLegacyFrozen (const juce::ValueTree& v, std::vector<float>& hz, 
     return true;
 }
 
-// A project from before the store (#55) kept one frozen THD curve here, as
+// A project from before the store kept one frozen THD curve here, as
 // its frequencies and values; a 1.3.0 one saved the stepped sweep's 120 bins
 // instead, which convert to the same form (each bin's frequency and value,
 // where it was measured). Either becomes the first slot, once.

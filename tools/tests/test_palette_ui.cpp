@@ -1,8 +1,8 @@
-// The user's own settings in About (kevin-jenkins/biltroy-bench-backlog#73
-// and #59): the colour-blind-safe palette, chosen there, drawn at once, and
-// kept for every window after; and Save as default / Reset to factory. The
-// palette's colours are held to the simulation in test_scope_theme.cpp, and
-// the defaults' store and loading to test_user_defaults.cpp.
+// The user's own settings in About: the colour-blind-safe palette, chosen
+// there, drawn at once, and kept for every window after; and Save as default /
+// Reset to factory. The palette's colours are held to the simulation in
+// test_scope_theme.cpp, and the defaults' store and loading to
+// test_user_defaults.cpp.
 
 #include "doctest.h"
 #include "post_ui.h"
@@ -66,7 +66,7 @@ struct Window
 };
 } // namespace
 
-TEST_CASE ("Palette (#73): About offers standard and colour-blind-safe colours, the standard chosen first")
+TEST_CASE ("Palette: About offers standard and colour-blind-safe colours, the standard chosen first")
 {
     StandardAfter guard;
     Window w;
@@ -82,7 +82,7 @@ TEST_CASE ("Palette (#73): About offers standard and colour-blind-safe colours, 
     CHECK (w.count (tk::palette::colourBlindSafe.post) == 0);
 }
 
-TEST_CASE ("Palette (#73): the segments are the tabs' own controls, joined, and sit between About's rows and links")
+TEST_CASE ("Palette: the segments are the tabs' own controls, joined, and sit between About's rows and links")
 {
     StandardAfter guard;
     Window w;
@@ -111,7 +111,7 @@ TEST_CASE ("Palette (#73): the segments are the tabs' own controls, joined, and 
     CHECK (h->getDescription().contains ("curve colors"));
 }
 
-TEST_CASE ("Palette (#73): every open window follows a change, About included")
+TEST_CASE ("Palette: every open window follows a change, About included")
 {
     StandardAfter guard;
     Window one, two;
@@ -134,7 +134,7 @@ TEST_CASE ("Palette (#73): every open window follows a change, About included")
     CHECK (UserSettings::paletteName() == "standard");
 }
 
-TEST_CASE ("Palette (#73): clicking the choice About shows saves it, even if it was already on")
+TEST_CASE ("Palette: clicking the choice About shows saves it, even if it was already on")
 {
     StandardAfter guard;
     Window w;
@@ -150,7 +150,7 @@ TEST_CASE ("Palette (#73): clicking the choice About shows saves it, even if it 
     CHECK (UserSettings::paletteName() == "standard");
 }
 
-TEST_CASE ("Palette (#73): About opens on the palette saved now, which another process may have changed")
+TEST_CASE ("Palette: About opens on the palette saved now, which another process may have changed")
 {
     StandardAfter guard;
     Window w;
@@ -164,7 +164,7 @@ TEST_CASE ("Palette (#73): About opens on the palette saved now, which another p
     CHECK (w.count (tk::palette::colourBlindSafe.post) > 100);
 }
 
-TEST_CASE ("Defaults (#59): Save as default waits for a project the host just loaded to show")
+TEST_CASE ("Defaults: Save as default waits for a project the host just loaded to show")
 {
     StandardAfter guard;
     UserSettings::resetDefaults();
@@ -185,7 +185,7 @@ TEST_CASE ("Defaults (#59): Save as default waits for a project the host just lo
     UserSettings::resetDefaults();
 }
 
-TEST_CASE ("Palette (#73): a palette that can't be saved changes this window only, and About says so")
+TEST_CASE ("Palette: a palette that can't be saved changes this window only, and About says so")
 {
     StandardAfter guard;
     Window one, two;
@@ -203,7 +203,7 @@ TEST_CASE ("Palette (#73): a palette that can't be saved changes this window onl
     CHECK (UserSettings::paletteName() == "standard");
 }
 
-TEST_CASE ("Palette (#73): choosing colour-blind safe redraws at once and is the user's default for the next window")
+TEST_CASE ("Palette: choosing colour-blind safe redraws at once and is the user's default for the next window")
 {
     StandardAfter guard;
     {
@@ -233,7 +233,7 @@ TEST_CASE ("Palette (#73): choosing colour-blind safe redraws at once and is the
     }
 }
 
-TEST_CASE ("Palette (#73): a saved name this build doesn't know opens in the standard palette")
+TEST_CASE ("Palette: a saved name this build doesn't know opens in the standard palette")
 {
     StandardAfter guard;
     {
@@ -250,7 +250,7 @@ TEST_CASE ("Palette (#73): a saved name this build doesn't know opens in the sta
     CHECK (f.getValue (UserSettings::kPaletteKey) == "someFuturePalette");
 }
 
-TEST_CASE ("Defaults (#59): About saves this window's settings as the default, without its stored curves, and resets them")
+TEST_CASE ("Defaults: About saves this window's settings as the default, without its stored curves, and resets them")
 {
     StandardAfter guard;
     UserSettings::resetDefaults();
@@ -295,7 +295,7 @@ TEST_CASE ("Defaults (#59): About saves this window's settings as the default, w
     CHECK_FALSE (UserSettings::hasDefaults());
 }
 
-TEST_CASE ("Defaults (#59): About says so when the default can't be saved")
+TEST_CASE ("Defaults: About says so when the default can't be saved")
 {
     StandardAfter guard;
     Window w;

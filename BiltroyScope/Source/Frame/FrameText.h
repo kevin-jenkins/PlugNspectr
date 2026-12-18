@@ -27,12 +27,12 @@ inline float shownDb (float db)
     return r == 0.0f ? 0.0f : r;
 }
 
-// The loudness match (#54) from one read, to 0.1 dB.
+// The loudness match from one read, to 0.1 dB.
 struct Match
 {
     bool valid = false, inForce = false;        // a match now; one still applied
     float validDb = 0.0f, inForceDb = 0.0f;     // to 0.1 dB, 0 when there is none
-    float inForceRawDb = 0.0f;                  // unrounded, for the hysteresis (#179)
+    float inForceRawDb = 0.0f;                  // unrounded, for the hysteresis
     bool drop() const { return inForce && ! valid; }   // left behind: measuring again
 };
 
@@ -69,7 +69,7 @@ inline juce::String setupWarning (const SetupFacts& f)
     return {};
 }
 
-// Which side the match turns down, as the window shows it (#179). The
+// Which side the match turns down, as the window shows it. The
 // short-term match wobbles by a tenth of a dB or so; were the window to follow
 // its sign, After's frame and the line would flicker when the two sides are
 // about as loud. So a side counts as the louder only once the unrounded match
@@ -106,14 +106,14 @@ struct Monitor
     bool nullListening = false, nullActive = false;   // Null's difference asked for; the null running
     bool nonRealtime = false;      // an offline render
     bool bypassed = false;         // the host bypasses Scope
-    bool beforeAfterOn = false, hearingBefore = false, matchOn = false;   // #54
+    bool beforeAfterOn = false, hearingBefore = false, matchOn = false;
     Match match;
     Louder louder = Louder::neither;   // nextLouder(), held by the window from tick to tick
 };
 
-// Before/after (#54) is changing what you hear, as the engine plays it: never
+// Before/after is changing what you hear, as the engine plays it: never
 // offline, and the difference wins. Before always; After only when it is the
-// louder (#179), by the match in force (a dropped one still turns it down
+// louder, by the match in force (a dropped one still turns it down
 // while a new one is measured).
 inline bool beforeAfterHeard (const Monitor& m)
 {
@@ -122,12 +122,12 @@ inline bool beforeAfterHeard (const Monitor& m)
     if (m.hearingBefore) return true;
     if (! m.matchOn || ! m.match.inForce) return false;
     // A dropped match still turns After down while a new one is measured:
-    // say so whatever the latch, or the line hides why (#179).
+    // say so whatever the latch, or the line hides why.
     return m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f);
 }
 
 // Null's difference is what you hear: asked for, on its tab, in real time,
-// the host not bypassing Scope. Null's Solo button fills amber on it (#166).
+// the host not bypassing Scope. Null's Solo button fills amber on it.
 inline bool differenceHeard (const Monitor& m)
 {
     return m.nullListening && m.nullActive && ! m.nonRealtime && ! m.bypassed;
@@ -136,7 +136,7 @@ inline bool differenceHeard (const Monitor& m)
 // What is heard, not only what was asked for: a test signal plays only while
 // a Pre is there to play it, and the difference only while the null runs, in
 // real time, with the host not bypassing Scope. These replace your audio:
-// amber (#178). Before/after is a choice to listen, not a hazard: it has its
+// amber. Before/after is a choice to listen, not a hazard: it has its
 // own calmer frame (frameFor).
 inline bool replacingAudio (const Monitor& m)
 {
@@ -144,7 +144,7 @@ inline bool replacingAudio (const Monitor& m)
     return signal || differenceHeard (m);
 }
 
-// Before/after is on and plays (#177): in real time, the difference not
+// Before/after is on and plays: in real time, the difference not
 // taking over, the host not bypassing Scope. The question line then says
 // which side you hear, whether or not it differs from the plain output.
 inline bool comparing (const Monitor& m)
@@ -152,7 +152,7 @@ inline bool comparing (const Monitor& m)
     return m.beforeAfterOn && ! m.nonRealtime && ! (m.nullListening && m.nullActive) && ! m.bypassed;
 }
 
-// The window's frame (#178). Amber while a test signal or the difference
+// The window's frame. Amber while a test signal or the difference
 // replaces your audio. The calmer Compare while before/after changes what
 // you hear (Before, or After turned down to match), so it can't be left on
 // by accident. After at its own level is the plain output: no frame.
@@ -182,7 +182,7 @@ struct HeadlineFacts
 };
 
 // What the headline says. warn: a test signal or the difference replaces
-// what you hear (amber). compare: before/after is on (#177). setup: a setup
+// what you hear (amber). compare: before/after is on. setup: a setup
 // problem to fix.
 struct Headline
 {
@@ -196,7 +196,7 @@ inline const juce::String& bullet()
     return b;
 }
 
-// Before/after's own line (#177): that it compares, which side you hear,
+// Before/after's own line: that it compares, which side you hear,
 // what that side is (it spans everything between the two Scopes, one plugin
 // or a whole chain), and at what level.
 inline juce::String beforeAfterLine (const Monitor& h)

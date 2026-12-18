@@ -4,8 +4,7 @@
     What the Compression tab reads off its transfer curves (PnsTransfer.h),
     over the input range the ramp played:
 
-      • the curve as up to three straight segments, fitted by least squares
-        (#121): a floor below, a stretch tracking the input (slope 1, any
+      • the curve as up to three straight segments, fitted by least squares: a floor below, a stretch tracking the input (slope 1, any
         offset, so make-up gain is not compression), and a compression
         segment above. Each segment costs squared error, so jitter can't buy
         one the curve doesn't have;

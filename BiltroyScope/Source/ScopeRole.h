@@ -6,7 +6,7 @@
     host processes first in each audio cycle is upstream (Pre: it sends the
     clean signal); the other is downstream (Post: it measures and shows the
     full interface). Nothing in the audio says which is which, but the order
-    the host calls them in does (backlog #77, decided in #30).
+    the host calls them in does.
 
     Each block, an instance reads its partner's stamp from a small shared
     segment, then writes its own: the cycle it is processing (the host's
@@ -26,7 +26,7 @@
 
     A host that compensates plugin delay hands a later insert the time of
     the audio it receives: its timeline is behind the earlier insert's by
-    the latency of the plugin between them (Cubase, #162). No stamps pair.
+    the latency of the plugin between them (Cubase). No stamps pair.
     In a host known to do that (setShiftedTimelines), the host's time votes
     alone, but only when the timelines say the same, by less than a block: a Post vote needs the partner at or up to a
     block ahead of this block; a Pre vote needs it at or up to a block
@@ -141,7 +141,7 @@ public:
 
     // Off the audio thread, before blocks run: the host hands a later insert
     // the time of the audio it receives, behind the earlier insert's (Cubase,
-    // Nuendo; #162). Only then may the host's time pair shifted timelines.
+    // Nuendo). Only then may the host's time pair shifted timelines.
     void setShiftedTimelines (bool on) noexcept { m_shiftedTimelines.store (on, std::memory_order_relaxed); }
     bool attached() const noexcept   { return m_shared != nullptr; }
 
@@ -236,7 +236,7 @@ private:
     // witness, when it has something to say, must agree; when the stamps
     // don't pair, it decides alone if the host is known to shift later
     // inserts back and the timelines put the later insert behind the
-    // earlier by less than a block (#162).
+    // earlier by less than a block.
     Role voteOn (const Partner& theirs, uint64_t stamp, uint64_t check) const
     {
         if (stamp == 0 || stamp == m_lastStamp) return Role::Unknown;
@@ -274,7 +274,7 @@ private:
         m_lastVoteMs.store (nowMs == 0 ? 1u : nowMs, std::memory_order_relaxed);
         mine.lean.store ((uint32_t) vote, std::memory_order_release);
         // The streak only has to reach the lock: held there, it can't
-        // overflow however long the host plays (#141).
+        // overflow however long the host plays.
         m_agree = (vote == m_vote) ? std::min (m_agree + 1, kLockBlocks) : 1;
         m_vote  = vote;
         // Both leaning the same way: one of them can't be right.
@@ -283,7 +283,7 @@ private:
 
     // What this instance stands behind: a live full streak only. Not its
     // lock: a lock from before the order changed is stale evidence, and a
-    // partner locking against it would hold the same role (PR #74 review).
+    // partner locking against it would hold the same role.
     // In a steady chain the streak never breaks, so a locked pair stays ready.
     void publishReady (RoleShared::Slot& mine, Role theyReady)
     {
@@ -349,7 +349,7 @@ private:
     std::atomic<bool>     m_partner  { false };
     std::atomic<bool>     m_conflict { false };
     std::atomic<uint32_t> m_lastVoteMs { 0 };
-    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back (#162)
+    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back
 };
 
 } // namespace scope

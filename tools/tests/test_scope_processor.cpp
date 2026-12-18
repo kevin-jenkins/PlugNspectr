@@ -1,4 +1,4 @@
-// Biltroy Scope's wrapper (backlog #77): the role reaches the right processor,
+// Biltroy Scope's wrapper: the role reaches the right processor,
 // the manual setting wins and is saved, and two instances in a chain find
 // their roles through the real processBlock path.
 
@@ -212,7 +212,7 @@ TEST_CASE ("Scope: a bypassed upstream Scope still counts as upstream")
 
 TEST_CASE ("Scope: a third instance stays idle even when set by hand")
 {
-    // Forcing it would make a second Post beside the pair's (PR #74 review).
+    // Forcing it would make a second Post beside the pair's.
     Shared sh;
     auto a = scopeOn (sh), b = scopeOn (sh), c = scopeOn (sh);
     int block = 0; uint32_t ms = 5000;
@@ -256,7 +256,7 @@ TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
 {
     // A mixer listening to the difference when the role moves (a reorder,
     // or set by hand) hears Post's output fade into the new role's over
-    // ~10 ms, not a one-sample cut (PR #74 review).
+    // ~10 ms, not a one-sample cut.
     Shared sh;
     auto a = scopeOn (sh);
     a->setRoleSetting (Setting::Post);
@@ -290,7 +290,7 @@ TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
         REQUIRE (out2.getSample (1, i) == in2.getSample (1, i));
 }
 
-// Backlog #60 end to end: the Pre role plays the sweep Post's command asks
+// The sine sweep end to end: the Pre role plays the sweep Post's command asks
 // for, over the real shared-memory segment, through an EQ, and the Post role
 // records and analyses it.
 TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Post role")
@@ -335,8 +335,9 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
 }
 
 //==============================================================================
-// #127: Scope releases both of its processors; both keep their segments.
-TEST_CASE ("Scope (#127): releaseResources keeps both roles' IPC segments mapped")
+// Scope releases both of its processors; both keep their segments, since
+// the editor may still be reading them.
+TEST_CASE ("Scope: releaseResources keeps both roles' IPC segments mapped")
 {
     BiltroyScopeProcessor s;
     s.prepareToPlay (48000.0, 256);
@@ -348,8 +349,8 @@ TEST_CASE ("Scope (#127): releaseResources keeps both roles' IPC segments mapped
 }
 
 //==============================================================================
-// kevin-jenkins/biltroy-bench-backlog#150: test cases don't share live IPC
-// state, and liveness runs on the test's clock.
+// Test cases don't share live IPC state, and liveness runs on the test's
+// clock, so the suites pass under load and beside a parallel copy.
 
 // Each subcase runs the case again from the top, as doctest does, so the
 // second sees what the first left in its segment, were it still the same one.
@@ -456,7 +457,7 @@ bool holdsSlot (BiltroyScopeProcessor& p, const scope::RoleShared& shared)
 }
 }
 
-TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the next instance (#141)")
+TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the next instance")
 {
     // Another instance made the role segment and died before stamping it.
     pns::SharedRegion planted;
@@ -471,7 +472,7 @@ TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the ne
     CHECK (holdsSlot (p, *shared));
 }
 
-TEST_CASE ("Scope: a role segment with another magic is closed and tried again on the next prepareToPlay (#141)")
+TEST_CASE ("Scope: a role segment with another magic is closed and tried again on the next prepareToPlay")
 {
     pns::SharedRegion planted;
     REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
@@ -490,7 +491,7 @@ TEST_CASE ("Scope: a role segment with another magic is closed and tried again o
     CHECK (holdsSlot (p, *shared));
 }
 
-// The plugin's processing cost (#72), through the real processBlock path:
+// The plugin's processing cost, through the real processBlock path:
 // Pre stamps its block's end into the shared segment, Post reads it at the
 // start of its block. The clock and threads are the test's.
 namespace
@@ -547,7 +548,7 @@ std::unique_ptr<BiltroyScopeProcessor> scopeAs (Shared& sh, Setting s)
 pns::cpu::Meter::Reading postReading (BiltroyScopeProcessor& post) { return post.postProcessor().cpuMeter().read(); }
 } // namespace
 
-TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as a share of the buffer (#72)")
+TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as a share of the buffer")
 {
     Shared sh;
     auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
@@ -565,7 +566,7 @@ TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as 
     CHECK (r.peak    == doctest::Approx (2500.0 / budgetTicks));
 }
 
-TEST_CASE ("Scope: Pre and Post on different threads read as can't measure, with no number (#72)")
+TEST_CASE ("Scope: Pre and Post on different threads read as can't measure, with no number")
 {
     Shared sh;
     auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
@@ -578,7 +579,7 @@ TEST_CASE ("Scope: Pre and Post on different threads read as can't measure, with
     CHECK (r.blocks == 0);
 }
 
-TEST_CASE ("Scope: roles set the wrong way round read as can't confirm, not the time between cycles (#72)")
+TEST_CASE ("Scope: roles set the wrong way round read as can't confirm, not the time between cycles")
 {
     // Post is called before Pre each cycle: the Pre end it reads is the
     // previous cycle's, and the cycle stamps say so.
@@ -592,7 +593,7 @@ TEST_CASE ("Scope: roles set the wrong way round read as can't confirm, not the 
     CHECK (r.blocks == 0);
 }
 
-TEST_CASE ("Scope: a host with no timeline or host time can't be measured, not guessed (#72)")
+TEST_CASE ("Scope: a host with no timeline or host time can't be measured, not guessed")
 {
     Shared sh;
     auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
@@ -605,7 +606,7 @@ TEST_CASE ("Scope: a host with no timeline or host time can't be measured, not g
     CHECK (r.blocks == 0);
 }
 
-TEST_CASE ("Scope: a second Pre, turned away, stamps nothing (#72)")
+TEST_CASE ("Scope: a second Pre, turned away, stamps nothing")
 {
     // Its own role slots, the same IPC segment: it finds the first Pre
     // owning the segment and sends nothing, so it must not stamp either.
@@ -623,7 +624,7 @@ TEST_CASE ("Scope: a second Pre, turned away, stamps nothing (#72)")
     CHECK (r.typical == doctest::Approx (2000.0 / budgetTicks));
 }
 
-TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can't measure (#72)")
+TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can't measure")
 {
     Shared sh;
     auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
@@ -646,7 +647,7 @@ TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can
 }
 
 //==============================================================================
-// Cubase with a plugin of some latency between the Scopes (#162): the later
+// Cubase with a plugin of some latency between the Scopes: the later
 // insert's timeline is behind by that latency, the host's time for the
 // cycle is the same for both, and the block size varies.
 namespace
@@ -691,7 +692,7 @@ struct CubaseChain
 };
 } // namespace
 
-TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock and Plugin CPU measures (#162)")
+TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock and Plugin CPU measures")
 {
     for (int64_t shift : { -67, -1, -255 })
     {

@@ -1,6 +1,6 @@
-// Graph zoom on the shared plot component (kevin-jenkins/biltroy-bench-backlog#57):
-// drag a rectangle, the wheel over the well or an axis's labels, double-click
-// back to the plot's own range; the cursor reads true values while zoomed.
+// Graph zoom on the shared plot component: drag a rectangle, the wheel over the
+// well or an axis's labels, double-click back to the plot's own range; the
+// cursor reads true values while zoomed.
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/PlotZoom.h"
@@ -103,7 +103,7 @@ struct DistRig
 };
 } // namespace
 
-TEST_CASE ("Zoom (#57): a plot no one zooms keeps its own range, clamped as before")
+TEST_CASE ("Zoom: a plot no one zooms keeps its own range, clamped as before")
 {
     Bare b;
     Zoom z;
@@ -114,7 +114,7 @@ TEST_CASE ("Zoom (#57): a plot no one zooms keeps its own range, clamped as befo
     CHECK (p.y (-100.0) == doctest::Approx (p.rect().getBottom()));   // off the range: on its end
 }
 
-TEST_CASE ("Zoom (#57): a dragged rectangle zooms both axes to it; a flat one the x axis alone")
+TEST_CASE ("Zoom: a dragged rectangle zooms both axes to it; a flat one the x axis alone")
 {
     Bare b;
     Zoom z;
@@ -147,7 +147,7 @@ TEST_CASE ("Zoom (#57): a dragged rectangle zooms both axes to it; a flat one th
     CHECK (b.plot (flat).yAxis().hi == 0.0);
 }
 
-TEST_CASE ("Zoom (#57): the wheel zooms about the pointer, on an axis's labels that axis alone, and out no further than the plot's range")
+TEST_CASE ("Zoom: the wheel zooms about the pointer, on an axis's labels that axis alone, and out no further than the plot's range")
 {
     Bare b;
     Zoom z;
@@ -181,7 +181,7 @@ TEST_CASE ("Zoom (#57): the wheel zooms about the pointer, on an axis's labels t
     CHECK_FALSE (none.wheel ({ r.getRight() + 50.0f, at.y }, notches (2.0f), b.plot (none)));
 }
 
-TEST_CASE ("Zoom (#57): a zoom stays inside the plot's range as it moves, and double-click restores it")
+TEST_CASE ("Zoom: a zoom stays inside the plot's range as it moves, and double-click restores it")
 {
     Bare b;
     Zoom z;
@@ -197,7 +197,7 @@ TEST_CASE ("Zoom (#57): a zoom stays inside the plot's range as it moves, and do
     CHECK_FALSE (z.doubleClick (full.rect().getCentre(), b.plot (z)));   // nothing to undo
 }
 
-TEST_CASE ("Zoom (#57): a curve on a zoomed axis runs on to both edges of the well")
+TEST_CASE ("Zoom: a curve on a zoomed axis runs on to both edges of the well")
 {
     Bare b;
     Zoom z;
@@ -213,7 +213,7 @@ TEST_CASE ("Zoom (#57): a curve on a zoomed axis runs on to both edges of the we
     CHECK (bounds.getRight() > p.rect().getRight());
 }
 
-TEST_CASE ("Zoom (#57): on Distortion a drag zooms without locking the cursor, a locked cursor reads true values, double-click goes back")
+TEST_CASE ("Zoom: on Distortion a drag zooms without locking the cursor, a locked cursor reads true values, double-click goes back")
 {
     DistRig r;
     auto& v = *r.v;
@@ -253,7 +253,7 @@ TEST_CASE ("Zoom (#57): on Distortion a drag zooms without locking the cursor, a
     CHECK (v.cursorForTest().locked);
 }
 
-TEST_CASE ("Zoom (#57): on EQ the panels share the frequency zoom; each keeps its own level; double-click restores both")
+TEST_CASE ("Zoom: on EQ the panels share the frequency zoom; each keeps its own level; double-click restores both")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -288,7 +288,7 @@ TEST_CASE ("Zoom (#57): on EQ the panels share the frequency zoom; each keeps it
     v->paintEntireComponent (g, false);   // draws zoomed-out with no trouble
 }
 
-TEST_CASE ("Zoom (#57): Harmonics zooms the level only; its harmonics stay put")
+TEST_CASE ("Zoom: Harmonics zooms the level only; its harmonics stay put")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -305,7 +305,7 @@ TEST_CASE ("Zoom (#57): Harmonics zooms the level only; its harmonics stay put")
     CHECK_FALSE (v->zoomForTest().zoomed());
 }
 
-TEST_CASE ("Zoom (#57): Attack/Rel zooms time and gain, and double-click restores them")
+TEST_CASE ("Zoom: Attack/Rel zooms time and gain, and double-click restores them")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -319,7 +319,7 @@ TEST_CASE ("Zoom (#57): Attack/Rel zooms time and gain, and double-click restore
     CHECK_FALSE (v->zoomForTest().zoomed());
 }
 
-TEST_CASE ("Zoom (#57): Spectrum, Waveform and Null zoom with the wheel and go back on a double-click; a drag leaves the cursor as it was")
+TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on a double-click; a drag leaves the cursor as it was")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -372,7 +372,7 @@ TEST_CASE ("Zoom (#57): Spectrum, Waveform and Null zoom with the wheel and go b
     }
 }
 
-TEST_CASE ("Zoom (#57): Stereo's lanes zoom in frequency together, their value scales fixed")
+TEST_CASE ("Zoom: Stereo's lanes zoom in frequency together, their value scales fixed")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -392,7 +392,7 @@ TEST_CASE ("Zoom (#57): Stereo's lanes zoom in frequency together, their value s
     CHECK_FALSE (v->zoomForTest().zoomed());
 }
 
-TEST_CASE ("Zoom (#57): a locked cursor stays on its value as the zoom changes, and a double-click leaves the lock alone")
+TEST_CASE ("Zoom: a locked cursor stays on its value as the zoom changes, and a double-click leaves the lock alone")
 {
     DistRig r;
     const auto well = r.v->plotRectForTest();
@@ -431,7 +431,7 @@ TEST_CASE ("Zoom (#57): a locked cursor stays on its value as the zoom changes, 
     CHECK_FALSE (r.v->cursorForTest().locked);
 }
 
-TEST_CASE ("Zoom (#57): a zoomed frequency axis always has labels, each different")
+TEST_CASE ("Zoom: a zoomed frequency axis always has labels, each different")
 {
     for (auto [lo, hi] : { std::pair { 2100.0, 4900.0 }, { 1100.0, 1900.0 }, { 120.0, 190.0 }, { 5500.0, 9500.0 },
                            { 995.0, 1010.0 }, { 20.0, 20000.0 }, { 200.0, 2000.0 } })
@@ -451,7 +451,7 @@ TEST_CASE ("Zoom (#57): a zoomed frequency axis always has labels, each differen
     for (size_t i = 0; i < full.size(); ++i) CHECK (full[i].label == old[i].label);
 }
 
-TEST_CASE ("Zoom (#57): far off a zoomed axis, pixels stay in a renderer's range")
+TEST_CASE ("Zoom: far off a zoomed axis, pixels stay in a renderer's range")
 {
     Axis a = Axis::linear (-0.02, 0.0);
     a.clamp = false;
@@ -462,7 +462,7 @@ TEST_CASE ("Zoom (#57): far off a zoomed axis, pixels stay in a renderer's range
     CHECK (l.toUnit (0.0) >= -Axis::kOffAxis);
 }
 
-TEST_CASE ("Zoom (#57): a reversed wheel (natural scrolling) zooms the other way")
+TEST_CASE ("Zoom: a reversed wheel (natural scrolling) zooms the other way")
 {
     Bare b;
     Zoom in, rev;
@@ -477,7 +477,7 @@ TEST_CASE ("Zoom (#57): a reversed wheel (natural scrolling) zooms the other way
     CHECK (b.plot (rev).xAxis().hi / b.plot (rev).xAxis().lo == doctest::Approx (b.plot (in).xAxis().hi / b.plot (in).xAxis().lo));
 }
 
-TEST_CASE ("Zoom (#57): a Stereo drag that starts in the lower lane zooms wherever it ends")
+TEST_CASE ("Zoom: a Stereo drag that starts in the lower lane zooms wherever it ends")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -493,7 +493,7 @@ TEST_CASE ("Zoom (#57): a Stereo drag that starts in the lower lane zooms wherev
     CHECK (v->zoomForTest().xZoomed());
 }
 
-TEST_CASE ("Zoom (#57): a lock zoomed out of view waits at the edge and comes back to its value")
+TEST_CASE ("Zoom: a lock zoomed out of view waits at the edge and comes back to its value")
 {
     DistRig r;
     const auto well = r.v->plotRectForTest();
@@ -517,7 +517,7 @@ TEST_CASE ("Zoom (#57): a lock zoomed out of view waits at the edge and comes ba
     CHECK (r.v->freqAxisForTest().fromPixel (r.v->cursorForTest().x, well.getX(), well.getRight()) == doctest::Approx (hz).epsilon (1.0e-3));
 }
 
-TEST_CASE ("Zoom (#57): Spectrum's double-click resets the zoom and leaves the lock as it was")
+TEST_CASE ("Zoom: Spectrum's double-click resets the zoom and leaves the lock as it was")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -546,7 +546,7 @@ TEST_CASE ("Zoom (#57): Spectrum's double-click resets the zoom and leaves the l
     }
 }
 
-TEST_CASE ("Zoom (#106): a wheel spun mid-well zooms IMD's level no narrower than 10 dB")
+TEST_CASE ("Zoom: a wheel spun mid-well zooms IMD's level no narrower than 10 dB")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -562,7 +562,7 @@ TEST_CASE ("Zoom (#106): a wheel spun mid-well zooms IMD's level no narrower tha
     CHECK (a.hi - a.lo == doctest::Approx (ImdView::kMinZoomDb));   // was 0.36 dB
 }
 
-TEST_CASE ("Zoom (#57): the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
+TEST_CASE ("Zoom: the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -583,7 +583,7 @@ TEST_CASE ("Zoom (#57): the IMD view zooms, labels its zoomed axis, and a new st
 }
 
 //==============================================================================
-// The zoomed note (#161): every graph that zooms says so, and how to go back.
+// The zoomed note: every graph that zooms says so, and how to go back.
 namespace
 {
 // The note's panel is drawn: its left edge shows against the well beside it.
@@ -618,7 +618,7 @@ void checkZoomNote (juce::Component& v, const pns::plot::Zoom& zoom, juce::Point
 }
 } // namespace
 
-TEST_CASE ("Zoom note (#161): bottom left in the well, up past what it must keep clear of, only while zoomed")
+TEST_CASE ("Zoom note: bottom left in the well, up past what it must keep clear of, only while zoomed")
 {
     Bare b;
     Zoom z;
@@ -643,7 +643,7 @@ TEST_CASE ("Zoom note (#161): bottom left in the well, up past what it must keep
     CHECK (start == box);
 }
 
-TEST_CASE ("Zoom note (#161): every graph that zooms shows it while zoomed and drops it on a double-click")
+TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it on a double-click")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     auto& p = *proc;
@@ -780,7 +780,7 @@ bool noteClearsWhenOver (juce::Component& v, const pns::plot::Zoom& zoom, juce::
 }
 } // namespace
 
-TEST_CASE ("Zoom note (#161): EQ by level - the note keeps clear of the sweep's status")
+TEST_CASE ("Zoom note: EQ by level - the note keeps clear of the sweep's status")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     proc->prepareToPlay (48000.0, 512);
@@ -796,7 +796,7 @@ TEST_CASE ("Zoom note (#161): EQ by level - the note keeps clear of the sweep's 
     CHECK (noteClearsWhenOver (*v, v->zoomForTest (0), mag, [&] { return v->statusBoxForTest(); }));
 }
 
-TEST_CASE ("Zoom note (#161): Attack/Rel - the note keeps clear of the attack's label")
+TEST_CASE ("Zoom note: Attack/Rel - the note keeps clear of the attack's label")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     proc->setRateAndBufferSizeDetails (48000.0, 512);
@@ -826,7 +826,7 @@ TEST_CASE ("Zoom note (#161): Attack/Rel - the note keeps clear of the attack's 
     CHECK (over > 0);   // the label did come under the note's place
 }
 
-TEST_CASE ("Zoom note (#161): Tone - the note keeps clear of the peak markers; with no sample rate it still shows")
+TEST_CASE ("Zoom note: Tone - the note keeps clear of the peak markers; with no sample rate it still shows")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     proc->setRateAndBufferSizeDetails (48000.0, 512);
@@ -866,7 +866,7 @@ TEST_CASE ("Zoom note (#161): Tone - the note keeps clear of the peak markers; w
     CHECK_FALSE (idle->zoomForTest().noteBox().isEmpty());
 }
 
-TEST_CASE ("Zoom note (#161): IMD with a reading shows the note too")
+TEST_CASE ("Zoom note: IMD with a reading shows the note too")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     proc->prepareToPlay (48000.0, 512);

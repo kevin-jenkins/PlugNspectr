@@ -11,7 +11,7 @@ int main (int argc, char** argv)
 {
     // The user's settings go to a file of the run's own, deleted after: a new
     // Scope in a test opens with the factory settings, whatever the user
-    // saved as their defaults (#59).
+    // saved as their defaults.
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
     doctest::Context ctx (argc, argv);

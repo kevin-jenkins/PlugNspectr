@@ -1,7 +1,7 @@
-// Each test case opens its own IPC segments (kevin-jenkins/biltroy-bench-backlog#150):
-// a doctest listener moves the segment names on at every case's start, so no
-// case meets the commands, heartbeats or audio another left behind, and on
-// POSIX it unlinks the names earlier cases created.
+// Each test case opens its own IPC segments: a doctest listener moves the
+// segment names on at every case's start, so no case meets the commands,
+// heartbeats or audio another left behind, and on POSIX it unlinks the names
+// earlier cases created.
 #pragma once
 
 #include "doctest.h"

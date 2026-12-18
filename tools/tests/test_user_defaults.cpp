@@ -1,7 +1,7 @@
-// The user's defaults (kevin-jenkins/biltroy-bench-backlog#59): a new Scope
-// opens with the settings the user saved, a project's own state still wins,
-// and a missing or corrupt file means the factory settings. The UI side
-// (Save as default / Reset to factory in About) is in test_palette_ui.cpp.
+// The user's defaults: a new Scope opens with the settings the user saved, a
+// project's own state still wins, and a missing or corrupt file means the
+// factory settings. The UI side (Save as default / Reset to factory in About)
+// is in test_palette_ui.cpp.
 
 #include "doctest.h"
 #include "ScopeProcessor.h"
@@ -56,7 +56,7 @@ juce::MemoryBlock stateOf (juce::AudioProcessor& p)
 }
 } // namespace
 
-TEST_CASE ("Defaults (#59): with none saved, a new Scope opens with the factory settings")
+TEST_CASE ("Defaults: with none saved, a new Scope opens with the factory settings")
 {
     OwnFile f;
     CHECK_FALSE (UserSettings::hasDefaults());
@@ -67,7 +67,7 @@ TEST_CASE ("Defaults (#59): with none saved, a new Scope opens with the factory 
     CHECK (tabOf (s.postProcessor()) == tabOf (factory));
 }
 
-TEST_CASE ("Defaults (#59): saved, a new Scope opens with them, without the stored curves")
+TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored curves")
 {
     OwnFile f;
     auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
@@ -93,7 +93,7 @@ TEST_CASE ("Defaults (#59): saved, a new Scope opens with them, without the stor
     CHECK (s.roleSetting() == BiltroyScopeProcessor::RoleSetting::Auto);
 }
 
-TEST_CASE ("Defaults (#59): a project's own state wins over them")
+TEST_CASE ("Defaults: a project's own state wins over them")
 {
     OwnFile f;
     auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
@@ -120,7 +120,7 @@ TEST_CASE ("Defaults (#59): a project's own state wins over them")
     CHECK (tabOf (s.postProcessor()) == "null");
 }
 
-TEST_CASE ("Defaults (#59): reset, a new Scope opens with the factory settings again")
+TEST_CASE ("Defaults: reset, a new Scope opens with the factory settings again")
 {
     OwnFile f;
     auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
@@ -136,7 +136,7 @@ TEST_CASE ("Defaults (#59): reset, a new Scope opens with the factory settings a
     CHECK (tabOf (s.postProcessor()) == tabOf (factory));
 }
 
-TEST_CASE ("Defaults (#59): a corrupt or foreign file means the factory settings, and saving mends it")
+TEST_CASE ("Defaults: a corrupt or foreign file means the factory settings, and saving mends it")
 {
     auto factory_ = std::make_unique<PlugNspectrPostProcessor>(); auto& factory = *factory_;
     SUBCASE ("not XML")
@@ -192,7 +192,7 @@ TEST_CASE ("Defaults (#59): a corrupt or foreign file means the factory settings
     }
 }
 
-TEST_CASE ("Defaults (#59): only Post's state is kept as defaults")
+TEST_CASE ("Defaults: only Post's state is kept as defaults")
 {
     OwnFile f;
     auto scopeItself_ = std::make_unique<BiltroyScopeProcessor>(); auto& scopeItself = *scopeItself_;
@@ -201,7 +201,7 @@ TEST_CASE ("Defaults (#59): only Post's state is kept as defaults")
     CHECK_FALSE (UserSettings::hasDefaults());
 }
 
-TEST_CASE ("Defaults (#59): the file is the user's, in the documented place")
+TEST_CASE ("Defaults: the file is the user's, in the documented place")
 {
     const juce::File before = UserSettings::file();
     UserSettings::setFileForTest ({});
@@ -219,7 +219,7 @@ TEST_CASE ("Defaults (#59): the file is the user's, in the documented place")
 }
 
 #if JUCE_WINDOWS
-TEST_CASE ("Defaults (#59): a file another program holds open is never overwritten, so one setting can't wipe the other")
+TEST_CASE ("Defaults: a file another program holds open is never overwritten, so one setting can't wipe the other")
 {
     OwnFile f;
     auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
@@ -244,7 +244,7 @@ TEST_CASE ("Defaults (#59): a file another program holds open is never overwritt
 }
 #endif
 
-TEST_CASE ("Defaults (#59): each setting keeps the other")
+TEST_CASE ("Defaults: each setting keeps the other")
 {
     OwnFile f;
     auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
@@ -257,9 +257,9 @@ TEST_CASE ("Defaults (#59): each setting keeps the other")
 }
 
 // Test runs side by side never share the settings lock with each other, or
-// with a Scope in a host (#183): the run's own file, set before anything else,
+// with a Scope in a host: the run's own file, set before anything else,
 // gives it a lock of its own, whatever a test later does with the file.
-TEST_CASE ("Settings (#183): a test run's settings lock is its own, not the user's")
+TEST_CASE ("Settings: a test run's settings lock is its own, not the user's")
 {
     CHECK (UserSettings::lockNameForTest().startsWith ("BiltroyScopeUserSettings-"));
     CHECK (UserSettings::lockNameForTest() != "BiltroyScopeUserSettings");
@@ -267,7 +267,7 @@ TEST_CASE ("Settings (#183): a test run's settings lock is its own, not the user
 
 // The user's lock keeps its name: every installed Scope, of any version,
 // takes this one to change the user's settings.
-TEST_CASE ("Settings (#183): with no test file, the lock is the one every installed Scope takes")
+TEST_CASE ("Settings: with no test file, the lock is the one every installed Scope takes")
 {
     CHECK (UserSettings::lockNameFor (juce::File()) == "BiltroyScopeUserSettings");
 }

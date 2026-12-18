@@ -475,10 +475,10 @@ int runDistortionRender (PlugNspectrPostProcessor& proc, const juce::File& out)
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
-    // Renders in the standard palette whatever the user chose (#73).
+    // Renders in the standard palette whatever the user chose.
     const juce::TemporaryFile settings ("settings");
     scope::UserSettings::setFileForTest (settings.getFile());
-    // And never asks the server for a newer Scope (#172).
+    // And never asks the server for a newer Scope.
     scope::update::Checker::fetchForTest() = [] (const std::function<bool()>&) { return std::optional<juce::String>(); };
 
     const int numFrames = (argc > 2) ? juce::String (argv[2]).getIntValue() : 90;

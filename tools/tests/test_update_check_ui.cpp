@@ -1,8 +1,8 @@
-// Is a newer Scope out? (kevin-jenkins/biltroy-bench-backlog#172), in About:
-// "2.0.x available" beside the version, opening the Scope page, a dot on the
-// About button, and the setting that turns the check off for the machine.
-// The network is a fake (test_main_ui.cpp keeps every window offline); the
-// parse, compare and once-a-day cache are in test_update_check.cpp.
+// Is a newer Scope out?, in About: "2.0.x available" beside the version,
+// opening the Scope page, a dot on the About button, and the setting that turns
+// the check off for the machine. The network is a fake (test_main_ui.cpp keeps
+// every window offline); the parse, compare and once-a-day cache are in
+// test_update_check.cpp.
 
 #include "doctest.h"
 #include "post_ui.h"
@@ -64,7 +64,7 @@ struct Window
 };
 } // namespace
 
-TEST_CASE ("Update check (#172): a newer release shows \"2.0.1 available\" in About, and a dot on its button")
+TEST_CASE ("Update check: a newer release shows \"2.0.1 available\" in About, and a dot on its button")
 {
     Server server ("2.0.1");
     Window w;
@@ -96,7 +96,7 @@ TEST_CASE ("Update check (#172): a newer release shows \"2.0.1 available\" in Ab
     CHECK (w.opened[0] == ScopeAbout::kScopePageUrl);
 }
 
-TEST_CASE ("Update check (#172): the same or an older release, or no answer, shows nothing")
+TEST_CASE ("Update check: the same or an older release, or no answer, shows nothing")
 {
     for (const auto& [served, running] : { std::pair<const char*, const char*> { "2.0.0", "2.0.0" },
                                            { "1.9.9", "2.0.0" },
@@ -118,7 +118,7 @@ TEST_CASE ("Update check (#172): the same or an older release, or no answer, sho
     CHECK (w.about().noteForTest().isEmpty());   // a failed check says nothing
 }
 
-TEST_CASE ("Update check (#172): a second window inside the day asks no one, and shows the kept answer")
+TEST_CASE ("Update check: a second window inside the day asks no one, and shows the kept answer")
 {
     Server server ("2.0.1");
     Window one;
@@ -132,7 +132,7 @@ TEST_CASE ("Update check (#172): a second window inside the day asks no one, and
     CHECK (two.about().newVersion() == "2.0.1");
 }
 
-TEST_CASE ("Update check (#172): About offers the setting, on by default, joined segments under the defaults")
+TEST_CASE ("Update check: About offers the setting, on by default, joined segments under the defaults")
 {
     Server server ("2.0.1");
     Window w;
@@ -152,7 +152,7 @@ TEST_CASE ("Update check (#172): About offers the setting, on by default, joined
     CHECK (on.getDescription() == "Update check");
 }
 
-TEST_CASE ("Update check (#172): \"Don't check\" turns it off for the machine: no notice, no dot, no request")
+TEST_CASE ("Update check: \"Don't check\" turns it off for the machine: no notice, no dot, no request")
 {
     Server server ("2.0.1");
     {
@@ -183,7 +183,7 @@ TEST_CASE ("Update check (#172): \"Don't check\" turns it off for the machine: n
     CHECK (later.button().hasDot());
 }
 
-TEST_CASE ("Update check (#172): \"Don't check\" in one window clears every window")
+TEST_CASE ("Update check: \"Don't check\" in one window clears every window")
 {
     Server server ("2.0.1");
     Window one;
@@ -197,7 +197,7 @@ TEST_CASE ("Update check (#172): \"Don't check\" in one window clears every wind
     CHECK (two.about().updateCheckButton (1).getToggleState());
 }
 
-TEST_CASE ("Update check (#172): a setting that couldn't be saved isn't shown as chosen")
+TEST_CASE ("Update check: a setting that couldn't be saved isn't shown as chosen")
 {
     Server server ("2.0.1");
     Window w;
@@ -214,7 +214,7 @@ TEST_CASE ("Update check (#172): a setting that couldn't be saved isn't shown as
     dir.getFile().deleteRecursively();
 }
 
-TEST_CASE ("Update check (#172): the real check, on its own thread, reaches About through the message thread")
+TEST_CASE ("Update check: the real check, on its own thread, reaches About through the message thread")
 {
     // The real fetch, from a local server that serves a 2.0.1 feed once.
     Server settings (std::nullopt);

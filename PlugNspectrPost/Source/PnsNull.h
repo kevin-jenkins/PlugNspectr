@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsNull.h - null (difference) measurement: Post minus delay- and
-    gain-matched Pre (kevin-jenkins/biltroy-bench-backlog#51).
+    gain-matched Pre.
 
     Pre arrives already delayed by the processor's alignment lag (the same
     m_anaPreAligned the EQ and dynamics engines read), so this engine only
@@ -28,7 +28,7 @@
       average with that length (about 5.5 s at 48 kHz), so a change to the
       plugin under test shows within seconds.
 
-    The time-domain difference (for listening, backlog #53) uses its own,
+    The time-domain difference (for listening) uses its own,
     fast gain fit (a few frames, about 0.35 s at 48 kHz), so it follows a
     change to the plugin within a fraction of a second while the measured
     null keeps its longer average. It is ramped across each block so a new
@@ -39,7 +39,7 @@
     gain; reset() and a lag change restart the average but keep it.
 
     Each frame's transform is spread over the blocks after the one that
-    completes it (#163): Pre and Post share one complex FFT, split into four
+    completes it: Pre and Post share one complex FFT, split into four
     quarter-size FFTs and a combine (PnsPairFft.h), then a step that takes
     the frame into the gains and the average. A block takes steps in
     proportion to its length, so a frame is done before the next one fills;
@@ -80,7 +80,7 @@ public:
     static constexpr double kSilence      = 1e-14;           // frame mean square below this is silence (-140 dBFS)
     static constexpr int    kListenFitFrames = 4;            // the listening gain's average (~0.35 s at 48 kHz)
 
-    // How much of the music the difference holds (backlog #165). A null no
+    // How much of the music the difference holds. A null no
     // deeper than kShallowNullDb leaves most of the song in it. Whether the
     // plugin keeps changing the level is read apart from its EQ and its
     // overall gain: each frame's Post level against what the plugin's
@@ -228,7 +228,7 @@ public:
         // kFftSize - 1 samples after its last sample.
         if (! valid) m_dirty = kFftSize + n;
 
-        // The frame in hand, spread over this block (#163).
+        // The frame in hand, spread over this block.
         advanceFrame (stepsFor (n));
 
         const float g1 = (float) m_gainLive.load();
@@ -444,7 +444,7 @@ private:
     void captureFrame()
     {
         // NaN, Inf or a runaway level from the plugin: the frame is left out
-        // of the listening gain and the average alike (#138).
+        // of the listening gain and the average alike.
         if (! allValid (m_pre.data(), (size_t) kFftSize) || ! allValid (m_post.data(), (size_t) kFftSize)) return;
         double msPre = 0.0, ePre = 0.0, ePost = 0.0;
         for (int i = 0; i < kFftSize; ++i)
@@ -484,7 +484,7 @@ private:
     {
         const Cf* z = m_pair.result();
         // A NaN or Inf from the plugin, or a level so huge the float FFT
-        // overflows (#138): leave the frame out of the listening gain and the
+        // overflows: leave the frame out of the listening gain and the
         // average alike, or it stays in both for good.
         for (int i = 0; i < kFftSize; ++i)
             if (! std::isfinite (z[i].real()) || ! std::isfinite (z[i].imag())) return;

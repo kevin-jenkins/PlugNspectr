@@ -27,7 +27,7 @@ const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 // keeps its choice: its 10 and 50 ms read as the nearest windows now.
 const juce::Identifier kWindowKey ("opt_Zoom"), kLevelsKey ("opt_Levels");
 const char* const kLevelValues[] { "Matched", "As played" };
-// The display and the curve's trim (#68).
+// The display and the curve's trim.
 const juce::Identifier kDisplayKey ("opt_Display");
 const char* const kDisplayValues[] { "Time", "Curve" };
 } // namespace
@@ -290,11 +290,11 @@ void OscilloscopeView::paint (juce::Graphics& g)
         g.setColour (m_style.legendText);
         g.drawText (idleMessage(), p.rect().toNearestInt(), juce::Justification::centred);
     }
-    m_zoom.drawNote (g, p, { p.legendBounds (legendItems()) });   // #161: the legend, when it falls back into the well
+    m_zoom.drawNote (g, p, { p.legendBounds (legendItems()) });   // the legend, when it falls back into the well
 }
 
 // Amplitude ticks: ±range, its halves and 0, the edges labelled but unlined (a
-// line there would square off the well's rounded corners). Zoomed (#57),
+// line there would square off the well's rounded corners). Zoomed,
 // round steps for the range shown, none on an edge, labelled to the step
 // (3 decimals would repeat at the narrowest zoom) in amplitudeText's style.
 OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot& p, float range)
@@ -376,10 +376,10 @@ void OscilloscopeView::drawCeiling (juce::Graphics& g, const pns::plot::Plot& p,
 
 // One side's window on show, scaled by k. Each sample where it falls; with
 // more samples than pixels, each column's lowest and highest in the order they
-// come, so a one-sample click is drawn and nothing aliases. Zoomed in time
-// (#57): the samples in view, and one past each end. On the well's top or
-// bottom (full scale, or a zoom's edge) a trace keeps half its stroke inside
-// (#153); past a zoomed edge it runs on and the well clips it. Never past
+// come, so a one-sample click is drawn and nothing aliases. Zoomed in time:
+// the samples in view, and one past each end. On the well's top or
+// bottom (full scale, or a zoom's edge) a trace keeps half its stroke inside;
+// past a zoomed edge it runs on and the well clips it. Never past
 // ±range: not an Inf sample either.
 juce::Path OscilloscopeView::tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const
 {
@@ -461,7 +461,7 @@ juce::String OscilloscopeView::idleMessage() const
 
 PnsTheme::Summary OscilloscopeView::summary() const
 {
-    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+    if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { idleMessage() };
     if (! m_moment.hasMoment())   // audio, but the delay not yet known: say what it waits for
         return { m_moment.hasAudio() && ! m_moment.aligned() ? juce::String ("Lining up Pre and Post first")

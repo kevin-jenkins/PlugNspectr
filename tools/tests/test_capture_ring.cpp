@@ -300,7 +300,7 @@ TEST_CASE ("Capture ring: a host block larger than the analysis piece arrives wh
     CHECK (outPost.getSample (0, N - 1) == (float) (N - 1));
 }
 
-// The audio side never waits for a reader (#139): a reader stopped half way
+// The audio side never waits for a reader: a reader stopped half way
 // through a read, holding whatever it holds, while the writer laps the ring.
 // Everything it copied was overwritten, so it reads again: the newest ring,
 // with the cursor on the write position and the loss showing in it.
@@ -348,8 +348,8 @@ TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without wait
     CHECK (outPost.getSample (0, got - 1) == expected (0, wrote - 1));
 }
 
-// An audio-thread writer and a UI reader hammering the ring for seconds
-// (#139): every sample a read returns is the one written at that position,
+// An audio-thread writer and a UI reader hammering the ring for seconds:
+// every sample a read returns is the one written at that position,
 // on every channel, however often the writer overtakes the reader.
 TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or overrun sample")
 {
@@ -417,7 +417,7 @@ TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or ove
     CHECK (lostReads > 0);   // the writer did overtake the reader
 }
 
-// A read overtaken on every try (#139) returns nothing and leaves the cursor
+// A read overtaken on every try returns nothing and leaves the cursor
 // where it was, so a caller that skips an empty read still gets the time it
 // spans from the next one.
 TEST_CASE ("Capture ring: a read overtaken on every try keeps its cursor")
@@ -442,7 +442,7 @@ TEST_CASE ("Capture ring: a read overtaken on every try keeps its cursor")
     CHECK (pos == (uint64_t) wrote);
 }
 
-// A reset while a read is copying (#139): the read sees the epoch move and
+// A reset while a read is copying: the read sees the epoch move and
 // returns nothing from before it, its cursor on the new write position.
 TEST_CASE ("Capture ring: a reset during a read returns nothing from before it")
 {

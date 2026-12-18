@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsWakeSemaphore.h  —  wakes a worker from the audio thread without a
-    lock (#156). post() never blocks and takes no user-space mutex: it is the
+    lock. post() never blocks and takes no user-space mutex: it is the
     platform's own semaphore signal (ReleaseSemaphore, dispatch_semaphore_signal,
     sem_post). juce::WaitableEvent::signal locks a std::mutex, which the waiter
     holds around its own wait, so the audio thread could wait on it.

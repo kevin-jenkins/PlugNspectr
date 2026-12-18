@@ -12,8 +12,7 @@ segment, Pre and Post in one binary):
 | `PnsTestsScopeUi` | Scope's editor, frame and dock; Post's tabs and views inside it (`post_ui.h`): saved state through a real window (set up, close, save, load into a fresh processor, reopen), Null, THD+N, the THD sweep, and the shared plot. |
 
 `PnsTestsScope` is **editor-free**: `PNS_HEADLESS_TESTS` stubs out `createEditor`.
-The PlugNspectr 1.x Pre and Post plugins, and their own suites, are retired
-(kevin-jenkins/biltroy-bench-backlog#118).
+The PlugNspectr 1.x Pre and Post plugins, and their own suites, are retired.
 
 ## Run
 

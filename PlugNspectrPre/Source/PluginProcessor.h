@@ -40,8 +40,8 @@ public:
 
     // Returns true if the Post role has set a heartbeat within the last second.
     bool isPostConnected() const { return m_ipc.isPostAlive (1000u); }
-    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
-    void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam (#150)
+    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam
+    void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam
 
     // True while another Pre owns the shared segment. Only one pair is
     // supported, so this instance passes audio through untouched and sends
@@ -49,7 +49,7 @@ public:
     bool isIdle() const { return m_idle.load(); }
 
     // Audio thread, as the last thing in the host's call: when this block
-    // ended, for the plugin's processing time (#72). Only after a block this
+    // ended, for the plugin's processing time. Only after a block this
     // Pre sent to Post.
     void stampBlockEnd (const pns::cpu::Moment& end, const pns::cpu::Cycle& cycle, uint64_t track)
     {
@@ -88,7 +88,7 @@ public:
     const juce::String getProgramName    (int)                       override { return {}; }
     void               changeProgramName (int, const juce::String&)  override {}
 
-    // Saved state (kevin-jenkins/biltroy-bench-backlog#13). Pre has no settings
+    // Saved state. Pre has no settings
     // of its own today (Post drives it), so it saves a versioned, empty
     // <PlugNspectrPreState version="1"/>. That gives later releases a format
     // to add to, and lets them tell a Pre project apart from a foreign blob.
@@ -131,7 +131,7 @@ private:
     // The twin tone the test tone plays for intermodulation (toneShape).
     pns::TwinToneGenerator m_twinTone;
     // The square, saw and triangle the test tone plays for the Waveform tab
-    // (toneShape, #67), and the worker that makes its tables off the audio
+    // (toneShape), and the worker that makes its tables off the audio
     // thread: it looks every few ms while prepared.
     pns::TestWaveGenerator m_testWave;
     struct WaveBuilder : juce::Thread

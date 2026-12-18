@@ -15,7 +15,7 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 using pnst::ScopeRig;
 
 //==============================================================================
-// The tabs' own controls (#125)
+// The tabs' own controls
 
 namespace
 {
@@ -52,7 +52,7 @@ juce::Image snap (juce::Component& c) { return c.createComponentSnapshot (c.getL
 juce::uint32 centreOf (juce::Component& c) { return snap (c).getPixelAt (c.getWidth() / 2, 3).getARGB(); }
 } // namespace
 
-TEST_CASE ("Scope controls: a view's buttons say what they are with JUCE flags (#125)")
+TEST_CASE ("Scope controls: a view's buttons say what they are with JUCE flags")
 {
     using L = scope::ControlsLookAndFeel;
     LafButtons k;
@@ -115,7 +115,7 @@ TEST_CASE ("Scope controls: joined segments share one hairline, lit from either 
     CHECK (at (w + 6) == tk::colour::surface::hairline);
 }
 
-TEST_CASE ("Scope controls: the chosen segment fills with selection.segment, the others with the control colour (#125)")
+TEST_CASE ("Scope controls: the chosen segment fills with selection.segment, the others with the control colour")
 {
     namespace tk = biltroy::theme;
     LafButtons k;
@@ -137,7 +137,7 @@ TEST_CASE ("Scope controls: the chosen segment fills with selection.segment, the
     CHECK (off.text.getARGB() == tk::colour::text::secondary);
 }
 
-TEST_CASE ("Scope controls: joined segments round only their outer corners (#125)")
+TEST_CASE ("Scope controls: joined segments round only their outer corners")
 {
     LafButtons k;
     auto alphaAt = [] (juce::Component& c, int x, int y) { return snap (c).getPixelAt (x, y).getAlpha(); };
@@ -158,7 +158,7 @@ TEST_CASE ("Scope controls: joined segments round only their outer corners (#125
     CHECK (alphaAt (k.plain, k.plain.getWidth() - 1, k.plain.getHeight() - 1) < 128);
 }
 
-TEST_CASE ("Scope controls: a dashed button has no fill and a broken outline (#125)")
+TEST_CASE ("Scope controls: a dashed button has no fill and a broken outline")
 {
     LafButtons k;
     const auto d = snap (k.dashed), p = snap (k.plain);
@@ -176,7 +176,7 @@ TEST_CASE ("Scope controls: a dashed button has no fill and a broken outline (#1
     CHECK (gaps (p) == 0);
 }
 
-TEST_CASE ("Scope controls: hover and focus brighten the outline; disabled fades (#125)")
+TEST_CASE ("Scope controls: hover and focus brighten the outline; disabled fades")
 {
     namespace tk = biltroy::theme;
     using L = scope::ControlsLookAndFeel;
@@ -199,7 +199,7 @@ TEST_CASE ("Scope controls: hover and focus brighten the outline; disabled fades
     CHECK (snap (k.left).getPixelAt (k.left.getWidth() / 2, 3).getAlpha() < 128);
 }
 
-TEST_CASE ("Scope controls: Scope's tabs draw with the Scope look, not 1.x's (#125)")
+TEST_CASE ("Scope controls: Scope's tabs draw with the Scope look, not 1.x's")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -239,7 +239,7 @@ juce::TextButton* firstShownTextButton (juce::Component& c)
 }
 }
 
-TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as on, not as hover (#125)")
+TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as on, not as hover")
 {
     namespace tk = biltroy::theme;
     using L = scope::ControlsLookAndFeel;
@@ -254,7 +254,7 @@ TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as 
     CHECK (contrast (on.text, on.fill) >= 4.5);
     CHECK (contrast (off.text, off.fill) >= 4.5);
 
-    // 1.x's "armed" isn't amber in Scope: the frame says when audio is replaced (#95).
+    // 1.x's "armed" isn't amber in Scope: the frame says when audio is replaced.
     LafButtons k;
     k.plain.setClickingTogglesState (true);
     k.plain.getProperties().set ("armed", true);
@@ -264,7 +264,7 @@ TEST_CASE ("Scope controls: a toggled plain button (an option, Listen) reads as 
     CHECK (px.getARGB() == tk::colour::selection::segment);
 }
 
-TEST_CASE ("Scope controls: a view's options pill fits its text in the Scope font (#125)")
+TEST_CASE ("Scope controls: a view's options pill fits its text in the Scope font")
 {
     scope::ControlsLookAndFeel laf;
     juce::Component parent;
@@ -285,7 +285,7 @@ TEST_CASE ("Scope controls: a view's options pill fits its text in the Scope fon
     parent.removeAllChildren();
 }
 
-TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back (#125)")
+TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;

@@ -1,6 +1,5 @@
-// Null view engine side (kevin-jenkins/biltroy-bench-backlog#53): per-band
-// null depth, the headline in words, a reset that forgets the gain, and
-// listening to the difference through the processor.
+// Null view engine side: per-band null depth, the headline in words, a reset
+// that forgets the gain, and listening to the difference through the processor.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -276,8 +275,8 @@ TEST_CASE ("Null listen through the processor: only while the null is active")
 }
 
 //==============================================================================
-// Edges with a plugin that does NOT null, so a hard step at any edge shows
-// (PR #73 review): Pre = 0.3 sin 100 Hz + 0.3 sin 150 Hz, the plugin doubles
+// Edges with a plugin that does NOT null, so a hard step at any edge shows:
+// Pre = 0.3 sin 100 Hz + 0.3 sin 150 Hz, the plugin doubles
 // the 150 Hz part. The fitted gain is 1.5 (least squares over both tones),
 // so the steady difference is -0.15 at 100 Hz and +0.15 at 150 Hz: rms 0.15.
 namespace
@@ -400,7 +399,7 @@ TEST_CASE ("Null listen edges: a lag increase after a missed Pre block never pla
 {
     // A missed block leaves zeros in the ring. Once the read position has
     // passed them, a larger lag reads back over them: they must still count
-    // as missing, or post - g * 0 plays raw Post (PR #73 review).
+    // as missing, or post - g * 0 plays raw Post.
     for (int dl : { 2560, 3072 })
     {
         CAPTURE (dl);
@@ -539,7 +538,7 @@ TEST_CASE ("Null listen edges: host bypass and back fades in again")
     CHECK (maxStep (out, to - 1, c.n - 512) < c.stepBound);
 }
 
-// A NaN or Inf from the plugin while listening (#138): nothing non-finite is
+// A NaN or Inf from the plugin while listening: nothing non-finite is
 // played to the host, and the cap still holds afterwards. One Inf used to
 // leave the cap's envelope at Inf for good, so a later polarity flip played
 // at twice Post.

@@ -1,4 +1,4 @@
-// Which bins of the EQ Curve are believed (#144): the bright line's bar on a
+// Which bins of the EQ Curve are believed: the bright line's bar on a
 // pixel column's mean, the verdict's stricter bar on single bins, and no bin
 // at all before enough frames.
 

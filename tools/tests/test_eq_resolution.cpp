@@ -1,6 +1,6 @@
-// EQ Curve resolution (kevin-jenkins/biltroy-bench-backlog#12): the measurement
-// FFT is selectable (16k default, 32k, 64k), fine enough to resolve a narrow
-// low bell, and valid across the whole band to 20 kHz.
+// EQ Curve resolution: the measurement FFT is selectable (16k default, 32k,
+// 64k), fine enough to resolve a narrow low bell, and valid across the whole
+// band to 20 kHz.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -224,7 +224,7 @@ std::unique_ptr<P> liveEq()
 }
 } // namespace
 
-TEST_CASE ("Wake semaphore (#156): a post never blocks, is kept for the next wait, and wakes a waiter")
+TEST_CASE ("Wake semaphore: a post never blocks, is kept for the next wait, and wakes a waiter")
 {
     pns::WakeSemaphore w;
     CHECK_FALSE (w.wait (0));
@@ -243,7 +243,7 @@ TEST_CASE ("Wake semaphore (#156): a post never blocks, is kept for the next wai
     CHECK (v.posts() == 1);
 }
 
-TEST_CASE ("EQ worker (#156): the audio thread wakes it by a post for each frame it hands over")
+TEST_CASE ("EQ worker: the audio thread wakes it by a post for each frame it hands over")
 {
     auto proc = liveEq();
     for (int f = 0; f < 4; ++f)
@@ -260,7 +260,7 @@ TEST_CASE ("EQ worker (#156): the audio thread wakes it by a post for each frame
     CHECK (std::abs (m.magDb[(size_t) pnst::binAt (1000.0, m.fftSize)] - (-6.02f)) < 0.5f);
 }
 
-TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes the waiting frame when let go")
+TEST_CASE ("EQ worker: held at work, it holds up no callback, and takes the waiting frame when let go")
 {
     std::atomic<bool> hold { true };
     std::atomic<int>  held { 0 };
@@ -298,9 +298,9 @@ TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes t
 // Stopping the EQ worker waits for the frame in hand, however long it takes.
 // A stop on a timeout kills the thread (TerminateThread), which can leave the
 // loader lock or the heap locked and the host hung as the project closes or
-// Scope is removed (#183, #160). The hook holds the worker longer than the old
+// Scope is removed. The hook holds the worker longer than the old
 // 2 s timeout, as a busy machine can.
-TEST_CASE ("EQ worker (#183): closing waits for the frame in hand, however long it takes, and never kills the worker")
+TEST_CASE ("EQ worker: closing waits for the frame in hand, however long it takes, and never kills the worker")
 {
     static constexpr int kOutlastMs = 2500;
     std::atomic<int> state { 0 };   // 0 not yet, 1 held, 2 let go

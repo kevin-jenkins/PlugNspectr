@@ -1,8 +1,8 @@
-// The EQ curve tab on the shared plot component (kevin-jenkins/biltroy-bench-
-// backlog#107): level change and phase shift by frequency, a stored curve
-// drawn dashed, the plugin's delay and the readout in words, the FFT size and
-// curves as segmented groups in the window's controls look, every colour from
-// the PlotStyle it is given, and in Scope the tab's question and theme.
+// The EQ curve tab on the shared plot component: level change and phase shift
+// by frequency, a stored curve drawn dashed, the plugin's delay and the readout
+// in words, the FFT size and curves as segmented groups in the window's
+// controls look, every colour from the PlotStyle it is given, and in Scope the
+// tab's question and theme.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -53,7 +53,7 @@ float numberIn (const juce::String& row)
 }
 } // namespace
 
-TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legend come from the plot style (#107)")
+TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legend come from the plot style")
 {
     // Each field gets a colour nothing else on the tab uses; a view that went
     // back to a 1.x constant (or the old magenta) for one would count zero.
@@ -83,7 +83,7 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     CHECK (countNear (img1, style.reference, kCurveTol) > 300);
 }
 
-TEST_CASE ("EQ curve: a stored curve is dashed, named in the legend, and cleared from its slots' menu (#107, #55)")
+TEST_CASE ("EQ curve: a stored curve is dashed, named in the legend, and cleared from its slots' menu")
 {
     EqRig r;
     auto& b = r.v->storeButtonForTest();
@@ -117,7 +117,7 @@ TEST_CASE ("EQ curve: a stored curve is dashed, named in the legend, and cleared
     CHECK (r.v->legendForTest().size() == 1);
 }
 
-TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend and the readout (#107)")
+TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend and the readout")
 {
     EqRig r (LinearView::CurvesLR);
     auto names = [&r]
@@ -150,7 +150,7 @@ TEST_CASE ("EQ curve: two curves name L and R, or Mid and Side, in the legend an
     CHECK (a - b == doctest::Approx (12.0f).epsilon (0.01));
 }
 
-TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's bin (#107)")
+TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's bin")
 {
     EqRig r;
     const auto rows = r.v->readoutForTest (1000.0);
@@ -192,7 +192,7 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
     CHECK (empty.v->messageForTest().isEmpty());
 }
 
-TEST_CASE ("EQ curve: the plugin's delay and the crosstalk read in words over the plot (#107)")
+TEST_CASE ("EQ curve: the plugin's delay and the crosstalk read in words over the plot")
 {
     EqRig r;
     CHECK (r.v->delayNoteForTest().isEmpty());   // nothing to line up: nothing to say
@@ -205,7 +205,7 @@ TEST_CASE ("EQ curve: the plugin's delay and the crosstalk read in words over th
     CHECK (two.v->crosstalkNoteForTest() == "Crosstalk  L > R -40 dB   R > L ---");
 }
 
-TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer when the panel is short (#107)")
+TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer when the panel is short")
 {
     auto values = [] (const std::vector<pns::plot::Tick>& t)
     {
@@ -240,7 +240,7 @@ TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer 
     }
 }
 
-TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored curve shows in its own mode (#107, #55)")
+TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored curve shows in its own mode")
 {
     juce::ValueTree saved ("Linear");
     EqRig r (LinearView::CurvesLR);
@@ -269,7 +269,7 @@ TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored 
     CHECK (storedNames() == juce::StringArray { "Curve 1" });
 }
 
-TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with its controls in the window's look (#107)")
+TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with its controls in the window's look")
 {
     using L = scope::ControlsLookAndFeel;
     pnst::PostRig r;
@@ -282,7 +282,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     REQUIRE (v.isVisible());
     v.fillForTest (48000.0, 32768);
 
-    // The FFT sizes (three) and the curves (four, by level the last, #62):
+    // The FFT sizes (three) and the curves (four, by level the last):
     // two segmented groups, joined, at the segment height.
     for (int i = 0; i < 4; ++i)
         for (auto* b : { &v.sizeButtonForTest (juce::jmin (i, 2)), &v.curveButtonForTest (i) })
@@ -334,7 +334,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     }
 }
 
-TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (#107)")
+TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window")
 {
     pnst::PostRig r;
     r.e->setSize (tk::size::windowMinW, tk::size::windowMinH);
@@ -372,7 +372,7 @@ TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (
     for (const auto& b : boxes) CHECK ((float) b.getBottom() <= mag.getY());
 }
 
-TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to keep (#107)")
+TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to keep")
 {
     EqRig r;
     CHECK (r.v->storeEnabledForTest());
@@ -397,7 +397,7 @@ TEST_CASE ("EQ curve: Store opens only when every curve has something trusted to
     CHECK_FALSE (high.v->storeEnabledForTest());
 }
 
-TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over its pixel column (#107)")
+TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over its pixel column")
 {
     EqRig r;
     const double f = 1000.0;
@@ -414,7 +414,7 @@ TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over 
     CHECK (r.v->readoutForTest (f)[3] == "delay --- ms");
 }
 
-TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen curve comes in as the first slot, with or without it (#107, #55)")
+TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen curve comes in as the first slot, with or without it")
 {
     EqRig r;
     r.v->clickStoreForTest();
@@ -423,7 +423,8 @@ TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen
     for (auto key : { "mag0", "phase0", "group0", "coh0" }) CHECK (c->get (key) != nullptr);
     CHECK ((int) c->settings["fftSize"] == 32768);
 
-    // The 1.x/#107 shape: one Frozen child, the curve's coherence optional.
+    // The shape 1.x and Scope's first EQ curve tab saved: one Frozen child, the
+    // curve's coherence optional.
     auto frozenTree = [] (const pns::refs::Curve& from, bool coh)
     {
         juce::ValueTree v ("Linear"), fz ("Frozen"), cv ("Curve");

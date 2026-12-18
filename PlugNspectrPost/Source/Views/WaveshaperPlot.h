@@ -7,7 +7,7 @@
 #include <vector>
 
 //==============================================================================
-// The Waveform tab's curve (kevin-jenkins/biltroy-bench-backlog#68): out of
+// The Waveform tab's curve: out of
 // the plugin against into it, one dot per sample pair, on a square plot with
 // both axes over the same range, so a plugin that leaves the sound alone
 // draws the 45-degree diagonal (dashed, for reference).

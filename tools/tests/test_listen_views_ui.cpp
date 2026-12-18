@@ -1,6 +1,6 @@
-// The LISTEN tabs on the shared plot component (kevin-jenkins/biltroy-bench-
-// backlog#101 to #105): each draws everything from the PlotStyle it is given,
-// so PlugNspectr Post keeps 1.x's look and Scope draws the Biltroy theme.
+// The LISTEN tabs on the shared plot component: each draws everything from the
+// PlotStyle it is given, so PlugNspectr Post keeps 1.x's look and Scope draws
+// the Biltroy theme.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -59,7 +59,7 @@ struct ToneLegend
 };
 } // namespace
 
-TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme tokens (#101)")
+TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme tokens")
 {
     const auto s = scope::theme::plotStyle();
     const auto& pal = tk::palette::standard;
@@ -69,12 +69,12 @@ TEST_CASE ("Plot style: Scope takes the LISTEN tabs' extras from the theme token
     CHECK (s.gainChange.getARGB()  == pal.postAverage);   // a cut, paler than a boost's Post
     CHECK (s.averageAlpha == 1.0f);
     CHECK (s.ceiling.getARGB()     == pal.reference);
-    CHECK (s.warn.getARGB()        == tk::colour::text::primary);   // not amber: amber only means the audio is replaced (#95)
+    CHECK (s.warn.getARGB()        == tk::colour::text::primary);   // not amber: amber only means the audio is replaced
     CHECK (s.panel.getARGB()       == tk::colour::surface::tooltip);
     CHECK (s.panelBorder.getARGB() == tk::colour::surface::hairline);
 }
 
-TEST_CASE ("Tone: the legend's panel and average swatches follow the plot style (#101)")
+TEST_CASE ("Tone: the legend's panel and average swatches follow the plot style")
 {
     ToneRig r;
     const ToneLegend legend (r.v->getWidth());
@@ -101,7 +101,7 @@ TEST_CASE ("Tone: the legend's panel and average swatches follow the plot style 
     }
 }
 
-TEST_CASE ("Tone: averages, peak pills, the cut pill and both panels draw in the style's fields (#101)")
+TEST_CASE ("Tone: averages, peak pills, the cut pill and both panels draw in the style's fields")
 {
     // Each field gets a colour nothing else uses, drawn opaque, so every pixel
     // in it was painted from that field: a view that went back to a 1.x
@@ -158,7 +158,7 @@ TEST_CASE ("Tone: averages, peak pills, the cut pill and both panels draw in the
 
 
 //==============================================================================
-// Dynamics (#102)
+// Dynamics
 namespace
 {
 struct DynRig
@@ -186,7 +186,7 @@ bool samePixels (const juce::Image& a, const juce::Image& b)
 }
 } // namespace
 
-TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's clock (#144)")
+TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's clock")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -205,7 +205,7 @@ TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's cloc
     CHECK (samePixels (snap(), steady));         // over, on the clock alone
 }
 
-TEST_CASE ("Dynamics: the window, chips, ceiling, cut trace and empty-plot cover come from the plot style (#102)")
+TEST_CASE ("Dynamics: the window, chips, ceiling, cut trace and empty-plot cover come from the plot style")
 {
     // Each field gets a colour nothing else on the tab uses. A view that went
     // back to a 1.x constant for any of them would leave that count at zero.
@@ -229,7 +229,7 @@ TEST_CASE ("Dynamics: the window, chips, ceiling, cut trace and empty-plot cover
     CHECK (countHue (r.snap(), scrim) > uncovered + 800 * 150);   // the cut lane, covered
 }
 
-TEST_CASE ("Plot style: Scope's readout chips and empty-plot cover are theme tokens (#102)")
+TEST_CASE ("Plot style: Scope's readout chips and empty-plot cover are theme tokens")
 {
     const auto s = scope::theme::plotStyle();
     CHECK (s.panelText.getARGB()  == tk::colour::text::primary);
@@ -242,7 +242,7 @@ TEST_CASE ("Plot style: Scope's readout chips and empty-plot cover are theme tok
     CHECK (s.valueFont.getHeight() == doctest::Approx (scope::theme::font (tk::font::measure).getHeight()));
 }
 
-TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's (#102)")
+TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's")
 {
     DynRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -259,7 +259,7 @@ TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's (#102)")
         CHECK (countExact (img, old) == 0);
 }
 
-TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
+TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well")
 {
     DynRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -275,7 +275,7 @@ TEST_CASE ("Dynamics in Scope: nothing drawn past the rounded well (#102)")
 }
 
 //==============================================================================
-// Stereo (#104)
+// Stereo
 namespace
 {
 struct StereoRig
@@ -295,7 +295,7 @@ struct StereoRig
 };
 } // namespace
 
-TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its own capture channels (#144)")
+TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its own capture channels")
 {
     PlugNspectrPostProcessor p;
     p.prepareToPlay (48000.0, 512);
@@ -329,7 +329,7 @@ TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its ow
     CHECK (g.fill() == n);
 }
 
-TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and Post (#144)")
+TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and Post")
 {
     // Pre's right is minus half its left: correlation -1, width +9.5 dB.
     // Post's right is plus half: correlation +1, width -9.5 dB.
@@ -355,7 +355,7 @@ TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and
     CHECK (v.widthForTest (true,  bin) == doctest::Approx (-wide).epsilon (0.05));
 }
 
-TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come from the plot style (#104)")
+TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come from the plot style")
 {
     StereoRig r;
     auto style = scope::theme::plotStyle();
@@ -384,7 +384,7 @@ TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come fro
     CHECK (countHue (r.snap(), scrim) > uncovered + 900 * 500);   // a mono track: everything covered
 }
 
-TEST_CASE ("Plot style: Scope's readout box and threshold line are theme tokens (#104)")
+TEST_CASE ("Plot style: Scope's readout box and threshold line are theme tokens")
 {
     const auto s = scope::theme::plotStyle();
     CHECK (s.readout.getARGB()       == tk::colour::surface::tooltip);
@@ -392,7 +392,7 @@ TEST_CASE ("Plot style: Scope's readout box and threshold line are theme tokens 
     CHECK (s.threshold.getARGB()     == tk::colour::surface::zeroLine);
 }
 
-TEST_CASE ("Stereo in Scope: wells, cursor and readouts are the theme's (#104)")
+TEST_CASE ("Stereo in Scope: wells, cursor and readouts are the theme's")
 {
     StereoRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -405,7 +405,7 @@ TEST_CASE ("Stereo in Scope: wells, cursor and readouts are the theme's (#104)")
         CHECK (countExact (img, old) == 0);
 }
 
-TEST_CASE ("Stereo in Scope: the goniometer's diagonals stay inside its rounded well (#104)")
+TEST_CASE ("Stereo in Scope: the goniometer's diagonals stay inside its rounded well")
 {
     StereoRig r;
     auto style = scope::theme::plotStyle();
@@ -428,7 +428,7 @@ TEST_CASE ("Stereo in Scope: the goniometer's diagonals stay inside its rounded 
     }
 }
 
-TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the scale tags are the axis labels' colour (#104)")
+TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the scale tags are the axis labels' colour")
 {
     StereoRig r;
     auto style = scope::theme::plotStyle();
@@ -463,7 +463,7 @@ TEST_CASE ("Stereo in Scope: lane gridlines stay inside the rounded wells; the s
 }
 
 //==============================================================================
-// Null (#105)
+// Null
 namespace
 {
 struct NullRig
@@ -497,7 +497,7 @@ struct NullRig
 };
 } // namespace
 
-TEST_CASE ("Null: the window, well, grid, trace, cursor and empty message come from the plot style (#105)")
+TEST_CASE ("Null: the window, well, grid, trace, cursor and empty message come from the plot style")
 {
     NullRig r;
     auto style = scope::theme::plotStyle();
@@ -520,7 +520,7 @@ TEST_CASE ("Null: the window, well, grid, trace, cursor and empty message come f
     CHECK (countExact (img, cursorBox) > 2000);  // the cursor's readout
 }
 
-TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour (#105)")
+TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour")
 {
     NullRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
@@ -533,7 +533,7 @@ TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour (#105)")
         CHECK (countExact (img, old) == 0);
 }
 
-TEST_CASE ("Null in Scope: the grid stays inside the rounded well (#105)")
+TEST_CASE ("Null in Scope: the grid stays inside the rounded well")
 {
     NullRig r;
     auto style = scope::theme::plotStyle();
@@ -555,7 +555,7 @@ TEST_CASE ("Null in Scope: the grid stays inside the rounded well (#105)")
         CHECK (img.getPixelAt (c.x, c.y) != grid);   // the 20 Hz and 20 kHz lines stop short of the corners
 }
 
-TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cursor at the right edge are drawn inside the well (#105)")
+TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cursor at the right edge are drawn inside the well")
 {
     // At 1000 x 600 the well runs from x 52 to 980 (exclusive) and ends at y 572.
     NullRig r;
@@ -607,7 +607,7 @@ TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cur
     CHECK (mid.getPixelAt (500, 567).getGreen() < 0x60);
 }
 
-TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't overlap (#105)")
+TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't overlap")
 {
     // "-150" ends 4 px left of the well (x 52) and "20" starts at it: the
     // columns between, beside the floor, hold no label ink.
@@ -631,7 +631,7 @@ TEST_CASE ("Null: the -150 dB and 20 Hz labels at the bottom-left corner don't o
     }
 }
 
-TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edge sit on the well's last column, nothing of the grid outside it (#133)")
+TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edge sit on the well's last column, nothing of the grid outside it")
 {
     namespace we = welledge;
     ToneRig r;
@@ -659,7 +659,7 @@ TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edg
     CHECK (beyond < 30);   // only the readout's dots, drawn whole
 }
 
-TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column, its dot whole (#133)")
+TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column, its dot whole")
 {
     namespace we = welledge;
     StereoRig r;

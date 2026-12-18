@@ -1,7 +1,6 @@
 /*
   ==============================================================================
     PnsWaveshaper.h  -  the plugin's transfer curve, sample by sample
-    (kevin-jenkins/biltroy-bench-backlog#68)
 
     Each sample out of the plugin against the sample into it that made it:
     for a plugin without memory (a clipper, a saturator) the points lie on its

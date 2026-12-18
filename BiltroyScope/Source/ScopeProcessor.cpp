@@ -43,11 +43,11 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
       m_detect (randomId())
 {
     m_detect.setShiftedTimelines (PlugNspectrPostProcessor::hostShiftsLaterInserts());
-    // A new Scope opens with the user's saved defaults (#59). A project's own
+    // A new Scope opens with the user's saved defaults. A project's own
     // state, which the host loads after this, replaces them.
     scope::UserSettings::applyDefaults (*m_post);
 
-    // A stored curve is saved with the project (#55): Scope is what the host
+    // A stored curve is saved with the project: Scope is what the host
     // sees, so Scope says the project changed. Only the curves: the editor's
     // view state (tab, size) is saved too, but changing it isn't an edit.
     m_post->references().onChanged = [this]
@@ -129,7 +129,7 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     m_lastRole = scope::Role::Unknown;
 }
 
-// The host names the track (#72): Pre and Post on two tracks can't be read
+// The host names the track: Pre and Post on two tracks can't be read
 // as one chain.
 void BiltroyScopeProcessor::updateTrackProperties (const TrackProperties& p)
 {

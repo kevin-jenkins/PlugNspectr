@@ -1,4 +1,4 @@
-// The Stereo tab's fractional-octave smoothing (#144): a constant-ratio
+// The Stereo tab's fractional-octave smoothing: a constant-ratio
 // window, bins with no energy left out, and a bin with none around it kept.
 
 #include "doctest.h"

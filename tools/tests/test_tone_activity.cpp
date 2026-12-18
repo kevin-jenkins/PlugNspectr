@@ -1,4 +1,4 @@
-// The Tone tab's sense of what is playing (#144): the warm-up, the
+// The Tone tab's sense of what is playing: the warm-up, the
 // markers' cadence, and silence starting it all again.
 
 #include "doctest.h"

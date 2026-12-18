@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsWaveLag.h
-    The plugin's delay, found from the Waveform tab's own test wave (#67).
+    The plugin's delay, found from the Waveform tab's own test wave.
 
     The delay tracker (PnsLagTracker.h) finds the delay from music and gives
     no answer on a steady tone: one cycle looks like the next. Until it has

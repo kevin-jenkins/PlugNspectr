@@ -1,7 +1,7 @@
 // The Post tabs and views as Scope shows them: Scope's frame over a Post
 // processor, with the seams the shared UI tests drive (state, Null, THD+N,
 // the THD sweep), and the render harness. These tests used PlugNspectr 1.x's Post editor until the
-// 1.x plugins were retired (kevin-jenkins/biltroy-bench-backlog#118); the
+// 1.x plugins were retired; the
 // views, tabs and processor they cover are the ones Scope runs.
 #pragma once
 

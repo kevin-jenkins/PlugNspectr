@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    Plot.h  -  the shared plot component (kevin-jenkins/biltroy-bench-backlog#96)
+    Plot.h  -  the shared plot component
 
     One painter for every graph: the well, the grid and its tick labels, the
     series (Pre, Post with its fill, the stored reference), legend, marks and
@@ -30,7 +30,7 @@ struct PlotStyle
 
     juce::Colour pre, post, reference;
     juce::Colour second;                       // a second live curve beside Post's (EQ curve's R, Side)
-    // The EQ curve's family by drive level (#62), quietest to loudest: a
+    // The EQ curve's family by drive level, quietest to loudest: a
     // curve per level, each told from the others in every palette.
     std::array<juce::Colour, 5> levels;
     float preAlpha = 1.0f;                     // the Pre line's opacity
@@ -93,7 +93,7 @@ public:
     const Axis& xAxis() const noexcept { return m_x; }
     const Axis& yAxis() const noexcept { return m_y; }
     double yValueAt (float py) const { return m_y.fromPixel (py, m_rect.getBottom(), m_rect.getY()); }
-    // A zoomed axis (#57) puts values past the well's edges: the series
+    // A zoomed axis puts values past the well's edges: the series
     // strokes and fills below clip to the well then.
     bool  zoomed() const noexcept { return ! m_x.clamp || ! m_y.clamp; }
     // For a scope: what's drawn in it is clipped to the well while zoomed.
@@ -112,7 +112,7 @@ public:
     int  lineRow     (float y) const;
     int  lineCol     (float x) const;
     // A curve's y kept half its stroke (`width`) inside the well, so one
-    // clamped to the floor or the top is drawn whole (#134); y as it is in a
+    // clamped to the floor or the top is drawn whole; y as it is in a
     // well too short for the stroke.
     float yInWell    (float y, float width) const;
     // The grids' lines stay inside the well (lineCol / lineRow on its edges).
@@ -130,8 +130,8 @@ public:
     juce::Rectangle<float> legendBounds (const std::vector<LegendItem>&) const;
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
-    void drawZoomBand (juce::Graphics&, juce::Rectangle<float>) const;       // the rectangle being dragged to zoom (#57)
-    // While zoomed (#57), the well says so and how to go back (#161): a zoom
+    void drawZoomBand (juce::Graphics&, juce::Rectangle<float>) const;       // the rectangle being dragged to zoom
+    // While zoomed, the well says so and how to go back: a zoom
     // the wheel made by chance otherwise reads as the data itself. Bottom
     // left in the well, on a frosted panel, moved up past anything a view
     // draws there (keepClear); where it started if no room is left above
@@ -175,7 +175,7 @@ private:
 // a few thousand segments. A weight under minWeight breaks the line there.
 // inset: the stroke's width, so a curve on the axis's end (clamped to it, or
 // on a zoomed axis's edge) is drawn whole, half its width inside the well
-// (yInWell, #153); past a zoomed edge, it runs on and the well clips it.
+// (yInWell); past a zoomed edge, it runs on and the well clips it.
 template <typename XOf, typename VOf, typename WOf>
 juce::Path curvePath (const Plot& p, int count, XOf&& xValueOf, VOf&& valueOf, WOf&& weightOf,
                       Reduce mode, double minWeight = -1.0, float inset = 0.0f)

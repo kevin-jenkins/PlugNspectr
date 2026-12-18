@@ -123,7 +123,7 @@ public:
     void               changeProgramName (int, const juce::String&)  override {}
 
     //==========================================================================
-    // Saved state (kevin-jenkins/biltroy-bench-backlog#13). The processor saves
+    // Saved state. The processor saves
     // its own settings (analysis channel, EQ FFT size) and keeps the editor's
     // (tab, tone, view options, frozen curves) as a tree it does not look
     // into, so a project saved or reopened with the editor closed keeps them.
@@ -131,7 +131,7 @@ public:
     // stateGeneration() moves (the host loaded a state). See PnsState.h for
     // the versioning rules. Stimuli are never saved: a reopened project must
     // not start replacing audio by itself.
-    // Version 2 (#55) adds the reference curves; a version-1 state loads
+    // Version 2 adds the reference curves; a version-1 state loads
     // with none, and lets each tab bring its one old frozen curve in.
     static constexpr int         kStateVersion = 2;
     static constexpr const char* kStateTag     = "PlugNspectrPostState";
@@ -162,7 +162,7 @@ public:
     // Anything deriving time from the stream must add the full (pos - before),
     // not just n, or its timebase compresses permanently after a stall.
     //
-    // Lock-free (#139): the audio thread never waits for a reader. A reader
+    // Lock-free: the audio thread never waits for a reader. A reader
     // that is overtaken while it copies keeps only the samples the writer
     // can't have reached, as if it had fallen behind.
     int readCaptureSince (uint64_t& readPos,
@@ -171,8 +171,8 @@ public:
     {
         return m_capture.read (readPos, outPre, outPost);
     }
-    // The ring position just past the last NaN, Inf or runaway sample written
-    // (#138), 0 for none: a reader skips a reading whose samples reach past
+    // The ring position just past the last NaN, Inf or runaway sample written,
+    // 0 for none: a reader skips a reading whose samples reach past
     // it, whatever pluginOutputInvalid() says by the time it reads.
     uint64_t captureInvalidEnd() const { return m_capture.invalidEnd(); }
     // Test seam: run between a read's copy and its check for being overtaken.
@@ -180,7 +180,7 @@ public:
 
     // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
     // L+R spectrum, the reference that tells "Pre had nothing in this channel"
-    // from a real change (#29). All from one moment; returns the channel they
+    // from a real change. All from one moment; returns the channel they
     // were made in (outPreRef is left untouched on L+R).
     int getToneSpectra (std::array<float, kNumSpecBins>& outPre,
                         std::array<float, kNumSpecBins>& outPost,
@@ -188,17 +188,17 @@ public:
 
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
-    // The spectra's lock, so a test can hold it as the editor does (#139).
+    // The spectra's lock, so a test can hold it as the editor does.
     const juce::CriticalSection& spectraLockForTest() const { return m_tone.lockForTest(); }
     // Test seam: a channel change finds the spectra's lock busy, as if the
-    // editor held it, while frames still publish (#139).
+    // editor held it, while frames still publish.
     void setSpectraBusyForTest (bool b) { m_tone.setBusyForTest (b); }
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
     // The chosen channel (Side, L or R) has been silent on the track for a
     // second while it has audio: a mono track on Side, or a hard-panned one on
-    // the empty side (#164; PnsChannelSilence.h). Only for the channel chosen
+    // the empty side (PnsChannelSilence.h). Only for the channel chosen
     // now: a change clears it, whether or not audio is being analysed. Every
     // tab waiting for audio says so.
     bool isChannelSilent() const { return m_silentChannel.load() == getChannelMode(); }
@@ -225,7 +225,7 @@ public:
     void setStereoActive (bool b) { m_stereoActive.store (b); }
 
     //==========================================================================
-    // Null (difference) measurement (kevin-jenkins/biltroy-bench-backlog#51):
+    // Null (difference) measurement:
     // Post minus Pre, with Pre delayed by the alignment lag (setAlignLag) and
     // scaled by a fitted gain. Averages while active; the S2 null view gates
     // it on tab visibility, like setStereoActive; turning it on restarts the
@@ -236,7 +236,7 @@ public:
     void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
 
     //==========================================================================
-    // Exponential sine sweep (backlog #60). While measuring, Pre plays the
+    // Exponential sine sweep. While measuring, Pre plays the
     // sweep (withSweepCommand puts it in the command) and the engine records
     // aligned Pre and Post cycle by cycle; analyseSweep reads the latest
     // whole one: the linear response and H2..H7 (pns::SweepResult).
@@ -274,7 +274,7 @@ public:
     void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
     pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
-    // The response at several drive levels (backlog #62). While on, the
+    // The response at several drive levels. While on, the
     // sweep steps through the levels (withSweepCommand asks Pre for the next
     // one each time a capture is filed) in place of getSweepLevelDb, each
     // capture is filed under the level it was played at, and the THD result
@@ -291,7 +291,7 @@ public:
     void     clearDriveFamily ()                                         { m_sweepAnalyser.clearDriveFamily(); }
     uint32_t driveFamilyGeneration () const                              { return m_sweepAnalyser.driveGeneration(); }
     void     getDriveFamily (pns::DriveFamilyResult& out) const          { m_sweepAnalyser.readDriveFamily (out); }
-    // Listen to the difference (backlog #53): Post's output becomes Post minus
+    // Listen to the difference: Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
     // edge fades (Listen, tab, window, the first fit, invalid Pre, a lag
@@ -302,7 +302,7 @@ public:
     bool isNullListening () const { return m_nullListen.load(); }
     static constexpr double kListenFadeMs = pns::ListenDifference::kFadeMs;   // PnsListen.h
 
-    // Before/after (backlog #54): while on, Post's output is the aligned Pre
+    // Before/after: while on, Post's output is the aligned Pre
     // ("before": the plugin bypassed) or Post ("after"), switched click-free.
     // With the loudness match on, the louder of the two is turned down by the
     // difference in short-term loudness (3 s, K-weighted), so the comparison
@@ -337,7 +337,7 @@ public:
         inForceDb = r.inForceDb;
     }
     // Test seam: the readout as the window reads it, until audio publishes
-    // the next (a match that wobbles, #179).
+    // the next (a match that wobbles).
     void  setMatchReadoutForTest (float validDb, float inForceDb) { m_baReadout.store ({ validDb, inForceDb }); }
     // The engine, for tests (audio thread's).
     const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
@@ -393,7 +393,7 @@ public:
     // Test seam: EQ frames processed on the worker, and on any other thread
     // (the inject* seams; the live path must never add to this one).
     int eqFramesOnWorkerForTest() const { return m_eqWorker.framesOnWorkerForTest(); }
-    // Test seams (#156): run by the worker each time it wakes, before it
+    // Test seams: run by the worker each time it wakes, before it
     // takes its jobs; set before prepareToPlay starts the worker. And how
     // many times the worker has been woken.
     void setEqWorkerHookForTest (std::function<void()> f) { m_eqWorker.setHookForTest (std::move (f)); }
@@ -474,7 +474,7 @@ public:
     // Editor: what the tone is doing. A change of frequency or level, or the
     // tone starting, restarts the average. Off = hold the last result.
     // Returns the snapped frequency Pre must play (harmonicsToneHz).
-    // With a twin tone (shape: pns::ToneShape, backlog #65) the averager runs
+    // With a twin tone (shape: pns::ToneShape) the averager runs
     // at the standard's high tone, which Pre snaps the same way
     // (pns::imd::twinTone), and requestedHz is not used. A new shape restarts
     // the average, whatever else changed.
@@ -511,7 +511,7 @@ public:
     void injectHarmonicsBlock (const float* pre, const float* post, int n) { m_harm.inject (pre, post, n); }
     void injectHarmonicsPreGap (int n) { m_harm.injectPreGap (n); }
 
-    // The plugin's processing cost (#72). Audio thread, before this block's
+    // The plugin's processing cost. Audio thread, before this block's
     // processing: judges the time since Pre's block ended. A Pre that stops
     // stamps nothing new, which the meter doesn't judge.
     void measurePluginTime (const pns::cpu::PostStart& start)
@@ -520,7 +520,7 @@ public:
     }
     // Cubase and Nuendo hand a later insert the timeline position of the
     // audio it receives, behind the earlier insert's by the latency between
-    // them (#162). Only there may one host time pair shifted timelines.
+    // them. Only there may one host time pair shifted timelines.
     static bool hostShiftsLaterInserts()
     {
         const juce::PluginHostType host;
@@ -551,7 +551,7 @@ public:
     // outlives the editor: closing and reopening the window keeps it. Message
     // thread only, like the editor that drives it.
     pns::LagTracker& lagTracker() { return m_lagTracker; }
-    // The TEST tabs' reference curves (#55), saved with the project.
+    // The TEST tabs' reference curves, saved with the project.
     pns::refs::Store&       references()       noexcept { return m_refs; }
     const pns::refs::Store& references() const noexcept { return m_refs; }
 
@@ -560,7 +560,7 @@ public:
     // True while the plugin under test is putting out invalid samples (NaN,
     // Inf, or beyond pns::InvalidOutputWatch::kMaxValid): one within the last
     // kHoldSeconds. The averages and levels leave them out, so readings hold
-    // at the last good measurement meanwhile (#138). Any thread.
+    // at the last good measurement meanwhile. Any thread.
     bool pluginOutputInvalid() const { return m_invalidOut.recent (m_msClock.load()()); }
     // Test seam: the millisecond clock both sides read (default: JUCE's).
     using MsClock = uint32_t (*)();
@@ -579,8 +579,8 @@ public:
 
     // True if a second PlugNspectr Pre was turned away in the last second.
     bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
-    void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam (#150)
-    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam (#127)
+    void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam
+    bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
@@ -589,7 +589,7 @@ public:
         if (m_released.load())
         {
             // Released by the host: nothing here measures what Pre would
-            // play, so a start goes to Pre as a stop (#127).
+            // play, so a start goes to Pre as a stop.
             c.testToneActive = 0;
             c.measureActive  = 0;
             c.dynMeasureMode = pns::StimOff;
@@ -625,7 +625,7 @@ public:
     // so hosts that don't report a playhead never trigger a false auto-stop.
     bool isTransportPlaying() const { return m_transportPlaying.load(); }
     // True between the host's releaseResources and its next prepareToPlay:
-    // the editor disarms every stimulus, and postCommand starts none (#127).
+    // the editor disarms every stimulus, and postCommand starts none.
     bool isReleased() const { return m_released.load(); }
 
     // Gate the Linear (magnitude/phase/group-delay) measurement so it only
@@ -705,7 +705,7 @@ private:
 
     //==========================================================================
     pns::Transport     m_ipc;      // single cross-platform IPC segment
-    pns::cpu::Meter    m_cpuMeter;   // the plugin's processing cost (#72)
+    pns::cpu::Meter    m_cpuMeter;   // the plugin's processing cost
     pns::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
@@ -853,7 +853,7 @@ private:
     //==========================================================================
     // RMS (dynamics display). Both levels in one word, so the audio thread
     // publishes them without a lock and a reader never sees two blocks
-    // mixed (#139). A missing Pre is stored as a NaN level.
+    // mixed. A missing Pre is stored as a NaN level.
     static uint64_t packRms (const RmsPair& r) noexcept;
     static RmsPair  unpackRms (uint64_t bits) noexcept;
     void            publishRms (const RmsPair& r) noexcept { m_lastRms.store (packRms (r), std::memory_order_relaxed); }

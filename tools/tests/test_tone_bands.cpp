@@ -1,6 +1,6 @@
-// Tone headline bands (kevin-jenkins/biltroy-bench-backlog#29): a channel
-// where Pre had next to nothing must read as "content added", not as a huge
-// dB change, while real changes on real content still read in dB.
+// Tone headline bands: a channel where Pre had next to nothing must read as
+// "content added", not as a huge dB change, while real changes on real content
+// still read in dB.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -127,7 +127,7 @@ TEST_CASE ("Tone bands: a faint spill into an empty channel is not called added"
         CHECK_FALSE ((x.valid || x.contentAdded || x.tooQuiet));
 }
 
-TEST_CASE ("Tone bands: the content-added edge has hysteresis, walked both ways (#52)")
+TEST_CASE ("Tone bands: the content-added edge has hysteresis, walked both ways")
 {
     // Pre's Side walks from 20 dB under its L+R down to 36 dB under and back,
     // in 1 dB steps, half a dB off each edge so float rounding can't decide;
@@ -189,7 +189,7 @@ TEST_CASE ("Tone bands: the content-added edge has hysteresis, walked both ways 
     CHECK (lr == an::ToneEdgeState {});
 }
 
-TEST_CASE ("Tone bands: the 'faint, not worth naming' edge has hysteresis too (#52)")
+TEST_CASE ("Tone bands: the 'faint, not worth naming' edge has hysteresis too")
 {
     // Pre's Side is empty (60 dB under L+R). Post's Side walks from 20 dB
     // under L+R down to 40 dB under and back. Once added, a band stays added
@@ -319,7 +319,7 @@ TEST_CASE ("Processor: Post's input level is reported whatever the channel, so a
     CHECK (proc->getPostInputDb() < -100.0f);       // real silence reads as silence
 }
 
-// The audio thread never waits for the spectra's reader (#139). With the lock
+// The audio thread never waits for the spectra's reader. With the lock
 // held elsewhere, as the editor holds it while it copies, blocks that finish
 // spectrum frames and a block that changes the channel all still return; the
 // channel change lands once the lock is free. Before, each of them waited.
@@ -352,7 +352,7 @@ TEST_CASE ("Processor: the audio thread never waits for the spectra's reader")
     CHECK (proc->getToneSpectra (p, q, ref) == P::ChanSide);
 }
 
-// While a channel change waits for the lock, no frame is published (#139):
+// While a channel change waits for the lock, no frame is published:
 // it would hold the new channel's audio under the old channel's label. Post
 // is the same in L and R, so its L+R spectrum is full and its Side empty; a
 // frame published under L+R while Side is analysed would empty it.

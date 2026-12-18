@@ -2,7 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  Frame/ScopeFrame.h
 
-    Scope's window in the Post role (kevin-jenkins/biltroy-bench-backlog#93):
+    Scope's window in the Post role:
     the title bar, headline, toolbar and dock around the tabs, which PostTabs
     supplies. The frame only draws and forwards input; every measurement, test
     signal and saved setting stays in PostTabs and the Post processor.
@@ -66,12 +66,12 @@ public:
     using HeadlineText = text::Headline;
     HeadlineText headlineText() const;
     // A test signal or Null's difference replaces what you hear: the amber
-    // frame, the amber question line (#178).
+    // frame, the amber question line.
     bool replacingAudio() const;
     // The window's frame: amber, the calmer Compare while before/after
-    // changes what you hear, or none (#178).
+    // changes what you hear, or none.
     text::Frame frameKind() const;
-    // Before/after (#54) is changing what you hear: Before plays (the plugin
+    // Before/after is changing what you hear: Before plays (the plugin
     // bypassed, or silence until matched), or After is turned down to match.
     bool beforeAfterHeard() const;
     // Whether the host is bypassing Scope now (the editor reads it from the
@@ -101,11 +101,11 @@ public:
     // How often a tick found the frame changed and repainted for it.
     int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
-    // The update check's answer shown again, as when the check ends (#172).
+    // The update check's answer shown again, as when the check ends.
     void                         refreshUpdateForTest()      { refreshUpdate(); }
     update::Checker&             updateCheckerForTest()      { return *m_updates; }
 
-    // The snapshot menu's actions on the active tab (#58); the menu asks for
+    // The snapshot menu's actions on the active tab; the menu asks for
     // the files. Each says whether it worked.
     juce::Image snapshotImage();                     // the graph, at snapshot::kScale
     pns::exporting::Table exportTable();             // the tab's numbers, named for the tab
@@ -149,7 +149,7 @@ private:
     void syncChannelButtons();
     void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
     void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
-    // As the last tick read it (#179): the frame, the line and the readout
+    // As the last tick read it: the frame, the line and the readout
     // all describe the match the louder side was decided from.
     text::Match match() const { return m_match; }
     text::Match readMatch() const;   // now, from one read (a drop is never seen half-published)
@@ -163,7 +163,7 @@ private:
     void paintDock (juce::Graphics&);
 
     PlugNspectrPostProcessor& m_proc;
-    ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look (#125)
+    ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look
     FocusVisibility           m_focusCue { *this, m_controlsLaf };   // focus rings for the keyboard only
     PostTabs                  m_content;
     frame::Layout             m_layout;
@@ -174,24 +174,24 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
-    juce::TextButton          m_beforeBtn { "Before" }, m_afterBtn { "After" }, m_matchBtn { "Match" };   // #54
+    juce::TextButton          m_beforeBtn { "Before" }, m_afterBtn { "After" }, m_matchBtn { "Match" };
     juce::String              m_matchText;      // the readout beside Match
     juce::String              m_shownQuestion;  // the question line as last painted
     SnapshotButton            m_snapBtn;
-    CpuReadout                m_cpu;            // the plugin's processing cost (#72)
+    CpuReadout                m_cpu;            // the plugin's processing cost
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;
-    juce::SharedResourcePointer<update::Checker> m_updates;   // the process's one check (#172)
+    juce::SharedResourcePointer<update::Checker> m_updates;   // the process's one check
 
     juce::String m_setupWarning;   // a setup problem to fix, or empty
     bool         m_sizeApplied = false;
     int          m_tick = 0;
-    bool         m_knobDragging = false, m_editPending = false;   // #137: one note per drag
+    bool         m_knobDragging = false, m_editPending = false;   // one note per drag
     void         projectEdited();
     int          m_shownTab = -1;
     text::Frame  m_wasFrame = text::Frame::none;   // frameKind() at the last tick
-    text::Louder m_louder = text::Louder::neither; // the louder side, with hysteresis (#179)
+    text::Louder m_louder = text::Louder::neither; // the louder side, with hysteresis
     text::Match  m_match;                          // the match it was decided from
     int          m_frameChanges = 0;
 

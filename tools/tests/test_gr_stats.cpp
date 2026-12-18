@@ -1,4 +1,4 @@
-// The Dynamics tab's cut readings (#144): the 30 s average weighted by
+// The Dynamics tab's cut readings: the 30 s average weighted by
 // audio, the lane and peak hold on audio time, "cut now", the smoothed
 // levels, and the auto-restart on its own clock.
 

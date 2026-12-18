@@ -32,7 +32,7 @@ namespace pns::analysis
     // kEnvelopeMs (twice, a triangle), not each bin's peak: a held note's
     // peaks, sampled in 1 ms bins, beat against the bins into a ripple that
     // matches at many lags, and a bass's half-cycles do the same; smoothed,
-    // the note is the slow decay it sounds like (#116). A slow decay matches
+    // the note is the slow decay it sounds like. A slow decay matches
     // almost as well kCoarseApartMs either side, so the sharp-peak test then
     // gives no answer for a window holding only the note, where the mix's
     // hits still peak sharply. The peak envelopes still propose a bin too
@@ -117,7 +117,7 @@ namespace pns::analysis
             }
         }
 
-        // Each bin's peak, the envelope before #116: it keeps the onsets a
+        // Each bin's peak, the earlier envelope: it keeps the onsets a
         // fast limiter lets through, which the smoothed energy loses.
         inline void peakEnvelope (const float* x, int bins, int B, std::vector<float>& out)
         {
@@ -357,7 +357,7 @@ namespace pns::analysis
     }
 
     //==========================================================================
-    // The delay from the Attack/Release step (#169): a tone at `toneHz` that
+    // The delay from the Attack/Release step: a tone at `toneHz` that
     // Pre steps in level. A tone is the same a period on, and the same
     // inverted half a period on, so estimateLag can land a half or a whole
     // period out on it (22 samples at 44.1 kHz through a compressor that

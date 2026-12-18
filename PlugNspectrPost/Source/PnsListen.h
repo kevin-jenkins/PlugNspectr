@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PnsListen.h  —  listen to the difference (backlog #53): Post's output
+    PnsListen.h  —  listen to the difference: Post's output
     becomes Post minus aligned, gain-matched Pre, crossfaded in and out.
 
     Every edge we can see coming goes through one of two gains smoothed over
@@ -96,7 +96,7 @@ namespace pns
                                         mixTo, gateTo, step, rel, rise);
                 for (int c = 0; c < numCh; ++c)
                 {
-                    // A NaN or Inf from the plugin is played as silence (#138).
+                    // A NaN or Inf from the plugin is played as silence.
                     float* x = ch[c];
                     const float post = std::isfinite (x[i]) ? x[i] : 0.0f;
                     x[i] = post + m_mix * (d - post);
@@ -115,7 +115,7 @@ namespace pns
             // On stale Pre the difference is silence anyway: shut the gate there, so
             // the way back always fades in from 0.
             m_gate = real ? toward (m_gate, gateOk ? gateTo : 0.0f) : 0.0f;
-            // A NaN or Inf from the plugin counts as silence (#138): one Inf would
+            // A NaN or Inf from the plugin counts as silence: one Inf would
             // hold the envelopes at Inf, and the cap open, for good.
             const float d = std::isfinite (diff) ? m_gate * diff : 0.0f;
             // Peak envelopes, instant attack: Post's loudest channel, and the

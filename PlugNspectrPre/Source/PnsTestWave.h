@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsTestWave.h
-    Pre's square, saw and triangle test waves (backlog #67), band-limited so
+    Pre's square, saw and triangle test waves, band-limited so
     the stimulus itself doesn't alias.
 
     Each wave is a single cycle held in a table, made from its Fourier series

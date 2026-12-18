@@ -1,8 +1,7 @@
 /*
   ==============================================================================
     PnsSweepAnalyser.h - analyses each new sweep capture off the message
-    thread and keeps the latest distortion result for a reader
-    (kevin-jenkins/biltroy-bench-backlog#61).
+    thread and keeps the latest distortion result for a reader.
 
     An analysis is a few large FFTs (about a second and 50 MB for the 4 s
     sweep at 192 kHz), too slow for a host's message thread. With start(),
@@ -100,7 +99,7 @@ public:
         out = m_result;
     }
 
-    // The response at several drive levels (backlog #62). While on, every
+    // The response at several drive levels. While on, every
     // capture is filed under the level Pre played it at (PnsDriveFamily.h)
     // and the THD result is left alone. Turning it on, clearing it or a new
     // set of levels starts the curves over, and a cycle begun before that
