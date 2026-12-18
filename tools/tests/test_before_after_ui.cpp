@@ -18,7 +18,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 std::unique_ptr<P> prepared()

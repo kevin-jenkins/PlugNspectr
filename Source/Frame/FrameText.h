@@ -60,12 +60,12 @@ struct SetupFacts
 // else can work until it is fixed.
 inline juce::String setupWarning (const SetupFacts& f)
 {
-    if (f.prepared && f.versionClash) return PnsNames::kVersionClash;
-    if (f.secondPre)                  return PnsNames::kTwoPres;
+    if (f.prepared && f.versionClash) return Names::kVersionClash;
+    if (f.secondPre)                  return Names::kTwoPres;
     if (f.hostBlockTooLarge)
         return "The host buffer is over " + juce::String (pns::kMaxSamples)
              + " samples, so part of each block isn't analyzed. Use a smaller buffer.";
-    if (f.pluginOutputInvalid)        return PnsNames::kPluginOutputInvalid;
+    if (f.pluginOutputInvalid)        return Names::kPluginOutputInvalid;
     return {};
 }
 
@@ -280,7 +280,7 @@ inline Headline headline (const HeadlineFacts& f)
     Headline t;
     putQuestion (t, f);
     putVerdict (t, f.verdict);
-    t.status = f.monitor.preActive ? f.delayNote : juce::String (PnsNames::kSearching);
+    t.status = f.monitor.preActive ? f.delayNote : juce::String (Names::kSearching);
     return t;
 }
 } // namespace scope::text

@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPost  -  PostTabs.cpp
+    Biltroy Scope  -  PostTabs.cpp
   ==============================================================================
 */
 
@@ -9,7 +9,7 @@
 #include <iterator>
 
 //==============================================================================
-PostTabs::PostTabs (PlugNspectrPostProcessor& p)
+PostTabs::PostTabs (PostProcessor& p)
     : m_proc (p),
       m_lagTracker (p.lagTracker()),
       m_specView (p),
@@ -71,7 +71,7 @@ PostTabs::~PostTabs()
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     m_proc.setSweepMeasuring (false);
     m_proc.setDriveFamilyOn (false);   // the EQ curve's by-level sweep with it
-    m_proc.postCommand (pns::PNS_CmdBlock{});
+    m_proc.postCommand (pns::CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
     // silence (or programme) into the held result. Same shape, so a twin
     // tone's result is held too, not restarted as a new signal.
@@ -349,7 +349,7 @@ void PostTabs::writeCmdBlock()
     const double toneHz = m_proc.setHarmonicsTone (wantHz, m_toneLevel, toneOn && ! wave, shape);
     if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
 
-    pns::PNS_CmdBlock c;
+    pns::CmdBlock c;
     c.toneShape         = wave ? m_wave : shape;
     c.testToneFrequency = wave ? m_waveHz : toneHz;
     c.testToneLevelDb   = wave ? m_waveDb : m_toneLevel;
@@ -364,7 +364,7 @@ void PostTabs::writeCmdBlock()
     // Routing: the two-curve EQ needs independent noise on L and R; everything
     // else follows the analysis channel, so Side measures with an anti-phase
     // signal and L / R with that channel alone.
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     const bool twoCurve = (m_activeTab == TabLinear && (m_linearView.curvesMode() == LinearView::CurvesLR
                                                          || m_linearView.curvesMode() == LinearView::CurvesMS));
     const int  chMode   = m_proc.getChannelMode();
@@ -421,7 +421,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
         r.setSkewForCentre (1000.0);
         return r;
     };
-    auto hzText = [] (double f) { return PnsTheme::fmtHz (f); };
+    auto hzText = [] (double f) { return ViewTheme::fmtHz (f); };
     auto dbText = [] (double db) { return juce::String (db, 1) + " dB"; };
     auto toneKnob = [this, hzRange, hzText]
     {
@@ -756,7 +756,7 @@ juce::String PostTabs::computeDelayNote() const
 // level, 0.5 dB of gain reduction, 0.01% THD. Below them the plugin is reported
 // as leaving that property alone rather than quoting noise.
 //==============================================================================
-PnsTheme::Summary PostTabs::currentSummary() const
+ViewTheme::Summary PostTabs::currentSummary() const
 {
     switch (m_activeTab)
     {

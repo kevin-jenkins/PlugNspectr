@@ -32,9 +32,9 @@ add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE")
 # AAX on both (Pro Tools loads nothing else). The AAX is built from JUCE's bundled
 # AAX SDK. Unsigned, it loads only in Pro Tools Developer; retail Pro Tools needs
 # it PACE-signed (packaging/aax/, docs/aax-signing.md).
-set(PNS_FORMATS VST3 AAX)
+set(SCOPE_FORMATS VST3 AAX)
 if(APPLE)
-    list(APPEND PNS_FORMATS AU)
+    list(APPEND SCOPE_FORMATS AU)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -51,7 +51,7 @@ juce_add_plugin(BiltroyScope
     BUNDLE_ID              "com.biltroyaudio.BiltroyScope"
     PLUGIN_MANUFACTURER_CODE Bilt
     PLUGIN_CODE            BScp
-    FORMATS                ${PNS_FORMATS}
+    FORMATS                ${SCOPE_FORMATS}
     IS_SYNTH               FALSE
     NEEDS_MIDI_INPUT       FALSE
     NEEDS_MIDI_OUTPUT      FALSE

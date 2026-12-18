@@ -15,7 +15,7 @@ float binDb (int b) { return pns::TransferEngine::kMinDb + (float) b * pns::Tran
 // engine's bins from here up. Kept so older projects load, and 1.x reads ours.
 constexpr int kClassicFrom = (int) ((-60.0f - pns::TransferEngine::kMinDb) / pns::TransferEngine::kBinW);
 constexpr int kClassicBins = pns::TransferEngine::kBins - kClassicFrom;
-static_assert (kClassicBins == PlugNspectrPostProcessor::kDynBins, "1.x's plot ends at 0 dBFS, as the engine does");
+static_assert (kClassicBins == PostProcessor::kDynBins, "1.x's plot ends at 0 dBFS, as the engine does");
 
 juce::String dbText (double db) { return juce::String (juce::roundToInt (db)); }
 } // namespace
@@ -23,7 +23,7 @@ juce::String dbText (double db) { return juce::String (juce::roundToInt (db)); }
 //==============================================================================
 // TransferView — measured dynamics transfer curve (output vs input level)
 //==============================================================================
-TransferView::TransferView (PlugNspectrPostProcessor& p)
+TransferView::TransferView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Compression, 1)   // pattern 0 is "No change"'s
 {
     m_measureBtn.setClickingTogglesState (true);
@@ -543,7 +543,7 @@ void TransferView::paintScope (juce::Graphics& g)
 
     if (! legend.empty())
     {
-        const auto textW = PnsTheme::textWidthExact;
+        const auto textW = ViewTheme::textWidthExact;
         // drawTitle's layout: 2 px in, the plain name, 8 px, the technical term.
         const float titleRight = gp.area().getX() + 2.0f + textW (m_style.titleFont, gainTitle.toUpperCase())
                                + 8.0f + textW (m_style.titleTechFont, gainTech);
@@ -583,14 +583,14 @@ void TransferView::paintScope (juce::Graphics& g)
     {
         g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
         g.setColour (m_style.legendText);
-        g.drawText (juce::String (PnsNames::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
+        g.drawText (juce::String (Names::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
                         + " dBFS to map how hard your plugin compresses",
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }
 
 //==============================================================================
-PnsTheme::Summary TransferView::summary() const
+ViewTheme::Summary TransferView::summary() const
 {
     const auto f = fit();
     if (! f.measured)

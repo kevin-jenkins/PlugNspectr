@@ -11,7 +11,7 @@
 
 #include <memory>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 namespace

@@ -7,7 +7,7 @@
 
 namespace
 {
-using PnsTheme::textWidth;
+using ViewTheme::textWidth;
 // The legend's names: THD through the plugin, over the level the
 // measurement's own noise would read as THD.
 const char* const kThdName   = "Through your plugin";
@@ -62,7 +62,7 @@ juce::String dbText (float db) { return juce::String (juce::roundToInt (db)) + "
 juce::String levelText (float pct)
 {
     if (pct < 0.0005f) return dbText (pctToDb (pct));
-    return PnsTheme::fmtPct (pct) + " (" + dbText (pctToDb (pct)) + ")";
+    return ViewTheme::fmtPct (pct) + " (" + dbText (pctToDb (pct)) + ")";
 }
 
 // 1.3.0's frozen curve (the stepped sweep): kLegacyBins %THD values on a
@@ -82,7 +82,7 @@ juce::String hzText (double f)
 } // namespace
 
 //==============================================================================
-ThdSweepView::ThdSweepView (PlugNspectrPostProcessor& p)
+ThdSweepView::ThdSweepView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Distortion)
 {
     m_proc.startSweepBackground();   // analyses each capture off the message thread
@@ -386,7 +386,7 @@ juce::String ThdSweepView::statusText() const
     if (notHearingPre()) return kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
-        return juce::String (PnsNames::kPressMeasure) + " - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
+        return juce::String (Names::kPressMeasure) + " - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
     return {};
 }
 
@@ -498,7 +498,7 @@ void ThdSweepView::mouseDoubleClick (const juce::MouseEvent& e)
     repaint();
 }
 
-PnsTheme::Summary ThdSweepView::summary() const
+ViewTheme::Summary ThdSweepView::summary() const
 {
     if (notHearingPre()) return { kNotHearingPre };
     double sum = 0.0; int n = 0, under = 0; float hi = 0.0f; double hiHz = 0.0;
@@ -519,8 +519,8 @@ PnsTheme::Summary ThdSweepView::summary() const
         const auto hero = heroThd (hi);
         return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst", hero.value, hero.unit };
     }
-    return { "Most distortion near " + PnsTheme::fmtHz (hiHz) + "  -  averages " + PnsTheme::fmtPct ((float) (sum / n))
-             + " across the sweep", false, "Worst", PnsTheme::fmtPct (hi).dropLastCharacters (1), "%" };
+    return { "Most distortion near " + ViewTheme::fmtHz (hiHz) + "  -  averages " + ViewTheme::fmtPct ((float) (sum / n))
+             + " across the sweep", false, "Worst", ViewTheme::fmtPct (hi).dropLastCharacters (1), "%" };
 }
 
 //==============================================================================

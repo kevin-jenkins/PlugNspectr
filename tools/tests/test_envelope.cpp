@@ -7,7 +7,7 @@
 #include <cmath>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 TEST_CASE ("Envelope: attack 10 ms / release 100 ms GR-vs-time")
 {
@@ -102,7 +102,7 @@ const double kWinMs = pns::EnvelopeEngine::windowFor (1000.0, pnst::kSR) / pnst:
 // `cycles` cycles of the step `c` asks for, through `comp`, into Post
 // (which is told the step with postCommand, as the editor will).
 template <typename Plugin>
-void playStep (P& proc, const pns::PNS_CmdBlock& c, Plugin& comp, int cycles)
+void playStep (P& proc, const pns::CmdBlock& c, Plugin& comp, int cycles)
 {
     proc.postCommand (c);
     const auto shape = pns::StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, pnst::kSR);
@@ -138,7 +138,7 @@ TEST_CASE ("Envelope: release up to 5 s is timed within 5%")
     {
         P proc;
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         c.dynMeasureMode = pns::StimLevelStep;
         c.stepSeconds[0] = 1.0;
         c.stepSeconds[1] = release * 1.4 + 0.3;
@@ -159,7 +159,7 @@ TEST_CASE ("Envelope: three levels time each change")
 {
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 1.2, 1.0, 1.5 };
     for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
@@ -186,7 +186,7 @@ TEST_CASE ("Envelope: the default step reads as it always has")
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
     TestComp comp (0.010, 0.1);
-    playStep (proc, pns::PNS_CmdBlock {}, comp, 20);
+    playStep (proc, pns::CmdBlock {}, comp, 20);
 
     P::EnvResult e;
     proc.getEnvelope (e);
@@ -214,7 +214,7 @@ TEST_CASE ("Envelope: a part too short for the release is not reached")
 {
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     const double levels[3] = { -40.0, -10.0, -16.0 }, secs[3] = { 0.5, 0.5, 0.5 };
     for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
@@ -232,7 +232,7 @@ TEST_CASE ("Envelope: two parts at one level are one long part")
 {
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     const double levels[3] = { -10.0, -40.0, -40.0 }, secs[3] = { 0.5, 0.5, 4.5 };
     for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = levels[i]; c.stepSeconds[i] = secs[i]; }
@@ -249,7 +249,7 @@ TEST_CASE ("Envelope: no reaction reads as none, and makeup gain doesn't hide on
     {
         P proc;
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         c.dynMeasureMode = pns::StimLevelStep;
         c.stepLevelDb[0] = -30.0;                                   // both under the threshold
         TestComp comp (0.010, 0.1);
@@ -263,7 +263,7 @@ TEST_CASE ("Envelope: no reaction reads as none, and makeup gain doesn't hide on
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
         TestComp comp (0.010, 0.1);
         comp.makeupDb = 6.0;                                        // the reduction reads -6 .. -1 dB
-        playStep (proc, pns::PNS_CmdBlock {}, comp, 20);
+        playStep (proc, pns::CmdBlock {}, comp, 20);
         const auto fit = proc.getEnvelopeFit();
         INFO (fit.step[0].ms << " / " << fit.step[1].ms << " ms");
         REQUIRE (fit.reacted);
@@ -279,7 +279,7 @@ TEST_CASE ("Envelope: settings that play the same don't restart it")
 {
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     c.stepSeconds[0] = std::nan ("");
     TestComp comp (0.010, 0.1);
@@ -330,7 +330,7 @@ TEST_CASE ("Envelope: new step settings restart it, without the old step")
     play (0, 20);                    // two cycles: the first isn't averaged
     REQUIRE (validBins() > 0);
 
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     c.stepLevelDb[1] = -30.0;
     proc.postCommand (c);
@@ -351,7 +351,7 @@ TEST_CASE ("Envelope: the default step times what settles in its parts")
         P proc;
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
         TestComp comp (k.attack, k.release);
-        playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+        playStep (proc, pns::CmdBlock {}, comp, 6);
         const auto fit = proc.getEnvelopeFit();
         INFO ("attack " << k.attack << " release " << k.release << ": " << fit.step[0].ms << " / " << fit.step[1].ms << " ms");
         REQUIRE (fit.steps == 2);
@@ -373,7 +373,7 @@ TEST_CASE ("Envelope: lengths off the bins, release first, a few cycles")
     {
         P proc;
         proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         c.dynMeasureMode = pns::StimLevelStep;
         for (int i = 0; i < 3; ++i) { c.stepLevelDb[i] = k.lv[i]; c.stepSeconds[i] = k.secs[i]; }
         TestComp comp (0.010, k.release);
@@ -400,7 +400,7 @@ TEST_CASE ("Envelope: a phase shift at a low tone is no reaction")
     };
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelStep;
     c.stepToneHz = 100.0;
     Late late;
@@ -471,7 +471,7 @@ TEST_CASE ("Envelope: a reduction held all through is held, not none")
     P proc;
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
     TestComp comp (0.010, 20.0);
-    playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+    playStep (proc, pns::CmdBlock {}, comp, 6);
     const auto fit = proc.getEnvelopeFit();
     INFO ("held " << fit.heldDb << " dB");
     CHECK (! fit.reacted);
@@ -494,7 +494,7 @@ TEST_CASE ("Envelope: a noisy reduction still times its release")
             TestComp comp (0.010, release);
             comp.noiseDb = 0.35;   // about 0.2 dB rms a sample
             comp.seed = seed;
-            playStep (proc, pns::PNS_CmdBlock {}, comp, 6);
+            playStep (proc, pns::CmdBlock {}, comp, 6);
             const auto fit = proc.getEnvelopeFit();
             INFO ("seed " << seed << ", release " << release << ": " << fit.step[1].ms << " ms");
             REQUIRE (fit.steps == 2);

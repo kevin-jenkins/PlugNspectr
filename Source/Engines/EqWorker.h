@@ -81,7 +81,7 @@ namespace pns
     private:
         struct Thread : juce::Thread
         {
-            explicit Thread (EqWorker& w) : juce::Thread ("PnsEqWorker"), m_w (w) {}
+            explicit Thread (EqWorker& w) : juce::Thread ("EqWorker"), m_w (w) {}
             void run() override
             {
                 while (! threadShouldExit())

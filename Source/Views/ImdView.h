@@ -23,14 +23,14 @@ class ImdView : public juce::Component,
                 public pns::exporting::Source
 {
 public:
-    explicit ImdView (PlugNspectrPostProcessor& p);
+    explicit ImdView (PostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
     // frequency around the products, then Pre and Post's spectra as drawn.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Set by the tab: the twin tone shown (pns::ToneShape) and whether it plays.
@@ -39,7 +39,7 @@ public:
     ToneShapeSegments& shapeSegments() noexcept { return m_shapeSeg; }
 
     // Test seams.
-    void setResultForTest (const PlugNspectrPostProcessor::ImdResult& r) { m_res = r; repaint(); }
+    void setResultForTest (const PostProcessor::ImdResult& r) { m_res = r; repaint(); }
     juce::String imdTextForTest (bool post) const { return post ? postText() : preText(); }
     juce::String wellMessageForTest() const { return wellMessage(); }
     juce::StringArray productRowsForTest() const;
@@ -90,13 +90,13 @@ private:
     juce::String preText() const;
     static juce::String productName (const pns::imd::Standard&, int index);
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     pns::plot::Zoom      m_zoom;
     ToneShapeSegments    m_shapeSeg;
     uint32_t m_shape = pns::ToneSmpte;
     bool     m_toneActive = false, m_paused = false;
-    PlugNspectrPostProcessor::ImdResult m_res;
+    PostProcessor::ImdResult m_res;
     uint32_t m_lastGen = 0xffffffffu;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ImdView)

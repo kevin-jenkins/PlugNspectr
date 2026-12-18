@@ -101,7 +101,7 @@ struct HoverCursor
 struct HeroThd { juce::String value, unit; };
 inline HeroThd heroThd (float pct)
 {
-    if (pct >= 0.0005f) return { PnsTheme::fmtPct (pct).dropLastCharacters (1), "%" };
+    if (pct >= 0.0005f) return { ViewTheme::fmtPct (pct).dropLastCharacters (1), "%" };
     const int db = juce::roundToInt (20.0f * std::log10 (juce::jmax (pct, 1.0e-13f) / 100.0f));
     return { db < -180 ? juce::String ("<-180") : juce::String (db), "dB" };
 }

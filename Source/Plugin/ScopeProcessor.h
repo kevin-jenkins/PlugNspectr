@@ -88,8 +88,8 @@ public:
     // here or its window isn't open (only the host can open it).
     bool showPostWindow() const;
 
-    PlugNspectrPreProcessor&  preProcessor()  { return *m_pre; }
-    PlugNspectrPostProcessor& postProcessor() { return *m_post; }
+    PreProcessor&  preProcessor()  { return *m_pre; }
+    PostProcessor& postProcessor() { return *m_post; }
 
     // Test seams: detection over caller-owned memory instead of the named
     // segment, and the clock and cycle stamp a block uses.
@@ -115,8 +115,8 @@ private:
     void        fadeOutPost (juce::AudioBuffer<float>&);
     void        forwardContext (juce::AudioProcessor& inner);
 
-    std::unique_ptr<PlugNspectrPreProcessor>  m_pre;
-    std::unique_ptr<PlugNspectrPostProcessor> m_post;
+    std::unique_ptr<PreProcessor>  m_pre;
+    std::unique_ptr<PostProcessor> m_post;
 
 
     pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"

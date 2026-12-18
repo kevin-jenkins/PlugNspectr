@@ -143,10 +143,10 @@ TEST_CASE ("Scope UI: a dock knob is a disc with a ring, and its arc and pointer
 }
 
 // Writes the dock with two knobs at both window widths, to look at: set
-// PNS_RENDER_DIR to a folder.
+// SCOPE_RENDER_DIR to a folder.
 TEST_CASE ("Scope UI: render the dock's knobs at 960 and 1280 wide")
 {
-    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("SCOPE_RENDER_DIR", {});
     if (dir.isEmpty()) return;
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);

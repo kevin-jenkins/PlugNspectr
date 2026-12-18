@@ -30,9 +30,9 @@ double belowTone (double tone, double db) { return tone * std::pow (10.0, db / 2
 // A 1 kHz tone at -6 dBFS: the tone alone clean over a -150 dBFS floor; through
 // the plugin the 2nd at -38 dB and the 3rd at -60 dB below it, the 4th under its
 // -130 dBFS floor, the 8th past Nyquist.
-PlugNspectrPostProcessor::HarmResult harmResult (double preFloorDb = -150.0, double postFloorDb = -130.0)
+PostProcessor::HarmResult harmResult (double preFloorDb = -150.0, double postFloorDb = -130.0)
 {
-    PlugNspectrPostProcessor::HarmResult r;
+    PostProcessor::HarmResult r;
     r.frames = r.preFrames = 16;
     r.toneHz = 1000.0;
     for (auto* h : { &r.pre, &r.post })
@@ -51,7 +51,7 @@ PlugNspectrPostProcessor::HarmResult harmResult (double preFloorDb = -150.0, dou
 
 struct HarmRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<HarmonicsView> v;
     explicit HarmRig (bool measured = true)
     {
@@ -94,8 +94,8 @@ TEST_CASE ("Harmonics: the window, well, both sides' bars, the floor, the legend
     // No 1.x colour under the title row (1.x's Post cyan is Scope's too).
     const auto body = img.getClippedImage (img.getBounds().withTrimmedTop (r.v->panelForTest().getY()));
     // (1.x's harmonic colours are this test's sentinels: the Scope test checks those.)
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine,
-                      PnsTheme::kColorPreAvg })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kGridLine,
+                      ViewTheme::kColorPreAvg })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (body, old) == 0);
@@ -348,8 +348,8 @@ TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws i
     CHECK (img.getPixelAt (1, img.getHeight() - 2).getARGB() == tk::colour::surface::window);
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 50000);
     // 1.x's own: its window and cards, its Pre average and harmonic colours.
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kColorPreAvg, PnsTheme::kColorHarmLow,
-                      PnsTheme::kColorHarmHigh, PnsTheme::kBorderSubtle, PnsTheme::kGridLine })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kColorPreAvg, ViewTheme::kColorHarmLow,
+                      ViewTheme::kColorHarmHigh, ViewTheme::kBorderSubtle, ViewTheme::kGridLine })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);
@@ -377,7 +377,7 @@ TEST_CASE ("Harmonics: a clean plugin's hero reads in dB below the tone, not 0.0
     r.v->setResultForTest (harmResult());                // 1.26 %
     s = r.v->summary();
     CHECK (s.heroUnit == "%");
-    CHECK (s.heroValue == PnsTheme::fmtPct ((float) harmResult().post.thdPct).dropLastCharacters (1));
+    CHECK (s.heroValue == ViewTheme::fmtPct ((float) harmResult().post.thdPct).dropLastCharacters (1));
 }
 
 TEST_CASE ("Harmonics: a stored reading is a dashed line over the plugin's bars, H2 to H8, broken where one wasn't read")
@@ -465,7 +465,7 @@ namespace
 {
 // harmResult with the plugin folding two harmonics back: H7 to 13 kHz at
 // -70 dB and H5 to 23 kHz at -64 dB under the tone (a 5 kHz clip's).
-PlugNspectrPostProcessor::HarmResult aliasResult()
+PostProcessor::HarmResult aliasResult()
 {
     auto r = harmResult();
     r.pre.aliasRead = r.post.aliasRead = true;
@@ -689,9 +689,9 @@ namespace
 {
 // A reading taken in Cubase: a -8 dBFS tone through a plugin adding
 // 9 % THD, Pre clean down to a -206 dBFS floor, Post's floor -171 dBFS.
-PlugNspectrPostProcessor::HarmResult clippedResult()
+PostProcessor::HarmResult clippedResult()
 {
-    PlugNspectrPostProcessor::HarmResult r;
+    PostProcessor::HarmResult r;
     r.frames = r.preFrames = 16;
     r.toneHz = 1000.0;
     const double tone = std::pow (10.0, -8.0 / 20.0);

@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPre  –  PreProcessor.cpp
+    Biltroy Scope  –  PreProcessor.cpp
   ==============================================================================
 */
 
@@ -12,14 +12,14 @@
 #include <cmath>
 
 //==============================================================================
-PlugNspectrPreProcessor::PlugNspectrPreProcessor()
+PreProcessor::PreProcessor()
     : AudioProcessor (BusesProperties()
                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
 }
 
-PlugNspectrPreProcessor::~PlugNspectrPreProcessor()
+PreProcessor::~PreProcessor()
 {
     m_waveBuilder.stopThread (-1);   // see releaseResources
     m_ipc.releasePre (m_instanceId);
@@ -27,7 +27,7 @@ PlugNspectrPreProcessor::~PlugNspectrPreProcessor()
 }
 
 //==============================================================================
-void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
+void PreProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_tonePhase = 0.0;
@@ -38,7 +38,7 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
     if (! m_waveBuilder.isThreadRunning()) m_waveBuilder.startThread (juce::Thread::Priority::low);
 }
 
-void PlugNspectrPreProcessor::releaseResources()
+void PreProcessor::releaseResources()
 {
     // It looks every few ms and a table takes a moment, so it stops as soon as
     // it runs. Never on a timeout: past one JUCE kills the thread, which can
@@ -54,7 +54,7 @@ void PlugNspectrPreProcessor::releaseResources()
     m_ipc.releasePre (m_instanceId);
 }
 
-void PlugNspectrPreProcessor::measureInput (const juce::AudioBuffer<float>& buffer)
+void PreProcessor::measureInput (const juce::AudioBuffer<float>& buffer)
 {
     // Sum of squares over a fixed 50 ms window (several small blocks, or one
     // large one), published as the loudest window since the last read.
@@ -79,7 +79,7 @@ void PlugNspectrPreProcessor::measureInput (const juce::AudioBuffer<float>& buff
 }
 
 //==============================================================================
-void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
+void PreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                             juce::MidiBuffer& /*midiMessages*/)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -126,29 +126,29 @@ void PlugNspectrPreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 }
 
 // The command's defaults are the step's own: today's step.
-static_assert (pns::PNS_CmdBlock {}.stepLevelDb[0] == pns::StepShape {}.levelDb[0]
-            && pns::PNS_CmdBlock {}.stepLevelDb[1] == pns::StepShape {}.levelDb[1]
-            && pns::PNS_CmdBlock {}.stepLevelDb[2] == pns::StepShape {}.levelDb[2]
-            && pns::PNS_CmdBlock {}.stepSeconds[0] == pns::StepShape {}.seconds[0]
-            && pns::PNS_CmdBlock {}.stepSeconds[1] == pns::StepShape {}.seconds[1]
-            && pns::PNS_CmdBlock {}.stepSeconds[2] == pns::StepShape {}.seconds[2]
-            && pns::PNS_CmdBlock {}.stepToneHz     == pns::StepShape {}.toneHz,
-               "PNS_CmdBlock's step defaults must be StepShape's");
+static_assert (pns::CmdBlock {}.stepLevelDb[0] == pns::StepShape {}.levelDb[0]
+            && pns::CmdBlock {}.stepLevelDb[1] == pns::StepShape {}.levelDb[1]
+            && pns::CmdBlock {}.stepLevelDb[2] == pns::StepShape {}.levelDb[2]
+            && pns::CmdBlock {}.stepSeconds[0] == pns::StepShape {}.seconds[0]
+            && pns::CmdBlock {}.stepSeconds[1] == pns::StepShape {}.seconds[1]
+            && pns::CmdBlock {}.stepSeconds[2] == pns::StepShape {}.seconds[2]
+            && pns::CmdBlock {}.stepToneHz     == pns::StepShape {}.toneHz,
+               "CmdBlock's step defaults must be StepShape's");
 
 // The command's defaults are the ramp's own: today's ramp.
-static_assert (pns::PNS_CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
-            && pns::PNS_CmdBlock {}.rampEndDb   == pns::LevelRamp::Settings {}.endDb
-            && pns::PNS_CmdBlock {}.rampToneHz  == pns::LevelRamp::Settings {}.toneHz
-            && pns::PNS_CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
-            && pns::PNS_CmdBlock {}.rampBack    == 0u,
-               "PNS_CmdBlock's ramp defaults must be LevelRamp's");
+static_assert (pns::CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
+            && pns::CmdBlock {}.rampEndDb   == pns::LevelRamp::Settings {}.endDb
+            && pns::CmdBlock {}.rampToneHz  == pns::LevelRamp::Settings {}.toneHz
+            && pns::CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
+            && pns::CmdBlock {}.rampBack    == 0u,
+               "CmdBlock's ramp defaults must be LevelRamp's");
 static_assert (pns::LevelRamp::kSettleSeconds == pns::kRampSettleSeconds,
                "Post waits the time Pre's ramp holds for");
 
 //==============================================================================
 // The stimulus the command asks for, into the buffer. The tone wins over
 // every other stimulus; with none asked for, the audio passes untouched.
-void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer)
+void PreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer)
 {
     const bool toneActive    = (m_cmd.testToneActive != 0);
     const bool measureActive = (m_cmd.measureActive  != 0);
@@ -182,12 +182,12 @@ void PlugNspectrPreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer
 // and played at -6 dBFS); only keep it inside a sane range.
 // The sweep length to report with the block: the one playing (the command's,
 // clamped), so Post never waits on an index Pre doesn't play.
-uint32_t PlugNspectrPreProcessor::publishedSweepLength() const
+uint32_t PreProcessor::publishedSweepLength() const
 {
     return (uint32_t) juce::jmax (0, m_sweepLengthPlaying);
 }
 
-double PlugNspectrPreProcessor::commandLevelDb() const
+double PreProcessor::commandLevelDb() const
 {
     return std::isfinite (m_cmd.testToneLevelDb) ? juce::jlimit (-90.0, 0.0, m_cmd.testToneLevelDb) : -6.0;
 }
@@ -197,7 +197,7 @@ double PlugNspectrPreProcessor::commandLevelDb() const
 // position in the cycle at the block's start is published, so Post knows
 // where each block falls. A new length or level starts a new cycle: one
 // capture is one level.
-void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
+void PreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 {
     const int lengthIndex = juce::jlimit (0, pns::sweep::kNumLengths - 1, (int) m_cmd.sweepLength);
     const auto plan = pns::sweep::planFor (getSampleRate(), pns::sweep::kLengths[lengthIndex].seconds);
@@ -219,7 +219,7 @@ void PlugNspectrPreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
     routeStimulus (buffer);
 }
 
-void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
+void PreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 {
     const auto shape = pns::StepShape::of (m_cmd.stepLevelDb, m_cmd.stepSeconds, m_cmd.stepToneHz, getSampleRate());
     m_step.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, shape);
@@ -228,7 +228,7 @@ void PlugNspectrPreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
     routeStimulus (buffer);
 }
 
-void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
+void PreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
 {
     const pns::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
                                            m_cmd.rampSeconds, m_cmd.rampBack != 0 };
@@ -239,7 +239,7 @@ void PlugNspectrPreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
     routeStimulus (buffer);
 }
 
-void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
+void PreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
 {
     // White-noise stimulus for the EQ Curve (linear) measurement. Generated
     // here so it passes through the plugin under analysis before Post
@@ -256,7 +256,7 @@ void PlugNspectrPreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
         routeStimulus (buffer);
 }
 
-void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
+void PreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 {
     // Not a wave now (the sine, a twin tone): the next wave starts afresh,
     // bridged from this tone, not silent.
@@ -294,7 +294,7 @@ void PlugNspectrPreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 
 // The twin tone of an intermodulation standard (Imd.h), its peak at the
 // command's level; its frequencies follow from the standard and the rate.
-void PlugNspectrPreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, const pns::imd::Standard& s)
+void PreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, const pns::imd::Standard& s)
 {
     m_twinTone.render (buffer.getWritePointer (0), buffer.getNumSamples(), s, getSampleRate(),
                        std::pow (10.0, commandLevelDb() / 20.0));
@@ -302,7 +302,7 @@ void PlugNspectrPreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, co
 }
 
 //==============================================================================
-void PlugNspectrPreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
+void PreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
 {
     const int numCh = buffer.getNumChannels(), numSmp = buffer.getNumSamples();
     if (numCh < 2) return;                       // mono bus: the one channel is the stimulus
@@ -330,14 +330,14 @@ void PlugNspectrPreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
 }
 
 //==============================================================================
-void PlugNspectrPreProcessor::getStateInformation (juce::MemoryBlock& dest)
+void PreProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::XmlElement xml (kStateTag);
     xml.setAttribute ("version", kStateVersion);
     copyXmlToBinary (xml, dest);
 }
 
-void PlugNspectrPreProcessor::setStateInformation (const void* data, int size)
+void PreProcessor::setStateInformation (const void* data, int size)
 {
     if (data == nullptr || size <= 0) return;
     const auto xml = getXmlFromBinary (data, size);

@@ -25,7 +25,7 @@ namespace scope
 {
 struct ChannelChoice
 {
-    int mode;                  // PlugNspectrPostProcessor::ChannelMode
+    int mode;                  // PostProcessor::ChannelMode
     const char* label;
     const char* description;
     const char* icon;          // a 20 x 14 SVG path, drawn as a stroke
@@ -34,7 +34,7 @@ struct ChannelChoice
 // The menu's choices, in order.
 inline const std::array<ChannelChoice, 4>& channelChoices()
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     static const std::array<ChannelChoice, 4> c { {
         { P::ChanLR,   "Stereo", "Both channels summed (L+R). The default.",
           "M7 1.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M13 1.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11" },
@@ -304,7 +304,7 @@ private:
         if (auto* h = getAccessibilityHandler()) h->notifyAccessibilityEvent (ev);
     }
 
-    int  m_mode = PlugNspectrPostProcessor::ChanLR;
+    int  m_mode = PostProcessor::ChanLR;
     bool m_applies = true;
     bool m_open = false;
     juce::LookAndFeel_V4 m_menuLook;

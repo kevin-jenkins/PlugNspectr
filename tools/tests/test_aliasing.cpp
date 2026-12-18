@@ -14,7 +14,7 @@
 #include <random>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace an = pns::analysis;
 
 namespace

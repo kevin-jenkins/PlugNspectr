@@ -60,7 +60,7 @@ TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and
 
 TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in")
 {
-    PlugNspectrPreProcessor pre;
+    PreProcessor pre;
     pre.prepareToPlay (pnst::kSR, 512);
     juce::AudioBuffer<float> b (2, 512);
     juce::MidiBuffer midi;
@@ -74,7 +74,7 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     // The level is read over 50 ms windows: play a few blocks.
     auto play = [&] (float amp) { for (int i = 0; i < 6; ++i) { fill (amp); pre.processBlock (b, midi); } };
 
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     pre.setTestCommand (c);
     play (0.5f);
     CHECK_FALSE (pre.isSendingTestSignal());
@@ -106,7 +106,7 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     for (uint32_t mode : { (uint32_t) pns::StimSweep, (uint32_t) pns::StimLevelRamp, (uint32_t) pns::StimLevelStep })
     {
         CAPTURE (mode);
-        pns::PNS_CmdBlock d {};
+        pns::CmdBlock d {};
         d.dynMeasureMode = mode;
         pre.setTestCommand (d);
         fill (0.5f);
@@ -120,7 +120,7 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     }
 
     // The reserved stepped sweep plays nothing: not sending.
-    pns::PNS_CmdBlock d {};
+    pns::CmdBlock d {};
     d.dynMeasureMode = pns::StimThdSweep;
     pre.setTestCommand (d);
     fill (0.5f);
@@ -177,10 +177,10 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
 {
     auto levelAt = [] (int block)
     {
-        PlugNspectrPreProcessor pre;
+        PreProcessor pre;
         pre.setRateAndBufferSizeDetails (pnst::kSR, block);
         pre.prepareToPlay (pnst::kSR, block);
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         pre.setTestCommand (c);
         juce::AudioBuffer<float> b (2, block);
         juce::MidiBuffer midi;
@@ -198,10 +198,10 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     CHECK (small == doctest::Approx (-3.01f).epsilon (0.1));
     CHECK (std::abs (small - large) < 0.3f);
 
-    PlugNspectrPreProcessor pre;
+    PreProcessor pre;
     pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
     pre.prepareToPlay (pnst::kSR, 512);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     pre.setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);
     juce::MidiBuffer midi;
@@ -210,7 +210,7 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     pre.processBlock (b, midi);
     const float l = pre.takeInputLevel();
     CHECK (std::isfinite (l));
-    CHECK (l == PlugNspectrPreProcessor::kMaxInputLevel);
+    CHECK (l == PreProcessor::kMaxInputLevel);
 }
 
 TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing is sent, the level still reads")
@@ -220,7 +220,7 @@ TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing
     auto& e = r.open();
     REQUIRE (e.shownRoleForTest() == Role::Pre);
     auto& pre = r.p.preProcessor();
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.measureActive = 1;
     pre.setTestCommand (c);
     juce::AudioBuffer<float> b (2, 512);
@@ -247,7 +247,7 @@ TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it w
     ScopeRig r;
     r.p.setRoleSetting (Setting::Pre);
     r.p.preProcessor().setRateAndBufferSizeDetails (pnst::kSR, 512);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     r.p.preProcessor().setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);
     juce::MidiBuffer midi;

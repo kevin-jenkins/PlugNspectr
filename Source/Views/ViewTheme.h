@@ -8,7 +8,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 
-namespace PnsTheme
+namespace ViewTheme
 {
     //──────────────────────────────────────────────────────────────────────────
     // Backgrounds
@@ -143,5 +143,5 @@ namespace PnsTheme
         return std::ceil (textWidthExact (f, t));
     }
 
-}  // namespace PnsTheme
+}  // namespace ViewTheme
 

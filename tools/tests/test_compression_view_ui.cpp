@@ -29,7 +29,7 @@ TransferView& openTransfer (pnst::ScopeRig& r)
     return tabs.transferView();
 }
 
-using P  = PlugNspectrPostProcessor;
+using P  = PostProcessor;
 using E  = pns::TransferEngine;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 
@@ -262,9 +262,9 @@ TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the
     CHECK_FALSE (w.hasFrozen());
 }
 
-TEST_CASE ("Compression: render the Scope tab for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Compression: render the Scope tab for a look (SCOPE_RENDER_DIR)")
 {
-    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("SCOPE_RENDER_DIR", {});
     if (dir.isEmpty()) return;
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);

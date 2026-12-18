@@ -9,7 +9,7 @@
 //   - binary literals, and JUCE's colour schemes;
 //   - Colour:: factories, and colours derived from another;
 //   - PixelARGB;
-//   - JUCE's named colours, and the 1.x PlugNspectr theme.
+//   - JUCE's named colours, and the views' palette (ViewTheme).
 // The few that are not colours are listed, with their count, by the test that
 // scans the tree; nothing in the source can switch the check off.
 
@@ -45,7 +45,7 @@ inline std::vector<std::string> colourLiterals (const std::string& text)
         R"(|\.(?:with(?:Rotated)?Hue|with(?:Multiplied)?(?:Saturation|Brightness|Lightness)(?:HSL)?|interpolatedWith|brighter|darker|contrasting)\s*\()"
         R"(|\bPixelARGB\b)"
         R"(|\bColours::\w+)"
-        R"(|\bPnsTheme::\w+)");
+        R"(|\bViewTheme::\w+)");
     std::vector<std::string> found;
     for (std::sregex_iterator it (text.begin(), text.end(), pattern), end; it != end; ++it)
         found.push_back (it->str());

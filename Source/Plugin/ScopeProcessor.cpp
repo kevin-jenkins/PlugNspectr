@@ -6,7 +6,7 @@
 
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
-#ifndef PNS_HEADLESS_TESTS
+#ifndef SCOPE_HEADLESS_TESTS
 #include "ScopeEditor.h"
 #endif
 
@@ -38,11 +38,11 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
     : AudioProcessor (BusesProperties()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      m_pre  (std::make_unique<PlugNspectrPreProcessor>()),
-      m_post (std::make_unique<PlugNspectrPostProcessor>()),
+      m_pre  (std::make_unique<PreProcessor>()),
+      m_post (std::make_unique<PostProcessor>()),
       m_detect (randomId())
 {
-    m_detect.setShiftedTimelines (PlugNspectrPostProcessor::hostShiftsLaterInserts());
+    m_detect.setShiftedTimelines (PostProcessor::hostShiftsLaterInserts());
     // A new Scope opens with the user's saved defaults. A project's own
     // state, which the host loads after this, replaces them.
     scope::UserSettings::applyDefaults (*m_post);
@@ -321,7 +321,7 @@ void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buff
 
 juce::AudioProcessorEditor* BiltroyScopeProcessor::createEditor()
 {
-#ifndef PNS_HEADLESS_TESTS
+#ifndef SCOPE_HEADLESS_TESTS
     return new BiltroyScopeEditor (*this);
 #else
     return nullptr;
@@ -366,7 +366,7 @@ void BiltroyScopeProcessor::setStateInformation (const void* data, int size)
 }
 
 //==============================================================================
-#ifndef PNS_HEADLESS_TESTS
+#ifndef SCOPE_HEADLESS_TESTS
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new BiltroyScopeProcessor();

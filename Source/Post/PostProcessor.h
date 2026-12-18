@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPost  –  PostProcessor.h
+    Biltroy Scope  –  PostProcessor.h
 
     Biltroy Scope's Post role: runs after the plugin under analysis, reads
     the Pre role's audio from the shared segment (SharedMemoryBlock.h),
@@ -47,7 +47,7 @@
 #include "Engines/Sweep.h"
 #include "Engines/SweepAnalyser.h"
 
-class PlugNspectrPostProcessor  : public juce::AudioProcessor
+class PostProcessor  : public juce::AudioProcessor
 {
 public:
     //==========================================================================
@@ -87,12 +87,12 @@ public:
     {
         float preDb   = -90.0f;
         float postDb  = -90.0f;
-        bool  preValid = false;  // false when PlugNspectrPre is not connected
+        bool  preValid = false;  // false when Pre is not connected
     };
 
     //==========================================================================
-    PlugNspectrPostProcessor();
-    ~PlugNspectrPostProcessor() override;
+    PostProcessor();
+    ~PostProcessor() override;
 
     //==========================================================================
     void prepareToPlay   (double sampleRate, int samplesPerBlock) override;
@@ -263,7 +263,7 @@ public:
     // level) while the sweep is measuring and `c` asks for no other stimulus.
     // The editor applies it to what it sends; every way the editor stops the
     // stimuli (a load, the transport stopping, closing) also stops this.
-    pns::PNS_CmdBlock withSweepCommand (pns::PNS_CmdBlock c) const;
+    pns::CmdBlock withSweepCommand (pns::CmdBlock c) const;
     // Distortion against frequency (THD and H2..H5) from each new capture,
     // analysed on a worker thread once the editor starts it (an analysis
     // takes up to a second). A reader copies the result when its
@@ -529,7 +529,7 @@ public:
     pns::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
     const pns::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
 
-    // Returns true if PlugNspectrPre has set a heartbeat within the last 500ms.
+    // Returns true if Pre has set a heartbeat within the last 500ms.
     bool isPreActive() const
     {
         if (m_testPreActive) return true;   // forced on by the offline render harness
@@ -584,7 +584,7 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (pns::PNS_CmdBlock c)
+    void postCommand (pns::CmdBlock c)
     {
         if (m_released.load())
         {
@@ -605,19 +605,19 @@ public:
     // transfer curves, and blocks Pre played with older ones are not
     // averaged. postCommand sets it whenever the ramp is asked for. Message
     // thread.
-    void setRamp (const pns::PNS_CmdBlock& c);
+    void setRamp (const pns::CmdBlock& c);
     // Test seam: the stimulus id Post asks Pre to echo.
     uint32_t askedStimulusIdForTest() const { return m_asked.stimulusId(); }
     // The same for the Attack/Release step (the command's step fields): new
     // settings empty the envelope. Message thread.
-    void setStep (const pns::PNS_CmdBlock& c);
+    void setStep (const pns::CmdBlock& c);
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
     // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
     // noise on, so pausing or closing the window keeps the curve. Message
     // thread.
     void setNoiseLevelDb (double db);
-    const pns::PNS_CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
+    const pns::CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
     // Host transport state — used by the editor to auto-stop a measurement
     // stimulus when playback stops (the test signal replaces your audio, so it
@@ -636,7 +636,7 @@ public:
 
     //==========================================================================
     // Test seam — lets the offline render harness (tools/render-harness) drive
-    // the editor with synthetic audio, no DAW or live PlugNspectrPre needed.
+    // the editor with synthetic audio, no DAW or live Pre needed.
     // Unused by the normal plugin runtime.
     void injectTestCapture (const juce::AudioBuffer<float>& pre,
                             const juce::AudioBuffer<float>& post,
@@ -646,7 +646,7 @@ public:
     // session's Pre heartbeats into the same named segment).
     void setTestPreAbsent (bool absent) { m_testPreAbsent = absent; }
     // Runs the full per-block analysis on recorded audio: `pre` as if it came
-    // from PlugNspectrPre, `post` as this plugin's input. Any length.
+    // from Pre, `post` as this plugin's input. Any length.
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
     // The same with a stimulus Pre reports playing: its mode, its cycle
     // position at pre's first sample (counted on through the call), and the
@@ -759,7 +759,7 @@ private:
     std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
-    pns::PNS_CmdBlock                      m_lastCommand;              // message thread
+    pns::CmdBlock                      m_lastCommand;              // message thread
     pns::StimulusRequests                  m_asked;                    // what Pre is asked to play (StimulusRequests.h)
     uint32_t                               m_noiseLevelSeen = 0;       // audio thread
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
@@ -859,5 +859,5 @@ private:
     void            publishRms (const RmsPair& r) noexcept { m_lastRms.store (packRms (r), std::memory_order_relaxed); }
     std::atomic<uint64_t> m_lastRms { packRms ({}) };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlugNspectrPostProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PostProcessor)
 };

@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace imd = pns::imd;
 namespace an  = pns::analysis;
 

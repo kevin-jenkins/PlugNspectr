@@ -46,7 +46,7 @@ struct Server
 
 struct Window
 {
-    std::unique_ptr<PlugNspectrPostProcessor> p = std::make_unique<PlugNspectrPostProcessor>();
+    std::unique_ptr<PostProcessor> p = std::make_unique<PostProcessor>();
     std::unique_ptr<PostUi> ui;
     juce::StringArray opened;
     // A window that says it is `version` (a test build says "dev").

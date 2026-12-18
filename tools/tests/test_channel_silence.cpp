@@ -8,7 +8,7 @@
 
 #include <memory>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using pns::ChannelSilence;
 
 namespace

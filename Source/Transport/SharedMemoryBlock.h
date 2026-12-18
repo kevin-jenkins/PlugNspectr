@@ -21,8 +21,8 @@
 #pragma once
 // A classic guard as well: one translation unit (Scope's processor) reaches
 // this header by two include spellings, and #pragma once goes by the path.
-#ifndef PNS_SHARED_MEMORY_BLOCK_H
-#define PNS_SHARED_MEMORY_BLOCK_H
+#ifndef SCOPE_SHARED_MEMORY_BLOCK_H
+#define SCOPE_SHARED_MEMORY_BLOCK_H
 
 #include <atomic>
 #include <cstdint>
@@ -62,8 +62,8 @@ inline constexpr int      kMaxSamples   = 32768;
 // can't drift apart. On macOS a POSIX segment outlives the host, so a new
 // layout under an old name would open the old build's leftover, reject its
 // magic and not connect until a reboot: each version gets its own name.
-#define PNS_LAYOUT_VERSION 9
-inline constexpr uint32_t kLayoutVersion = PNS_LAYOUT_VERSION;
+#define SCOPE_LAYOUT_VERSION 9
+inline constexpr uint32_t kLayoutVersion = SCOPE_LAYOUT_VERSION;
 // 'PNS' then '0' + version: 'PNS7' for 7. Past 9 the last byte stops being a
 // digit, which nothing relies on; it only has to differ per version.
 static_assert (kLayoutVersion >= 1 && kLayoutVersion <= 0xffu - '0', "layout version out of range");
@@ -71,11 +71,11 @@ inline constexpr uint32_t kMagic        = (0x504E53u << 8) | ('0' + kLayoutVersi
 // Bare; the wrapper adds the platform prefix. The retired PlugNspectr 1.x
 // plugins, which may still be installed, used "PlugNspectrIPC", so Scope never
 // shares their segment.
-#define PNS_STRINGIFY_(x) #x
-#define PNS_STRINGIFY(x) PNS_STRINGIFY_(x)
-#define PNS_SEGMENT_BASE "BiltroyScopeIPC"
-inline constexpr char     kSegmentBase[] = PNS_SEGMENT_BASE;
-inline constexpr char     kSegmentName[] = PNS_SEGMENT_BASE PNS_STRINGIFY (PNS_LAYOUT_VERSION);
+#define SCOPE_STRINGIFY_(x) #x
+#define SCOPE_STRINGIFY(x) SCOPE_STRINGIFY_(x)
+#define SCOPE_SEGMENT_BASE "BiltroyScopeIPC"
+inline constexpr char     kSegmentBase[] = SCOPE_SEGMENT_BASE;
+inline constexpr char     kSegmentName[] = SCOPE_SEGMENT_BASE SCOPE_STRINGIFY (SCOPE_LAYOUT_VERSION);
 
 // Another version's segment name; version 0 gives the bare base, with no
 // version.
@@ -111,7 +111,7 @@ inline double clampNoiseLevelDb (double db)
 
 // Command slot — written by Post (UI), read by Pre. Level-based: Pre reacts to
 // the current snapshot every block (no edge/requestId needed for continuous stimuli).
-struct PNS_CmdBlock
+struct CmdBlock
 {
     uint32_t testToneActive    = 0;       // non-zero -> Pre generates a sine test tone
     // The layout has no padding: what would be holes are named, so a new
@@ -170,7 +170,7 @@ enum StimMode : uint32_t
     StimSweep     = 4    // exponential sine sweep (SweepPlan.h), back to back
 };
 
-// What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
+// What testToneActive plays (CmdBlock::toneShape): the sine at
 // testToneFrequency, a twin tone for intermodulation, whose frequencies
 // both sides work out from the shape (pns::imd::twinTone, Imd.h), or a
 // band-limited test wave at testToneFrequency (Pre's TestWave.h).
@@ -203,7 +203,7 @@ struct AudioPayload
     uint32_t dynEnvPos     = 0;           // cycle position (level step, sweep) / THD fundamental Hz
     uint32_t dynModeActive = 0;           // Pre's active stimulus mode (gates Post engines)
     uint32_t sweepLength   = 0;           // with StimSweep: the length Pre is playing
-    uint32_t reserved0     = 0;           // no padding (see PNS_CmdBlock)
+    uint32_t reserved0     = 0;           // no padding (see CmdBlock)
     double   noiseLevelDb  = kNoNoiseDb;  // the noise level Pre is playing (kNoNoiseDb: none)
     uint32_t stimulusId    = 0;           // the command's stimulusId Pre played this block with
     // With StimLevelRamp or StimLevelStep: the cycle's length (samples),
@@ -211,7 +211,7 @@ struct AudioPayload
     // the cycle. 0 otherwise.
     uint32_t cycleLength   = 0;
     uint32_t riseLength    = 0;
-    uint32_t reserved1     = 0;           // no padding (see PNS_CmdBlock)
+    uint32_t reserved1     = 0;           // no padding (see CmdBlock)
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
@@ -246,9 +246,9 @@ struct alignas (64) SharedHeader
     std::atomic<uint32_t> cmdSeq;         // seqlock counter for `cmd`
     std::atomic<uint32_t> preOwner;       // instance id of the Pre that may write (0 = none)
     std::atomic<uint32_t> preConflict;    // ms a second Pre was last turned away
-    uint32_t              reserved0;      // no padding (see PNS_CmdBlock)
+    uint32_t              reserved0;      // no padding (see CmdBlock)
     AudioPayload          audio;
-    PNS_CmdBlock          cmd;
+    CmdBlock          cmd;
     PreTiming             preTiming;
     uint8_t               reservedTail[40];   // up to the 64-byte alignment
 };
@@ -261,7 +261,7 @@ static_assert (std::atomic<uint32_t>::is_always_lock_free, "atomics must be lock
 static_assert (std::atomic<uint64_t>::is_always_lock_free, "atomics must be lock-free in shared memory");
 static_assert (std::atomic<int64_t>::is_always_lock_free,  "atomics must be lock-free in shared memory");
 static_assert (std::is_trivially_copyable<AudioPayload>::value, "AudioPayload must be POD");
-static_assert (std::is_trivially_copyable<PNS_CmdBlock>::value, "PNS_CmdBlock must be POD");
+static_assert (std::is_trivially_copyable<CmdBlock>::value, "CmdBlock must be POD");
 static_assert (std::is_standard_layout<SharedHeader>::value,    "SharedHeader must be standard-layout");
 
 //==============================================================================
@@ -274,7 +274,7 @@ public:
     SharedRegion (const SharedRegion&) = delete;
     SharedRegion& operator= (const SharedRegion&) = delete;
 
-   #ifdef PNS_TEST_PRIVATE_SEGMENTS
+   #ifdef SCOPE_TEST_PRIVATE_SEGMENTS
     // Test builds: which test case is running. The test runner moves it on
     // at each case's start, so a case never meets the commands,
     // heartbeats or audio an earlier one left in its segment.
@@ -306,13 +306,13 @@ public:
     }
    #endif
 
-    // The name a segment is opened under. Test builds (PNS_TEST_PRIVATE_SEGMENTS)
+    // The name a segment is opened under. Test builds (SCOPE_TEST_PRIVATE_SEGMENTS)
     // add this process's id and the test case, so test runs in parallel (other
     // worktrees' pre-push hooks), a host running the plugins and the cases
     // of one run never share a segment.
     static juce::String processName (const char* segmentName)
     {
-       #ifdef PNS_TEST_PRIVATE_SEGMENTS
+       #ifdef SCOPE_TEST_PRIVATE_SEGMENTS
         #if JUCE_WINDOWS
         const auto pid = (juce::uint64) GetCurrentProcessId();
         #else
@@ -324,7 +324,7 @@ public:
        #endif
     }
 
-   #if defined (PNS_TEST_PRIVATE_SEGMENTS) && ! JUCE_WINDOWS
+   #if defined (SCOPE_TEST_PRIVATE_SEGMENTS) && ! JUCE_WINDOWS
     // A test process's names are its own, so nothing can use them once its
     // case ends: each one it created is unlinked when the next case starts
     // (unlinkEarlierCases) and at exit, though close() keeps it while the
@@ -374,7 +374,7 @@ public:
         if (fd >= 0)
         {
             m_created = true;
-           #ifdef PNS_TEST_PRIVATE_SEGMENTS
+           #ifdef SCOPE_TEST_PRIVATE_SEGMENTS
             unlinkAtExit (m_name);
            #endif
             // A joiner may have sized it first (below); macOS sizes once.
@@ -674,7 +674,7 @@ public:
     // kStuckWriteMs is taken over (beginOrRecover), so a stop still reaches
     // Pre. It returns false if the slot stays busy past that. Message
     // thread.
-    bool writeCommand (const PNS_CmdBlock& c)
+    bool writeCommand (const CmdBlock& c)
     {
         if (! m_ok) return false;
         auto* h = hdr();
@@ -708,7 +708,7 @@ public:
     // payload and the close, as a writer stalled there would.
     void setCommandWritePauseForTest (std::function<void()> f) { m_cmdWritePauseForTest = std::move (f); }
 
-    bool readCommand (PNS_CmdBlock& out)
+    bool readCommand (CmdBlock& out)
     {
         if (! m_ok) return false;
         auto* h = hdr();
@@ -717,7 +717,7 @@ public:
             const uint32_t s1 = h->cmdSeq.load (std::memory_order_acquire);
             if (s1 & 1u) continue;
             std::atomic_thread_fence (std::memory_order_acquire);
-            const PNS_CmdBlock tmp = h->cmd;
+            const CmdBlock tmp = h->cmd;
             std::atomic_thread_fence (std::memory_order_acquire);
             if (h->cmdSeq.load (std::memory_order_acquire) == s1) { out = tmp; return true; }
         }
@@ -886,4 +886,4 @@ inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs, const
 
 } // namespace pns
 
-#endif // PNS_SHARED_MEMORY_BLOCK_H
+#endif // SCOPE_SHARED_MEMORY_BLOCK_H

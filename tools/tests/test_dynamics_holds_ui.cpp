@@ -12,7 +12,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 // Plucked notes, every 0.43 s, through a compressor (3 ms attack, 4 s
 // release, 3.5:1 over -19.1 dBFS) and 67 samples of delay, into a Dynamics

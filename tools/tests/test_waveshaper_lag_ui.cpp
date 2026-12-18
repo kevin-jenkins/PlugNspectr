@@ -15,7 +15,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 constexpr int kLatency = 128;
 float saturate (float x) { return std::tanh (3.0f * x); }
@@ -106,7 +106,7 @@ TEST_CASE ("Waveform curve: reopened, the kept delay isn't trusted until it is c
     CHECK_FALSE (r.p.lagTracker().locked());
     r.play (8.0, 8.5);
     CHECK_FALSE (r.view().curveReady());
-    CHECK (r.view().curveMessage() == PnsNames::kCurveWaiting);
+    CHECK (r.view().curveMessage() == Names::kCurveWaiting);
     r.play (8.5, 12.0);
     REQUIRE (r.p.lagTracker().locked());
     CHECK (r.view().curveReady());

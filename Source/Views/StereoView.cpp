@@ -9,7 +9,7 @@
 //==============================================================================
 // StereoView
 //==============================================================================
-StereoView::StereoView (PlugNspectrPostProcessor& p) : m_proc (p)
+StereoView::StereoView (PostProcessor& p) : m_proc (p)
 {
     m_zoom.fixY();
     m_options.setResetAction ("Clears the averages and the stereo-field trail.", [this] { reset(); });
@@ -19,7 +19,7 @@ StereoView::StereoView (PlugNspectrPostProcessor& p) : m_proc (p)
 
 void StereoView::resized()
 {
-    m_options.place (getWidth() - PnsTheme::kPaddingMid, PnsTheme::kPaddingSmall);
+    m_options.place (getWidth() - ViewTheme::kPaddingMid, ViewTheme::kPaddingSmall);
 }
 
 void StereoView::reset()
@@ -33,7 +33,7 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
 {
     if (cap.n <= 0) return;
     // Keep at most a ring's worth (the processor's ring is the limit anyway).
-    constexpr int kMaxPending = PlugNspectrPostProcessor::kCaptureRingLen;
+    constexpr int kMaxPending = PostProcessor::kCaptureRingLen;
     const int n = juce::jmin (cap.n, kMaxPending);
     if (m_pendingN + n > kMaxPending)
     {
@@ -46,7 +46,7 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
     if (m_pending.getNumSamples() < m_pendingN + n)
         m_pending.setSize (4, juce::jmax (m_pendingN + n, m_pending.getNumSamples() * 2), true, false, true);
 
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     const int src = cap.n - n;
     m_pending.copyFrom (0, m_pendingN, cap.post, P::kCapL, src, n);
     m_pending.copyFrom (1, m_pendingN, cap.post, P::kCapR, src, n);
@@ -218,7 +218,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
 
     const double sr  = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
-    const double binW = sr / (double) PlugNspectrPostProcessor::kFftSize;
+    const double binW = sr / (double) PostProcessor::kFftSize;
 
     // Collect the visible points once — both the curves and the delta polygon
     // are built from the same screen coordinates.
@@ -290,7 +290,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         if (m_st.valid[(size_t) k])
         {
             juce::StringArray rows;
-            rows.add (PnsTheme::fmtHzCursor (f));
+            rows.add (ViewTheme::fmtHzCursor (f));
             rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
             rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
             lane.drawCursorLine (g, cx, { { valToY (post[(size_t) k]), m_style.post } });
@@ -428,7 +428,7 @@ void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) c
     g.drawText ("POST", lx + lw * 2 / 3, y, lw / 3, 12, juce::Justification::centredRight);
     y += 16;
 
-    auto dbStr = [] (float v) { return (v <= PlugNspectrPostProcessor::kStereoFloorDb + 0.01f)
+    auto dbStr = [] (float v) { return (v <= PostProcessor::kStereoFloorDb + 0.01f)
                                        ? juce::String ("mono") : juce::String (v, 1) + " dB"; };
 
     row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), nullptr);
@@ -457,7 +457,7 @@ void StereoView::paint (juce::Graphics& g)
     const float laneH = (left.getHeight() - kGap) * 0.5f;
     static constexpr LaneSpec kWidthLane {
         "STEREO WIDTH|side vs mid",
-        PlugNspectrPostProcessor::kStereoFloorDb, 10.0f, " dB", 5, true,
+        PostProcessor::kStereoFloorDb, 10.0f, " dB", 5, true,
         // "SIDE" not "WIDE": the axis is the Side/Mid ratio, so the top of the
         // scale is side-dominant. "WIDE" also read as desirable while sitting
         // inside the amber caution zone, which argued against the shading.
@@ -563,12 +563,12 @@ int StereoView::laneAt (juce::Point<float> p) const
     return -1;
 }
 
-PnsTheme::Summary StereoView::summary() const
+ViewTheme::Summary StereoView::summary() const
 {
     if (! m_st.stereoSource)
         return { "This track is mono  -  there is no stereo image to compare." };
 
-    const float floor = PlugNspectrPostProcessor::kStereoFloorDb + 0.01f;
+    const float floor = PostProcessor::kStereoFloorDb + 0.01f;
     juce::String s, hero;
     const bool preMono = m_st.bbWidthPre <= floor, postMono = m_st.bbWidthPost <= floor;
     if (preMono && postMono)
@@ -580,7 +580,7 @@ PnsTheme::Summary StereoView::summary() const
     else
     {
         const float d = m_st.bbWidthPost - m_st.bbWidthPre;
-        hero = PnsTheme::fmtSigned (d);
+        hero = ViewTheme::fmtSigned (d);
         s = std::abs (d) < 1.0f ? juce::String ("Stereo width unchanged")
           : juce::String (d > 0.0f ? "Wider by " : "Narrower by ") + juce::String (std::abs (d), 1) + " dB";
     }
@@ -597,7 +597,7 @@ pns::exporting::Table StereoView::exportTable() const
 {
     pns::exporting::Table t;
     const double sr = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
-    const double binW = sr / PlugNspectrPostProcessor::kFftSize;
+    const double binW = sr / PostProcessor::kFftSize;
     t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },
                    { "Stereo source", m_st.stereoSource ? "yes" : "no" },
                    { "Broadband width Pre / Post (dB)", juce::String (m_st.bbWidthPre, 1) + " / " + juce::String (m_st.bbWidthPost, 1) },

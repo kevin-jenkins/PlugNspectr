@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {
@@ -318,7 +318,7 @@ TEST_CASE ("Linear: stopping the noise keeps the curve and its level")
     rig.play (60, -30.0, 0.5f);
     const int frames = rig.mono().first;
     REQUIRE (frames > 0);
-    rig.proc->postCommand (pns::PNS_CmdBlock {});   // everything off, default level
+    rig.proc->postCommand (pns::CmdBlock {});   // everything off, default level
     CHECK (rig.mono().first == frames);
     rig.play (20, -30.0, 0.5f);                     // the noise back at the same level: no restart
     CHECK (rig.mono().first > frames);

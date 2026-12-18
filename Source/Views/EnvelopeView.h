@@ -30,13 +30,13 @@ class EnvelopeView : public juce::Component,
                      public MeasureControl
 {
 public:
-    explicit EnvelopeView (PlugNspectrPostProcessor& p);
+    explicit EnvelopeView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Time from the step, then the gain reduction (and stored curves).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     bool isMeasureActive() const override { return m_measureActive; }
@@ -63,7 +63,7 @@ public:
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Test seams.
-    void setResultForTest (const PlugNspectrPostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
+    void setResultForTest (const PostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::Rectangle<float> stepDownNameBoxForTest() const;
     juce::Rectangle<float> attackLabelBoxForTest() const { return attackLabelBox (plot()); }
@@ -86,7 +86,7 @@ public:
     static constexpr const char* kStepDown  = "Level steps back down";
 
 private:
-    static constexpr int kBins = PlugNspectrPostProcessor::kEnvBins;
+    static constexpr int kBins = PostProcessor::kEnvBins;
     static constexpr float kCycleMs = 1000.0f, kStepDownMs = 500.0f;
     // The title row is the controls' height on every tab (Measure, in 1.x, a
     // plain button; the stored curves'), so the title and the plot stay put
@@ -133,8 +133,8 @@ private:
     void drawAttack (juce::Graphics&, const pns::plot::Plot&) const;
     void drawCursor (juce::Graphics&, const pns::plot::Plot&) const;
 
-    PlugNspectrPostProcessor& m_proc;
-    PlugNspectrPostProcessor::EnvResult m_env;
+    PostProcessor& m_proc;
+    PostProcessor::EnvResult m_env;
     struct Range { float span, step; };   // the axis: -span to +step, ticks every step
     static const std::array<Range, 15>& ranges();
     Range m_range { 6.0f, 2.0f };

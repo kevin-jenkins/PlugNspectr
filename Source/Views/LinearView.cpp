@@ -12,7 +12,7 @@
 // LinearView — magnitude / phase / group-delay of the measured transfer function,
 // as one curve (the analysis channel) or two (L and R, or Mid and Side).
 //==============================================================================
-LinearView::LinearView (PlugNspectrPostProcessor& p)
+LinearView::LinearView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Eq)
 {
     m_measureBtn.setClickingTogglesState (true);
@@ -69,7 +69,7 @@ LinearView::LinearView (PlugNspectrPostProcessor& p)
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
         b.setTooltip (sizeTips[i]);
         b.onClick = [this, i] { if (m_sizeBtn[i].getToggleState())
-                                    selectFftSize (PlugNspectrPostProcessor::kEqFftSizes[i]); };
+                                    selectFftSize (PostProcessor::kEqFftSizes[i]); };
         addAndMakeVisible (b);
     }
 
@@ -125,7 +125,7 @@ void LinearView::syncFromProcessor()
 {
     const int n = m_proc.getEqFftSize();
     for (int i = 0; i < 3; ++i)
-        m_sizeBtn[i].setToggleState (PlugNspectrPostProcessor::kEqFftSizes[i] == n,
+        m_sizeBtn[i].setToggleState (PostProcessor::kEqFftSizes[i] == n,
                                      juce::dontSendNotification);
     syncLevelControls();
 }
@@ -251,7 +251,7 @@ void LinearView::loadState (const juce::ValueTree& v)
         const int  N  = (int) fz.getProperty ("fftSize", 0);
         const double sr = (double) fz.getProperty ("sampleRate", 0.0);
         bool ok = fz.getNumChildren() >= n && sr > 0.0
-               && N >= PlugNspectrPostProcessor::kEqFftMin && N <= PlugNspectrPostProcessor::kEqFftMax;
+               && N >= PostProcessor::kEqFftMin && N <= PostProcessor::kEqFftMax;
         const auto bins = (size_t) (N / 2 + 1);
         pns::refs::Curve ref;
         ref.name = "Frozen";
@@ -663,12 +663,12 @@ juce::String LinearView::wellMessage() const
     if (m_byLevel)
         return m_measureActive || m_family.validCount() > 0
              ? juce::String()
-             : juce::String (PnsNames::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
+             : juce::String (Names::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return kMonoBusText;
     if (m_frames > 0) return {};
-    return nCurves == 2 ? juce::String (PnsNames::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
-                        : juce::String (PnsNames::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve";
+    return nCurves == 2 ? juce::String (Names::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
+                        : juce::String (Names::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve";
 }
 
 // The readout at the cursor's frequency: level, phase and delay, per curve.
@@ -703,7 +703,7 @@ juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) con
         }
         return s + unit;
     };
-    const juce::String fStr = PnsTheme::fmtHzCursor (f);
+    const juce::String fStr = ViewTheme::fmtHzCursor (f);
     juce::StringArray rows;
     rows.add (fStr + (nCurves == 2 ? "  (" + curveName (0) + " / " + curveName (1) + ")" : juce::String()));
     rows.add ("level " + both (QMag,    1, " dB"));
@@ -807,7 +807,7 @@ void LinearView::paint (juce::Graphics& g)
                 plot.drawCursorLine (g, cx, dots);
             }
             float w = 0.0f;
-            for (const auto& row : rows) w = juce::jmax (w, PnsTheme::textWidth (m_style.cursorFont, row));
+            for (const auto& row : rows) w = juce::jmax (w, ViewTheme::textWidth (m_style.cursorFont, row));
             magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
         }
     }
@@ -820,12 +820,12 @@ void LinearView::paint (juce::Graphics& g)
     }
 }
 
-PnsTheme::Summary LinearView::summary() const
+ViewTheme::Summary LinearView::summary() const
 {
     if (m_byLevel) return levelSummary();
     if (m_curves != CurvesOne && m_proc.isStereoMeasureBlocked())
     {
-        PnsTheme::Summary s { kMonoBusText };
+        ViewTheme::Summary s { kMonoBusText };
         s.warn = true;
         return s;
     }
@@ -836,8 +836,8 @@ PnsTheme::Summary LinearView::summary() const
     auto describe = [] (const Ext& e)
     {
         juce::StringArray parts;
-        if (e.hiV >=  0.5f) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + PnsTheme::fmtHz (e.hiF));
-        if (e.loV <= -0.5f) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + PnsTheme::fmtHz (e.loF));
+        if (e.hiV >=  0.5f) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
+        if (e.loV <= -0.5f) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
         return parts.isEmpty() ? juce::String ("flat  -  within 0.5 dB everywhere") : parts.joinIntoString (",  ");
     };
 
@@ -875,7 +875,7 @@ PnsTheme::Summary LinearView::summary() const
         s << "  -  delays audio by " << m_latSamples << " samples";
     const bool boost = best >= 0.0f;
     return { s, false, boost ? "Biggest boost" : "Biggest cut",
-             PnsTheme::fmtSigned (best), "dB" };
+             ViewTheme::fmtSigned (best), "dB" };
 }
 
 //==============================================================================
@@ -1087,7 +1087,7 @@ juce::StringArray LinearView::levelReadout (double hz) const
     const auto k = levelPoint (hz);
     const double f = m_family.freqHz[k];
     juce::StringArray rows;
-    rows.add (PnsTheme::fmtHzCursor (f));
+    rows.add (ViewTheme::fmtHzCursor (f));
     for (int i = (int) m_family.curves.size() - 1; i >= 0; --i)   // loudest first, as it lies on top
         rows.add (levelName (m_family.curves[(size_t) i].levelDb) + "  "
                   + (levelRead (i, k) ? juce::String (m_family.curves[(size_t) i].gainDb[k], 1) + " dB" : juce::String ("---")));
@@ -1135,7 +1135,7 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
                                          pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside
     p.drawCursorLine (g, cx, dots);
     float w = 0.0f;
-    for (const auto& row : rows) w = juce::jmax (w, PnsTheme::textWidth (m_style.cursorFont, row));
+    for (const auto& row : rows) w = juce::jmax (w, ViewTheme::textWidth (m_style.cursorFont, row));
     p.drawCursorBox (g, cx, p.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, p.rect().getRight());
 }
 
@@ -1143,7 +1143,7 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
 // most. One curve, or the same at every level, is a linear tone. The
 // finding stays short, so it fits the frame's headline at every window size;
 // the numbers go on the line under it.
-PnsTheme::Summary LinearView::levelSummary() const
+ViewTheme::Summary LinearView::levelSummary() const
 {
     const int n = (int) m_family.curves.size(), got = m_family.validCount();
     if (got == 0)
@@ -1199,7 +1199,7 @@ PnsTheme::Summary LinearView::levelSummary() const
     if (tone < 0.5)
         return { "The same tone at every level read  -  only the overall level changes, as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
     // The spread itself is the hero number: the line under says where.
-    return { "The tone changes with level  -  shapes differ most near " + PnsTheme::fmtHz (at)
+    return { "The tone changes with level  -  shapes differ most near " + ViewTheme::fmtHz (at)
              + (level >= 0.5 ? "  -  overall level by " + db (level) : juce::String()) + left,
              false, "Tone spread", juce::String (tone, 1), "dB" };
 }

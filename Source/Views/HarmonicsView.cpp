@@ -9,7 +9,7 @@
 
 namespace
 {
-using PnsTheme::textWidth;
+using ViewTheme::textWidth;
 
 // The legend's names: Pre's capture is the tone with nothing in between.
 const char* const kPreName  = "Test tone alone";
@@ -71,7 +71,7 @@ juce::String fmtThd (const pns::analysis::Harmonics& s, bool valid)
 } // namespace
 
 //==============================================================================
-HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
+HarmonicsView::HarmonicsView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::Harmonics)
 {
     m_zoom.fixX();
@@ -98,7 +98,7 @@ HarmonicsView::HarmonicsView (PlugNspectrPostProcessor& p)
     }
     m_bandBtn[(size_t) m_proc.thdnBand()].setToggleState (true, juce::dontSendNotification);
 
-    m_scanBtn.setTooltip ("With this on, " + juce::String (PnsNames::kStartTone)
+    m_scanBtn.setTooltip ("With this on, " + juce::String (Names::kStartTone)
                           + " plays the tone in 1/3-octave steps from 500 Hz up and finds where aliasing starts");
     m_scanBtn.setClickingTogglesState (true);
     m_scanBtn.onClick = [this]
@@ -206,7 +206,7 @@ float HarmonicsView::badgeWidth() const
     float w = 0.0f;
     using pns::view::averagingBadge;
     for (const auto& t : { averagingBadge (true, 0), averagingBadge (false, 0),
-                           averagingBadge (false, PlugNspectrPostProcessor::kHarmAvg) })
+                           averagingBadge (false, PostProcessor::kHarmAvg) })
         w = juce::jmax (w, textWidth (m_style.legendFont, t));
     return w + 4.0f;
 }
@@ -741,9 +741,9 @@ juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.po
 juce::String HarmonicsView::wellMessage() const
 {
     if (m_scanMode && m_scan.steps().empty())
-        return juce::String (PnsNames::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, and each is read for aliasing";
+        return juce::String (Names::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, and each is read for aliasing";
     if (! hasResult())
-        return juce::String (PnsNames::kStartTone) + " - Pre plays a pure tone through your plugin";
+        return juce::String (Names::kStartTone) + " - Pre plays a pure tone through your plugin";
     if (m_res.frames > 0 && ! postRead())
         return "The tone isn't coming through your plugin clearly - there is nothing to measure its harmonics against";
     return {};
@@ -871,11 +871,11 @@ void HarmonicsView::drawFloorRow (juce::Graphics& g, Column col, int y) const
                  floorStr (m_res.post.floorDb, m_res.frames));
 }
 
-PnsTheme::Summary HarmonicsView::summary() const
+ViewTheme::Summary HarmonicsView::summary() const
 {
     if (m_scanMode) return scanSummary();
     if (! m_toneActive && ! m_harmonicsPaused)
-        return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
+        return { juce::String (Names::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
     if (m_res.frames == 0)
         return { "Measuring...  the first reading takes about a second." };
     if (! postRead())
@@ -1066,7 +1066,7 @@ void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) cons
     {
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
-        g.drawFittedText (juce::String (PnsNames::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, "
+        g.drawFittedText (juce::String (Names::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, "
                           "and each is read for aliasing", p.rect().reduced (20.0f).toNearestInt(),
                           juce::Justification::centred, 2);
         drawScanPanel (g, p);
@@ -1137,12 +1137,12 @@ void HarmonicsView::drawScanPanel (juce::Graphics& g, const pns::plot::Plot& p) 
 }
 
 // The banner while Scan is on: the verdict, and where it starts as the hero.
-PnsTheme::Summary HarmonicsView::scanSummary() const
+ViewTheme::Summary HarmonicsView::scanSummary() const
 {
     namespace as = pns::aliasscan;
     const auto& steps = m_scan.steps();
     if (steps.empty())
-        return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays the tone in steps and finds where aliasing starts." };
+        return { juce::String (Names::kStartToneNow) + "  -  Pre plays the tone in steps and finds where aliasing starts." };
     const auto v = as::verdictOf (steps);
     auto hero = [] (double hz) -> std::pair<juce::String, juce::String>
     {
@@ -1162,7 +1162,7 @@ PnsTheme::Summary HarmonicsView::scanSummary() const
     if (m_scan.running())
         return { "Scanning for aliasing  -  " + scanStatus() };
     if (! v.complete)
-        return { scanStatus() + "  -  " + juce::String (PnsNames::kStartTone) + " to scan again" };
+        return { scanStatus() + "  -  " + juce::String (Names::kStartTone) + " to scan again" };
     if (v.numRead == 0)
     {
         // Say which: a tone that came in buried, steps whose folds all hid,

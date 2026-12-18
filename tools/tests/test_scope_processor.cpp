@@ -154,15 +154,15 @@ TEST_CASE ("Scope: the wrapped Post state round-trips inside the Scope state")
 {
     Shared sh;
     auto a = scopeOn (sh);
-    a->postProcessor().setChannelMode (PlugNspectrPostProcessor::ChanSide);
+    a->postProcessor().setChannelMode (PostProcessor::ChanSide);
     juce::MemoryBlock mb;
     a->getStateInformation (mb);
 
     Shared sh2;
     auto b = scopeOn (sh2);
-    REQUIRE (b->postProcessor().getChannelMode() != PlugNspectrPostProcessor::ChanSide);
+    REQUIRE (b->postProcessor().getChannelMode() != PostProcessor::ChanSide);
     b->setStateInformation (mb.getData(), (int) mb.getSize());
-    CHECK (b->postProcessor().getChannelMode() == PlugNspectrPostProcessor::ChanSide);
+    CHECK (b->postProcessor().getChannelMode() == PostProcessor::ChanSide);
 
     // A blob that isn't a Scope state changes nothing.
     const char junk[] = "not a state";
@@ -301,7 +301,7 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     auto& post = b->postProcessor();
     post.setSweepLength (0);
     post.setSweepMeasuring (true);
-    post.postCommand (post.withSweepCommand (pns::PNS_CmdBlock {}));   // as the editor sends it
+    post.postCommand (post.withSweepCommand (pns::CmdBlock {}));   // as the editor sends it
 
     const auto bell = pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
     pnst::Biquad eq[2] = { bell, bell };
@@ -362,7 +362,7 @@ TEST_CASE ("Test isolation: a test case never meets the IPC state another left")
         REQUIRE (t.open());
         REQUIRE (t.claimPre (7u, pns::kHeartbeatTimeoutMs));
         t.preHeartbeat();
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         c.testToneActive = 1u;
         REQUIRE (t.writeCommand (c));
         firstName = pns::SharedRegion::processName (pns::kSegmentName);
@@ -378,7 +378,7 @@ TEST_CASE ("Test isolation: a test case never meets the IPC state another left")
         REQUIRE (t.open());
         CHECK (t.header()->preOwner.load() == 0u);
         CHECK_FALSE (t.isPreAlive (pns::kHeartbeatTimeoutMs));
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         REQUIRE (t.readCommand (c));
         CHECK (c.testToneActive == 0u);
         CHECK (t.claimPre (8u, pns::kHeartbeatTimeoutMs));

@@ -13,7 +13,7 @@
 #include <memory>
 #include "waits.h"
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 namespace sw = pns::sweep;
 

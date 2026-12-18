@@ -159,7 +159,7 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
 TEST_CASE ("Segment name: Post reports a version clash only while another version runs")
 {
     uint32_t now = 1000000u;
-    PlugNspectrPostProcessor post;
+    PostProcessor post;
     post.setIpcClockForTest (&now);
     post.prepareToPlay (pnst::kSR, 512);
     REQUIRE_FALSE (post.isPreActive());

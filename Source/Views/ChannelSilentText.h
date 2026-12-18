@@ -18,7 +18,7 @@ namespace pns
 // which is never called silent (ChannelSilence.h).
 inline juce::String channelSilentText (int mode)
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     switch (mode)
     {
         case P::ChanSide: return "Side is silent on this track  -  it's mono or centered, so choose Stereo, Left or Right.";

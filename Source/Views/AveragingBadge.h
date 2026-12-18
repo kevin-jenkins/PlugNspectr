@@ -13,7 +13,7 @@ namespace pns::view
     {
         return paused ? juce::String ("PAUSED")
              : frames == 0 ? juce::String ("MEASURING...")
-             : "AVERAGING " + juce::String (juce::jmin (frames, PlugNspectrPostProcessor::kHarmAvg))
-               + "/" + juce::String (PlugNspectrPostProcessor::kHarmAvg);
+             : "AVERAGING " + juce::String (juce::jmin (frames, PostProcessor::kHarmAvg))
+               + "/" + juce::String (PostProcessor::kHarmAvg);
     }
 }

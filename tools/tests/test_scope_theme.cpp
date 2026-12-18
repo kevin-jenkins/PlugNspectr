@@ -306,7 +306,7 @@ TEST_CASE ("Theme lint: finds each way of writing a colour")
         "a.interpolatedWith (b, 0.5f)",
         "juce::PixelARGB p (255, 32, 39, 45);",
         "g.setColour (juce::Colours::white);",
-        "g.setColour (PnsTheme::kBgDark);",
+        "g.setColour (ViewTheme::kBgDark);",
         "// background #20272D",
         "\"#4CC9F01A\"",
         "g.setColour (juce::Colour (0xff20272d));   // not a colour",
@@ -356,7 +356,7 @@ TEST_CASE ("Theme lint: Scope's source takes every colour from the theme tokens"
     std::vector<std::string> literals;
     for (const char* dir : { "Plugin", "Frame", "Theme" })
     {
-        const auto inDir = themelint::colourLiteralsUnder (std::filesystem::path (PNS_REPO_ROOT) / "Source" / dir);
+        const auto inDir = themelint::colourLiteralsUnder (std::filesystem::path (SCOPE_REPO_ROOT) / "Source" / dir);
         literals.insert (literals.end(), inDir.begin(), inDir.end());
     }
     const auto found = themelint::notAllowed (literals, allowed);

@@ -14,7 +14,7 @@ using pnst::countHue;
 #include <memory>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 namespace

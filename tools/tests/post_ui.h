@@ -13,7 +13,7 @@
 class PostUi : public scope::ScopeFrame
 {
 public:
-    explicit PostUi (PlugNspectrPostProcessor& p) : ScopeFrame (p)
+    explicit PostUi (PostProcessor& p) : ScopeFrame (p)
     {
         onSavedSize = [this] (int w, int h) { setSize (w, h); };
         setSize (1280, 800);
@@ -45,7 +45,7 @@ public:
     void   freezeTransferForTest()
     {
         using E = pns::TransferEngine;
-        PlugNspectrPostProcessor::TransferResult t {};
+        PostProcessor::TransferResult t {};
         for (int b = 0; b < E::kBins; ++b)
             if (const float in = E::kMinDb + (float) b * E::kBinW; in >= -60.0f)
             {
@@ -66,12 +66,12 @@ public:
     void   setNullLagLockedForTest (bool l) { content().setNullLagLockedForTest (l); }
     void   setNullResultForTest (const pns::NullEngine::Result& r) { content().nullView().setResultForTest (r); }
 
-    PnsTheme::Summary summaryForTest() const { return content().currentSummary(); }
+    ViewTheme::Summary summaryForTest() const { return content().currentSummary(); }
     juce::String delayNoteForTest() const    { return content().delayNote(); }
 };
 
 // A window over `p`, as a host opens one.
-inline std::unique_ptr<PostUi> openPostUi (PlugNspectrPostProcessor& p)
+inline std::unique_ptr<PostUi> openPostUi (PostProcessor& p)
 {
     return std::make_unique<PostUi> (p);
 }

@@ -84,7 +84,7 @@ private:
     int segmentWidth (int i) const
     {
         auto& b = const_cast<juce::TextButton&> (m_btn[(size_t) i]);
-        return juce::jmax (kMinSegmentW, (int) PnsTheme::textWidth (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText()) + 2 * kTextPad);
+        return juce::jmax (kMinSegmentW, (int) ViewTheme::textWidth (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText()) + 2 * kTextPad);
     }
 
     static_assert (pns::ToneSine == 0 && pns::ToneSmpte == 1 && pns::ToneCcif == 2,

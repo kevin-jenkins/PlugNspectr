@@ -13,7 +13,7 @@
 #include <vector>
 #include "waits.h"
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {

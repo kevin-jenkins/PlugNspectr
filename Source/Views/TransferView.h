@@ -28,13 +28,13 @@ class TransferView : public juce::Component,
                      public MeasureControl
 {
 public:
-    explicit TransferView (PlugNspectrPostProcessor& p);
+    explicit TransferView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  ();
     // Input level, then each curve drawn (live and stored): its output and gain.
     pns::exporting::Table exportTable() const override;
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;
@@ -95,7 +95,7 @@ public:
 
     // Test seams: the curves as if measured, and where the plots are.
     // setTransferForTest's curves read as measured with the current ramp.
-    void setTransferForTest (const PlugNspectrPostProcessor::TransferResult& t)
+    void setTransferForTest (const PostProcessor::TransferResult& t)
     { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
     pns::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
@@ -169,8 +169,8 @@ private:
     pns::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
     void keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore);
 
-    PlugNspectrPostProcessor& m_proc;
-    PlugNspectrPostProcessor::TransferResult m_tr;
+    PostProcessor& m_proc;
+    PostProcessor::TransferResult m_tr;
     std::pair<double, double> m_curveRamp { -60.0, 0.0 };   // the ramp m_tr was measured with
     Ramp m_ramp;
 

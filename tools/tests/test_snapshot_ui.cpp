@@ -18,7 +18,7 @@
 
 namespace
 {
-using P  = PlugNspectrPostProcessor;
+using P  = PostProcessor;
 using T  = pns::exporting::Table;
 namespace ex = pns::exporting;
 

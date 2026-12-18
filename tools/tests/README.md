@@ -11,7 +11,7 @@ segment, Pre and Post in one binary):
 | `PnsTestsScope`   | Post's engines: Linear (mag/phase/group-delay/latency/coherence; selectable FFT size, narrow-bell and air-shelf accuracy to 20 kHz; two-curve L/R and M/S with crosstalk), Dynamics transfer, Attack/Release envelope, THD sweep, Harmonics (noise floor, coherent averaging, closed-form harmonic levels), L/R/Mid/Side derivation + RMS, the shared-memory ABI guard, saved state (round trip, foreign data, newer versions); Pre's stimulus generators (sine tone, white noise, level ramp, level step, THD log sweep) and saved state; Scope's role detection, wrapper, theme and frame. |
 | `PnsTestsScopeUi` | Scope's editor, frame and dock; Post's tabs and views inside it (`post_ui.h`): saved state through a real window (set up, close, save, load into a fresh processor, reopen), Null, THD+N, the THD sweep, and the shared plot. |
 
-`PnsTestsScope` is **editor-free**: `PNS_HEADLESS_TESTS` stubs out `createEditor`.
+`PnsTestsScope` is **editor-free**: `SCOPE_HEADLESS_TESTS` stubs out `createEditor`.
 The PlugNspectr 1.x Pre and Post plugins, and their own suites, are retired.
 
 ## Run

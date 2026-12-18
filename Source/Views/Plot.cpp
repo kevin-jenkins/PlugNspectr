@@ -174,7 +174,7 @@ void Plot::drawTitle (juce::Graphics& g, const juce::String& plain, const juce::
 void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const
 {
     // The plain name first, small caps and bright; the engineering term after it, dimmer.
-    const float w = PnsTheme::textWidthExact (m_style.titleFont, plain.toUpperCase());
+    const float w = ViewTheme::textWidthExact (m_style.titleFont, plain.toUpperCase());
     const float x = r.getX() + 2.0f;
     g.setFont (m_style.titleFont);
     g.setColour (m_style.title);
@@ -192,7 +192,7 @@ void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::S
 namespace
 {
 constexpr float kLegSwatch = 14.0f, kLegGap = 6.0f, kLegItemGap = 14.0f, kLegPad = 8.0f, kLegRowH = 14.0f;
-using PnsTheme::textWidth;
+using ViewTheme::textWidth;
 } // namespace
 
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const

@@ -29,13 +29,13 @@ class ThdSweepView : public juce::Component,
                      public MeasureControl
 {
 public:
-    explicit ThdSweepView (PlugNspectrPostProcessor& p);
+    explicit ThdSweepView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then THD through the plugin and the floor (and stored curves).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s);
 
     // Its own sweep: while the EQ curve's family by level has the sweep,
@@ -154,7 +154,7 @@ private:
         if (b.onClick) b.onClick();
     }
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     pns::SweepDistortion m_dist;
     uint32_t m_gen = 0;

@@ -87,7 +87,7 @@ void BiltroyScopeEditor::timerCallback()
         // The input level: up at once, down slowly, so a reading can be read.
         const float lin = m_testStatus ? m_testLevel : m_proc.preProcessor().takeInputLevel();
         float db = juce::Decibels::gainToDecibels (lin, -100.0f);
-        if (! std::isfinite (db)) db = juce::Decibels::gainToDecibels (PlugNspectrPreProcessor::kMaxInputLevel);
+        if (! std::isfinite (db)) db = juce::Decibels::gainToDecibels (PreProcessor::kMaxInputLevel);
         m_levelDb = db >= m_levelDb ? db : juce::jmax (db, m_levelDb - 1.5f);
         // The hint stays long enough to read, linked or not.
         if (m_hintTicks > 0 && --m_hintTicks == 0) m_showMainHint = {};

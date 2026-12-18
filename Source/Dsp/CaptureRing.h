@@ -126,7 +126,7 @@ namespace pns
 
         // Any thread: copies everything written since `readPos` into
         // outPre/outPost (each kChannels x n), advances readPos, returns n.
-        // See PlugNspectrPostProcessor::readCaptureSince.
+        // See PostProcessor::readCaptureSince.
         int read (uint64_t& readPos, juce::AudioBuffer<float>& outPre, juce::AudioBuffer<float>& outPost) const
         {
             // Sized before anything is read, for the most a read can return.

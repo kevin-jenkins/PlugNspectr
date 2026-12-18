@@ -455,7 +455,7 @@ TEST_CASE ("Sweep: a length change drops the capture under way and plans the new
 // cycle position, its length), through a "plugin", into analyseBlock.
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 // White noise through `eq` into the EQ engine (64k frames: fine at 20 Hz).
 P::MeasResult noiseMeasured (std::function<float (float)> eq)
@@ -681,15 +681,15 @@ TEST_CASE ("Sweep in Post: the command asks Pre for the sweep only when nothing 
 {
     auto proc = sweepPost (2);
     proc->setSweepLevelDb (-18.0f);
-    pns::PNS_CmdBlock idle;
+    pns::CmdBlock idle;
     auto c = proc->withSweepCommand (idle);
     CHECK (c.dynMeasureMode == pns::StimSweep);
     CHECK (c.sweepLength == 2u);
     CHECK (c.testToneLevelDb == doctest::Approx (-18.0));
 
-    pns::PNS_CmdBlock tone;  tone.testToneActive = 1u; tone.testToneLevelDb = -6.0;
-    pns::PNS_CmdBlock noise; noise.measureActive = 1u;
-    pns::PNS_CmdBlock thd;   thd.dynMeasureMode = pns::StimThdSweep;
+    pns::CmdBlock tone;  tone.testToneActive = 1u; tone.testToneLevelDb = -6.0;
+    pns::CmdBlock noise; noise.measureActive = 1u;
+    pns::CmdBlock thd;   thd.dynMeasureMode = pns::StimThdSweep;
     for (const auto& other : { tone, noise, thd })
     {
         const auto o = proc->withSweepCommand (other);

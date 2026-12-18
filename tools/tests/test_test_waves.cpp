@@ -138,10 +138,10 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
         for (uint32_t shape : kWaves)
         {
             CAPTURE (sr); CAPTURE (waveName (shape));
-            PlugNspectrPreProcessor pre;
+            PreProcessor pre;
             pre.setRateAndBufferSizeDetails (sr, 512);
             pre.prepareToPlay (sr, 512);
-            pns::PNS_CmdBlock cmd {};
+            pns::CmdBlock cmd {};
             cmd.testToneActive = 1; cmd.toneShape = shape;
             cmd.testToneFrequency = onBin (440.0, sr); cmd.testToneLevelDb = -6.0;
             pre.setTestCommand (cmd);
@@ -170,10 +170,10 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
 
 TEST_CASE ("Test waves: a shape Pre doesn't know plays the sine, and a stop starts the next wave at phase 0")
 {
-    PlugNspectrPreProcessor pre;
+    PreProcessor pre;
     pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
     pre.prepareToPlay (pnst::kSR, 512);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.toneShape = 99; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);
@@ -430,10 +430,10 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
     // is the square at 1 kHz, not a step down from the saw's 100 Hz, and it
     // goes on from the sine without a gap.
     using G = pns::TestWaveGenerator;
-    PlugNspectrPreProcessor pre;
+    PreProcessor pre;
     pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
     pre.prepareToPlay (pnst::kSR, 512);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.toneShape = pns::ToneSaw; cmd.testToneFrequency = 100.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);

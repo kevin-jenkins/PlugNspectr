@@ -7,8 +7,8 @@
   ==============================================================================
 */
 
-#ifndef PNS_STEP_SHAPE_H
-#define PNS_STEP_SHAPE_H
+#ifndef SCOPE_STEP_SHAPE_H
+#define SCOPE_STEP_SHAPE_H
 
 #include <JuceHeader.h>
 #include <cmath>
@@ -58,4 +58,4 @@ struct StepShape
 
 } // namespace pns
 
-#endif // PNS_STEP_SHAPE_H
+#endif // SCOPE_STEP_SHAPE_H

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 TEST_CASE ("Dynamics: 2:1 compressor (T=-20) transfer points")
 {
@@ -84,7 +84,7 @@ void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycl
     const int cycle = back ? 2 * half : half + (int) (holdSeconds * pnst::kSR);
     if (back)
     {
-        pns::PNS_CmdBlock c {};
+        pns::CmdBlock c {};
         c.rampBack = 1;
         proc.setRamp (c);
     }
@@ -301,7 +301,7 @@ std::unique_ptr<P> postAsking (bool back)
     proc->prepareToPlay (pnst::kSR, pnst::kBlk);
     proc->setTestPreActive (true);
     proc->setAlignLag (0);
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.rampBack = back ? 1u : 0u;
     proc->setRamp (c);
     return proc;
@@ -479,7 +479,7 @@ TEST_CASE ("Compression: new settings during a break's wait keep the settle time
     post.clear();
     for (int b = 0; b < 5; ++b) proc->injectPostOnlyBlockForTest (post);
     rampFromPre (*proc, ramp, up, 0.1, comp, phase);                   // back: the wait starts
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.rampEndDb = 5.0;                                                 // plays as 0 dBFS, as before
     proc->setRamp (c);                                                 // a new id, the curves emptied
     rampFromPre (*proc, ramp, up, 2.0, comp, phase);
@@ -614,7 +614,7 @@ TEST_CASE ("Compression: new ramp settings restart the curves, without the old r
     proc.getTransfer (r);
     REQUIRE (countBins (r, P::Rising) > 0);
 
-    pns::PNS_CmdBlock c {};
+    pns::CmdBlock c {};
     c.dynMeasureMode = pns::StimLevelRamp;
     c.rampStartDb = -90.0;
     proc.postCommand (c);

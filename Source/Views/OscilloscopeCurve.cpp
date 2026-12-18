@@ -180,8 +180,8 @@ juce::String OscilloscopeView::curveNote() const
 {
     if (! hasThinnerTrim()) return {};
     const int s = m_thinnerTrim;
-    return juce::String (PnsNames::kCurveThinnerAt) + (s > 0 ? "+" : "") + juce::String (s)
-         + (m_trim == 0 ? PnsNames::kCurveThinnerWhy : PnsNames::kCurveThinnerThanSet);
+    return juce::String (Names::kCurveThinnerAt) + (s > 0 ? "+" : "") + juce::String (s)
+         + (m_trim == 0 ? Names::kCurveThinnerWhy : Names::kCurveThinnerThanSet);
 }
 
 // The note's box: the well's corner that hides the fewest dots.
@@ -202,11 +202,11 @@ juce::String OscilloscopeView::curveMessage() const
 {
     if (curveReady()) return {};
     if (m_proc.isChannelSilent()) return idleMessage();   // a silent channel can't line up or pair
-    if (m_moment.hasMoment() && outputSilent()) return PnsNames::kCurveSilent;
-    if (m_moment.hasMoment() && m_moment.heldForCurve() && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
+    if (m_moment.hasMoment() && outputSilent()) return Names::kCurveSilent;
+    if (m_moment.hasMoment() && m_moment.heldForCurve() && m_points.empty()) return Names::kCurveNoInput;   // every input sample zero
     if (! m_moment.hasAudio()) return idleMessage();
-    if (! m_moment.locked()) return PnsNames::kCurveWaiting;
-    return m_moment.hasMoment() ? juce::String (PnsNames::kCurveFound) : idleMessage();   // held from before the lock, or quiet
+    if (! m_moment.locked()) return Names::kCurveWaiting;
+    return m_moment.hasMoment() ? juce::String (Names::kCurveFound) : idleMessage();   // held from before the lock, or quiet
 }
 
 // The curve's points as drawn: into the plugin, then out of it, a column per

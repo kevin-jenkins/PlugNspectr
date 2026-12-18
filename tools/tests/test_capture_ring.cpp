@@ -16,7 +16,7 @@
 #include <thread>
 
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {
