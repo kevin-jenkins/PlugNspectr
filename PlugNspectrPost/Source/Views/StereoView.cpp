@@ -78,6 +78,12 @@ float StereoView::freqToX (double hz, juce::Rectangle<float> plot) const
 }
 
 // One stacked lane: log-frequency X, linear value Y, Pre dim under Post bright.
+// Where a lane's low tag ("Mono", "Out of phase") is drawn, at its well's bottom left.
+juce::Rectangle<int> StereoView::lowTagBox (juce::Rectangle<float> well)
+{
+    return { (int) well.getX() + 6, (int) well.getBottom() - 14, 140, 12 };
+}
+
 void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const LaneSpec& spec,
                            const std::array<float, kBins>& pre,
                            const std::array<float, kBins>& post) const
@@ -182,8 +188,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     g.setColour (m_style.tickLabel);
     g.drawText (spec.hiTag, (int) plot.getX() + 6, (int) plot.getY() + 2,
                 140, 12, juce::Justification::centredLeft);
-    g.drawText (spec.loTag, (int) plot.getX() + 6, (int) plot.getBottom() - 14,
-                140, 12, juce::Justification::centredLeft);
+    g.drawText (spec.loTag, lowTagBox (plot), juce::Justification::centredLeft);
     if (spec.cautionTag != nullptr && hasZero)
     {
         const float y0 = valToY (0.0f);
@@ -272,7 +277,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     g.restoreState();
     // #161: once, in the lower lane (the upper carries the key), over its low tag.
     if (! spec.legend)
-        m_zoom.drawNote (g, lane, { { plot.getX() + 6.0f, plot.getBottom() - 14.0f, 140.0f, 12.0f } });
+        m_zoom.drawNote (g, lane, { lowTagBox (plot).toFloat() });
 
     // Cursor readout: the line keeps to the well itself (drawCursorLine), and
     // the dot and box are drawn whole over it. — frequency → value for both signals.

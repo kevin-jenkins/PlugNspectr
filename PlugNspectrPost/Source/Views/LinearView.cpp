@@ -509,7 +509,8 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         drawFamily (g, p);
         m_zoom.drawBand (g, (size_t) panel, p);
         p.drawLegend (g, levelLegend());
-        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()) });   // #161
+        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()),   // #161
+                                                 q == QMag ? levelStatusBox (p) : juce::Rectangle<float>() });
         return;
     }
 
@@ -715,6 +716,11 @@ juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) con
 juce::Rectangle<float> LinearView::magPlotRectForTest() const
 {
     return panelPlot (panels().mag, kMagLo, kMagHi, 0).rect();
+}
+
+juce::Rectangle<float> LinearView::statusBoxForTest() const
+{
+    return levelStatusBox (panelPlot (panels().mag, kMagLo, kMagHi, 0));
 }
 
 juce::Rectangle<float> LinearView::phasePlotRectForTest() const
@@ -1016,6 +1022,19 @@ bool LinearView::levelRead (int curve, size_t k) const
 double LinearView::levelTopHz() const
 {
     return m_family.sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_family.sampleRate) : 20000.0;
+}
+
+// Where the by-level status is drawn (bottom left in the level well, up to
+// two lines): the zoomed note keeps clear of it.
+juce::Rectangle<float> LinearView::levelStatusBox (const pns::plot::Plot& magP) const
+{
+    const auto st = levelStatus();
+    if (st.isEmpty() || ! magP.isValid()) return {};
+    const auto r = magP.rect().reduced (10.0f, 8.0f).toNearestInt();
+    juce::GlyphArrangement ga;
+    ga.addFittedText (m_style.legendFont, st, (float) r.getX(), (float) r.getY(), (float) r.getWidth(), (float) r.getHeight(),
+                      juce::Justification::bottomLeft, 2);
+    return ga.getBoundingBox (0, -1, true);
 }
 
 juce::String LinearView::levelStatus() const

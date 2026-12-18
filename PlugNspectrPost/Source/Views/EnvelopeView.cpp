@@ -421,7 +421,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     }
     m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
-    m_zoom.drawNote (g, p, { p.legendBounds (legend()) });   // under the cursor's box (#161)
+    m_zoom.drawNote (g, p, { p.legendBounds (legend()), attackLabelBox (p) });   // under the cursor's box (#161)
     drawCursor (g, p);
 
     if (const auto msg = wellMessage(); msg.isNotEmpty())

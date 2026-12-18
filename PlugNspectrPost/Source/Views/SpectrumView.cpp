@@ -229,7 +229,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
     // ── Spectra ───────────────────────────────────────────────────────────
     const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) { m_hoverPill = {}; return; }
+    if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // #161: zoomed, still said
 
     const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
 
@@ -339,6 +339,7 @@ void SpectrumView::paint (juce::Graphics& g)
     g.restoreState();   // end plot-area clip
 
     // ── Fluctuation peak markers — only after warmup ─────────────────────
+    m_markerBoxes.clear();   // each one's pill, stem and dot, as drawn: the zoomed note keeps clear
     if (m_activity.warmedUp() && !m_markers.markers().empty())
     {
         constexpr float labelH    = 16.0f;
@@ -418,6 +419,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
             // Pill label
             const juce::Rectangle<float> pill (cx - pw2 * 0.5f, labelTop, pw2, labelH);
+            m_markerBoxes.push_back (pill.getUnion ({ cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f }));
             g.setColour (kPillBg.withAlpha (alpha));
             g.fillRoundedRectangle (pill, 3.0f);
             g.setFont (pillFont);
@@ -461,7 +463,9 @@ void SpectrumView::paint (juce::Graphics& g)
         }
     }
 
-    m_zoom.drawNote (g, plot, { legendRect });   // #161, under the hairline's tooltip
+    auto keepClear = m_markerBoxes;   // #161, under the hairline's tooltip
+    keepClear.push_back (legendRect);
+    m_zoom.drawNote (g, plot, keepClear);
 
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)

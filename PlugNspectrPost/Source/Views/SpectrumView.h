@@ -58,6 +58,7 @@ public:
     // Test seams: the markers shown, and Post's long-term and display
     // averages summed over the bins.
     int   markerCountForTest() const { return (int) m_markers.markers().size(); }
+    const std::vector<juce::Rectangle<float>>& markerBoxesForTest() const { return m_markerBoxes; }   // as last drawn
     float avgPostSumForTest() const  { return std::accumulate (m_curves.avgPost.begin(), m_curves.avgPost.end(), 0.0f); }
     float postSumForTest() const     { return std::accumulate (m_curves.post.begin(), m_curves.post.end(), 0.0f); }
     // Test seam: every curve flat at one magnitude (one past the axis's end
@@ -170,6 +171,7 @@ private:
                  m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
     pns::plot::Zoom m_zoom;   // #57
+    std::vector<juce::Rectangle<float>> m_markerBoxes;   // the markers as last drawn (pill, stem, dot)
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     // The lock before the last press that took: a drag, or a double-click,
     // puts it back (#57).

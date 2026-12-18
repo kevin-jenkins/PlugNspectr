@@ -755,3 +755,137 @@ TEST_CASE ("Zoom note (#161): every graph that zooms shows it while zoomed and d
         CHECK (level.contains (v.zoomForTest (0).noteBox()));
     }
 }
+
+namespace
+{
+// Where the note would sit with nothing to keep clear of: bottom left in the well.
+juce::Rectangle<float> noteStart (juce::Rectangle<float> well, juce::Rectangle<float> note)
+{
+    return { well.getX() + 8.0f, well.getBottom() - 8.0f - note.getHeight(), note.getWidth(), note.getHeight() };
+}
+
+// Zoomed so that `what` sits where the note starts: the note moved off it.
+// Returns whether the case came up at all, so a test can't pass vacuously.
+bool noteClearsWhenOver (juce::Component& v, const pns::plot::Zoom& zoom, juce::Rectangle<float> well,
+                         std::function<juce::Rectangle<float>()> what)
+{
+    (void) v.createComponentSnapshot (v.getLocalBounds());
+    const auto box = zoom.noteBox(), obstacle = what();
+    if (box.isEmpty() || obstacle.isEmpty() || ! obstacle.intersects (noteStart (well, box))) return false;
+    CAPTURE (obstacle);
+    CAPTURE (box);
+    CHECK_FALSE (box.intersects (obstacle));
+    CHECK (well.contains (box));
+    return true;
+}
+} // namespace
+
+TEST_CASE ("Zoom note (#161): EQ by level - the note keeps clear of the sweep's status")
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    proc->prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<LinearView> (*proc);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 600);
+    v->setCurvesForTest (LinearView::CurvesLevels);
+    v->setMeasureForTest (true);
+    REQUIRE (v->statusForTest().isNotEmpty());
+    const auto mag = v->magPlotRectForTest();
+    v->mouseWheelMove (mouseAt (*v, mag.getCentreX(), mag.getCentreY()), notches (3.0f));
+    REQUIRE (v->zoomForTest (0).zoomed());
+    CHECK (noteClearsWhenOver (*v, v->zoomForTest (0), mag, [&] { return v->statusBoxForTest(); }));
+}
+
+TEST_CASE ("Zoom note (#161): Attack/Rel - the note keeps clear of the attack's label")
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    proc->setRateAndBufferSizeDetails (48000.0, 512);
+    proc->prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<EnvelopeView> (*proc);
+    v->setSize (1000, 500);
+    PlugNspectrPostProcessor::EnvResult e;
+    e.sampleRate = 48000.0;
+    const int bins = (int) e.grDb.size();
+    for (int b = 0; b < bins; ++b)   // 8 dB of cut, an 8 ms attack, held to 500 ms
+    {
+        const float t = (float) b / (float) bins * 1000.0f;
+        e.grDb[(size_t) b] = t < 500.0f ? 8.0f * (1.0f - std::exp (-t / (8.0f / std::log (10.0f)))) : 0.0f;
+        e.valid[(size_t) b] = true;
+    }
+    v->setResultForTest (e);
+    const auto well = v->plotRectForTest();
+    int over = 0;
+    for (double lo : { -9.0, -8.6, -8.2, -7.8, -7.5 })   // the attack dot (-7.2 dB) toward the bottom left
+        for (double span : { 6.0, 10.0, 16.0, 24.0 })
+            for (double t0 : { -2.0, 0.0, 2.0, 4.0 })
+            {
+                v->zoomForTest().setX (std::make_pair (t0, t0 + 60.0));
+                v->zoomForTest().setY (std::make_pair (lo, lo + span));
+                over += noteClearsWhenOver (*v, v->zoomForTest(), well, [&] { return v->attackLabelBoxForTest(); }) ? 1 : 0;
+            }
+    CHECK (over > 0);   // the label did come under the note's place
+}
+
+TEST_CASE ("Zoom note (#161): Tone - the note keeps clear of the peak markers; with no sample rate it still shows")
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    proc->setRateAndBufferSizeDetails (48000.0, 512);
+    proc->prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<SpectrumView> (*proc);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 500);
+    v->fillForTest();
+    v->addPeakMarkersForTest();
+    const auto well = v->plotRectForTest();
+    auto markerOver = [&]
+    {
+        const auto start = noteStart (well, v->zoomForTest().noteBox());
+        for (const auto& m : v->markerBoxesForTest())
+            if (m.intersects (start)) return m;
+        return juce::Rectangle<float>();
+    };
+    int over = 0;
+    for (double f0 : { 600.0, 800.0, 900.0, 950.0 })   // the 1 kHz marker at the left
+        for (double lo = -160.0; lo <= 0.0; lo += 10.0)   // its dot toward the bottom
+        {
+            v->zoomForTest().setX (std::make_pair (f0, f0 * 8.0));
+            v->zoomForTest().setY (std::make_pair (lo, lo + 60.0));
+            over += noteClearsWhenOver (*v, v->zoomForTest(), well, markerOver) ? 1 : 0;
+        }
+    CHECK (over > 0);
+
+    // Before the host gives a sample rate: no curves, still the note.
+    PlugNspectrPostProcessor bare;
+    auto idle = std::make_unique<SpectrumView> (bare);
+    idle->setPlotStyle (scope::theme::plotStyle());
+    idle->setSize (1000, 500);
+    const auto w = idle->plotRectForTest();
+    static_cast<juce::Component&> (*idle).mouseWheelMove (mouseAt (*idle, w.getCentreX(), w.getCentreY()), notches (3.0f));
+    REQUIRE (idle->zoomForTest().zoomed());
+    (void) idle->createComponentSnapshot (idle->getLocalBounds());
+    CHECK_FALSE (idle->zoomForTest().noteBox().isEmpty());
+}
+
+TEST_CASE ("Zoom note (#161): IMD with a reading shows the note too")
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    proc->prepareToPlay (48000.0, 512);
+    auto v = std::make_unique<ImdView> (*proc);
+    v->setPlotStyle (scope::theme::plotStyle());
+    v->setSize (1000, 500);
+    v->setShape (pns::ToneSmpte);
+    PlugNspectrPostProcessor::ImdResult im;
+    im.sampleRate = 48000.0; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
+    im.specPreDb.assign ((size_t) im.fftSize / 2 + 1, -120.0f);
+    im.specPostDb.assign ((size_t) im.fftSize / 2 + 1, -100.0f);
+    im.post.valid = true;
+    v->setToneActive (true);
+    v->setResultForTest (im);
+    CAPTURE (v->wellMessageForTest());
+    REQUIRE (v->wellMessageForTest().isEmpty());   // the reading, not a message
+    const auto well = v->plotRectForTest();
+    v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
+    REQUIRE (v->zoomForTest().zoomed());
+    (void) v->createComponentSnapshot (v->getLocalBounds());
+    CHECK (well.contains (v->zoomForTest().noteBox()));
+}

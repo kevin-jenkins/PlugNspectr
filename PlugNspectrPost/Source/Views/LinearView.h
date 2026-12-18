@@ -96,6 +96,7 @@ public:
     juce::TextButton& countButtonForTest (int i) { return m_countBtn[i]; }
     juce::Colour levelColourForTest (int i) const { return levelColour (i); }
     juce::String statusForTest() const           { return levelStatus(); }
+    juce::Rectangle<float> statusBoxForTest() const;
     juce::TextButton& storeButtonForTest()       { return m_slots.storeButtonForTest(); }
     void clickStoreForTest()                     { m_slots.storeForTest(); }
     ReferenceSlots& slotsForTest()               { return m_slots; }
@@ -243,7 +244,8 @@ private:
     void syncLevelControls();                 // which row of controls shows, the count's buttons
     juce::Colour levelColour (int i) const;   // curve i of the family's count, quietest first
     static juce::String levelName (float db); // "-18 dBFS"
-    juce::String levelStatus() const;         // the line at the well's top left
+    juce::String levelStatus() const;         // the line at the level well's bottom left
+    juce::Rectangle<float> levelStatusBox (const pns::plot::Plot& magP) const;   // where it's drawn
     std::vector<pns::plot::LegendItem> levelLegend() const;
     juce::StringArray levelReadout (double hz) const;
     size_t levelPoint (double hz) const;      // the family's grid point nearest hz
