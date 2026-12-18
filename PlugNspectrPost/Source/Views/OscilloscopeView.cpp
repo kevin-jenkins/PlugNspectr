@@ -33,9 +33,12 @@ const char* const kDisplayValues[] { "Time", "Curve" };
 } // namespace
 
 //==============================================================================
-OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
-    : m_proc (p)
+OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p, Clock clock)
+    : m_clock (std::move (clock)), m_proc (p)
 {
+    jassert (m_clock != nullptr);
+    if (m_clock == nullptr) m_clock = &juce::Time::getMillisecondCounterHiRes;   // never an empty call in the timer
+
     for (int i = 0; i < kNumWindows; ++i)
     {
         auto& b = m_windowBtn[(size_t) i];
@@ -47,7 +50,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
                            | (i + 1 < kNumWindows ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i]
         {
-            if (! m_windowBtn[(size_t) i].getToggleState() || i == m_window) return;
+            if (! m_windowBtn[(size_t) i].getToggleState() || i == window()) return;
             selectWindow (i);
             if (onEdited) onEdited();
         };
@@ -81,7 +84,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
 void OscilloscopeView::syncButtons()
 {
     for (int i = 0; i < kNumWindows; ++i)
-        m_windowBtn[(size_t) i].setToggleState (i == m_window, juce::dontSendNotification);
+        m_windowBtn[(size_t) i].setToggleState (i == window(), juce::dontSendNotification);
     m_levelBtn[0].setToggleState (m_matchLevels,   juce::dontSendNotification);
     m_levelBtn[1].setToggleState (! m_matchLevels, juce::dontSendNotification);
     m_freezeBtn.setToggleState (m_frozen, juce::dontSendNotification);
@@ -97,10 +100,10 @@ void OscilloscopeView::syncButtons()
 void OscilloscopeView::selectWindow (int i)
 {
     i = juce::jlimit (0, kNumWindows - 1, i);
-    if (i != m_window)
+    if (i != window())
     {
-        m_window = i;
-        if (m_hasDisplay) measureShown();   // the same moment, a longer or shorter slice of it
+        m_moment.setWindowMs (kWindowsMs[i]);
+        if (m_moment.hasMoment()) pairShown();   // the same moment, a longer or shorter slice of it
     }
     syncButtons();
     repaint();
@@ -116,7 +119,7 @@ void OscilloscopeView::setMatchLevels (bool on)
 void OscilloscopeView::setFrozen (bool on)
 {
     m_frozen = on;
-    m_lastScanMs = 0.0;   // unfrozen, the next tick looks again
+    m_moment.rescanNow();   // unfrozen, the next tick looks again
     syncButtons();
     repaint();
 }
@@ -134,7 +137,7 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
     if (v.hasProperty (kWindowKey))
     {
         const int ms = v[kWindowKey].toString().getIntValue();
-        int nearest = m_window, best = std::numeric_limits<int>::max();
+        int nearest = window(), best = std::numeric_limits<int>::max();
         for (int i = 0; ms > 0 && i < kNumWindows; ++i)
             if (std::abs (kWindowsMs[i] - ms) < best) { best = std::abs (kWindowsMs[i] - ms); nearest = i; }
         selectWindow (nearest);
@@ -189,201 +192,42 @@ pns::plot::Plot OscilloscopeView::plot() const
 
 
 //──────────────────────────────────────────────────────────────────────────────
-void OscilloscopeView::resetRing (double sr)
-{
-    m_ringRate = sr;
-    m_ringLen  = (int) std::ceil (sr * (kLookBackSeconds + kWindowsMs[kNumWindows - 1] / 1000.0 + kMaxLagSeconds)) + 1024;
-    m_ringPre .assign ((size_t) m_ringLen, 0.0f);
-    m_ringPost.assign ((size_t) m_ringLen, 0.0f);
-    m_ringWrite = 0;
-    m_ringAvail = 0;
-    m_totalWritten = 0;
-    m_hasDisplay = false;   // a moment at another rate would be cut and labelled wrong
-    m_heldPre.clear();
-    m_heldPost.clear();
-    for (auto& r : m_ringRaw) r.assign ((size_t) m_ringLen, 0.0f);
-    for (auto& h : m_heldRaw) h.clear();
-    m_points.clear();
-    m_lockedSince = m_gapEnd = 0;
-    m_heldForCurve = false;
-    m_checked = {};   // the count starts again: an old moment's index can recur
-}
-
-void OscilloscopeView::push (float pre, float post, const Raw& raw)
-{
-    m_ringPre [(size_t) m_ringWrite] = pre;
-    m_ringPost[(size_t) m_ringWrite] = post;
-    for (int c = 0; c < kRawChannels; ++c) m_ringRaw[(size_t) c][(size_t) m_ringWrite] = raw[(size_t) c];
-    if (++m_ringWrite == m_ringLen) m_ringWrite = 0;
-    if (m_ringAvail < m_ringLen) ++m_ringAvail;
-    ++m_totalWritten;
-}
-
-int OscilloscopeView::ringPos (uint64_t idx) const
-{
-    const int back = (int) (m_totalWritten - idx);   // 1 .. m_ringAvail
-    const int pos  = m_ringWrite - back;
-    return pos < 0 ? pos + m_ringLen : pos;
-}
-
-// Every sample goes into the ring, so the windows and the look-back mean what
-// they say whatever the host's buffer size. Audio lost to a stall goes in as
-// silence, so Pre and Post stay in step.
+// Every tick, whichever tab shows. A new rate starts the moment again, and
+// with it the curve's points and the pairing checked.
 void OscilloscopeView::consumeCapture (const CaptureChunk& cap)
 {
-    const double sr = m_proc.getSampleRate();
-    if (sr > 0.0 && sr != m_ringRate) resetRing (sr);
-    if (m_ringLen == 0 || cap.n <= 0) return;
-
-    if (cap.elapsed > (uint64_t) cap.n)
-        for (uint64_t k = 0, gap = juce::jmin<uint64_t> (cap.elapsed - (uint64_t) cap.n, (uint64_t) m_ringLen); k < gap; ++k)
-        {
-            push (0.0f, 0.0f, {});
-            m_gapEnd = m_totalWritten;   // the curve pairs nothing across the silence put in
-        }
-
-    const float* prePtr  = cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr;
-    const float* postPtr = cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr;
+    if (m_moment.setSampleRate (m_proc.getSampleRate()))
+    {
+        m_points.clear();
+        m_checked = {};   // the count starts again: an old moment's index can recur
+    }
     // The raw pair (a chunk of the analysis channel alone: it stands for both).
     auto rawOf = [] (const juce::AudioBuffer<float>& b, int ch)
     {
         const int c = b.getNumChannels() > ch ? ch : 0;
         return b.getNumChannels() > 0 ? b.getReadPointer (c) : nullptr;
     };
-    const std::array<const float*, kRawChannels> rawPtr {
-        rawOf (cap.pre, PlugNspectrPostProcessor::kCapL),  rawOf (cap.pre, PlugNspectrPostProcessor::kCapR),
-        rawOf (cap.post, PlugNspectrPostProcessor::kCapL), rawOf (cap.post, PlugNspectrPostProcessor::kCapR) };
-    // A runaway level from the plugin is kept as silence: the window would
-    // centre on it and diagnose clipping that isn't there (#138). The ring
-    // already writes NaN and Inf as silence.
-    auto keep = [] (const float* p, int i) { return p != nullptr && ! pns::InvalidOutputWatch::invalid (p[i]) ? p[i] : 0.0f; };
-    for (int i = 0; i < cap.n; ++i)
-        push (keep (prePtr, i), keep (postPtr, i),
-              { keep (rawPtr[0], i), keep (rawPtr[1], i), keep (rawPtr[2], i), keep (rawPtr[3], i) });
-}
-
-// Hold the longest window round Post's sample at peakAt, Pre read m_lag earlier.
-void OscilloscopeView::hold (uint64_t peakAt, int count)
-{
-    m_heldPre .resize ((size_t) count);
-    m_heldPost.resize ((size_t) count);
-    for (auto& h : m_heldRaw) h.resize ((size_t) count);
-    const uint64_t first = peakAt - (uint64_t) (count / 2);
-    for (int s = 0; s < count; ++s)
-    {
-        const int pre = ringPos (first + (uint64_t) s - (uint64_t) m_lag), post = ringPos (first + (uint64_t) s);
-        m_heldPre [(size_t) s] = m_ringPre [(size_t) pre];
-        m_heldPost[(size_t) s] = m_ringPost[(size_t) post];
-        for (int c = 0; c < kRawChannels; ++c)
-            m_heldRaw[(size_t) c][(size_t) s] = m_ringRaw[(size_t) c][(size_t) (c < kPostL ? pre : post)];
-    }
-    m_heldAt     = peakAt;
-    m_hasDisplay = true;
-    // For the curve: locked, and Pre's first sample heard since the lock and any gap.
-    m_heldForCurve = m_locked && first >= curveFrom() + (uint64_t) m_lag;
-    m_heldLag = m_lag;
-    measureShown();
-}
-
-int OscilloscopeView::shownCount() const
-{
-    const int held = (int) m_heldPost.size();
-    if (m_ringRate <= 0.0) return held;   // a test's moment: all of it is the window
-    return juce::jlimit (0, held, (int) std::lround (m_ringRate * windowMs() / 1000.0));
-}
-
-void OscilloscopeView::measureShown()
-{
-    const int n = shownCount(), first = shownFirst();
-    m_shapePre  = pns::analysis::measureShape (m_heldPre .data() + first, n);
-    m_shapePost = pns::analysis::measureShape (m_heldPost.data() + first, n);
-    pairShown();
+    m_moment.push ({ cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr,
+                     cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr,
+                     rawOf (cap.pre, PlugNspectrPostProcessor::kCapL),  rawOf (cap.pre, PlugNspectrPostProcessor::kCapR),
+                     rawOf (cap.post, PlugNspectrPostProcessor::kCapL), rawOf (cap.post, PlugNspectrPostProcessor::kCapR) },
+                   cap.n, cap.elapsed);
 }
 
 std::vector<float> OscilloscopeView::shownForTest (bool post) const
 {
-    if (! m_hasDisplay) return {};
-    const auto& b = post ? m_heldPost : m_heldPre;
+    if (! m_moment.hasMoment()) return {};
+    const auto& b = m_moment.held (post ? Ch::kPost : Ch::kPre);
     return { b.begin() + shownFirst(), b.begin() + shownFirst() + shownCount() };
 }
 
-bool OscilloscopeView::isHeldFromEarlier() const
-{
-    return m_hasDisplay && m_ringRate > 0.0 && ! m_frozen
-        && m_totalWritten - m_heldAt > (uint64_t) (m_ringRate * kLookBackSeconds);
-}
-
-// On the tab on show, every kRefreshMs: the longest window centred on Post's
-// loudest sample of the last kLookBackSeconds, once the plugin's delay is
-// known. A plugin that silences a loud input (a closed gate, a mute) shows
-// Pre's loudest moment instead, delay known or not: with no output there is
-// no delay to find. Otherwise silence keeps the last picture.
+// On the tab on show: the moment looks again at most every refresh of the
+// view's clock (PnsLoudestMoment.h), and a new one is paired for the curve.
 void OscilloscopeView::update()
 {
-    if (! isVisible() || m_ringAvail == 0) return;
-    const double nowMs = juce::Time::getMillisecondCounterHiRes();
-    noteRawOutput (nowMs);
-    if (m_frozen && m_hasDisplay) return;
-    if (nowMs - m_lastScanMs < kRefreshMs) return;
-    m_lastScanMs = nowMs;
-
-    const double sr = m_ringRate;
-    const int count = (int) std::lround (sr * kWindowsMs[kNumWindows - 1] / 1000.0);
-    const int before = count / 2, after = count - before;
-    const int lag = m_aligned ? juce::jmin (m_lag, (int) (sr * kMaxLagSeconds)) : 0;
-
-    // A peak needs a whole window round it, and Pre's copy of it in the ring.
-    if (m_totalWritten < (uint64_t) after) return;
-    const uint64_t back = (uint64_t) (sr * kLookBackSeconds);
-    uint64_t lo = oldest() + (uint64_t) before + (uint64_t) lag;
-    if (m_totalWritten > back) lo = std::max (lo, m_totalWritten - back);
-    if (m_display == Display::Curve && m_locked)   // the curve's moment: heard since the lock, past any gap
-        lo = std::max (lo, curveFrom() + (uint64_t) before + (uint64_t) lag);
-    const uint64_t hi = m_totalWritten - (uint64_t) after;   // the last index with a whole window after it
-    if (lo > hi) return;
-
-    auto peak = loudest (m_ringPost, lo, hi, 0);
-    bool fromInput = false;
-    if (peak.level <= kSilentPeak && rawOutputSilent (nowMs))
-    {
-        const auto in = loudest (m_ringPre, lo, hi, lag);
-        if (in.level >= kLoudInputPeak) { peak = in; fromInput = true; }
-    }
-    if (peak.level <= kSilentPeak) return;
-    if (! m_aligned && ! fromInput)   // the output has audio: wait for its delay
-    {
-        if (outputSilent()) m_hasDisplay = false;   // the silent moment no longer says what plays
-        return;
-    }
-
-    m_lag = lag;
-    hold (peak.at, count);
-}
-
-OscilloscopeView::Peak OscilloscopeView::loudest (const std::vector<float>& ring, uint64_t lo, uint64_t hi, int offset) const
-{
-    Peak peak { lo, -1.0f };
-    int pos = ringPos (lo - (uint64_t) offset);
-    for (uint64_t i = lo; i <= hi; ++i)
-    {
-        const float v = std::abs (ring[(size_t) pos]);
-        if (v > peak.level) peak = { i, v };
-        if (++pos == m_ringLen) pos = 0;
-    }
-    return peak;
-}
-
-bool OscilloscopeView::outputSilent() const
-{
-    return m_hasDisplay && m_shapePost.peak <= kSilentPeak && m_shapePre.peak >= kLoudInputPeak;
-}
-
-// The analysed channel can be empty while the plugin plays (Side of mono, one
-// side of a hard pan): the processor's level of every raw output channel tells.
-// It is one block's, so a tick that heard it holds it for the look-back.
-void OscilloscopeView::noteRawOutput (double nowMs)
-{
-    if (m_proc.getPostInputDb() > juce::Decibels::gainToDecibels (kSilentPeak)) m_rawLoudMs = nowMs;
+    if (! isVisible() || ! m_moment.hasAudio()) return;
+    if (m_moment.tick (m_clock(), m_proc.getPostInputDb(), m_frozen, m_display == Display::Curve))
+        pairShown();
 }
 
 juce::String OscilloscopeView::titleTech() const
@@ -395,17 +239,9 @@ juce::String OscilloscopeView::titleTech() const
 
 void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const std::vector<float>& post)
 {
-    const size_t n = std::min (pre.size(), post.size());
-    m_heldPre .assign (pre.begin(),  pre.begin()  + (std::ptrdiff_t) n);
-    m_heldPost.assign (post.begin(), post.begin() + (std::ptrdiff_t) n);
-    m_ringRate = 0.0;   // no ring: the moment given is the window
-    m_heldAt   = m_totalWritten;
-    m_hasDisplay = n > 1;
-    m_heldRaw = { m_heldPre, m_heldPre, m_heldPost, m_heldPost };
-    m_heldForCurve = true;   // a test's moment comes lined up
+    m_moment.setMomentForTest (pre, post);
     m_checked = {};
-    m_heldLag = m_lag;
-    if (m_hasDisplay) measureShown();
+    if (m_moment.hasMoment()) pairShown();
     repaint();
 }
 
@@ -415,15 +251,15 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
 float OscilloscopeView::postGain() const
 {
     if (outputSilent()) return 1.0f;   // a silenced output's residue isn't blown up to the input's loudness
-    return (m_matchLevels && m_shapePost.rms > 1.0e-6f && m_shapePre.rms > 1.0e-6f)
-         ? juce::jlimit (1.0f / 16.0f, 16.0f, m_shapePre.rms / m_shapePost.rms) : 1.0f;
+    return (m_matchLevels && m_moment.shapePost().rms > 1.0e-6f && m_moment.shapePre().rms > 1.0e-6f)
+         ? juce::jlimit (1.0f / 16.0f, 16.0f, m_moment.shapePre().rms / m_moment.shapePost().rms) : 1.0f;
 }
 
 // The smallest of 1 / 0.5 / 0.25 / 0.125 that fits both traces, so quiet
 // material still fills the height.
 float OscilloscopeView::shownRange() const
 {
-    const float tallest = juce::jmax (m_shapePre.peak, m_shapePost.peak * postGain());
+    const float tallest = juce::jmax (m_moment.shapePre().peak, m_moment.shapePost().peak * postGain());
     float range = 1.0f;
     while (range > 0.125f && tallest > 0.0f && tallest < range * 0.45f) range *= 0.5f;
     return range;
@@ -443,7 +279,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
     p.drawWell (g);
     drawGrid (g, p, range);
 
-    if ((m_hasDisplay ? shownCount() : 0) > 1)
+    if ((m_moment.hasMoment() ? shownCount() : 0) > 1)
     {
         drawTraces (g, p, range);
         m_zoom.drawBand (g, p);
@@ -517,9 +353,9 @@ void OscilloscopeView::drawTraces (juce::Graphics& g, const pns::plot::Plot& p, 
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
     const float gain = postGain();
-    drawCeiling (g, p, juce::jmin (m_shapePost.peak * gain, range));
-    p.strokePre  (g, tracePath (p, m_heldPre, 1.0f, range));
-    p.strokePost (g, tracePath (p, m_heldPost, gain, range));
+    drawCeiling (g, p, juce::jmin (m_moment.shapePost().peak * gain, range));
+    p.strokePre  (g, tracePath (p, m_moment.held (Ch::kPre), 1.0f, range));
+    p.strokePost (g, tracePath (p, m_moment.held (Ch::kPost), gain, range));
 }
 
 // The output's peak, at its height as drawn: the ceiling it reached. One path
@@ -594,7 +430,7 @@ juce::Path OscilloscopeView::tracePath (const pns::plot::Plot& p, const std::vec
 std::vector<pns::plot::LegendItem> OscilloscopeView::legendItems() const
 {
     const float gain = postGain();
-    const float peakDb = juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f);
+    const float peakDb = juce::Decibels::gainToDecibels (m_moment.shapePost().peak, -90.0f);
     const bool scaled = std::abs (gain - 1.0f) > 0.01f;
     return { { "Into your plugin", m_style.pre },
              { "Output peak " + juce::String (peakDb, 1).replace ("-", kMinus) + " dBFS"
@@ -632,31 +468,31 @@ PnsTheme::Summary OscilloscopeView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
         return { idleMessage() };
-    if (! m_hasDisplay)   // audio, but the delay not yet known: say what it waits for
-        return { m_ringAvail > 0 && ! m_aligned ? juce::String ("Lining up Pre and Post first")
-                                                : idleMessage() };
+    if (! m_moment.hasMoment())   // audio, but the delay not yet known: say what it waits for
+        return { m_moment.hasAudio() && ! m_moment.aligned() ? juce::String ("Lining up Pre and Post first")
+                                                             : idleMessage() };
 
-    const juce::String outPk (juce::Decibels::gainToDecibels (m_shapePost.peak, -90.0f), 1);
+    const juce::String outPk (juce::Decibels::gainToDecibels (m_moment.shapePost().peak, -90.0f), 1);
     // With music, a snapshot is a few random milliseconds; a steady tone makes
     // any change to the shape unmistakable, so say so until the tone is on.
     const juce::String advice = m_toneOn ? juce::String()
         : juce::String (PnsNames::kOscToneTip);
 
     if (outputSilent())
-        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (kSilentPeak)))
+        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (pns::LoudestMoment::kSilentPeak)))
                      + " dBFS while the input peaks at "
-                     + juce::String (juce::Decibels::gainToDecibels (m_shapePre.peak), 1) + " dBFS" + advice,
+                     + juce::String (juce::Decibels::gainToDecibels (m_moment.shapePre().peak), 1) + " dBFS" + advice,
                  false, "Output peak", outPk, "dBFS" };
 
-    if (m_shapePost.peak >= 0.999f)
+    if (m_moment.shapePost().peak >= 0.999f)
         return { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
                  "Output peak", outPk, "dBFS" };
 
     using pns::analysis::ShapeChange;
-    const float levelDb = (m_shapePre.rms > 1.0e-6f && m_shapePost.rms > 1.0e-6f)
-                        ? 20.0f * std::log10 (m_shapePost.rms / m_shapePre.rms) : 0.0f;
+    const float levelDb = (m_moment.shapePre().rms > 1.0e-6f && m_moment.shapePost().rms > 1.0e-6f)
+                        ? 20.0f * std::log10 (m_moment.shapePost().rms / m_moment.shapePre().rms) : 0.0f;
     juce::String head;
-    switch (pns::analysis::classifyShape (m_shapePre, m_shapePost))
+    switch (pns::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))
     {
         case ShapeChange::HardClip: head = "Flat tops  -  hard clipping squares off the peaks"; break;
         case ShapeChange::Rounded:  head = "Rounds off the peaks  -  soft clipping or saturation"; break;
@@ -679,18 +515,18 @@ pns::exporting::Table OscilloscopeView::exportTable() const
     pns::exporting::Table t;
     const int n = shownCount(), first = shownFirst();
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
-                   { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
+                   { "Sample rate (Hz)", juce::String (m_moment.sampleRate(), 0) },
                    { "Output level-matched", matchesLevels() ? "yes" : "no" },
                    { "Output gain shown", juce::String (postGain(), 4) } };
     t.xName = "Time (ms)";
-    if (! m_hasDisplay || n < 2 || first < 0 || first + n > (int) m_heldPost.size() || first + n > (int) m_heldPre.size())
+    if (! m_moment.hasMoment() || n < 2 || first < 0 || first + n > (int) m_moment.held (Ch::kPost).size() || first + n > (int) m_moment.held (Ch::kPre).size())
         return t;
     for (int i = 0; i < n; ++i) t.x.push_back ((double) i / (n - 1) * windowMs());
     auto& pre = t.add ("Into your plugin").values;
-    for (int i = 0; i < n; ++i) pre[(size_t) i] = m_heldPre[(size_t) (first + i)];
+    for (int i = 0; i < n; ++i) pre[(size_t) i] = m_moment.held (Ch::kPre)[(size_t) (first + i)];
     auto& out = t.add ("Out of your plugin").values;   // as drawn: level-matched when asked
     const float g = postGain();
-    for (int i = 0; i < n; ++i) out[(size_t) i] = m_heldPost[(size_t) (first + i)] * g;
+    for (int i = 0; i < n; ++i) out[(size_t) i] = m_moment.held (Ch::kPost)[(size_t) (first + i)] * g;
     return t;
 }
 

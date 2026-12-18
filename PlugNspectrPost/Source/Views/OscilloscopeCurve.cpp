@@ -68,8 +68,8 @@ void OscilloscopeView::addTrimSlider()
 void OscilloscopeView::selectDisplay (Display d)
 {
     m_display = d;
-    m_lastScanMs = 0.0;   // the curve picks its moment its own way: look again now
-    if (m_hasDisplay) pairShown();
+    m_moment.rescanNow();   // the curve picks its moment its own way: look again now
+    if (m_moment.hasMoment()) pairShown();
     syncButtons();
     resized();   // the curve's controls take the levels' place
     repaint();
@@ -78,7 +78,7 @@ void OscilloscopeView::selectDisplay (Display d)
 void OscilloscopeView::setTrim (int samples)
 {
     m_trim = juce::jlimit (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, samples);
-    if (m_hasDisplay) pairShown();
+    if (m_moment.hasMoment()) pairShown();
     syncButtons();
     repaint();
 }
@@ -91,14 +91,14 @@ void OscilloscopeView::pairShown()
     using namespace pns::waveshaper;
     const int n = shownCount(), first = shownFirst();
     m_points.clear();
-    auto at = [&] (int c) { return m_heldRaw[(size_t) c].data() + first; };
-    if (m_display == Display::Curve && (int) m_heldRaw[kPostR].size() >= first + n)
+    auto at = [&] (Ch c) { return m_moment.held (c).data() + first; };
+    if (m_display == Display::Curve && (int) m_moment.held (Ch::kPostR).size() >= first + n)
     {
-        const bool sameAsLeft = std::equal (at (kPreL), at (kPreL) + n, at (kPreR))
-                             && std::equal (at (kPostL), at (kPostL) + n, at (kPostR));
-        appendPairs (at (kPreL), at (kPostL), n, m_trim, m_points);
+        const bool sameAsLeft = std::equal (at (Ch::kPreL), at (Ch::kPreL) + n, at (Ch::kPreR))
+                             && std::equal (at (Ch::kPostL), at (Ch::kPostL) + n, at (Ch::kPostR));
+        appendPairs (at (Ch::kPreL), at (Ch::kPostL), n, m_trim, m_points);
         m_rightFrom = m_points.size();
-        if (! sameAsLeft) appendPairs (at (kPreR), at (kPostR), n, m_trim, m_points);
+        if (! sameAsLeft) appendPairs (at (Ch::kPreR), at (Ch::kPostR), n, m_trim, m_points);
         checkPairing (n, first, sameAsLeft);
     }
     m_curveRange = rangeFor (m_points);
@@ -110,17 +110,17 @@ void OscilloscopeView::pairShown()
 void OscilloscopeView::checkPairing (int n, int first, bool leftOnly)
 {
     using namespace pns::waveshaper;
-    const PairingKey key { m_heldAt, first, n, m_trim, m_heldLag };
+    const PairingKey key { m_moment.heldAt(), first, n, m_trim, m_moment.heldLag() };
     if (key == m_checked) return;
     m_checked = key;
-    auto at = [&] (int c) { return m_heldRaw[(size_t) c].data() + first; };
-    auto reachOf = [&] (int c) { float r = 0.0f; for (int i = 0; i < n; ++i) r = std::max (r, std::abs (at (c)[i])); return r; };
-    const float reachL = reachOf (kPreL), reachR = leftOnly ? 0.0f : reachOf (kPreR);
+    auto at = [&] (Ch c) { return m_moment.held (c).data() + first; };
+    auto reachOf = [&] (Ch c) { float r = 0.0f; for (int i = 0; i < n; ++i) r = std::max (r, std::abs (at (c)[i])); return r; };
+    const float reachL = reachOf (Ch::kPreL), reachR = leftOnly ? 0.0f : reachOf (Ch::kPreR);
     m_thinnerTrim = thinnerTrim ([&] (int s)
     {
         Spread acc;
-        addSpread (at (kPreL), at (kPostL), n, s, reachL, acc);
-        if (! leftOnly) addSpread (at (kPreR), at (kPostR), n, s, reachR, acc);
+        addSpread (at (Ch::kPreL), at (Ch::kPostL), n, s, reachL, acc);
+        if (! leftOnly) addSpread (at (Ch::kPreR), at (Ch::kPostR), n, s, reachR, acc);
         return spreadOf (acc);
     }, m_trim);
 }
@@ -202,11 +202,11 @@ juce::String OscilloscopeView::curveMessage() const
 {
     if (curveReady()) return {};
     if (m_proc.isChannelSilent()) return idleMessage();   // a silent channel can't line up or pair (#164)
-    if (m_hasDisplay && outputSilent()) return PnsNames::kCurveSilent;
-    if (m_hasDisplay && m_heldForCurve && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
-    if (m_ringAvail == 0) return idleMessage();
-    if (! m_locked) return PnsNames::kCurveWaiting;
-    return m_hasDisplay ? juce::String (PnsNames::kCurveFound) : idleMessage();   // held from before the lock, or quiet
+    if (m_moment.hasMoment() && outputSilent()) return PnsNames::kCurveSilent;
+    if (m_moment.hasMoment() && m_moment.heldForCurve() && m_points.empty()) return PnsNames::kCurveNoInput;   // every input sample zero
+    if (! m_moment.hasAudio()) return idleMessage();
+    if (! m_moment.locked()) return PnsNames::kCurveWaiting;
+    return m_moment.hasMoment() ? juce::String (PnsNames::kCurveFound) : idleMessage();   // held from before the lock, or quiet
 }
 
 // The curve's points as drawn: into the plugin, then out of it, a column per
@@ -215,8 +215,8 @@ pns::exporting::Table OscilloscopeView::curveTable() const
 {
     pns::exporting::Table t;
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
-                   { "Sample rate (Hz)", juce::String (m_ringRate, 0) },
-                   { "Plugin delay found (samples)", juce::String (m_heldLag) },
+                   { "Sample rate (Hz)", juce::String (m_moment.sampleRate(), 0) },
+                   { "Plugin delay found (samples)", juce::String (m_moment.heldLag()) },
                    { "Pairs thinner at trim (samples)", hasThinnerTrim() ? juce::String (m_thinnerTrim) : juce::String() },
                    { "Trim (samples)", juce::String (m_trim) },
                    { "Samples per point", juce::String (pns::waveshaper::strideFor (shownCount())) } };
