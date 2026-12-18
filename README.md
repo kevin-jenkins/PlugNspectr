@@ -599,33 +599,39 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    subgraph chain["Your track's inserts (DAW audio thread)"]
+        direction LR
+        pre["<b>Biltroy Scope</b><br/>Pre role<br/><i>passes your audio or<br/>plays a test signal</i>"]
+        plug["<b>Your plugin</b><br/>or chain"]
+        post["<b>Biltroy Scope</b><br/>Post role<br/><i>measurement engines</i>"]
+        pre --> plug --> post
+    end
+
+    shm[("Shared memory<br/>BiltroyScopeIPC9<br/><i>lock-free, no waits</i>")]
+    role[("Role segment<br/><i>who processed first?</i>")]
+
+    pre -- "Pre's audio" --> shm
+    shm -- "Pre's audio" --> post
+    post -- "commands: test signal, level, stop" --> shm
+    shm -- "commands" --> pre
+    pre <-. "votes" .-> role
+    post <-. "votes" .-> role
+
+    subgraph ui["Scope window (UI thread, 60 fps)"]
+        direction TB
+        live["<b>Live</b><br/>Tone · Dynamics · Waveform · Stereo · Null"]
+        meas["<b>Measure</b><br/>Harmonics · EQ Curve · Compression<br/>Attack/Release · Distortion"]
+    end
+    post ==> ui
 ```
-┌──────────────────────── DAW Audio Thread ────────────────────────┐
-│                                                                   │
-│  ┌──────────────┐    ┌──────────────┐                             │
-│  │PlugNspectrPre│───▶│ Your Plugin  │───▶ (to) PlugNspectrPost    │
-│  │processBlock()│    │processBlock()│                             │
-│  └──────┬───────┘    └──────────────┘         ┌──────────────┐    │
-│         │ write Pre signal / read commands     │PlugNspectrPost│   │
-│         ▼                                       │processBlock() │   │
-│  ┌──────────────────────────┐  audio  ─────────└──────┬────────┘   │
-│  │  Shared segment           │─────────────────────────┘            │
-│  │  "BiltroyScopeIPC7"       │◀── commands (Post → Pre: stimulus)   │
-│  │  (Win mmap / POSIX shm)   │     lock-free seqlocks + heartbeats   │
-│  └──────────────────────────┘                                      │
-└───────────────────────────────────────────────┬───────────────────┘
-                                                 │ UI thread (60 fps)
-                                          ┌──────▼────────────────┐
-                                          │   PluginEditor         │
-                                          │  Live: Spectrum,       │
-                                          │        Dynamics, Scope │
-                                          │  Measure: Harmonics,   │
-                                          │   EQ Curve,       │
-                                          │   Compression,         │
-                                          │   Attack/Release,      │
-                                          │   Distortion           │
-                                          └────────────────────────┘
-```
+
+- **One plugin, two roles.** You insert Biltroy Scope before and after the plugin you want to see. In each audio cycle the host runs the earlier insert first, so the two instances vote through a small role segment and lock as Pre and Post. You can also set the role by hand.
+- **Pre** passes your audio through, or plays the test signal the Post side asks for. It copies what it sends into shared memory.
+- **Post** reads Pre's copy beside its own input, lines the two up for the plugin's delay, and runs the measurement engines on the pair. Each engine (Tone, Dynamics, Harmonics, EQ Curve, Distortion and the others) lives in its own class.
+- **Shared memory** carries audio from Pre to Post and commands from Post to Pre. It uses lock-free sequence locks and heartbeats, so the audio thread never allocates, locks or waits.
+- **The window** belongs to the Post instance and redraws at 60 fps on the UI thread. It only draws results and forwards your clicks; the measuring happens in the engines. The Pre instance shows a small panel: linked or not, what it's sending, and its input level.
 
 ---
 
