@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace pns::analysis
+namespace scope::analysis
 {
     // In-place iterative radix-2 complex FFT, double precision. n = 2^m.
     // Allocates its twiddle tables: not for the audio thread.

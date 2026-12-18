@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace pns::waveshaper
+namespace scope::waveshaper
 {
 namespace
 {
@@ -11,7 +11,7 @@ const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 // -range, its half, 0, its half, range; the edges labelled but unlined (a
 // line there would square off the well's rounded corners). The input axis
 // leaves -range to the output's: both would meet in the corner.
-struct Ticks { std::vector<pns::plot::Tick> lines, edges; };
+struct Ticks { std::vector<scope::plot::Tick> lines, edges; };
 Ticks ticks (float range, bool lowEdge)
 {
     Ticks t;
@@ -23,15 +23,15 @@ Ticks ticks (float range, bool lowEdge)
     return t;
 }
 
-void drawGrid (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
-               const pns::plot::PlotGeometry& geo, float range)
+void drawGrid (juce::Graphics& g, const scope::plot::Plot& p, const scope::plot::PlotStyle& style,
+               const scope::plot::PlotGeometry& geo, float range)
 {
     const auto in = ticks (range, false), out = ticks (range, true);
     p.drawXGrid (g, in.lines);
     p.drawYGrid (g, out.lines);
     auto labelsOnly = style;
     labelsOnly.grid = juce::Colours::transparentBlack;
-    const pns::plot::Plot edges (labelsOnly, geo, p.area(), p.xAxis(), p.yAxis());
+    const scope::plot::Plot edges (labelsOnly, geo, p.area(), p.xAxis(), p.yAxis());
     edges.drawXGrid (g, in.edges);
     edges.drawYGrid (g, out.edges);
 }
@@ -43,23 +43,23 @@ juce::String amplitudeLabel (float v)
     return (v < 0.0f && t != "0" ? kMinus : juce::String()) + t;
 }
 
-pns::plot::Plot curvePlot (const pns::plot::PlotStyle& style, const pns::plot::PlotGeometry& geo,
+scope::plot::Plot curvePlot (const scope::plot::PlotStyle& style, const scope::plot::PlotGeometry& geo,
                            juce::Rectangle<float> area, float range)
 {
     const float side = juce::jmax (0.0f, juce::jmin (area.getWidth()  - geo.marginL - geo.marginR,
                                                      area.getHeight() - geo.marginT - geo.marginB));
     const auto square = area.withSizeKeepingCentre (side + geo.marginL + geo.marginR, side + geo.marginT + geo.marginB);
-    const auto axis = pns::plot::Axis::linear (-range, range);
+    const auto axis = scope::plot::Axis::linear (-range, range);
     return { style, geo, square, axis, axis };
 }
 
-juce::Point<float> dotAt (const pns::plot::Plot& p, const Point& pt, float range)
+juce::Point<float> dotAt (const scope::plot::Plot& p, const Point& pt, float range)
 {
     return { p.x (juce::jlimit (-range, range, pt.in)), p.y (juce::jlimit (-range, range, pt.out)) };
 }
 
-void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
-                const pns::plot::PlotGeometry& geo, const juce::RectangleList<float>& dots, float range)
+void drawCurve (juce::Graphics& g, const scope::plot::Plot& p, const scope::plot::PlotStyle& style,
+                const scope::plot::PlotGeometry& geo, const juce::RectangleList<float>& dots, float range)
 {
     p.drawWell (g);
     drawGrid (g, p, style, geo, range);
@@ -73,7 +73,7 @@ void drawCurve (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::Pl
     g.fillRectList (dots);
 }
 
-void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::PlotStyle& style,
+void drawMessage (juce::Graphics& g, const scope::plot::Plot& p, const scope::plot::PlotStyle& style,
                   const juce::String& text)
 {
     g.setFont (style.legendFont.withHeight (style.legendFont.getHeight() + 2.0f));
@@ -83,7 +83,7 @@ void drawMessage (juce::Graphics& g, const pns::plot::Plot& p, const pns::plot::
 // A memoryless curve crosses two opposite quadrants (rising or falling), so
 // one of the other corners is clear of it; a pairing far off draws a loop
 // that may cross every corner, and the view takes the one hiding least.
-juce::Rectangle<float> noteCorner (const pns::plot::Plot& p, const pns::plot::PlotStyle& style, int corner)
+juce::Rectangle<float> noteCorner (const scope::plot::Plot& p, const scope::plot::PlotStyle& style, int corner)
 {
     const auto well = juce::Rectangle<float>::leftTopRightBottom (p.x (p.xAxis().lo), p.y (p.yAxis().hi),
                                                                   p.x (p.xAxis().hi), p.y (p.yAxis().lo)).reduced (6.0f);
@@ -93,7 +93,7 @@ juce::Rectangle<float> noteCorner (const pns::plot::Plot& p, const pns::plot::Pl
     return { x, y, w, h };
 }
 
-void drawNote (juce::Graphics& g, const pns::plot::PlotStyle& style, juce::Rectangle<float> box,
+void drawNote (juce::Graphics& g, const scope::plot::PlotStyle& style, juce::Rectangle<float> box,
                const juce::String& text)
 {
     g.setColour (style.background.withAlpha (0.85f));
@@ -102,4 +102,4 @@ void drawNote (juce::Graphics& g, const pns::plot::PlotStyle& style, juce::Recta
     g.setColour (style.legendText);
     g.drawFittedText (text, box.toNearestInt().reduced (6, 2), juce::Justification::centred, 4);
 }
-} // namespace pns::waveshaper
+} // namespace scope::waveshaper

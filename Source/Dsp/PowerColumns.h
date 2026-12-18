@@ -16,7 +16,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 struct PowerColumn { int column; float db; };
@@ -49,4 +49,4 @@ std::vector<PowerColumn> powerColumns (const std::vector<float>& db, double binH
     return out;
 }
 
-} // namespace pns
+} // namespace scope

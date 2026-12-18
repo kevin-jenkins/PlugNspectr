@@ -65,14 +65,14 @@ void run (P& proc, int frames, const std::function<void (float, float, float&, f
     }
 }
 
-int binOf (double f) { return pnst::binAt (f, P::kEqFftDefault); }
+int binOf (double f) { return scopetest::binAt (f, P::kEqFftDefault); }
 } // namespace
 
 TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, flat on M")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 4800);
-    Peak side (pnst::kSR, 2000.0, 1.0, 6.0);
+    proc.prepareToPlay (scopetest::kSR, 4800);
+    Peak side (scopetest::kSR, 2000.0, 1.0, 6.0);
     run (proc, 80, [&] (float l, float r, float& ol, float& orr)
     {
         const float m = 0.5f * (l + r), s = side.process (0.5f * (l - r));
@@ -86,9 +86,9 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
     std::vector<float> xt;
     for (int k = binOf (30.0); k <= binOf (20000.0); ++k)
     {
-        const double f = (double) k * pnst::kSR / P::kEqFftDefault;
+        const double f = (double) k * scopetest::kSR / P::kEqFftDefault;
         midDev  = juce::jmax (midDev,  std::abs (ms.magDb[0][(size_t) k]));
-        sideErr = juce::jmax (sideErr, (float) std::abs (ms.magDb[1][(size_t) k] - side.magDb (f, pnst::kSR)));
+        sideErr = juce::jmax (sideErr, (float) std::abs (ms.magDb[1][(size_t) k] - side.magDb (f, scopetest::kSR)));
         xtalk   = juce::jmax (xtalk, juce::jmax (ms.xtalkDb[0][(size_t) k], ms.xtalkDb[1][(size_t) k]));
         xt.push_back (ms.xtalkDb[0][(size_t) k]);
         cohMin  = juce::jmin (cohMin, juce::jmin (ms.coh[0][(size_t) k], ms.coh[1][(size_t) k]));
@@ -105,7 +105,7 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
     // (1 - coherence over the averaged frames), so the readout uses the median.
     CHECK (xtMedian < -60.0f);
     CHECK (xtalk < -40.0f);
-    CHECK (pns::analysis::medianCrosstalkDb (ms.xtalkDb[0].data(), P::kEqFftDefault, pnst::kSR) < -60.0f);
+    CHECK (scope::analysis::medianCrosstalkDb (ms.xtalkDb[0].data(), P::kEqFftDefault, scopetest::kSR) < -60.0f);
     CHECK (cohMin > 0.99f);
 
     // The same measurement in L/R: each side carries half the boost, and the
@@ -122,7 +122,7 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
 TEST_CASE ("Stereo EQ: L and R gains and both crosstalk paths")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 4800);
+    proc.prepareToPlay (scopetest::kSR, 4800);
     run (proc, 40, [] (float l, float r, float& ol, float& orr)
     {
         ol  = 0.7f  * l + 0.01f * r;     // R→L at -40 dB
@@ -145,7 +145,7 @@ TEST_CASE ("Stereo EQ: L and R gains and both crosstalk paths")
 TEST_CASE ("Stereo EQ: identical L and R (a mono source) can't be split and says so")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 4800);
+    proc.prepareToPlay (scopetest::kSR, 4800);
     juce::Random rng (3);
     std::vector<float> x (4800);
     for (int b = 0; b < 20; ++b)
@@ -187,7 +187,7 @@ TEST_CASE ("Stereo EQ: latency is found on plugins whose direct paths cancel")
     for (const auto& c : cases)
     {
         auto proc = std::make_unique<P>();
-        proc->prepareToPlay (pnst::kSR, 4800);
+        proc->prepareToPlay (scopetest::kSR, 4800);
         proc->resetStereoMeasurement();
         dl = Delay (D); dr = Delay (D);
         run (*proc, 24, c.f);
@@ -201,7 +201,7 @@ TEST_CASE ("Stereo EQ: latency is found on plugins whose direct paths cancel")
 TEST_CASE ("Stereo EQ: a mono Pre or Post bus is reported, not silently ignored")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     proc->setStereoMeasuring (true);
 
@@ -227,7 +227,7 @@ TEST_CASE ("Stereo EQ: a mono Pre or Post bus is reported, not silently ignored"
 TEST_CASE ("Channel selector: a change restarts the averages that read it")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
 
     std::vector<float> x (4800);
@@ -255,7 +255,7 @@ TEST_CASE ("Channel selector: a change restarts the averages that read it")
 TEST_CASE ("Stereo EQ: a non-finite Post sample doesn't poison the average")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 4800);
+    proc.prepareToPlay (scopetest::kSR, 4800);
     long n = 0;
     run (proc, 40, [&n] (float l, float r, float& ol, float& orr)
     {

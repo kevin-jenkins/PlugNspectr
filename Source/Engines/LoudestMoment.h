@@ -34,7 +34,7 @@
 #include <limits>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 class LoudestMoment
@@ -284,4 +284,4 @@ private:
     }
 };
 
-} // namespace pns
+} // namespace scope

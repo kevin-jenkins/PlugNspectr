@@ -27,7 +27,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 
 class LevelRamp
@@ -146,4 +146,4 @@ private:
     Settings m_playing;
 };
 
-} // namespace pns
+} // namespace scope

@@ -30,35 +30,35 @@ float playNext (P& p, const Device& device, bool analyse = true, int length = kL
 {
     p.setSweepLength (length);
     const float db = p.withSweepCommand ({}).testToneLevelDb;
-    auto feed = pnst::feedFor (length);
+    auto feed = scopetest::feedFor (length);
     feed.amp = std::pow (10.0, db / 20.0);
     feed.device = [&device, &feed] (int at, double x) { return device (at, x, feed.amp); };
-    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+    feed.run (p, feed.plan.cycleSamples + scopetest::kBlk);
     if (analyse) p.analyseSweepPendingForTest();
     return db;
 }
 
 const Device dry = [] (int, double x, double) { return x; };
 
-pns::DriveFamilyResult familyOf (const P& p)
+scope::DriveFamilyResult familyOf (const P& p)
 {
-    pns::DriveFamilyResult r;
+    scope::DriveFamilyResult r;
     p.getDriveFamily (r);
     return r;
 }
 
 std::unique_ptr<P> familyPost()
 {
-    auto p = pnst::sweepPost (kLength);
+    auto p = scopetest::sweepPost (kLength);
     p->setDriveFamilyOn (true);
     return p;
 }
 
 // A filter that starts afresh at each cycle's start (Pre's gap before it
 // is silent, so nothing of the last cycle is left in it anyway).
-Device filtered (std::function<pnst::Biquad()> make, std::function<double (double y, double x, double amp)> mix)
+Device filtered (std::function<scopetest::Biquad()> make, std::function<double (double y, double x, double amp)> mix)
 {
-    auto f = std::make_shared<pnst::Biquad>();
+    auto f = std::make_shared<scopetest::Biquad>();
     return [f, make, mix] (int at, double x, double amp)
     {
         if (at == 0) *f = make();
@@ -66,7 +66,7 @@ Device filtered (std::function<pnst::Biquad()> make, std::function<double (doubl
     };
 }
 
-int indexNear (const pns::DriveFamilyResult& r, double hz)
+int indexNear (const scope::DriveFamilyResult& r, double hz)
 {
     int best = 0;
     for (int i = 0; i < (int) r.freqHz.size(); ++i)
@@ -77,8 +77,8 @@ int indexNear (const pns::DriveFamilyResult& r, double hz)
 
 TEST_CASE ("Drive family: three to five levels, set by the user, quietest first")
 {
-    pns::DriveFamily f;
-    CHECK (f.levels() == pns::drive::defaultLevels());
+    scope::DriveFamily f;
+    CHECK (f.levels() == scope::drive::defaultLevels());
     CHECK (f.setLevels ({ -6.0f, -40.0f, -20.0f }));
     CHECK (f.levels() == std::vector<float> { -40.0f, -20.0f, -6.0f });
     CHECK (f.setLevels ({ -50.0f, -40.0f, -30.0f, -20.0f, -10.0f }));
@@ -95,7 +95,7 @@ TEST_CASE ("Drive family: three to five levels, set by the user, quietest first"
 
     // Through the processor too.
     auto p = std::make_unique<P>();
-    CHECK (p->getDriveLevels() == pns::drive::defaultLevels());
+    CHECK (p->getDriveLevels() == scope::drive::defaultLevels());
     CHECK (p->setDriveLevels ({ -36.0f, -24.0f, -12.0f, -3.0f }));
     CHECK (p->getDriveLevels() == std::vector<float> { -36.0f, -24.0f, -12.0f, -3.0f });
     CHECK_FALSE (p->setDriveLevels ({ -12.0f }));
@@ -112,7 +112,7 @@ TEST_CASE ("Drive family: the sweep steps through the levels, each capture filed
     auto r = familyOf (*p);
     REQUIRE (r.curves.size() == 3);
     CHECK (r.validCount() == 3);
-    CHECK (r.sampleRate == pnst::kSR);
+    CHECK (r.sampleRate == scopetest::kSR);
     for (const auto& c : r.curves)
     {
         CHECK (c.heard);
@@ -149,16 +149,16 @@ TEST_CASE ("Drive family: off, the sweep plays at its own level and nothing is f
 
 TEST_CASE ("Drive family: the THD result keeps the user's own level while the family steps")
 {
-    auto p = pnst::sweepPost (kLength);
+    auto p = scopetest::sweepPost (kLength);
     p->setSweepLevelDb (-12.0f);
     playNext (*p, dry);
-    pns::SweepDistortion before;
+    scope::SweepDistortion before;
     p->getSweepDistortion (before);
     REQUIRE (before.valid);
 
     p->setDriveFamilyOn (true);
     for (int k = 0; k < 3; ++k) playNext (*p, dry);
-    pns::SweepDistortion after;
+    scope::SweepDistortion after;
     p->getSweepDistortion (after);
     CHECK (after.capture == before.capture);
     CHECK (familyOf (*p).validCount() == 3);
@@ -210,11 +210,11 @@ TEST_CASE ("Drive family: a capture taken before the curves start over isn't fil
     // Nor one still being recorded: half of it before the clear (the old
     // setting of the device), the rest after.
     p->clearDriveFamily();
-    auto feed = pnst::feedFor (kLength);
+    auto feed = scopetest::feedFor (kLength);
     feed.amp = std::pow (10.0, p->getDriveNextLevelDb() / 20.0);
     feed.run (*p, feed.plan.cycleSamples / 2);
     p->clearDriveFamily();
-    feed.run (*p, feed.plan.cycleSamples - feed.plan.cycleSamples / 2 + pnst::kBlk);
+    feed.run (*p, feed.plan.cycleSamples - feed.plan.cycleSamples / 2 + scopetest::kBlk);
     p->analyseSweepPendingForTest();
     CHECK (familyOf (*p).validCount() == 0);
     playNext (*p, dry);
@@ -286,18 +286,18 @@ TEST_CASE ("Drive family: the levels are saved with the project; a project alway
     juce::MemoryBlock stripped;
     juce::AudioProcessor::copyXmlToBinary (*xml, stripped);
     q->setStateInformation (stripped.getData(), (int) stripped.getSize());
-    CHECK (q->getDriveLevels() == pns::drive::defaultLevels());
+    CHECK (q->getDriveLevels() == scope::drive::defaultLevels());
     CHECK_FALSE (q->isDriveFamilyOn());
 }
 
 TEST_CASE ("Drive family: a linear EQ gives the same curve at every level, within 0.1 dB")
 {
     auto p = familyPost();
-    const auto eq = filtered ([] { return pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0); },
+    const auto eq = filtered ([] { return scopetest::Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0); },
                               [] (double y, double, double) { return y; });
     for (int k = 0; k < 3; ++k) playNext (*p, eq);
 
-    pns::DriveFamilyResult r;
+    scope::DriveFamilyResult r;
     p->getDriveFamily (r);
     REQUIRE (r.validCount() == 3);
     const int k1 = indexNear (r, 1000.0);
@@ -320,11 +320,11 @@ TEST_CASE ("Drive family: a level-dependent device gives a distinct curve at eac
     // A dynamic EQ: a low-pass band mixed in by how hard it is driven, so
     // the lows rise with level and the highs stay put.
     auto p = familyPost();
-    const auto dyn = filtered ([] { return pnst::Biquad::lowPass (pnst::kSR, 200.0, 0.7071); },
+    const auto dyn = filtered ([] { return scopetest::Biquad::lowPass (scopetest::kSR, 200.0, 0.7071); },
                                [] (double y, double x, double amp) { return x + 4.0 * amp * y; });
     for (int k = 0; k < 3; ++k) playNext (*p, dyn);
 
-    pns::DriveFamilyResult r;
+    scope::DriveFamilyResult r;
     p->getDriveFamily (r);
     REQUIRE (r.validCount() == 3);
     const int lo = indexNear (r, 30.0), hi = indexNear (r, 10000.0);

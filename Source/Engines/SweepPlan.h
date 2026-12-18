@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 namespace sweep
 {
@@ -117,4 +117,4 @@ namespace sweep
     // inverse's fade at f2 if that is lower.
     inline double gridHiHz (const Plan& p) { return std::min (kGridHiHz, harmonicTopHz (p)); }
 }
-} // namespace pns
+} // namespace scope

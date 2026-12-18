@@ -11,7 +11,7 @@
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
+using scopetest::ScopeRig;
 
 TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and the input level")
 {
@@ -61,20 +61,20 @@ TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and
 TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in")
 {
     PreProcessor pre;
-    pre.prepareToPlay (pnst::kSR, 512);
+    pre.prepareToPlay (scopetest::kSR, 512);
     juce::AudioBuffer<float> b (2, 512);
     juce::MidiBuffer midi;
     auto fill = [&b] (float amp)
     {
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < b.getNumSamples(); ++i)
-                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / (float) pnst::kSR));
+                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / (float) scopetest::kSR));
     };
 
     // The level is read over 50 ms windows: play a few blocks.
     auto play = [&] (float amp) { for (int i = 0; i < 6; ++i) { fill (amp); pre.processBlock (b, midi); } };
 
-    pns::CmdBlock c {};
+    scope::CmdBlock c {};
     pre.setTestCommand (c);
     play (0.5f);
     CHECK_FALSE (pre.isSendingTestSignal());
@@ -103,10 +103,10 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
 
     // The sweep, ramp and step play with measureActive at 0: each counts, and
     // each replaces the audio (the output is no longer the input).
-    for (uint32_t mode : { (uint32_t) pns::StimSweep, (uint32_t) pns::StimLevelRamp, (uint32_t) pns::StimLevelStep })
+    for (uint32_t mode : { (uint32_t) scope::StimSweep, (uint32_t) scope::StimLevelRamp, (uint32_t) scope::StimLevelStep })
     {
         CAPTURE (mode);
-        pns::CmdBlock d {};
+        scope::CmdBlock d {};
         d.dynMeasureMode = mode;
         pre.setTestCommand (d);
         fill (0.5f);
@@ -120,8 +120,8 @@ TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio comin
     }
 
     // The reserved stepped sweep plays nothing: not sending.
-    pns::CmdBlock d {};
-    d.dynMeasureMode = pns::StimThdSweep;
+    scope::CmdBlock d {};
+    d.dynMeasureMode = scope::StimThdSweep;
     pre.setTestCommand (d);
     fill (0.5f);
     juce::AudioBuffer<float> in (b);
@@ -178,18 +178,18 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     auto levelAt = [] (int block)
     {
         PreProcessor pre;
-        pre.setRateAndBufferSizeDetails (pnst::kSR, block);
-        pre.prepareToPlay (pnst::kSR, block);
-        pns::CmdBlock c {};
+        pre.setRateAndBufferSizeDetails (scopetest::kSR, block);
+        pre.prepareToPlay (scopetest::kSR, block);
+        scope::CmdBlock c {};
         pre.setTestCommand (c);
         juce::AudioBuffer<float> b (2, block);
         juce::MidiBuffer midi;
         int t = 0;
-        for (int n = 0; n < (int) pnst::kSR / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
+        for (int n = 0; n < (int) scopetest::kSR / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
         {
             for (int i = 0; i < block; ++i, ++t)
                 for (int ch = 0; ch < 2; ++ch)
-                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / (float) pnst::kSR));
+                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / (float) scopetest::kSR));
             pre.processBlock (b, midi);
         }
         return juce::Decibels::gainToDecibels (pre.takeInputLevel());
@@ -199,9 +199,9 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     CHECK (std::abs (small - large) < 0.3f);
 
     PreProcessor pre;
-    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
-    pre.prepareToPlay (pnst::kSR, 512);
-    pns::CmdBlock c {};
+    pre.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    pre.prepareToPlay (scopetest::kSR, 512);
+    scope::CmdBlock c {};
     pre.setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);
     juce::MidiBuffer midi;
@@ -220,7 +220,7 @@ TEST_CASE ("Scope UI: a host bypassing the Pre Scope: your audio passes, nothing
     auto& e = r.open();
     REQUIRE (e.shownRoleForTest() == Role::Pre);
     auto& pre = r.p.preProcessor();
-    pns::CmdBlock c {};
+    scope::CmdBlock c {};
     c.measureActive = 1;
     pre.setTestCommand (c);
     juce::AudioBuffer<float> b (2, 512);
@@ -246,8 +246,8 @@ TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it w
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Pre);
-    r.p.preProcessor().setRateAndBufferSizeDetails (pnst::kSR, 512);
-    pns::CmdBlock c {};
+    r.p.preProcessor().setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    scope::CmdBlock c {};
     r.p.preProcessor().setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);
     juce::MidiBuffer midi;

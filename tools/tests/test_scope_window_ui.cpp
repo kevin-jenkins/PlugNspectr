@@ -16,9 +16,9 @@
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::rendersSomething;
-using pnst::textWidth;
+using scopetest::ScopeRig;
+using scopetest::rendersSomething;
+using scopetest::textWidth;
 
 //==============================================================================
 // The window frame
@@ -247,14 +247,14 @@ TEST_CASE ("Scope UI: nothing is clickable over About: the role switch hides whi
     REQUIRE (e.frameForTest() != nullptr);
     CHECK (e.roleBoxForTest().isVisible());
     e.frameForTest()->showAboutForTest (true);
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK_FALSE (e.roleBoxForTest().isVisible());
     e.frameForTest()->showAboutForTest (false);
     CHECK (e.roleBoxForTest().isVisible());
 
     // Leaving Post with About open brings the switch back on the small panel.
     e.frameForTest()->showAboutForTest (true);
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
     CHECK (e.roleBoxForTest().isVisible());

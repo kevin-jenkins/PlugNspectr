@@ -15,17 +15,17 @@ using P = PostProcessor;
 
 TEST_CASE ("Dynamics: 2:1 compressor (T=-20) transfer points")
 {
-    constexpr int blk = pnst::kBlk;
+    constexpr int blk = scopetest::kBlk;
     const double  PI  = 3.14159265358979323846;
     auto compOut = [] (double L) { return L <= -20.0 ? L : -20.0 + (L + 20.0) / 2.0; };
 
     P proc;
-    proc.prepareToPlay (pnst::kSR, blk);
+    proc.prepareToPlay (scopetest::kSR, blk);
     proc.resetDynamics();
 
     std::vector<float> pre ((size_t) blk), post ((size_t) blk);
     double phase = 0.0;
-    const double pinc = 2.0 * PI * 1000.0 / pnst::kSR;
+    const double pinc = 2.0 * PI * 1000.0 / scopetest::kSR;
 
     for (int step = 0; step < 2400; ++step)
     {
@@ -80,23 +80,23 @@ void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycl
                   int startPos = 0, uint32_t id = kAskedId, double holdSeconds = 0.0)
 {
     const double PI = 3.14159265358979323846;
-    const int half = (int) (seconds * pnst::kSR);
-    const int cycle = back ? 2 * half : half + (int) (holdSeconds * pnst::kSR);
+    const int half = (int) (seconds * scopetest::kSR);
+    const int cycle = back ? 2 * half : half + (int) (holdSeconds * scopetest::kSR);
     if (back)
     {
-        pns::CmdBlock c {};
+        scope::CmdBlock c {};
         c.rampBack = 1;
         proc.setRamp (c);
     }
     if (id == kAskedId) id = proc.askedStimulusIdForTest();
     proc.setTestPreActive (true);
     proc.setAlignLag (0);
-    juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+    juce::AudioBuffer<float> pre (1, scopetest::kBlk), post (1, scopetest::kBlk);
     double phase = 0.0;
-    const double inc = 2.0 * PI * 1000.0 / pnst::kSR;
+    const double inc = 2.0 * PI * 1000.0 / scopetest::kSR;
     int k = 0;
     P::PreStimulus stim;
-    stim.mode = pns::StimLevelRamp;
+    stim.mode = scope::StimLevelRamp;
     stim.cycleLength = (uint32_t) cycle;
     stim.riseLength  = (uint32_t) half;
     stim.stimulusId  = id;
@@ -110,7 +110,7 @@ void rampThrough (P& proc, double lowDb, double highDb, double seconds, int cycl
         const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
         pre.setSample (0, k, s);
         post.setSample (0, k, plugin (L, s));
-        if (++k == pnst::kBlk) { proc.injectProgramBlock (pre, post, stim); k = 0; }
+        if (++k == scopetest::kBlk) { proc.injectProgramBlock (pre, post, stim); k = 0; }
     }
 }
 
@@ -156,7 +156,7 @@ TEST_CASE ("Compression: a gate with hysteresis shows two thresholds, down to -1
         return open ? s : s * 0.01f;
     };
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     rampThrough (proc, -100.0, 0.0, 4.0, 3, true, gate);
 
     P::TransferResult r;
@@ -182,7 +182,7 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
         return (float) (s * std::pow (10.0, (out - L) / 20.0));
     };
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     rampThrough (proc, -60.0, 0.0, 6.0, 3, false, comp);
 
     P::TransferResult r;
@@ -198,13 +198,13 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
 // Post leaves the hold out: the low end reads 1:1.
 namespace
 {
-// -30 dBFS, 4:1, 10 ms attack, `releaseMs` release (pnst::dynamicsAt, a
+// -30 dBFS, 4:1, 10 ms attack, `releaseMs` release (scopetest::dynamicsAt, a
 // sample at a time).
 struct Releasing
 {
     double a, r, env = 0.0, threshold = std::pow (10.0, -30.0 / 20.0);
     explicit Releasing (double releaseMs)
-        : a (std::exp (-1.0 / (10.0e-3 * pnst::kSR))), r (std::exp (-1.0 / (releaseMs * 1.0e-3 * pnst::kSR))) {}
+        : a (std::exp (-1.0 / (10.0e-3 * scopetest::kSR))), r (std::exp (-1.0 / (releaseMs * 1.0e-3 * scopetest::kSR))) {}
     float operator() (double, float s)
     {
         const double v = std::abs (s);
@@ -233,10 +233,10 @@ TEST_CASE ("Compression: up only, the hold at the bottom lets a release finish b
     {
         CAPTURE (releaseMs);
         auto withHold = std::make_unique<P>(), without = std::make_unique<P>();   // too big for two on the stack
-        withHold->prepareToPlay (pnst::kSR, pnst::kBlk);
-        without ->prepareToPlay (pnst::kSR, pnst::kBlk);
+        withHold->prepareToPlay (scopetest::kSR, scopetest::kBlk);
+        without ->prepareToPlay (scopetest::kSR, scopetest::kBlk);
         rampThrough (*withHold, -60.0, 0.0, 6.0, 3, false, Releasing (releaseMs), 0, kAskedId,
-                     pns::LevelRamp::kSettleSeconds);
+                     scope::LevelRamp::kSettleSeconds);
         rampThrough (*without,  -60.0, 0.0, 6.0, 3, false, Releasing (releaseMs));
         P::TransferResult r, old;
         withHold->getTransfer (r);
@@ -258,18 +258,18 @@ namespace
 // its positions, reported as played with the stimulus id Post asked for.
 // Every `loseEvery`th of Pre's blocks (0: none) Post doesn't see: late,
 // or lost between two of Post's reads.
-void rampFromPre (P& proc, pns::LevelRamp& ramp, const pns::LevelRamp::Settings& settings, double seconds,
+void rampFromPre (P& proc, scope::LevelRamp& ramp, const scope::LevelRamp::Settings& settings, double seconds,
                   Releasing& comp, double& phase, int loseEvery = 0)
 {
-    juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
-    const int blocks = (int) (seconds * pnst::kSR) / pnst::kBlk;
+    juce::AudioBuffer<float> pre (1, scopetest::kBlk), post (1, scopetest::kBlk);
+    const int blocks = (int) (seconds * scopetest::kSR) / scopetest::kBlk;
     for (int b = 0; b < blocks; ++b)
     {
-        ramp.render (pre.getWritePointer (0), pnst::kBlk, pnst::kSR, phase, settings);
-        for (int k = 0; k < pnst::kBlk; ++k) post.setSample (0, k, comp (0.0, pre.getSample (0, k)));
+        ramp.render (pre.getWritePointer (0), scopetest::kBlk, scopetest::kSR, phase, settings);
+        for (int k = 0; k < scopetest::kBlk; ++k) post.setSample (0, k, comp (0.0, pre.getSample (0, k)));
         if (loseEvery > 0 && b % loseEvery == loseEvery - 1) { proc.injectPostOnlyBlockForTest (post); continue; }
         P::PreStimulus stim;
-        stim.mode = pns::StimLevelRamp;
+        stim.mode = scope::StimLevelRamp;
         stim.position = ramp.blockStart();
         stim.cycleLength = ramp.cycleLength();
         stim.riseLength  = ramp.riseLength();
@@ -298,10 +298,10 @@ std::pair<double, int> lowEnd (const P::TransferResult& r)
 std::unique_ptr<P> postAsking (bool back)
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     proc->setTestPreActive (true);
     proc->setAlignLag (0);
-    pns::CmdBlock c {};
+    scope::CmdBlock c {};
     c.rampBack = back ? 1u : 0u;
     proc->setRamp (c);
     return proc;
@@ -317,11 +317,11 @@ TEST_CASE ("Compression: up only, the first rise after the ramp starts is settle
     auto proc = postAsking (false);
     Releasing comp (400.0);
     comp.env = 1.0;                                      // deep in gain reduction
-    pns::LevelRamp ramp;
+    scope::LevelRamp ramp;
     ramp.park();
     double phase = 0.0;
-    const pns::LevelRamp::Settings up;                   // the default: up only, 6 s
-    rampFromPre (*proc, ramp, up, pns::LevelRamp::kSettleSeconds + up.seconds + 0.2, comp, phase);
+    const scope::LevelRamp::Settings up;                   // the default: up only, 6 s
+    rampFromPre (*proc, ramp, up, scope::LevelRamp::kSettleSeconds + up.seconds + 0.2, comp, phase);
     P::TransferResult r;
     proc->getTransfer (r);
     CHECK (countBins (r, P::Rising) > 100);              // one whole rise
@@ -335,14 +335,14 @@ TEST_CASE ("Compression: up only, the first rise after the ramp starts is settle
 // left out, and the rest of the curve is the compressor's.
 TEST_CASE ("Compression: up and down, the first rise after the ramp starts is settled too")
 {
-    CHECK (pns::kRampSettleSeconds == pns::LevelRamp::kSettleSeconds);
+    CHECK (scope::kRampSettleSeconds == scope::LevelRamp::kSettleSeconds);
     auto proc = postAsking (true);
     Releasing comp (400.0);
     comp.env = 1.0;
-    pns::LevelRamp ramp;
+    scope::LevelRamp ramp;
     ramp.park();
     double phase = 0.0;
-    pns::LevelRamp::Settings upDown;
+    scope::LevelRamp::Settings upDown;
     upDown.back = true;
     rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);   // the first rise
     P::TransferResult r;
@@ -357,7 +357,7 @@ TEST_CASE ("Compression: up and down, the first rise after the ramp starts is se
     CHECK (worst < 0.5);
 
     // A new rate: Pre starts the ramp again, and Post waits again.
-    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     comp.env = 1.0;
     ramp.park();
     rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);
@@ -380,12 +380,12 @@ TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
             CAPTURE (gap);
             auto proc = postAsking (back);
             Releasing comp (400.0);
-            pns::LevelRamp ramp;
+            scope::LevelRamp ramp;
             ramp.park();
             double phase = 0.0;
-            pns::LevelRamp::Settings s;
+            scope::LevelRamp::Settings s;
             s.back = back;
-            const double cycle = back ? 2.0 * s.seconds : s.seconds + pns::LevelRamp::kSettleSeconds;
+            const double cycle = back ? 2.0 * s.seconds : s.seconds + scope::LevelRamp::kSettleSeconds;
             rampFromPre (*proc, ramp, s, 2.0 * cycle + 1.5, comp, phase);  // settled, part way into a cycle
             proc->resetDynamics();                                         // emptied, as new settings would
             comp.env = 1.0;                                                // the plugin played something loud
@@ -393,7 +393,7 @@ TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
             {
                 // Pre bypassed for one block (0.1 s here): no Pre, and its
                 // ramp goes on where it stopped (part way up, for up only).
-                juce::AudioBuffer<float> post (1, pnst::kBlk);
+                juce::AudioBuffer<float> post (1, scopetest::kBlk);
                 post.clear();
                 proc->injectPostOnlyBlockForTest (post);
             }
@@ -415,10 +415,10 @@ TEST_CASE ("Compression: a lost Pre block now and then doesn't start the wait ag
 {
     auto proc = postAsking (true);
     Releasing comp (400.0);
-    pns::LevelRamp ramp;
+    scope::LevelRamp ramp;
     ramp.park();
     double phase = 0.0;
-    pns::LevelRamp::Settings upDown;
+    scope::LevelRamp::Settings upDown;
     upDown.back = true;
     rampFromPre (*proc, ramp, upDown, 2.0 * 12.0 + 1.0, comp, phase);   // settled, a second into a rise
     proc->resetDynamics();
@@ -435,18 +435,18 @@ TEST_CASE ("Compression: a lost Pre block now and then doesn't start the wait ag
 TEST_CASE ("Compression: Pre's blocks bigger than Post's are no break")
 {
     auto proc = postAsking (true);
-    pns::LevelRamp ramp;
+    scope::LevelRamp ramp;
     ramp.park();
     double phase = 0.0;
-    pns::LevelRamp::Settings upDown;
+    scope::LevelRamp::Settings upDown;
     upDown.back = true;
     constexpr int kPre = 4096, kPost = 256;
     juce::AudioBuffer<float> pre (1, kPre), post (1, kPost);
-    for (int b = 0; b < (int) (3.0 * 2.0 * upDown.seconds * pnst::kSR) / kPre; ++b)
+    for (int b = 0; b < (int) (3.0 * 2.0 * upDown.seconds * scopetest::kSR) / kPre; ++b)
     {
-        ramp.render (pre.getWritePointer (0), kPre, pnst::kSR, phase, upDown);
+        ramp.render (pre.getWritePointer (0), kPre, scopetest::kSR, phase, upDown);
         P::PreStimulus stim;
-        stim.mode = pns::StimLevelRamp;
+        stim.mode = scope::StimLevelRamp;
         stim.position = ramp.blockStart();
         stim.cycleLength = ramp.cycleLength();
         stim.riseLength  = ramp.riseLength();
@@ -469,17 +469,17 @@ TEST_CASE ("Compression: new settings during a break's wait keep the settle time
 {
     auto proc = postAsking (false);
     Releasing comp (400.0);
-    pns::LevelRamp ramp;
+    scope::LevelRamp ramp;
     ramp.park();
     double phase = 0.0;
-    const pns::LevelRamp::Settings up;
+    const scope::LevelRamp::Settings up;
     rampFromPre (*proc, ramp, up, 2.0 * 8.0 + 3.5, comp, phase);       // settled, 1.5 s into a rise
     comp.env = 1.0;                                                    // Pre bypassed: music played
-    juce::AudioBuffer<float> post (1, pnst::kBlk);
+    juce::AudioBuffer<float> post (1, scopetest::kBlk);
     post.clear();
     for (int b = 0; b < 5; ++b) proc->injectPostOnlyBlockForTest (post);
     rampFromPre (*proc, ramp, up, 0.1, comp, phase);                   // back: the wait starts
-    pns::CmdBlock c {};
+    scope::CmdBlock c {};
     c.rampEndDb = 5.0;                                                 // plays as 0 dBFS, as before
     proc->setRamp (c);                                                 // a new id, the curves emptied
     rampFromPre (*proc, ramp, up, 2.0, comp, phase);
@@ -494,12 +494,12 @@ TEST_CASE ("Compression: new settings during a break's wait keep the settle time
 TEST_CASE ("Compression: the hold's windows are on no curve")
 {
     // The plugin is 1:1 on the rise and 20 dB down in the hold.
-    const double hold = pns::LevelRamp::kSettleSeconds;
+    const double hold = scope::LevelRamp::kSettleSeconds;
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     int at = 0;
-    const int rise = (int) (1.0 * pnst::kSR);
-    const int cycle = rise + (int) (hold * pnst::kSR);
+    const int rise = (int) (1.0 * scopetest::kSR);
+    const int cycle = rise + (int) (hold * scopetest::kSR);
     rampThrough (proc, -60.0, -40.0, 1.0, 3, false,
                  [&] (double, float s) { return at++ % cycle >= rise ? s * 0.1f : s; },
                  0, kAskedId, hold);
@@ -520,7 +520,7 @@ TEST_CASE ("Compression: the hold's windows are on no curve")
 TEST_CASE ("Compression: the curve Dynamics draws is the same as before, -60 to 0 dBFS")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     rampThrough (proc, -80.0, 0.0, 4.0, 2, true, [] (double, float s) { return s * 0.5f; });
     P::DynResult d;
     proc.getDynamics (d);
@@ -545,7 +545,7 @@ TEST_CASE ("Compression: a narrow ramp that only rises leaves the falling curve 
         for (const double span : { 2.0, 5.0, 10.0, 16.0 })
         {
             P proc;
-            proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+            proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
             // 40 dB down above -50 dBFS: a window across the jump mixes
             // the two and lands well off the curve.
             rampThrough (proc, -50.0 - span / 2, -50.0 + span / 2, seconds, 4, false,
@@ -567,35 +567,35 @@ TEST_CASE ("Compression: a narrow ramp that only rises leaves the falling curve 
 // silence while Post still plays. Those windows are no point at all.
 TEST_CASE ("Compression: windows with stale Pre are left out")
 {
-    pns::TransferEngine e;
-    e.prepare (pnst::kSR);
+    scope::TransferEngine e;
+    e.prepare (scopetest::kSR);
     const double PI = 3.14159265358979323846;
-    const int half = (int) (6.0 * pnst::kSR);
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    const int half = (int) (6.0 * scopetest::kSR);
+    std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
     double phase = 0.0;
     int block = 0;
-    for (int64_t i = 0; i < (int64_t) half * 2; i += pnst::kBlk, ++block)
+    for (int64_t i = 0; i < (int64_t) half * 2; i += scopetest::kBlk, ++block)
     {
         const bool dropout = block % 50 == 25;
-        for (int k = 0; k < pnst::kBlk; ++k)
+        for (int k = 0; k < scopetest::kBlk; ++k)
         {
             const double L = -60.0 + 60.0 * (double) ((i + k) % half) / half;
-            phase += 2.0 * PI * 1000.0 / pnst::kSR;
+            phase += 2.0 * PI * 1000.0 / scopetest::kSR;
             const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
             pre [(size_t) k] = dropout ? 0.0f : s;
             post[(size_t) k] = s * 0.5f;
         }
-        e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, ! dropout);
+        e.push (pre.data(), post.data(), scopetest::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, ! dropout);
     }
-    pns::TransferEngine::Curves c;
+    scope::TransferEngine::Curves c;
     e.read (c);
     int bad = 0, n = 0;
-    for (int b = 0; b < pns::TransferEngine::kBins; ++b)
-        if (c.valid[pns::TransferEngine::AllWindows][(size_t) b])
+    for (int b = 0; b < scope::TransferEngine::kBins; ++b)
+        if (c.valid[scope::TransferEngine::AllWindows][(size_t) b])
         {
             ++n;
-            const double in = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
-            if (std::abs (c.outDb[pns::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
+            const double in = scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW;
+            if (std::abs (c.outDb[scope::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
         }
     INFO (bad << " of " << n << " points off the 0.5x line");
     CHECK (n > 100);
@@ -607,15 +607,15 @@ TEST_CASE ("Compression: windows with stale Pre are left out")
 TEST_CASE ("Compression: new ramp settings restart the curves, without the old ramp")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto half = [] (double, float s) { return s * 0.5f; };
     rampThrough (proc, -60.0, 0.0, 1.0, 2, false, half);
     P::TransferResult r;
     proc.getTransfer (r);
     REQUIRE (countBins (r, P::Rising) > 0);
 
-    pns::CmdBlock c {};
-    c.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock c {};
+    c.dynMeasureMode = scope::StimLevelRamp;
     c.rampStartDb = -90.0;
     proc.postCommand (c);
     proc.getTransfer (r);
@@ -645,11 +645,11 @@ TEST_CASE ("Compression: a break in the ramp's positions ends the part")
 {
     const double PI = 3.14159265358979323846;
     const uint32_t cycle = 48000;
-    pns::TransferEngine e;
-    e.prepare (pnst::kSR);
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    scope::TransferEngine e;
+    e.prepare (scopetest::kSR);
+    std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
     double phase = 0.0;
-    uint32_t pos = cycle - 10 - 9 * (uint32_t) pnst::kBlk;   // a block ends 10 samples before the jump
+    uint32_t pos = cycle - 10 - 9 * (uint32_t) scopetest::kBlk;   // a block ends 10 samples before the jump
     // Half a window of nothing first, so the window across the jump holds
     // more of the top than of the bottom: in at -44 dB, out well off the curve.
     std::vector<float> none (1024, 0.0f);
@@ -657,29 +657,29 @@ TEST_CASE ("Compression: a break in the ramp's positions ends the part")
     for (int block = 0; block < 60; ++block)
     {
         const uint32_t start = pos;
-        for (int k = 0; k < pnst::kBlk; ++k)
+        for (int k = 0; k < scopetest::kBlk; ++k)
         {
             const double L = -58.0 + 16.0 * pos / cycle;
-            phase += 2.0 * PI * 1000.0 / pnst::kSR;
+            phase += 2.0 * PI * 1000.0 / scopetest::kSR;
             const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
             pre [(size_t) k] = s;
             post[(size_t) k] = L > -50.0 ? s * 0.01f : s;
             pos = (pos + 1) % cycle;
         }
-        e.push (pre.data(), post.data(), pnst::kBlk, start, cycle, cycle, true);
+        e.push (pre.data(), post.data(), scopetest::kBlk, start, cycle, cycle, true);
         // There, the lag moves by 15 samples: the next block starts past
         // the jump without landing on 0.
         if (pos == cycle - 10) pos = 5;
     }
-    pns::TransferEngine::Curves c;
+    scope::TransferEngine::Curves c;
     e.read (c);
     int off = 0;
-    for (int b = 0; b < pns::TransferEngine::kBins; ++b)
-        if (c.valid[pns::TransferEngine::Rising][(size_t) b])
+    for (int b = 0; b < scope::TransferEngine::kBins; ++b)
+        if (c.valid[scope::TransferEngine::Rising][(size_t) b])
         {
-            const double L = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
+            const double L = scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW;
             if (std::abs (L + 50.0) > 1.5
-                && std::abs (c.outDb[pns::TransferEngine::Rising][(size_t) b] - (L > -50.0 ? L - 40.0 : L)) > 1.0)
+                && std::abs (c.outDb[scope::TransferEngine::Rising][(size_t) b] - (L > -50.0 ? L - 40.0 : L)) > 1.0)
                 ++off;
         }
     CHECK (off == 0);
@@ -691,21 +691,21 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
 {
     constexpr int kLag = 6000;   // room for whole windows of what played before
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     proc.setTestPreActive (true);
     proc.setAlignLag (kLag);
     std::vector<float> line ((size_t) kLag, 0.0f);   // the plugin: kLag of delay, then 0.5x
     size_t at = 0;
     auto plugin = [&] (float s) { const float out = line[at] * 0.5f; line[at] = s; at = (at + 1) % line.size(); return out; };
 
-    juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+    juce::AudioBuffer<float> pre (1, scopetest::kBlk), post (1, scopetest::kBlk);
     juce::Random rng (7);
     P::PreStimulus off;                                     // programme: noise around -20 dB
     SUBCASE ("disarmed") {}
-    SUBCASE ("the tone on, Compression still asked for") { off.mode = pns::StimLevelRamp; }   // no cycle
+    SUBCASE ("the tone on, Compression still asked for") { off.mode = scope::StimLevelRamp; }   // no cycle
     for (int b = 0; b < 10; ++b)
     {
-        for (int k = 0; k < pnst::kBlk; ++k)
+        for (int k = 0; k < scopetest::kBlk; ++k)
         {
             const float s = 0.1f * (rng.nextFloat() * 2.0f - 1.0f) * 1.7f;
             pre.setSample (0, k, s); post.setSample (0, k, plugin (s));
@@ -714,19 +714,19 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     }
 
     const double PI = 3.14159265358979323846;
-    const int half = (int) (6.0 * pnst::kSR);
+    const int half = (int) (6.0 * scopetest::kSR);
     P::PreStimulus ramp;
-    ramp.mode = pns::StimLevelRamp;
+    ramp.mode = scope::StimLevelRamp;
     ramp.cycleLength = (uint32_t) (2 * half);
     ramp.riseLength  = (uint32_t) half;
     double phase = 0.0;
     for (int b = 0; b < 10; ++b)                            // 1 s up, from -60 dB
     {
-        ramp.position = (uint32_t) (b * pnst::kBlk);
-        for (int k = 0; k < pnst::kBlk; ++k)
+        ramp.position = (uint32_t) (b * scopetest::kBlk);
+        for (int k = 0; k < scopetest::kBlk; ++k)
         {
-            const double L = -60.0 + 60.0 * (double) (b * pnst::kBlk + k) / half;
-            phase += 2.0 * PI * 1000.0 / pnst::kSR;
+            const double L = -60.0 + 60.0 * (double) (b * scopetest::kBlk + k) / half;
+            phase += 2.0 * PI * 1000.0 / scopetest::kSR;
             const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
             pre.setSample (0, k, s); post.setSample (0, k, plugin (s));
         }
@@ -749,35 +749,35 @@ TEST_CASE ("Compression: windows holding a runaway level are left out")
     for (float spike : { 1.0e20f, 1.0e6f })
     {
         CAPTURE (spike);
-        pns::TransferEngine e;
-        e.prepare (pnst::kSR);
+        scope::TransferEngine e;
+        e.prepare (scopetest::kSR);
         const double PI = 3.14159265358979323846;
-        const int half = (int) (6.0 * pnst::kSR);
-        std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+        const int half = (int) (6.0 * scopetest::kSR);
+        std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
         double phase = 0.0;
         int block = 0;
-        for (int64_t i = 0; i < (int64_t) half * 2; i += pnst::kBlk, ++block)
+        for (int64_t i = 0; i < (int64_t) half * 2; i += scopetest::kBlk, ++block)
         {
-            for (int k = 0; k < pnst::kBlk; ++k)
+            for (int k = 0; k < scopetest::kBlk; ++k)
             {
                 const double L = -60.0 + 60.0 * (double) ((i + k) % half) / half;
-                phase += 2.0 * PI * 1000.0 / pnst::kSR;
+                phase += 2.0 * PI * 1000.0 / scopetest::kSR;
                 const float s = (float) (std::pow (10.0, L / 20.0) * std::sqrt (2.0) * std::sin (phase));
                 pre [(size_t) k] = s;
                 post[(size_t) k] = s * 0.5f;
             }
             if (block % 50 == 25) post[7] = spike;
-            e.push (pre.data(), post.data(), pnst::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, true);
+            e.push (pre.data(), post.data(), scopetest::kBlk, (uint32_t) (i % half), (uint32_t) half, (uint32_t) half, true);
         }
-        pns::TransferEngine::Curves c;
+        scope::TransferEngine::Curves c;
         e.read (c);
         int bad = 0, n = 0;
-        for (int b = 0; b < pns::TransferEngine::kBins; ++b)
-            if (c.valid[pns::TransferEngine::AllWindows][(size_t) b])
+        for (int b = 0; b < scope::TransferEngine::kBins; ++b)
+            if (c.valid[scope::TransferEngine::AllWindows][(size_t) b])
             {
                 ++n;
-                const double in = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
-                if (std::abs (c.outDb[pns::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
+                const double in = scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW;
+                if (std::abs (c.outDb[scope::TransferEngine::AllWindows][(size_t) b] - (in - 6.02)) > 0.6) ++bad;
             }
         INFO (bad << " of " << n << " points off the 0.5x line");
         CHECK (n > 100);

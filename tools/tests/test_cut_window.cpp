@@ -5,11 +5,11 @@
 #include "helpers.h"
 #include "Engines/CutWindow.h"
 
-using namespace pns::cut;
+using namespace scope::cut;
 
 TEST_CASE ("cut window: kWindowSeconds of audio, never under kMinWindow samples")
 {
-    CHECK (windowSamples (pnst::kSR) == 1440);
+    CHECK (windowSamples (scopetest::kSR) == 1440);
     CHECK (windowSamples (44100.0) == 1323);
     CHECK (windowSamples (1000.0) == kMinWindow);    // 30 samples
     CHECK (windowSamples (0.0) == kMinWindow);       // no rate yet

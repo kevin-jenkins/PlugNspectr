@@ -14,8 +14,8 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
-using pnst::countExact;
-using pnst::countHue;
+using scopetest::countExact;
+using scopetest::countHue;
 
 #include <cmath>
 #include <limits>
@@ -34,7 +34,7 @@ constexpr int kBins = PostProcessor::kEnvBins;
 Env envResult (float cutDb = 8.0f, float attackMs = 8.0f, float releaseMs = 140.0f)
 {
     Env e;
-    e.sampleRate = pnst::kSR;
+    e.sampleRate = scopetest::kSR;
     const float ta = attackMs / std::log (10.0f), tr = releaseMs / std::log (10.0f);
     for (int b = 0; b < kBins; ++b)
     {
@@ -52,8 +52,8 @@ struct EnvRig
     std::unique_ptr<EnvelopeView> v;
     explicit EnvRig (bool measured = true)
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<EnvelopeView> (p);
         v->setSize (1000, 500);
         if (measured) v->setResultForTest (envResult());
@@ -132,7 +132,7 @@ TEST_CASE ("Attack/Rel: the gain axis runs down past the cut on round steps, wit
         CAPTURE (c.cut);
         r.v->setResultForTest (envResult (c.cut));
         const auto a = r.v->gainAxisForTest();
-        CHECK (a.scale == pns::plot::Scale::Linear);
+        CHECK (a.scale == scope::plot::Scale::Linear);
         CHECK (a.lo == doctest::Approx (c.lo));
         CHECK (a.hi == doctest::Approx (c.hi));
         // Labelled on its own step, from end to end.
@@ -312,7 +312,7 @@ TEST_CASE ("Attack/Rel: nothing measured says what Measure does, in the well")
 
 TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in the Biltroy theme")
 {
-    pnst::PostRig r;
+    scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabEnvelope).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));
@@ -361,13 +361,13 @@ TEST_CASE ("Attack/Rel: a stored gain curve is drawn dashed under the live one, 
     // One rig at a time: each holds a processor on the test thread's stack.
     auto style = scope::theme::plotStyle();
     style.reference = juce::Colour (0xFF00FF7Fu);   // nothing else on the tab
-    std::optional<pns::refs::Curve> kept;
+    std::optional<scope::refs::Curve> kept;
     {
         EnvRig r;
         r.v->setPlotStyle (style);
         r.v->storeForTest();
         REQUIRE (r.v->hasStored());
-        kept = r.p.references().slot (pns::refs::Tab::AttackRelease, 0);
+        kept = r.p.references().slot (scope::refs::Tab::AttackRelease, 0);
         r.v->setResultForTest (envResult (3.0f));   // a smaller cut now
         CHECK (r.v->gainAxisForTest().lo <= -8.0);   // the stored 8 dB still fits
         juce::StringArray names;
@@ -381,7 +381,7 @@ TEST_CASE ("Attack/Rel: a stored gain curve is drawn dashed under the live one, 
         EnvRig empty (false);
         empty.v->setPlotStyle (style);
         REQUIRE (kept.has_value());
-        empty.p.references().add (pns::refs::Tab::AttackRelease, *kept);
+        empty.p.references().add (scope::refs::Tab::AttackRelease, *kept);
         empty.v->update();
         CHECK (empty.v->messageForTest().isNotEmpty());
         CHECK (countExact (empty.snap(), style.reference) > 50);

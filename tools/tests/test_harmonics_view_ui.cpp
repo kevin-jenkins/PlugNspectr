@@ -14,8 +14,8 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
-using pnst::countExact;
-using pnst::countHue;
+using scopetest::countExact;
+using scopetest::countHue;
 
 #include <cmath>
 #include <cstring>
@@ -55,8 +55,8 @@ struct HarmRig
     std::unique_ptr<HarmonicsView> v;
     explicit HarmRig (bool measured = true)
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<HarmonicsView> (p);
         v->setSize (1000, 500);
         if (measured)
@@ -118,7 +118,7 @@ TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title,
 
     // In Scope the frame's look draws them: the chosen one lifted.
     using Look = scope::ControlsLookAndFeel;
-    pnst::PostRig s;
+    scopetest::PostRig s;
     auto& f = s.frame();
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
     auto& v = f.contentForTest().harmonicsView();
@@ -135,7 +135,7 @@ TEST_CASE ("Harmonics: the THD+N band is one segmented group right of the title,
     CHECK (img.getPixelAt (other.getBounds().getCentreX(), other.getY() + 6) == fillOf (false));
     // At the segment height, in the frame's look, each label inside the
     // look's text inset.
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
     {
         auto& btn = v.bandButtonForTest (b);
         CAPTURE (btn.getButtonText());
@@ -151,7 +151,7 @@ TEST_CASE ("Harmonics: in 1.x the band's segments keep the window's look, none o
 {
     HarmRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
         CHECK (&r.v->bandButtonForTest (b).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
 
@@ -205,7 +205,7 @@ TEST_CASE ("Harmonics: the level axis is dB below the tone, from 0 down past the
         CAPTURE (c.preFloor);
         r.v->setResultForTest (harmResult (c.preFloor, c.postFloor));
         const auto a = r.v->levelAxisForTest();
-        CHECK (a.scale == pns::plot::Scale::Linear);
+        CHECK (a.scale == scope::plot::Scale::Linear);
         CHECK (a.hi == doctest::Approx (0.0));
         CHECK (a.lo == doctest::Approx (c.lo));
     }
@@ -312,9 +312,9 @@ TEST_CASE ("Harmonics: a harmonic over the tone reads signed")
 
 TEST_CASE ("Harmonics: the band's segments show labels, not the key a project saves")
 {
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
         CHECK (HarmonicsView::bandLabel (b).isNotEmpty());
-    CHECK (HarmonicsView::bandLabel (2) != pns::analysis::kThdnBands[2].key);
+    CHECK (HarmonicsView::bandLabel (2) != scope::analysis::kThdnBands[2].key);
 }
 
 TEST_CASE ("Harmonics: nothing measured says what to do, in the well")
@@ -328,13 +328,13 @@ TEST_CASE ("Harmonics: nothing measured says what to do, in the well")
     const auto img = r.snap();
     const auto well = r.v->plotRectForTest().toNearestInt();
     CHECK (countHue (img.getClippedImage (well), text) > 200);
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
         CHECK_FALSE (r.v->bandButtonForTest (b).isVisible());
 }
 
 TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws in the Biltroy theme")
 {
-    pnst::PostRig r;
+    scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));
@@ -388,7 +388,7 @@ TEST_CASE ("Harmonics: a stored reading is a dashed line over the plugin's bars,
     r.v->setPlotStyle (style);
     r.v->storeForTest();
     REQUIRE (r.v->hasStored());
-    const auto c = r.p.references().slot (pns::refs::Tab::Harmonics, 0);
+    const auto c = r.p.references().slot (scope::refs::Tab::Harmonics, 0);
     REQUIRE (c.has_value());
     CHECK ((*c->get ("db"))[1] == doctest::Approx (-38.0f).epsilon (0.001));
     CHECK ((*c->get ("valid"))[3] == 0.0f);   // the 4th under its floor: not read
@@ -422,7 +422,7 @@ TEST_CASE ("Harmonics: a stored reading keeps the tone it was measured at, not t
     HarmRig r;
     r.v->setToneFreq (440.0);   // changed after the 1 kHz reading
     r.v->storeForTest();
-    const auto c = r.p.references().slot (pns::refs::Tab::Harmonics, 0);
+    const auto c = r.p.references().slot (scope::refs::Tab::Harmonics, 0);
     REQUIRE (c.has_value());
     CHECK ((double) c->settings["toneHz"] == doctest::Approx (1000.0));
 }
@@ -430,7 +430,7 @@ TEST_CASE ("Harmonics: a stored reading keeps the tone it was measured at, not t
 TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments, at 1000 px and at the smallest window")
 {
     // In Scope: its title font, and its controls' font for the segments.
-    pnst::PostRig s;
+    scopetest::PostRig s;
     auto& f = s.frame();
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
     auto& v = f.contentForTest().harmonicsView();

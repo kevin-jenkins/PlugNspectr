@@ -12,12 +12,12 @@
 namespace
 {
 constexpr int kPoints = 8;
-using Trail = pns::GonioTrail<kPoints>;
+using Trail = scope::GonioTrail<kPoints>;
 constexpr float kRot = 0.70710678f;
 
 // Post only, Pre silent.
 template <int P>
-void pushPost (pns::GonioTrail<P>& t, const float* l, const float* r, int n)
+void pushPost (scope::GonioTrail<P>& t, const float* l, const float* r, int n)
 {
     const std::vector<float> z ((size_t) std::max (n, 1), 0.0f);
     t.push (l, r, z.data(), z.data(), n);
@@ -65,7 +65,7 @@ TEST_CASE ("goniometer trail: the ring wraps, and the oldest point is at pos onc
 
 TEST_CASE ("goniometer trail: a long chunk is decimated to kMaxPointsPerChunk or so")
 {
-    pns::GonioTrail<4096> t;
+    scope::GonioTrail<4096> t;
     std::vector<float> l (5000, 0.1f), r (5000, 0.0f);
     pushPost (t, l.data(), r.data(), (int) l.size());
     // step = 5000 / 512 = 9: points at 0, 9, ... 4995.
@@ -76,7 +76,7 @@ TEST_CASE ("goniometer trail: the gain follows the points drawn, not the samples
 {
     // A loud sample between two kept points moves neither the envelope nor
     // the gain: only what is drawn has to fit the square.
-    pns::GonioTrail<4096> t;
+    scope::GonioTrail<4096> t;
     std::vector<float> l (5000, 0.45f), r (5000, 0.0f);
     l[4] = 0.95f;    // step 9: sample 4 is not drawn
     pushPost (t, l.data(), r.data(), (int) l.size());

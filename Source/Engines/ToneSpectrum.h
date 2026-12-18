@@ -26,7 +26,7 @@
 #include <array>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
     class ToneSpectrum
     {

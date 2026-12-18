@@ -32,7 +32,7 @@
  #include <semaphore.h>
 #endif
 
-namespace pns
+namespace scope
 {
     class WakeSemaphore
     {

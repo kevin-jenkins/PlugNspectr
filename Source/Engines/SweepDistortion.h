@@ -5,7 +5,7 @@
     as a percentage of the fundamental at the output, from 20 Hz to a quarter
     of the sample rate.
 
-    A plain function of a pns::SweepResult (Sweep.h): no JUCE, no state.
+    A plain function of a scope::SweepResult (Sweep.h): no JUCE, no state.
     At each point of the sweep's grid, for a tone at f:
     - Hn % = 100 |Hn| / |H1|, where Hn is the n-th harmonic's response and H1
       the linear one (both against the input tone), so the input level
@@ -44,7 +44,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 namespace sweepdist
 {
@@ -185,4 +185,4 @@ inline SweepDistortion distortionFrom (const SweepResult& r)
     d.valid  = d.status == SweepStatus::Read;
     return d;
 }
-} // namespace pns
+} // namespace scope

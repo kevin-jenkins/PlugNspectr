@@ -52,7 +52,7 @@ struct Window
     // A window that says it is `version` (a test build says "dev").
     explicit Window (const juce::String& version = "2.0.0")
     {
-        p->prepareToPlay (pnst::kSR, 512);
+        p->prepareToPlay (scopetest::kSR, 512);
         ui = openPostUi (*p);
         ui->setSize (1100, 720);
         auto info = about().info();
@@ -223,16 +223,16 @@ TEST_CASE ("Update check: the real check, on its own thread, reaches About throu
     Server settings (std::nullopt);
     juce::StreamingSocket listener;
     REQUIRE (listener.createListener (0, "127.0.0.1"));
-    const pnst::RealUpdateCheck real (listener.getBoundPort());
+    const scopetest::RealUpdateCheck real (listener.getBoundPort());
     // Waits on the connection and the request, not a fixed time: on a busy
     // machine either can be seconds coming.
     std::thread serve ([&listener]
     {
-        if (listener.waitUntilReady (true, pnst::kWorkerWaitMs) != 1) return;
+        if (listener.waitUntilReady (true, scopetest::kWorkerWaitMs) != 1) return;
         std::unique_ptr<juce::StreamingSocket> c (listener.waitForNextConnection());
         if (c == nullptr) return;
         juce::String req;   // the whole request, however it arrives
-        while (! req.contains ("\r\n\r\n") && c->waitUntilReady (true, pnst::kWorkerWaitMs) == 1)
+        while (! req.contains ("\r\n\r\n") && c->waitUntilReady (true, scopetest::kWorkerWaitMs) == 1)
         {
             char part[1024] = {};
             const int got = c->read (part, (int) sizeof (part) - 1, false);
@@ -249,7 +249,7 @@ TEST_CASE ("Update check: the real check, on its own thread, reaches About throu
 
     {
         Window w;
-        CHECK (pnst::waitUntil ([&] { return w.button().hasDot(); }, [] { pnst::pumpMessages (20); }));
+        CHECK (scopetest::waitUntil ([&] { return w.button().hasDot(); }, [] { scopetest::pumpMessages (20); }));
         CHECK (w.about().newVersion() == "2.0.1");
         CHECK (UserSettings::latestVersion() == "2.0.1");   // kept, on the message thread
     }

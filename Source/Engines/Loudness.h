@@ -24,7 +24,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 namespace loudness
 {
@@ -161,4 +161,4 @@ private:
     double m_acc = 0.0;
     uint64_t m_count = 0;
 };
-} // namespace pns
+} // namespace scope

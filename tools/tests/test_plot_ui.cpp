@@ -14,7 +14,7 @@
 namespace
 {
 namespace tk = biltroy::theme;
-using pns::plot::Plot;
+using scope::plot::Plot;
 
 juce::MouseEvent mouseAt (juce::Component& c, float x, float y)
 {
@@ -32,10 +32,10 @@ struct LinearRig
     std::unique_ptr<LinearView> v;
     LinearRig()
     {
-        p.prepareToPlay (pnst::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<LinearView> (p);
         v->setSize (1000, 600);
-        v->fillForTest (pnst::kSR, 32768);
+        v->fillForTest (scopetest::kSR, 32768);
     }
 };
 } // namespace
@@ -100,8 +100,8 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
 {
     const auto style = scope::theme::plotStyle();
     juce::Image img (juce::Image::ARGB, 600, 300, true);
-    const Plot p (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 600.0f, 300.0f },
-                  pns::plot::Axis::frequency(), pns::plot::Axis::linear (-60.0, 0.0));
+    const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 600.0f, 300.0f },
+                  scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0));
     {
         juce::Graphics g (img);   // flushed into the image when it goes
         p.drawWell (g);
@@ -145,7 +145,7 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
 TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto given = scope::theme::plotStyle();   // sentinels: what a given style changes shows
     given.well = juce::Colour (0xff123456u);
     given.background = juce::Colour (0xff654321u);
@@ -180,9 +180,9 @@ namespace
 // A plain 1000 x 400 plot over 20 Hz - 20 kHz and -60 .. 0.
 struct PathRig
 {
-    pns::plot::PlotStyle style = scope::theme::plotStyle();
-    Plot p { style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 1000.0f, 400.0f },
-             pns::plot::Axis::frequency(), pns::plot::Axis::linear (-60.0, 0.0) };
+    scope::plot::PlotStyle style = scope::theme::plotStyle();
+    Plot p { style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 1000.0f, 400.0f },
+             scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0) };
 };
 int subPaths (const juce::Path& path)
 {
@@ -202,8 +202,8 @@ TEST_CASE ("Plot curve: low weight breaks the line; points outside the x axis ar
     auto val  = [] (int)   { return -30.0; };
     auto weak = [&] (int i) { const double f = freq (i); return (f > 500.0 && f < 2000.0) ? 0.1 : 1.0; };
 
-    const auto whole  = pns::plot::curvePath (rig.p, n, freq, val, weak, pns::plot::Reduce::Mean);
-    const auto broken = pns::plot::curvePath (rig.p, n, freq, val, weak, pns::plot::Reduce::Mean, 0.5);
+    const auto whole  = scope::plot::curvePath (rig.p, n, freq, val, weak, scope::plot::Reduce::Mean);
+    const auto broken = scope::plot::curvePath (rig.p, n, freq, val, weak, scope::plot::Reduce::Mean, 0.5);
     CHECK (subPaths (whole) == 1);
     CHECK (subPaths (broken) == 2);
     const auto b = whole.getBounds();
@@ -240,8 +240,8 @@ TEST_CASE ("Plot curve: phase takes a column's first value; level takes its mean
     auto freq = [] (int i) { return 1000.0 * (1.0 + 1.0e-5 * i); };
     auto val  = [&] (int i) { return vals[i]; };
     auto one  = [] (int)   { return 1.0; };
-    const auto first = pns::plot::curvePath (rig.p, 4, freq, val, one, pns::plot::Reduce::First);
-    const auto mean  = pns::plot::curvePath (rig.p, 4, freq, val, one, pns::plot::Reduce::Mean);
+    const auto first = scope::plot::curvePath (rig.p, 4, freq, val, one, scope::plot::Reduce::First);
+    const auto mean  = scope::plot::curvePath (rig.p, 4, freq, val, one, scope::plot::Reduce::Mean);
     CHECK (first.getBounds().getY() == doctest::Approx (rig.p.y (-10.0)).epsilon (0.001));
     CHECK (mean.getBounds().getY()  == doctest::Approx (rig.p.y (-40.0)).epsilon (0.001));
 }
@@ -269,7 +269,7 @@ TEST_CASE ("Plot fill: each stretch of a broken curve fills to the floor, the ga
 
 TEST_CASE ("Plot geometry: the default is Tone's")
 {
-    const pns::plot::PlotGeometry tone;
+    const scope::plot::PlotGeometry tone;
     CHECK (tone.marginL == 44.0f); CHECK (tone.marginR == 12.0f);
     CHECK (tone.marginT == 10.0f); CHECK (tone.marginB == 24.0f);
     CHECK (tone.dottedGrid);
@@ -278,8 +278,8 @@ TEST_CASE ("Plot geometry: the default is Tone's")
 TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
-    p.setRateAndBufferSizeDetails (pnst::kSR, 512);   // Tone draws its curves only with a rate
+    p.prepareToPlay (scopetest::kSR, 512);
+    p.setRateAndBufferSizeDetails (scopetest::kSR, 512);   // Tone draws its curves only with a rate
     SpectrumView v (p);
     v.setSize (1000, 480);
     v.fillForTest();
@@ -321,8 +321,8 @@ TEST_CASE ("Plot: each stored curve's dash pattern is its own, in the legend as 
     auto runOf = [&] (int dash)
     {
         juce::Image img (juce::Image::ARGB, 400, 60, true);
-        const Plot p (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
-                      pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0));
+        const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                      scope::plot::Axis::linear (0.0, 1.0), scope::plot::Axis::linear (0.0, 1.0));
         {
             juce::Graphics g (img);
             juce::Path ref;
@@ -331,13 +331,13 @@ TEST_CASE ("Plot: each stored curve's dash pattern is its own, in the legend as 
             p.strokeReference (g, ref, juce::Colours::white, dash);
         }
         juce::String bits;
-        const int y = juce::roundToInt (Plot (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
-                                              pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0)).y (0.5));
+        const int y = juce::roundToInt (Plot (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                                              scope::plot::Axis::linear (0.0, 1.0), scope::plot::Axis::linear (0.0, 1.0)).y (0.5));
         for (int x = 60; x < 300; ++x) bits << (img.getPixelAt (x, y).getAlpha() > 128 ? '1' : '0');
         return bits;
     };
     juce::StringArray seen;
-    for (int d = 0; d < pns::plot::kNumDashes; ++d)
+    for (int d = 0; d < scope::plot::kNumDashes; ++d)
     {
         const auto bits = runOf (d);
         CAPTURE (d);
@@ -346,18 +346,18 @@ TEST_CASE ("Plot: each stored curve's dash pattern is its own, in the legend as 
         CHECK_FALSE (seen.contains (bits));
         seen.add (bits);
     }
-    CHECK (runOf (pns::plot::kNumDashes + 3) == runOf (pns::plot::kNumDashes - 1));   // past the last: the last
+    CHECK (runOf (scope::plot::kNumDashes + 3) == runOf (scope::plot::kNumDashes - 1));   // past the last: the last
 }
 
 TEST_CASE ("Plot: a stored curve's break stays open, whatever the dash pattern")
 {
     const auto style = scope::theme::plotStyle();
-    for (int dash = 0; dash < pns::plot::kNumDashes; ++dash)
+    for (int dash = 0; dash < scope::plot::kNumDashes; ++dash)
     {
         CAPTURE (dash);
         juce::Image img (juce::Image::ARGB, 400, 60, true);
-        const Plot p (style, pns::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
-                      pns::plot::Axis::linear (0.0, 1.0), pns::plot::Axis::linear (0.0, 1.0));
+        const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 400.0f, 60.0f },
+                      scope::plot::Axis::linear (0.0, 1.0), scope::plot::Axis::linear (0.0, 1.0));
         const float y = p.y (0.5);
         {
             // Two runs on one line, a gap between them.
@@ -377,7 +377,7 @@ TEST_CASE ("Plot: a stored curve's break stays open, whatever the dash pattern")
 
 TEST_CASE ("Scope plots: the cursor readout stays inside a narrow plot")
 {
-    using pns::plot::Plot;
+    using scope::plot::Plot;
     // Room on the right: beside the cursor.
     auto b = Plot::cursorBoxBounds (100.0f, 10.0f, 120.0f, 3, 600.0f, 40.0f);
     CHECK (b.getX() == doctest::Approx (110.0f));

@@ -17,14 +17,14 @@
 namespace
 {
 using P = PostProcessor;
-namespace as = pns::aliasscan;
+namespace as = scope::aliasscan;
 const double kPi = 3.14159265358979323846;
 
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p->setTestPreActive (true);
     return p;
 }
@@ -51,11 +51,11 @@ struct ScanRig
         const auto& c = p->lastCommandForTest();
         if (c.testToneActive == 0) return false;
         const double hz = c.testToneFrequency, amp = std::pow (10.0, c.testToneLevelDb / 20.0);
-        const int n = pns::analysis::harmonicsFftSize (pnst::kSR, view().scanRunning() ? view().scanHz() : hz);
+        const int n = scope::analysis::harmonicsFftSize (scopetest::kSR, view().scanRunning() ? view().scanHz() : hz);
         std::vector<float> pre ((size_t) n), post ((size_t) n);
         for (int i = 0; i < n; ++i)
         {
-            pre[(size_t) i] = (float) (amp * std::sin (2.0 * kPi * hz * i / pnst::kSR));
+            pre[(size_t) i] = (float) (amp * std::sin (2.0 * kPi * hz * i / scopetest::kSR));
             post[(size_t) i] = (float) curve (pre[(size_t) i]);
         }
         for (int at = 0; at < n; at += 4096)
@@ -84,7 +84,7 @@ TEST_CASE ("Alias scan in Scope's window: Measure plays the steps, and the panel
     // Pre is told the first step's tone, on its bin, not the TONE knob's.
     CHECK (r.p->lastCommandForTest().testToneActive == 1u);
     CHECK (r.p->lastCommandForTest().testToneFrequency
-           == doctest::Approx (pns::HarmonicsEngine::toneHz (as::kStartHz, pnst::kSR)));
+           == doctest::Approx (scope::HarmonicsEngine::toneHz (as::kStartHz, scopetest::kSR)));
     CHECK (r.view().scanStatus() == "Step 1 of " + juce::String ((int) as::planHz().size()) + ": 500 Hz");
 
     int frames = 0;
@@ -98,7 +98,7 @@ TEST_CASE ("Alias scan in Scope's window: Measure plays the steps, and the panel
     CHECK (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz");
     CHECK (r.view().scanStatus() == "Tone at -6.0 dBFS; counted from -60 dB below it");
     // The TONE knob's tone is the user's still.
-    CHECK (r.e->toneFreqForTest() == doctest::Approx (pns::analysis::kDefaultToneHz));
+    CHECK (r.e->toneFreqForTest() == doctest::Approx (scope::analysis::kDefaultToneHz));
     // The banner says it too, with where it starts as the figure.
     const auto sum = r.view().summary();
     CHECK (sum.text.startsWith ("Aliasing starts at 1.0 kHz"));
@@ -201,7 +201,7 @@ TEST_CASE ("Alias scan in Scope's window: stopped part-way it keeps what it read
     r.e->setToneActiveForTest (true);
     REQUIRE (r.p->lastCommandForTest().testToneActive == 1u);
     CHECK (r.p->lastCommandForTest().testToneFrequency
-           == doctest::Approx (pns::HarmonicsEngine::toneHz (pns::analysis::kDefaultToneHz, pnst::kSR)));
+           == doctest::Approx (scope::HarmonicsEngine::toneHz (scope::analysis::kDefaultToneHz, scopetest::kSR)));
     toggle (r.view().scanButtonForTest());   // Scan on, mid-measure: the tone stops
     CHECK_FALSE (r.e->isStimulusActiveForTest());
     CHECK (r.p->lastCommandForTest().testToneActive == 0u);
@@ -281,7 +281,7 @@ TEST_CASE ("Alias scan in Scope's window: a step with no reading in time is skip
     CHECK_FALSE (r.view().scanRunning());
     CHECK (r.p->lastCommandForTest().testToneActive == 0);
     CHECK (r.view().scanVerdict() == "No step could be read");
-    for (const auto& st : r.view().scanSteps()) CHECK (st.state == pns::aliasscan::StepState::NoReading);
+    for (const auto& st : r.view().scanSteps()) CHECK (st.state == scope::aliasscan::StepState::NoReading);
     // Said as what it is: no clean reading came in, from either side; not a
     // plugin burying the tone.
     CHECK (r.view().summary().text.contains ("no clean reading of the tone came in time"));

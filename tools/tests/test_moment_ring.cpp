@@ -9,7 +9,7 @@
 
 namespace
 {
-using R = pns::MomentRing;
+using R = scope::MomentRing;
 
 R::Frame frame (float pre, float post) { return { pre, post, pre, pre, post, post }; }
 } // namespace

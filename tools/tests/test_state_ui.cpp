@@ -22,7 +22,7 @@ juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (
 TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save and reopen")
 {
     auto a = std::make_unique<P>();
-    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     a->setTestPreActive (true);
     a->setChannelMode (P::ChanR);
 
@@ -39,15 +39,15 @@ TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save 
 
         // A two-curve measurement to freeze: independent noise, a plain gain.
         juce::Random rl (1), rr (2);
-        std::vector<float> pl ((size_t) pnst::kBlk), pr (pl), ql (pl), qr (pl);
+        std::vector<float> pl ((size_t) scopetest::kBlk), pr (pl), ql (pl), qr (pl);
         for (int b = 0; b < 60; ++b)
         {
-            for (int i = 0; i < pnst::kBlk; ++i)
+            for (int i = 0; i < scopetest::kBlk; ++i)
             {
                 pl[(size_t) i] = rl.nextFloat() - 0.5f; pr[(size_t) i] = rr.nextFloat() - 0.5f;
                 ql[(size_t) i] = 0.5f * pl[(size_t) i];  qr[(size_t) i] = pr[(size_t) i];
             }
-            a->injectStereoMeasurementBlock (pl.data(), pr.data(), ql.data(), qr.data(), pnst::kBlk);
+            a->injectStereoMeasurementBlock (pl.data(), pr.data(), ql.data(), qr.data(), scopetest::kBlk);
         }
         e->updateLinearForTest();
         e->freezeLinearForTest();
@@ -58,7 +58,7 @@ TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save 
     blob = stateOf (*a);
 
     auto b = std::make_unique<P>();
-    b->prepareToPlay (pnst::kSR, pnst::kBlk);
+    b->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     b->setStateInformation (blob.getData(), (int) blob.getSize());
     CHECK (b->getChannelMode() == P::ChanR);
     CHECK (b->getEqFftSize() == 32768);
@@ -82,7 +82,7 @@ TEST_CASE ("State UI: tab, tone, EQ curves and size, frozen curves survive save 
 TEST_CASE ("State UI: a host load while the editor is open is applied")
 {
     auto pa = std::make_unique<P>(); auto& a = *pa;
-    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    a.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     juce::MemoryBlock blob;
     {
         auto e = openEditor (a);
@@ -92,13 +92,13 @@ TEST_CASE ("State UI: a host load while the editor is open is applied")
     blob = stateOf (a);
 
     auto pb = std::make_unique<P>(); auto& b = *pb;
-    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    b.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (b);
     CHECK (e->activeTabForTest() == E::TabSpectrum);
     b.setStateInformation (blob.getData(), (int) blob.getSize());
     // The editor's timer notices the new generation.
-    pnst::waitUntil ([&] { return e->activeTabForTest() == E::TabTransfer; },
-                     [] { pnst::pumpMessages (50); });
+    scopetest::waitUntil ([&] { return e->activeTabForTest() == E::TabTransfer; },
+                     [] { scopetest::pumpMessages (50); });
     CHECK (e->activeTabForTest() == E::TabTransfer);
     CHECK (e->transferFrozenForTest());
 }
@@ -114,7 +114,7 @@ TEST_CASE ("State UI: a host load never starts a test signal")
     CAPTURE (savedTab);
 
     auto pa = std::make_unique<P>(); auto& a = *pa;
-    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    a.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     juce::MemoryBlock blob;
     {
         auto e = openEditor (a);
@@ -123,15 +123,15 @@ TEST_CASE ("State UI: a host load never starts a test signal")
     blob = stateOf (a);
 
     auto pb = std::make_unique<P>(); auto& b = *pb;
-    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    b.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (b);
     e->selectTabForTest (E::TabLinear);
     e->armMeasureForTest();
     REQUIRE (e->isStimulusActiveForTest());
     b.setStateInformation (blob.getData(), (int) blob.getSize());
     // The editor's timer applies the load.
-    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest() && e->activeTabForTest() == savedTab; },
-                     [] { pnst::pumpMessages (50); });
+    scopetest::waitUntil ([&] { return ! e->isStimulusActiveForTest() && e->activeTabForTest() == savedTab; },
+                     [] { scopetest::pumpMessages (50); });
     CHECK (e->activeTabForTest() == savedTab);
     CHECK_FALSE (e->isStimulusActiveForTest());
     CHECK_FALSE (e->content().linearView().isMeasureActive());   // going back to EQ plays nothing either
@@ -140,7 +140,7 @@ TEST_CASE ("State UI: a host load never starts a test signal")
 TEST_CASE ("State UI: closing the editor right after a host load keeps the load")
 {
     auto pa = std::make_unique<P>(); auto& a = *pa;
-    a.prepareToPlay (pnst::kSR, pnst::kBlk);
+    a.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     juce::MemoryBlock blob;
     {
         auto e = openEditor (a);
@@ -149,7 +149,7 @@ TEST_CASE ("State UI: closing the editor right after a host load keeps the load"
     blob = stateOf (a);
 
     auto pb = std::make_unique<P>(); auto& b = *pb;
-    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    b.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     {
         auto e = openEditor (b);
         e->selectTabForTest (E::TabStereo);
@@ -161,7 +161,7 @@ TEST_CASE ("State UI: closing the editor right after a host load keeps the load"
 TEST_CASE ("State UI: the host releasing Post disarms a measurement")
 {
     auto pp = std::make_unique<P>(); auto& p = *pp;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabLinear);
     e->armMeasureForTest();
@@ -176,7 +176,7 @@ TEST_CASE ("State UI: the host releasing Post disarms a measurement")
 TEST_CASE ("State UI: turning the tone on while Post is released keeps the Harmonics result")
 {
     auto pp = std::make_unique<P>(); auto& p = *pp;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabHarmonics);
     p.releaseResources();
@@ -201,14 +201,14 @@ TEST_CASE ("State UI: a version-1 project's frozen EQ and Compression curves com
     root.setProperty ("version", 1, nullptr);
     eq.setProperty ("curves", "One", nullptr);
     fz.setProperty ("fftSize", N, nullptr);
-    fz.setProperty ("sampleRate", pnst::kSR, nullptr);
-    cv.setProperty ("mag",   pns::state::encodeFloats (mag),   nullptr);
-    cv.setProperty ("phase", pns::state::encodeFloats (phase), nullptr);
-    cv.setProperty ("group", pns::state::encodeFloats (group), nullptr);
+    fz.setProperty ("sampleRate", scopetest::kSR, nullptr);
+    cv.setProperty ("mag",   scope::state::encodeFloats (mag),   nullptr);
+    cv.setProperty ("phase", scope::state::encodeFloats (phase), nullptr);
+    cv.setProperty ("group", scope::state::encodeFloats (group), nullptr);
     fz.appendChild (cv, nullptr);
     eq.appendChild (fz, nullptr);
     comp.setProperty ("frozen", true, nullptr);
-    comp.setProperty ("frozenCurve", pns::state::encodeFloats (slice), nullptr);
+    comp.setProperty ("frozenCurve", scope::state::encodeFloats (slice), nullptr);
     comp.setProperty ("frozenValid", bits, nullptr);
     ui.appendChild (eq, nullptr);
     ui.appendChild (comp, nullptr);
@@ -217,7 +217,7 @@ TEST_CASE ("State UI: a version-1 project's frozen EQ and Compression curves com
     P::copyXmlToBinary (*root.createXml(), v1);
 
     auto a = std::make_unique<P>();
-    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     a->setStateInformation (v1.getData(), (int) v1.getSize());
     juce::MemoryBlock saved;
     {
@@ -232,10 +232,10 @@ TEST_CASE ("State UI: a version-1 project's frozen EQ and Compression curves com
 
     // Reopened (and reopened again): one curve each, not two.
     auto b = std::make_unique<P>();
-    b->prepareToPlay (pnst::kSR, pnst::kBlk);
+    b->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     b->setStateInformation (saved.getData(), (int) saved.getSize());
     for (int i = 0; i < 2; ++i) { auto e = openEditor (*b); }
-    CHECK (b->references().count (pns::refs::Tab::Eq) == 1);
-    CHECK (b->references().count (pns::refs::Tab::Compression) == 1);
-    CHECK (b->references().slot (pns::refs::Tab::Eq, 0)->name == "Frozen");
+    CHECK (b->references().count (scope::refs::Tab::Eq) == 1);
+    CHECK (b->references().count (scope::refs::Tab::Compression) == 1);
+    CHECK (b->references().slot (scope::refs::Tab::Eq, 0)->name == "Frozen");
 }

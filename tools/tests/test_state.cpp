@@ -37,7 +37,7 @@ TEST_CASE ("State: Post settings and the editor's tree round-trip")
     ui.setProperty ("toneHz", 440.0, nullptr);
     juce::ValueTree eq ("EqCurve");
     std::vector<float> curve { -3.5f, 0.0f, 6.25f, 1.0e-7f, -120.0f };
-    eq.setProperty ("mag", pns::state::encodeFloats (curve), nullptr);
+    eq.setProperty ("mag", scope::state::encodeFloats (curve), nullptr);
     ui.appendChild (eq, nullptr);
     a->setUiState (ui);
 
@@ -53,7 +53,7 @@ TEST_CASE ("State: Post settings and the editor's tree round-trip")
     CHECK (got.isEquivalentTo (ui));
 
     std::vector<float> back;
-    REQUIRE (pns::state::decodeFloats (got.getChildWithName ("EqCurve")["mag"].toString(), back, curve.size()));
+    REQUIRE (scope::state::decodeFloats (got.getChildWithName ("EqCurve")["mag"].toString(), back, curve.size()));
     CHECK (back == curve);   // bit-exact
 
     // And it saves again byte for byte.
@@ -114,16 +114,16 @@ TEST_CASE ("State: a newer version loads what this one knows, ignores the rest")
 TEST_CASE ("State: float and bool encoding rejects the wrong length")
 {
     std::vector<float> v (5, 1.0f), out;
-    const auto s = pns::state::encodeFloats (v);
-    CHECK (pns::state::decodeFloats (s, out, 5));
-    CHECK_FALSE (pns::state::decodeFloats (s, out, 6));
-    CHECK_FALSE (pns::state::decodeFloats ("@@@ not base64", out));
+    const auto s = scope::state::encodeFloats (v);
+    CHECK (scope::state::decodeFloats (s, out, 5));
+    CHECK_FALSE (scope::state::decodeFloats (s, out, 6));
+    CHECK_FALSE (scope::state::decodeFloats ("@@@ not base64", out));
 
     std::array<bool, 4> b { true, false, true, true }, bb {};
-    CHECK (pns::state::encodeBools (b) == "1011");
-    CHECK (pns::state::decodeBools (juce::String ("1011"), bb));
+    CHECK (scope::state::encodeBools (b) == "1011");
+    CHECK (scope::state::decodeBools (juce::String ("1011"), bb));
     CHECK (bb == b);
-    CHECK_FALSE (pns::state::decodeBools (juce::String ("101"), bb));
+    CHECK_FALSE (scope::state::decodeBools (juce::String ("101"), bb));
 }
 
 TEST_CASE ("State: an editor push marks the project dirty, and is refused after a host load")
@@ -167,11 +167,11 @@ TEST_CASE ("State: an editor push marks the project dirty, and is refused after 
 TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
 {
     std::vector<float> good { 1.0f, 2.0f, 3.0f }, out;
-    CHECK (pns::state::decodeFloats (pns::state::encodeFloats (good), out, 3));
+    CHECK (scope::state::decodeFloats (scope::state::encodeFloats (good), out, 3));
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
     {
         std::vector<float> v { 1.0f, bad, 3.0f }, o { 9.0f };
-        CHECK_FALSE (pns::state::decodeFloats (pns::state::encodeFloats (v), o, 3));
+        CHECK_FALSE (scope::state::decodeFloats (scope::state::encodeFloats (v), o, 3));
         CHECK (o.size() == 1);                           // untouched
     }
 }
@@ -181,7 +181,7 @@ TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
 TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 256);
+    p.prepareToPlay (scopetest::kSR, 256);
     REQUIRE (p.ipcOpenForTest());
     p.releaseResources();
     CHECK (p.ipcOpenForTest());
@@ -193,7 +193,7 @@ TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor'
     for (int i = 0; i < 200; ++i)
     {
         p.releaseResources();
-        p.prepareToPlay (pnst::kSR, 256);
+        p.prepareToPlay (scopetest::kSR, 256);
     }
     stop = true;
     ui.join();
@@ -204,20 +204,20 @@ TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor'
 TEST_CASE ("Post: while the host has released Post, a command starts no stimulus")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 256);
-    pns::CmdBlock start {};
+    p.prepareToPlay (scopetest::kSR, 256);
+    scope::CmdBlock start {};
     start.measureActive = 1;
     start.testToneActive = 1;
-    start.dynMeasureMode = pns::StimLevelRamp;
+    start.dynMeasureMode = scope::StimLevelRamp;
 
     p.releaseResources();
     p.postCommand (start);
     CHECK (p.lastCommandForTest().measureActive == 0);
     CHECK (p.lastCommandForTest().testToneActive == 0);
-    CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p.lastCommandForTest().dynMeasureMode == scope::StimOff);
 
-    p.prepareToPlay (pnst::kSR, 256);                    // prepared again: starts go through
+    p.prepareToPlay (scopetest::kSR, 256);                    // prepared again: starts go through
     p.postCommand (start);
     CHECK (p.lastCommandForTest().measureActive == 1);
-    CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimLevelRamp);
+    CHECK (p.lastCommandForTest().dynMeasureMode == scope::StimLevelRamp);
 }

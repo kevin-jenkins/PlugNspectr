@@ -264,16 +264,16 @@ TEST_CASE ("Update check: closing the last Scope window mid-request cancels it a
     OwnFile own;
     juce::StreamingSocket server;
     REQUIRE (server.createListener (0, "127.0.0.1"));
-    const pnst::RealUpdateCheck real (server.getBoundPort());
+    const scopetest::RealUpdateCheck real (server.getBoundPort());
 
     auto checker = std::make_unique<update::Checker>();
     checker->start();
-    REQUIRE (server.waitUntilReady (true, pnst::kWorkerWaitMs) == 1);
+    REQUIRE (server.waitUntilReady (true, scopetest::kWorkerWaitMs) == 1);
     std::unique_ptr<juce::StreamingSocket> client (server.waitForNextConnection());
     REQUIRE (client != nullptr);
     // The request line, however it arrives: a busy sender can split it.
     juce::String request;
-    while (! request.contains ("\r\n") && client->waitUntilReady (true, pnst::kWorkerWaitMs) == 1)
+    while (! request.contains ("\r\n") && client->waitUntilReady (true, scopetest::kWorkerWaitMs) == 1)
     {
         char part[512] = {};
         const int got = client->read (part, (int) sizeof (part) - 1, false);

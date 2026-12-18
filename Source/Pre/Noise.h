@@ -15,7 +15,7 @@
 #pragma once
 #include <JuceHeader.h>
 
-namespace pns
+namespace scope
 {
 
 class NoiseGenerator
@@ -37,4 +37,4 @@ private:
     juce::Random m_rngR { 0x5eed5eedLL };
 };
 
-} // namespace pns
+} // namespace scope

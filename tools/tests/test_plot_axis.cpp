@@ -9,7 +9,7 @@
 #include <cmath>
 #include <limits>
 
-using namespace pns::plot;
+using namespace scope::plot;
 
 TEST_CASE ("Plot axis: log frequency maps decades evenly and round-trips")
 {
@@ -148,7 +148,7 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
         auto emit = [&] (float, double, double) { ++points; };
         for (int k = 1; k < kN; ++k)
         {
-            const double f = k * pnst::kSR / (2.0 * kN);
+            const double f = k * scopetest::kSR / (2.0 * kN);
             if (f < 20.0) continue;
             r.add (a.toPixel (f, 0.0f, 2560.0f), curve[(size_t) k], 1.0, Reduce::MinMax, emit);
         }
@@ -165,7 +165,7 @@ TEST_CASE ("Plot axis: a 64k-point curve reduces to a few thousand points well i
 
 TEST_CASE ("Plot axis: an unusable range or a non-finite value maps to 0, never NaN")
 {
-    using namespace pns::plot;
+    using namespace scope::plot;
     CHECK (Axis::linear (5.0, 5.0).toUnit (5.0) == 0.0);
     CHECK (Axis::log (0.0, 100.0).toUnit (10.0) == 0.0);
     CHECK (Axis::log (-1.0, 100.0).toUnit (10.0) == 0.0);
@@ -178,7 +178,7 @@ TEST_CASE ("Plot axis: an unusable range or a non-finite value maps to 0, never 
 
 TEST_CASE ("Plot axis: linear ticks end on a span below the values' precision, or an empty one")
 {
-    using namespace pns::plot;
+    using namespace scope::plot;
     const auto a = linearTicks (Axis::linear (1.0, std::nextafter (1.0, 2.0)), 5);
     CHECK (a.size() <= 7);
     for (size_t i = 1; i < a.size(); ++i) CHECK (a[i].value > a[i - 1].value);   // no stacked repeats
@@ -189,7 +189,7 @@ TEST_CASE ("Plot axis: linear ticks end on a span below the values' precision, o
 
 TEST_CASE ("Plot axis: the reducer starts afresh after a flush, and drops non-finite points")
 {
-    using namespace pns::plot;
+    using namespace scope::plot;
     std::vector<std::pair<float, double>> out;
     auto emit = [&] (float x, double v, double) { out.push_back ({ x, v }); };
     ColumnReducer r;
@@ -207,7 +207,7 @@ TEST_CASE ("Plot axis: the reducer starts afresh after a flush, and drops non-fi
 
 TEST_CASE ("Plot axis: a NaN weight counts as untrusted")
 {
-    using namespace pns::plot;
+    using namespace scope::plot;
     std::vector<double> weights;
     ColumnReducer r;
     auto emit = [&] (float, double, double w) { weights.push_back (w); };

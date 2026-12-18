@@ -442,8 +442,8 @@ bool waitForSweepResult (PostUi& e)
 
 int runDistortionRender (PostProcessor& proc, const juce::File& out)
 {
-    proc.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     proc.setTestPreActive (true);
     auto ui = openPostUi (proc);
     auto* editor = ui.get();
@@ -451,15 +451,15 @@ int runDistortionRender (PostProcessor& proc, const juce::File& out)
     editor->selectTabForTest (PostTabs::TabThd);
     editor->thdViewForTest().clickMeasureForTest();
 
-    auto feed = pnst::feedFor (pns::sweep::kDefaultLength);
+    auto feed = scopetest::feedFor (scope::sweep::kDefaultLength);
     feed.device = [&feed] (int at, double)
     {
         const auto& pl = feed.plan;
         const double f  = pl.f1 * std::exp (at / pl.sampleRate / pl.L);   // instantaneous frequency
         const double a2 = 0.02 + 0.18 * 20.0 / juce::jmax (20.0, f);
-        return pnst::bandLimitedShaper (pl, at, feed.amp, a2, 0.15 * a2);
+        return scopetest::bandLimitedShaper (pl, at, feed.amp, a2, 0.15 * a2);
     };
-    feed.run (proc, feed.plan.cycleSamples + pnst::kBlk);
+    feed.run (proc, feed.plan.cycleSamples + scopetest::kBlk);
     if (! waitForSweepResult (*editor)) { std::cerr << "distortion-render: no result\n"; return 1; }
     editor->setThdCursorForTest (560);   // ~1 kHz
 

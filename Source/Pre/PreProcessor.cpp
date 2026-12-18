@@ -106,9 +106,9 @@ void PreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Whatever generateStimulus played in place of the audio: the tone, the
     // noise, the sweep, the ramp or the step. StimThdSweep plays nothing.
     m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0
-                     || m_cmd.dynMeasureMode == pns::StimSweep
-                     || m_cmd.dynMeasureMode == pns::StimLevelRamp
-                     || m_cmd.dynMeasureMode == pns::StimLevelStep);
+                     || m_cmd.dynMeasureMode == scope::StimSweep
+                     || m_cmd.dynMeasureMode == scope::StimLevelRamp
+                     || m_cmd.dynMeasureMode == scope::StimLevelStep);
 
     // ── Publish the captured block + heartbeat to the IPC segment ─────────────
     // (skipped under test injection so the unit tests never touch the real segment)
@@ -126,23 +126,23 @@ void PreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 }
 
 // The command's defaults are the step's own: today's step.
-static_assert (pns::CmdBlock {}.stepLevelDb[0] == pns::StepShape {}.levelDb[0]
-            && pns::CmdBlock {}.stepLevelDb[1] == pns::StepShape {}.levelDb[1]
-            && pns::CmdBlock {}.stepLevelDb[2] == pns::StepShape {}.levelDb[2]
-            && pns::CmdBlock {}.stepSeconds[0] == pns::StepShape {}.seconds[0]
-            && pns::CmdBlock {}.stepSeconds[1] == pns::StepShape {}.seconds[1]
-            && pns::CmdBlock {}.stepSeconds[2] == pns::StepShape {}.seconds[2]
-            && pns::CmdBlock {}.stepToneHz     == pns::StepShape {}.toneHz,
+static_assert (scope::CmdBlock {}.stepLevelDb[0] == scope::StepShape {}.levelDb[0]
+            && scope::CmdBlock {}.stepLevelDb[1] == scope::StepShape {}.levelDb[1]
+            && scope::CmdBlock {}.stepLevelDb[2] == scope::StepShape {}.levelDb[2]
+            && scope::CmdBlock {}.stepSeconds[0] == scope::StepShape {}.seconds[0]
+            && scope::CmdBlock {}.stepSeconds[1] == scope::StepShape {}.seconds[1]
+            && scope::CmdBlock {}.stepSeconds[2] == scope::StepShape {}.seconds[2]
+            && scope::CmdBlock {}.stepToneHz     == scope::StepShape {}.toneHz,
                "CmdBlock's step defaults must be StepShape's");
 
 // The command's defaults are the ramp's own: today's ramp.
-static_assert (pns::CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.startDb
-            && pns::CmdBlock {}.rampEndDb   == pns::LevelRamp::Settings {}.endDb
-            && pns::CmdBlock {}.rampToneHz  == pns::LevelRamp::Settings {}.toneHz
-            && pns::CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
-            && pns::CmdBlock {}.rampBack    == 0u,
+static_assert (scope::CmdBlock {}.rampStartDb == scope::LevelRamp::Settings {}.startDb
+            && scope::CmdBlock {}.rampEndDb   == scope::LevelRamp::Settings {}.endDb
+            && scope::CmdBlock {}.rampToneHz  == scope::LevelRamp::Settings {}.toneHz
+            && scope::CmdBlock {}.rampSeconds == scope::LevelRamp::Settings {}.seconds
+            && scope::CmdBlock {}.rampBack    == 0u,
                "CmdBlock's ramp defaults must be LevelRamp's");
-static_assert (pns::LevelRamp::kSettleSeconds == pns::kRampSettleSeconds,
+static_assert (scope::LevelRamp::kSettleSeconds == scope::kRampSettleSeconds,
                "Post waits the time Pre's ramp holds for");
 
 //==============================================================================
@@ -152,9 +152,9 @@ void PreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer)
 {
     const bool toneActive    = (m_cmd.testToneActive != 0);
     const bool measureActive = (m_cmd.measureActive  != 0);
-    const bool dynRamp       = (m_cmd.dynMeasureMode == pns::StimLevelRamp);
-    const bool dynStep       = (m_cmd.dynMeasureMode == pns::StimLevelStep);
-    const bool sweep         = (m_cmd.dynMeasureMode == pns::StimSweep);
+    const bool dynRamp       = (m_cmd.dynMeasureMode == scope::StimLevelRamp);
+    const bool dynStep       = (m_cmd.dynMeasureMode == scope::StimLevelStep);
+    const bool sweep         = (m_cmd.dynMeasureMode == scope::StimSweep);
 
     // Park each dynamic stimulus at its start whenever it is not generating,
     // so each (re)arm begins from the beginning (Compression -60 dB,
@@ -165,7 +165,7 @@ void PreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer)
         m_ramp.park();
     if (! (sweep && ! toneActive))
         m_sweepPos = 0;
-    m_noiseLevelPlaying = pns::kNoNoiseDb;   // playNoise sets it when the noise plays
+    m_noiseLevelPlaying = scope::kNoNoiseDb;   // playNoise sets it when the noise plays
     m_stimCycle = m_rampRise = 0;            // playLevelRamp / playLevelStep set them while playing
 
     if (toneActive)         playTone (buffer);
@@ -199,8 +199,8 @@ double PreProcessor::commandLevelDb() const
 // capture is one level.
 void PreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 {
-    const int lengthIndex = juce::jlimit (0, pns::sweep::kNumLengths - 1, (int) m_cmd.sweepLength);
-    const auto plan = pns::sweep::planFor (getSampleRate(), pns::sweep::kLengths[lengthIndex].seconds);
+    const int lengthIndex = juce::jlimit (0, scope::sweep::kNumLengths - 1, (int) m_cmd.sweepLength);
+    const auto plan = scope::sweep::planFor (getSampleRate(), scope::sweep::kLengths[lengthIndex].seconds);
     if (! plan.valid) { buffer.clear(); return; }
     const double levelDb = commandLevelDb();
     if (lengthIndex != m_sweepLengthPlaying || levelDb != m_sweepLevelPlaying || m_sweepPos >= plan.cycleSamples)
@@ -213,7 +213,7 @@ void PreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
     float* ch0 = buffer.getWritePointer (0);
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
-        ch0[i] = (float) (amp * pns::sweep::sample (plan, m_sweepPos));
+        ch0[i] = (float) (amp * scope::sweep::sample (plan, m_sweepPos));
         if (++m_sweepPos == plan.cycleSamples) m_sweepPos = 0;
     }
     routeStimulus (buffer);
@@ -221,7 +221,7 @@ void PreProcessor::playSweep (juce::AudioBuffer<float>& buffer)
 
 void PreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 {
-    const auto shape = pns::StepShape::of (m_cmd.stepLevelDb, m_cmd.stepSeconds, m_cmd.stepToneHz, getSampleRate());
+    const auto shape = scope::StepShape::of (m_cmd.stepLevelDb, m_cmd.stepSeconds, m_cmd.stepToneHz, getSampleRate());
     m_step.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, shape);
     m_dynEnvBlockStart = m_step.blockStart();
     m_stimCycle        = m_step.cycleLength();
@@ -230,7 +230,7 @@ void PreProcessor::playLevelStep (juce::AudioBuffer<float>& buffer)
 
 void PreProcessor::playLevelRamp (juce::AudioBuffer<float>& buffer)
 {
-    const pns::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
+    const scope::LevelRamp::Settings asked { m_cmd.rampStartDb, m_cmd.rampEndDb, m_cmd.rampToneHz,
                                            m_cmd.rampSeconds, m_cmd.rampBack != 0 };
     m_ramp.render (buffer.getWritePointer (0), buffer.getNumSamples(), getSampleRate(), m_tonePhase, asked);
     m_dynEnvBlockStart = m_ramp.blockStart();
@@ -247,9 +247,9 @@ void PreProcessor::playNoise (juce::AudioBuffer<float>& buffer)
     // routing asks for it (StimStereo); otherwise routed like the others.
     // At the command's level, which is reported with the block so Post can
     // tell blocks played before a level change.
-    m_noiseLevelPlaying = pns::clampNoiseLevelDb (m_cmd.noiseLevelDb);
+    m_noiseLevelPlaying = scope::clampNoiseLevelDb (m_cmd.noiseLevelDb);
     const float amp = (float) std::pow (10.0, m_noiseLevelPlaying / 20.0);
-    const bool stereo = m_cmd.stimRouting == pns::StimStereo && buffer.getNumChannels() > 1;
+    const bool stereo = m_cmd.stimRouting == scope::StimStereo && buffer.getNumChannels() > 1;
     m_noise.render (buffer.getWritePointer (0), stereo ? buffer.getWritePointer (1) : nullptr,
                     buffer.getNumSamples(), amp);
     if (! stereo)
@@ -260,8 +260,8 @@ void PreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 {
     // Not a wave now (the sine, a twin tone): the next wave starts afresh,
     // bridged from this tone, not silent.
-    if (! pns::TestWaveGenerator::isWave (m_cmd.toneShape)) m_testWave.standBy();
-    if (const auto* imdStandard = pns::imd::standardFor (m_cmd.toneShape))
+    if (! scope::TestWaveGenerator::isWave (m_cmd.toneShape)) m_testWave.standBy();
+    if (const auto* imdStandard = scope::imd::standardFor (m_cmd.toneShape))
     {
         playTwinTone (buffer, *imdStandard);
         return;
@@ -269,7 +269,7 @@ void PreProcessor::playTone (juce::AudioBuffer<float>& buffer)
     const double sr        = getSampleRate();
     const double frequency = m_cmd.testToneFrequency;
     const double freq      = std::isfinite (frequency) ? juce::jlimit (20.0, 20000.0, frequency) : 1000.0;
-    if (pns::TestWaveGenerator::isWave (m_cmd.toneShape))
+    if (scope::TestWaveGenerator::isWave (m_cmd.toneShape))
     {
         m_testWave.render (buffer.getWritePointer (0), buffer.getNumSamples(), m_cmd.toneShape, freq, sr,
                            std::pow (10.0, commandLevelDb() / 20.0));
@@ -294,7 +294,7 @@ void PreProcessor::playTone (juce::AudioBuffer<float>& buffer)
 
 // The twin tone of an intermodulation standard (Imd.h), its peak at the
 // command's level; its frequencies follow from the standard and the rate.
-void PreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, const pns::imd::Standard& s)
+void PreProcessor::playTwinTone (juce::AudioBuffer<float>& buffer, const scope::imd::Standard& s)
 {
     m_twinTone.render (buffer.getWritePointer (0), buffer.getNumSamples(), s, getSampleRate(),
                        std::pow (10.0, commandLevelDb() / 20.0));
@@ -310,14 +310,14 @@ void PreProcessor::routeStimulus (juce::AudioBuffer<float>& buffer)
     float*       r = buffer.getWritePointer (1);
     switch (m_cmd.stimRouting)
     {
-        case pns::StimLeft:
+        case scope::StimLeft:
             std::fill (r, r + numSmp, 0.0f);
             break;
-        case pns::StimRight:
+        case scope::StimRight:
             std::memcpy (r, l, (size_t) numSmp * sizeof (float));
             buffer.clear (0, 0, numSmp);
             break;
-        case pns::StimSide:
+        case scope::StimSide:
             for (int i = 0; i < numSmp; ++i) r[i] = -l[i];
             break;
         default:                                 // in phase (and StimStereo for non-noise)

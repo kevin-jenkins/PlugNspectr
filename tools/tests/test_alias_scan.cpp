@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-namespace as = pns::aliasscan;
-namespace an = pns::analysis;
+namespace as = scope::aliasscan;
+namespace an = scope::analysis;
 
 namespace
 {
@@ -55,7 +55,7 @@ std::vector<float> frameThrough (const Curve& curve, double f0, double sr, int n
 // the engine has averaged its frames, as the tab runs it.
 std::vector<as::Step> scan (const Curve& curve, double sr, int os = 1)
 {
-    pns::HarmonicsEngine e;
+    scope::HarmonicsEngine e;
     e.prepare (sr);
     as::Scan s;
     s.start (-6.0, 0.0);
@@ -67,8 +67,8 @@ std::vector<as::Step> scan (const Curve& curve, double sr, int os = 1)
         std::vector<float> pre ((size_t) n);
         for (int i = 0; i < n; ++i) pre[(size_t) i] = (float) (kToneAmp * std::sin (2.0 * kPi * hz * i / sr));
         const auto post = frameThrough (curve, hz, sr, n, os);
-        pns::HarmonicsEngine::Result r;
-        for (int f = 0; f < pns::HarmonicsEngine::kWarmup + as::kStepFrames + 2 && s.running(); ++f)
+        scope::HarmonicsEngine::Result r;
+        for (int f = 0; f < scope::HarmonicsEngine::kWarmup + as::kStepFrames + 2 && s.running(); ++f)
         {
             for (int at = 0; at < n; at += 4096)
                 e.inject (pre.data() + at, post.data() + at, std::min (4096, n - at));
@@ -129,7 +129,7 @@ TEST_CASE ("Alias scan: 1/3-octave steps from 500 Hz to the top of the tone's ra
 
 TEST_CASE ("Alias scan: a clean plugin reads no aliasing up to the top")
 {
-    const auto steps = scan ([] (double x) { return 0.8 * x; }, pnst::kSR);
+    const auto steps = scan ([] (double x) { return 0.8 * x; }, scopetest::kSR);
     const auto v = as::verdictOf (steps);
     CHECK (v.complete);
     CHECK (v.onset == -1);
@@ -156,7 +156,7 @@ TEST_CASE ("Alias scan: a naive hard clipper's aliasing starts within one step o
 
 TEST_CASE ("Alias scan: a naive tanh saturator's aliasing starts within one step of where its harmonics say")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const auto steps = scan (softClip, sr);
     const auto v = as::verdictOf (steps);
     const int expect = expectedOnset (softClip, sr, steps);
@@ -168,7 +168,7 @@ TEST_CASE ("Alias scan: a naive tanh saturator's aliasing starts within one step
 
 TEST_CASE ("Alias scan: the same tanh run at 8x reads no aliasing up to the top")
 {
-    const auto steps = scan (softClip, pnst::kSR, 8);
+    const auto steps = scan (softClip, scopetest::kSR, 8);
     const auto v = as::verdictOf (steps);
     CHECK (v.complete);
     CHECK (v.onset == -1);
@@ -209,7 +209,7 @@ TEST_CASE ("Alias scan: a step that can't be read says so, and the verdict doesn
 
 TEST_CASE ("Alias scan: the steps survive being saved, and anything malformed reads as no scan")
 {
-    const auto steps = scan (hardClip, pnst::kSR);
+    const auto steps = scan (hardClip, scopetest::kSR);
     const auto back = as::fromString (as::toString (steps));
     REQUIRE (back.size() == steps.size());
     for (size_t i = 0; i < steps.size(); ++i)
@@ -245,14 +245,14 @@ TEST_CASE ("Alias scan: the steps survive being saved, and anything malformed re
 
 TEST_CASE ("Alias scan: a reading of another tone, or too few frames, isn't taken as the step's")
 {
-    pns::HarmonicsEngine::Result r;
-    r.sampleRate = pnst::kSR;
+    scope::HarmonicsEngine::Result r;
+    r.sampleRate = scopetest::kSR;
     r.frames = r.preFrames = as::kStepFrames;
     as::Scan s;
     s.start (-6.0, 0.0);
-    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz() * 1.26, pnst::kSR);
+    r.toneHz = scope::HarmonicsEngine::toneHz (s.wantHz() * 1.26, scopetest::kSR);
     CHECK_FALSE (s.offer (r, 0.0));
-    r.toneHz = pns::HarmonicsEngine::toneHz (s.wantHz(), pnst::kSR);
+    r.toneHz = scope::HarmonicsEngine::toneHz (s.wantHz(), scopetest::kSR);
     r.frames = as::kStepFrames - 1;
     CHECK_FALSE (s.offer (r, 0.0));
     r.frames = as::kStepFrames;
@@ -326,10 +326,10 @@ TEST_CASE ("Alias scan sweep: run at 8x, a soft clipper reads none, and a hard c
 
 TEST_CASE ("Alias scan: a step with no reading in time is skipped as not read, and the scan goes on")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     as::Scan s;
     s.start (-6.0, 100.0);
-    const double frameSec = pns::analysis::harmonicsFftSize (sr, s.wantHz()) / sr;
+    const double frameSec = scope::analysis::harmonicsFftSize (sr, s.wantHz()) / sr;
     // Within its frames: still waiting.
     CHECK_FALSE (s.expire (100.0 + (as::kTimeoutFrames - 1) * frameSec, sr));
     CHECK (s.stepIndex() == 0);
@@ -353,7 +353,7 @@ TEST_CASE ("Alias scan: a step with no reading in time is skipped as not read, a
 // coming out while the next step is read.
 static std::vector<as::Step> scanStream (const Curve& curve, double sr, int delay, double echo)
 {
-    pns::HarmonicsEngine e;
+    scope::HarmonicsEngine e;
     e.prepare (sr);
     as::Scan s;
     s.start (-6.0, 0.0);
@@ -362,7 +362,7 @@ static std::vector<as::Step> scanStream (const Curve& curve, double sr, int dela
     double phase = 0.0, hz = e.setTone (s.wantHz(), -6.0, true, sr);
     const int blk = 4096;
     std::vector<float> pre ((size_t) blk), post ((size_t) blk);
-    pns::HarmonicsEngine::Result r;
+    scope::HarmonicsEngine::Result r;
     for (int guard = 0; s.running() && guard < 20000; ++guard)
     {
         for (int i = 0; i < blk; ++i)
@@ -389,7 +389,7 @@ static std::vector<as::Step> scanIsolated (const Curve& curve, double sr, int de
     std::vector<as::Step> out;
     for (double want : as::planHz())
     {
-        pns::HarmonicsEngine e;
+        scope::HarmonicsEngine e;
         e.prepare (sr);
         const double hz = e.setTone (want, -6.0, true, sr);
         std::vector<double> in ((size_t) delay + 1, 0.0), o ((size_t) delay + 1, 0.0);
@@ -397,7 +397,7 @@ static std::vector<as::Step> scanIsolated (const Curve& curve, double sr, int de
         double phase = 0.0;
         const int blk = 4096;
         std::vector<float> pre ((size_t) blk), post ((size_t) blk);
-        pns::HarmonicsEngine::Result r;
+        scope::HarmonicsEngine::Result r;
         const int settle = (int) (4.0 * sr / blk);   // ~4 s: an echo at -6 dB a repeat is down past -60
         for (int b = 0; b < settle + 400; ++b)
         {
@@ -422,7 +422,7 @@ static std::vector<as::Step> scanIsolated (const Curve& curve, double sr, int de
 
 TEST_CASE ("Alias scan: a plugin's latency, or an echo of the last step, doesn't move where aliasing starts")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const auto hard = [] (double x) { return std::max (-0.45, std::min (0.45, x)); };
     const auto dry = as::verdictOf (scanStream (hard, sr, 64, 0.0));
     REQUIRE (dry.onset >= 0);

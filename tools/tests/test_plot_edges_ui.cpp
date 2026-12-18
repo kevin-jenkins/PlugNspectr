@@ -22,8 +22,8 @@ namespace we = welledge;
 std::unique_ptr<P> processor()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     return p;
 }
 
@@ -75,7 +75,7 @@ TEST_CASE ("Plot edges: the EQ curve's level at its top and phase at ±180° run
     s.glow = false;
     v.setPlotStyle (s);
     v.setSize (1100, 640);
-    v.fillForTest (pnst::kSR, 4096);
+    v.fillForTest (scopetest::kSR, 4096);
     const auto green = we::hue (s.post);
 
     for (const bool top : { true, false })
@@ -116,7 +116,7 @@ TEST_CASE ("Plot edges: a Waveform trace at full scale runs inside the well, who
     v.setSize (944, 400);
     REQUIRE (s.postStroke >= 2.0f);
     // Over full scale for the first half of the window, under it after.
-    const int n = (int) (pnst::kSR * v.windowMs() / 1000.0);
+    const int n = (int) (scopetest::kSR * v.windowMs() / 1000.0);
     std::vector<float> x ((size_t) n);
     for (int i = 0; i < n; ++i) x[(size_t) i] = i < n / 2 ? 1.5f : -1.5f;
     v.setSnapshotForTest (x, x);
@@ -193,7 +193,7 @@ TEST_CASE ("Plot edges: zoomed onto the edge the data sits on, a curve is still 
         s.glow = false;
         v.setPlotStyle (s);
         v.setSize (1100, 640);
-        v.fillForTest (pnst::kSR, 4096);
+        v.fillForTest (scopetest::kSR, 4096);
         v.setFlatForTest (0.0f, 180.0f);
         v.zoomForTest (1).setY (std::make_pair (90.0, 180.0));
         const auto img = v.createComponentSnapshot (v.getLocalBounds());
@@ -208,7 +208,7 @@ TEST_CASE ("Plot edges: zoomed onto the edge the data sits on, a curve is still 
         s.preAlpha = 1.0f; s.glow = false;
         v.setPlotStyle (s);
         v.setSize (944, 400);
-        const int n = (int) (pnst::kSR * v.windowMs() / 1000.0);
+        const int n = (int) (scopetest::kSR * v.windowMs() / 1000.0);
         std::vector<float> x ((size_t) n);
         for (int i = 0; i < n; ++i) x[(size_t) i] = i < n / 2 ? 1.0f : -1.0f;   // exactly full scale
         v.setSnapshotForTest (x, x);
@@ -230,7 +230,7 @@ TEST_CASE ("Plot edges: a stored EQ curve on an edge stays inside the well's cor
     s.glow = false;
     v.setPlotStyle (s);
     v.setSize (1100, 640);
-    v.fillForTest (pnst::kSR, 4096);
+    v.fillForTest (scopetest::kSR, 4096);
     v.setFlatForTest (-90.0f, -180.0f);   // a high-pass's floor, an inverted polarity
     v.clickStoreForTest();
     v.setFlatForTest (0.0f, 0.0f);        // live, mid-well

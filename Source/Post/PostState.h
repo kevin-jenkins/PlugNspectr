@@ -20,7 +20,7 @@
 #include <atomic>
 #include <utility>
 
-namespace pns
+namespace scope
 {
     class PostUiState
     {

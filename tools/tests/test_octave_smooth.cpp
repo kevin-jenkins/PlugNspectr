@@ -9,7 +9,7 @@
 namespace
 {
 constexpr int kBins = 64;
-using Smoother = pns::OctaveSmoother<kBins>;
+using Smoother = scope::OctaveSmoother<kBins>;
 
 Smoother::Valid allValid() { Smoother::Valid v; v.fill (true); return v; }
 } // namespace

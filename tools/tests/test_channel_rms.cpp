@@ -18,8 +18,8 @@ float postDbFor (P& proc, int mode, float L, float R)
     float db = -200.0f;
     for (int n = 0; n < 4; ++n)             // a few blocks; RMS is per-block, no smoothing
     {
-        juce::AudioBuffer<float> buf (2, pnst::kBlk);
-        for (int i = 0; i < pnst::kBlk; ++i) { buf.setSample (0, i, L); buf.setSample (1, i, R); }
+        juce::AudioBuffer<float> buf (2, scopetest::kBlk);
+        for (int i = 0; i < scopetest::kBlk; ++i) { buf.setSample (0, i, L); buf.setSample (1, i, R); }
         proc.processBlock (buf, midi);
         db = proc.getRms().postDb;
     }
@@ -30,7 +30,7 @@ float postDbFor (P& proc, int mode, float L, float R)
 TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
     const float L = 0.5f, R = 0.1f;         // constant (DC) → RMS == |value|
     auto dbOf = [] (float v) { return 20.0f * std::log10 (v); };
@@ -62,7 +62,7 @@ TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
 TEST_CASE ("RMS: the published levels read back exactly")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     juce::AudioBuffer<float> pre (1, 16), post (1, 16);
     pre.clear(); post.clear();
 

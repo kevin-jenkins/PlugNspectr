@@ -28,7 +28,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 class ChannelSilence
@@ -80,4 +80,4 @@ private:
     double m_quietSeconds = 0.0;
 };
 
-} // namespace pns
+} // namespace scope

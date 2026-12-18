@@ -15,19 +15,19 @@
 
 using P = PostProcessor;
 using E = PostUi;
-namespace sw = pns::sweep;
+namespace sw = scope::sweep;
 
 namespace
 {
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     return p;
 }
 std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
-void runTimer (int ms) { pnst::pumpMessages (ms); }
+void runTimer (int ms) { scopetest::pumpMessages (ms); }
 // Lets what was posted run, then ticks the editor's timer: a fixed wait can
 // see no tick at all on a busy machine.
 void settle (E& e) { runTimer (50); for (int i = 0; i < 3; ++i) e.tickForTest(); }
@@ -58,7 +58,7 @@ juce::MemoryBlock project130 (P& p, int validBins, int curveFloats = 120)
     juce::String valid;
     for (int b = 0; b < 120; ++b) valid << (b < validBins ? '1' : '0');
     dist.setProperty ("frozen", true, nullptr);
-    dist.setProperty ("frozenCurve", pns::state::encodeFloats (curve), nullptr);
+    dist.setProperty ("frozenCurve", scope::state::encodeFloats (curve), nullptr);
     dist.setProperty ("frozenValid", valid, nullptr);
     juce::MemoryBlock out;
     P::copyXmlToBinary (*root.createXml(), out);
@@ -69,18 +69,18 @@ juce::MemoryBlock project130 (P& p, int validBins, int curveFloats = 120)
 // waveshaper (y = x + 0.1 x², band-limited as an oversampled one).
 void captureOneCycle (P& p, int lengthIndex)
 {
-    auto feed = pnst::feedFor (lengthIndex);
-    feed.device = [&feed] (int at, double) { return pnst::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0); };
-    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+    auto feed = scopetest::feedFor (lengthIndex);
+    feed.device = [&feed] (int at, double) { return scopetest::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0); };
+    feed.run (p, feed.plan.cycleSamples + scopetest::kBlk);
 }
 
 // Pre plays one whole cycle; Post receives `device (i, x)` (i: the sample's
 // place in the cycle, x: Pre's sample).
 void captureWith (P& p, int lengthIndex, std::function<double (int, double)> device)
 {
-    auto feed = pnst::feedFor (lengthIndex);
+    auto feed = scopetest::feedFor (lengthIndex);
     feed.device = std::move (device);
-    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
+    feed.run (p, feed.plan.cycleSamples + scopetest::kBlk);
 }
 
 // White noise of rms `rms`.
@@ -94,7 +94,7 @@ std::function<double (int, double)> noise (double rms, juce::int64 seed)
 // then ticks the editor so its views show it.
 bool waitForCapture (P& p, E& e, uint32_t before)
 {
-    pnst::waitUntil ([&] { return p.sweepDistortionGeneration() != before; }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return p.sweepDistortionGeneration() != before; }, [] { runTimer (50); });
     settle (e);
     return p.sweepDistortionGeneration() != before;
 }
@@ -102,7 +102,7 @@ bool waitForCapture (P& p, E& e, uint32_t before)
 // Waits (pumping the editor's timer) for the view to show a result.
 bool waitForResult (E& e)
 {
-    pnst::waitUntil ([&] { return ! (! e.thdViewForTest().resultForTest().valid); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! (! e.thdViewForTest().resultForTest().valid); }, [] { runTimer (50); });
     return e.thdViewForTest().resultForTest().valid;
 }
 } // namespace
@@ -114,25 +114,25 @@ TEST_CASE ("Distortion UI: Measure plays the sweep at the tone level, only while
     e->setToneLevelForTest (-18.0);
     measureDistortion (*e);
     CHECK (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimSweep);
     CHECK (p->lastCommandForTest().sweepLength == (uint32_t) sw::kDefaultLength);
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-18.0));
     CHECK (e->isStimulusActiveForTest());
 
     e->thdViewForTest().clickMeasureForTest();       // off
     CHECK_FALSE (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 
     // Another tab: Scope stops the sweep, and it doesn't come back by itself
     // when the tab shows again (the frame's rule).
     measureDistortion (*e);
     REQUIRE (p->isSweepMeasuring());
     e->selectTabForTest (E::TabSpectrum);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (e->isStimulusActiveForTest());
     e->selectTabForTest (E::TabThd);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK_FALSE (p->isSweepMeasuring());
 }
 
@@ -156,9 +156,9 @@ TEST_CASE ("Distortion UI: a host load stops the sweep")
     auto e = openEditor (*p);
     measureDistortion (*e);
     p->setStateInformation (blob.getData(), (int) blob.getSize());
-    pnst::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 }
 
 TEST_CASE ("Distortion UI: the transport stopping stops the sweep")
@@ -169,9 +169,9 @@ TEST_CASE ("Distortion UI: the transport stopping stops the sweep")
     settle (*e);
     measureDistortion (*e);
     p->setTestTransportPlaying (false);
-    pnst::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK_FALSE (e->thdViewForTest().isMeasureActive());
 }
 
@@ -183,9 +183,9 @@ TEST_CASE ("Distortion UI: closing the editor stops the sweep, and reopening doe
         measureDistortion (*e);
     }
     CHECK_FALSE (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     auto e = openEditor (*p);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK_FALSE (e->isStimulusActiveForTest());
 }
 
@@ -224,11 +224,11 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
     {
         CAPTURE (preSilent);
         const auto before = p->sweepDistortionGeneration();
-        auto silent = pnst::feedFor (0);
+        auto silent = scopetest::feedFor (0);
         if (preSilent) silent.amp = 0.0;
         else           silent.plugin = [] (double) { return 0.0; };
-        silent.run (*p, silent.plan.cycleSamples + pnst::kBlk);
-        pnst::waitUntil ([&] { return ! (p->sweepDistortionGeneration() == before); }, [] { runTimer (50); });
+        silent.run (*p, silent.plan.cycleSamples + scopetest::kBlk);
+        scopetest::waitUntil ([&] { return ! (p->sweepDistortionGeneration() == before); }, [] { runTimer (50); });
         REQUIRE (p->sweepDistortionGeneration() != before);
         settle (*e);
         CHECK (e->thdViewForTest().resultForTest().valid);
@@ -285,8 +285,8 @@ TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve f
     std::vector<float> hz, thd;
     for (int i = 0; i < 100; ++i) { hz.push_back ((float) (20.0 * std::pow (1000.0, i / 99.0))); thd.push_back (0.5f); }
     dist.setProperty ("frozen", true, nullptr);
-    dist.setProperty ("frozenHz",  pns::state::encodeFloats (hz),  nullptr);
-    dist.setProperty ("frozenThd", pns::state::encodeFloats (thd), nullptr);
+    dist.setProperty ("frozenHz",  scope::state::encodeFloats (hz),  nullptr);
+    dist.setProperty ("frozenThd", scope::state::encodeFloats (thd), nullptr);
     juce::MemoryBlock project;
     P::copyXmlToBinary (*root.createXml(), project);
 
@@ -305,8 +305,8 @@ TEST_CASE ("Distortion UI: the axis runs to fs/4 (20 kHz at most), and a curve f
 
     // At 192 kHz the axis stops where the grid does, 20 kHz, not at 48 kHz.
     auto hi = std::make_unique<P>();
-    hi->setRateAndBufferSizeDetails (192000.0, pnst::kBlk);
-    hi->prepareToPlay (192000.0, pnst::kBlk);
+    hi->setRateAndBufferSizeDetails (192000.0, scopetest::kBlk);
+    hi->prepareToPlay (192000.0, scopetest::kBlk);
     auto eh = openEditor (*hi);
     CHECK (eh->thdViewForTest().axisTopHzForTest() == doctest::Approx (sw::kGridHiHz));
 }
@@ -332,7 +332,7 @@ TEST_CASE ("Distortion UI: a 1.3.0 project's frozen stepped-THD curve converts")
     CHECK (e->thdViewForTest().frozenLabelForTest().contains ("1.3.0"));
     CHECK_FALSE (e->isStimulusActiveForTest());       // a load never starts a test signal
     measureDistortion (*e);                           // and the tab works
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimSweep);
 
     // Saved again, it is in the new form and reads back the same.
     { auto closing = std::move (e); }
@@ -369,7 +369,7 @@ TEST_CASE ("Distortion UI: a damaged 1.3.0 frozen curve is dropped, and the tab 
         CHECK_FALSE (e->thdFrozenForTest());
         CHECK (e->thdViewForTest().frozenHzForTest().empty());
         measureDistortion (*e);
-        CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+        CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimSweep);
     }
 }
 
@@ -386,7 +386,7 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     const auto first = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 3));
     REQUIRE (waitForCapture (*p, *e, first));
-    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    CHECK (p->sweepStatus() == scope::SweepStatus::NotHearingPre);
     CHECK (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK (e->summaryForTest().text.contains ("check the routing"));
     CHECK (e->thdViewForTest().resultForTest().valid);    // the last good curve stays up
@@ -394,31 +394,31 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     CHECK (e->thdViewForTest().statusForTest().startsWith ("Sweeping"));
 
     // A new rate forgets it (those captures are gone).
-    p->prepareToPlay (2.0 * pnst::kSR, pnst::kBlk);
-    CHECK (p->sweepStatus() == pns::SweepStatus::None);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->prepareToPlay (2.0 * scopetest::kSR, scopetest::kBlk);
+    CHECK (p->sweepStatus() == scope::SweepStatus::None);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     const auto onceMore = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 5));
     REQUIRE (waitForCapture (*p, *e, onceMore));
-    REQUIRE (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    REQUIRE (p->sweepStatus() == scope::SweepStatus::NotHearingPre);
 
     // A new measurement forgets it: no stale hint before its first capture.
     e->thdViewForTest().clickMeasureForTest();            // stop
-    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    CHECK (p->sweepStatus() == scope::SweepStatus::NotHearingPre);
     measureDistortion (*e);                               // start again
-    CHECK (p->sweepStatus() == pns::SweepStatus::None);
+    CHECK (p->sweepStatus() == scope::SweepStatus::None);
     CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK_FALSE (e->summaryForTest().text.contains ("check the routing"));
     const auto again = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 4));
     REQUIRE (waitForCapture (*p, *e, again));
-    CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
+    CHECK (p->sweepStatus() == scope::SweepStatus::NotHearingPre);
 
     // Routed right again, the hint goes.
     const auto before = p->sweepDistortionGeneration();
     captureOneCycle (*p, 0);
     REQUIRE (waitForCapture (*p, *e, before));
-    CHECK (p->sweepStatus() == pns::SweepStatus::Read);
+    CHECK (p->sweepStatus() == scope::SweepStatus::Read);
     CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK (e->summaryForTest().text.contains ("across the sweep"));
 }

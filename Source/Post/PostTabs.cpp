@@ -56,7 +56,7 @@ PostTabs::PostTabs (PostProcessor& p)
         edited();
     };
 
-    m_toneFreq = pns::analysis::kDefaultToneHz;
+    m_toneFreq = scope::analysis::kDefaultToneHz;
     m_familyChannel = m_proc.getChannelMode();   // the family's curves are on it
     // The signal the processor's averages hold: a window reopened on a twin
     // tone's reading keeps it rather than restarting it as a new signal.
@@ -71,7 +71,7 @@ PostTabs::~PostTabs()
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     m_proc.setSweepMeasuring (false);
     m_proc.setDriveFamilyOn (false);   // the EQ curve's by-level sweep with it
-    m_proc.postCommand (pns::CmdBlock{});
+    m_proc.postCommand (scope::CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
     // silence (or programme) into the held result. Same shape, so a twin
     // tone's result is held too, not restarted as a new signal.
@@ -97,7 +97,7 @@ std::array<juce::Component*, 11> PostTabs::allViews()
 
 juce::Component* PostTabs::tabView (int tab)
 {
-    juce::Component* const harmonics = m_harmShape == pns::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;
+    juce::Component* const harmonics = m_harmShape == scope::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;
     juce::Component* const views[TabCount] = { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_nullView,
                                                harmonics, &m_linearView, &m_transferView, &m_envelopeView, &m_thdView };
     return tab >= 0 && tab < TabCount ? views[tab] : nullptr;
@@ -108,9 +108,9 @@ juce::Component& PostTabs::activeView()
     return *tabView (juce::jlimit (0, TabCount - 1, m_activeTab));
 }
 
-const pns::exporting::Source* PostTabs::activeExport()
+const scope::exporting::Source* PostTabs::activeExport()
 {
-    return dynamic_cast<const pns::exporting::Source*> (&activeView());
+    return dynamic_cast<const scope::exporting::Source*> (&activeView());
 }
 
 void PostTabs::resized()
@@ -203,11 +203,11 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
         setWaveFreq ((double) ui["waveHz"]);
     if (ui.hasProperty ("waveDb"))
         setWaveLevel ((double) ui["waveDb"]);
-    uint32_t shape = pns::ToneSine;   // a project from before IMD: the pure tone
+    uint32_t shape = scope::ToneSine;   // a project from before IMD: the pure tone
     for (uint32_t i = 0; i < (uint32_t) std::size (kShapeKeys); ++i)
         if (ui["harmShape"].toString() == kShapeKeys[i]) shape = i;
     setHarmonicsShape (shape);
-    uint32_t wave = pns::ToneSine;   // a project from before the waves: the sine
+    uint32_t wave = scope::ToneSine;   // a project from before the waves: the sine
     for (int i = 0; i < kNumWaves; ++i)
         if (ui["wave"].toString() == kWaveKeys[i]) wave = kWaves[i];
     setWave (wave);
@@ -282,7 +282,7 @@ void PostTabs::setToneActive (bool on)
 void PostTabs::setToneViewActive (bool on)
 {
     if (m_toneIsWave) return;   // the Waveform tab's wave: the Waveform view reads it (updateViews)
-    if (m_harmShape == pns::ToneSine) m_harmView.setToneActive (on);
+    if (m_harmShape == scope::ToneSine) m_harmView.setToneActive (on);
     else                              m_imdView .setToneActive (on);
 }
 
@@ -290,9 +290,9 @@ juce::String PostTabs::waveName (uint32_t shape)
 {
     switch (shape)
     {
-        case pns::ToneSquare:   return "Square";
-        case pns::ToneSaw:      return "Saw";
-        case pns::ToneTriangle: return "Triangle";
+        case scope::ToneSquare:   return "Square";
+        case scope::ToneSaw:      return "Saw";
+        case scope::ToneTriangle: return "Triangle";
         default:                return "Sine";
     }
 }
@@ -302,7 +302,7 @@ void PostTabs::setWave (uint32_t shape)
 {
     bool known = false;
     for (int i = 0; i < kNumWaves; ++i) known |= kWaves[i] == shape;
-    if (! known) shape = pns::ToneSine;
+    if (! known) shape = scope::ToneSine;
     if (shape == m_wave) return;
     m_wave = shape;
     m_waveLag.retune();   // a new wave: new windows, the delay found kept
@@ -341,15 +341,15 @@ void PostTabs::writeCmdBlock()
     m_harmView.setToneLevel (m_toneLevel);   // a scan's steps are all at one level
     const uint32_t shape = m_harmShape;
     // A scan plays its step's tone, not the TONE knob's.
-    const double wantHz = shape == pns::ToneSine && m_harmView.scanRunning() ? m_harmView.scanHz() : m_toneFreq;
+    const double wantHz = shape == scope::ToneSine && m_harmView.scanRunning() ? m_harmView.scanHz() : m_toneFreq;
     // The Waveform tab's wave is no Harmonics reading: the engine is told its
     // own tone with nothing to measure, and the wave plays at Waveform's own
     // TONE and LEVEL.
     const bool wave = m_toneActive && m_toneIsWave;
     const double toneHz = m_proc.setHarmonicsTone (wantHz, m_toneLevel, toneOn && ! wave, shape);
-    if (shape == pns::ToneSine) m_harmView.setToneFreq (toneHz);
+    if (shape == scope::ToneSine) m_harmView.setToneFreq (toneHz);
 
-    pns::CmdBlock c;
+    scope::CmdBlock c;
     c.toneShape         = wave ? m_wave : shape;
     c.testToneFrequency = wave ? m_waveHz : toneHz;
     c.testToneLevelDb   = wave ? m_waveDb : m_toneLevel;
@@ -368,11 +368,11 @@ void PostTabs::writeCmdBlock()
     const bool twoCurve = (m_activeTab == TabLinear && (m_linearView.curvesMode() == LinearView::CurvesLR
                                                          || m_linearView.curvesMode() == LinearView::CurvesMS));
     const int  chMode   = m_proc.getChannelMode();
-    c.stimRouting       = twoCurve              ? pns::StimStereo
-                        : chMode == P::ChanSide ? pns::StimSide
-                        : chMode == P::ChanL    ? pns::StimLeft
-                        : chMode == P::ChanR    ? pns::StimRight
-                                                : pns::StimInPhase;
+    c.stimRouting       = twoCurve              ? scope::StimStereo
+                        : chMode == P::ChanSide ? scope::StimSide
+                        : chMode == P::ChanL    ? scope::StimLeft
+                        : chMode == P::ChanR    ? scope::StimRight
+                                                : scope::StimInPhase;
     c.dynMeasureMode    = ! live ? 0u
                         : (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
@@ -455,7 +455,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
         }
         case TabHarmonics:
             // A twin tone has its standard's frequencies: LEVEL alone.
-            if (const auto* imdStandard = pns::imd::standardFor (m_harmShape))
+            if (const auto* imdStandard = scope::imd::standardFor (m_harmShape))
                 return { imdStandard->signal, { levelKnob() } };
             return { "Sine", { toneKnob(), levelKnob() } };
         case TabLinear:
@@ -686,7 +686,7 @@ void PostTabs::updateViews()
 
     m_harmView.update();
     m_imdView.update();
-    if (m_activeTab == TabHarmonics) (m_harmShape == pns::ToneSine ? (juce::Component&) m_harmView : m_imdView).repaint();
+    if (m_activeTab == TabHarmonics) (m_harmShape == scope::ToneSine ? (juce::Component&) m_harmView : m_imdView).repaint();
 
     m_linearView.update();
     if (m_activeTab == TabLinear) m_linearView.repaint();
@@ -765,7 +765,7 @@ ViewTheme::Summary PostTabs::currentSummary() const
         case TabOscilloscope: return m_oscView     .summary();
         case TabStereo:       return m_stereoView  .summary();
         case TabNull:         return m_nullView    .summary();
-        case TabHarmonics:    return m_harmShape == pns::ToneSine ? m_harmView.summary() : m_imdView.summary();
+        case TabHarmonics:    return m_harmShape == scope::ToneSine ? m_harmView.summary() : m_imdView.summary();
         case TabLinear:       return m_linearView  .summary();
         case TabTransfer:     return m_transferView.summary();
         case TabEnvelope:     return m_envelopeView.summary();
@@ -823,7 +823,7 @@ void PostTabs::switchTab (int index)
     // tab's tone plays on as Waveform's: its Measure would read off.
     const bool tonePlaysThere = m_toneIsWave
         ? index == TabOscilloscope
-        : index != TabOscilloscope && toneFreqOn (index) && (m_harmShape == pns::ToneSine || index == TabHarmonics);
+        : index != TabOscilloscope && toneFreqOn (index) && (m_harmShape == scope::ToneSine || index == TabHarmonics);
     if (! tonePlaysThere && m_toneActive)
     {
         m_toneActive = false;

@@ -11,7 +11,7 @@
 #include <JuceHeader.h>
 #include "Post/PostProcessor.h"
 
-namespace pns
+namespace scope
 {
 
 // "Finding  -  subline", as the views' headlines split it. Empty for Stereo,
@@ -28,4 +28,4 @@ inline juce::String channelSilentText (int mode)
     }
 }
 
-} // namespace pns
+} // namespace scope

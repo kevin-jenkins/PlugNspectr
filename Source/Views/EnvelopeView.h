@@ -26,18 +26,18 @@
 // input only.
 //==============================================================================
 class EnvelopeView : public juce::Component,
-                     public pns::exporting::Source,
+                     public scope::exporting::Source,
                      public MeasureControl
 {
 public:
     explicit EnvelopeView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Time from the step, then the gain reduction (and stored curves).
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;
@@ -60,7 +60,7 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Test seams.
     void setResultForTest (const PostProcessor::EnvResult& r) { m_env = r; rescale(); repaint(); }
@@ -68,12 +68,12 @@ public:
     juce::Rectangle<float> stepDownNameBoxForTest() const;
     juce::Rectangle<float> attackLabelBoxForTest() const { return attackLabelBox (plot()); }
     juce::Rectangle<float> legendBoxForTest() const      { return plot().legendBounds (legend()); }
-    pns::plot::Axis gainAxisForTest() const { return plot().yAxis(); }
+    scope::plot::Axis gainAxisForTest() const { return plot().yAxis(); }
     juce::StringArray readoutForTest (float ms) const { return readoutRows (ms); }
-    std::vector<pns::plot::Tick> gainTicksForTest() const { return gainTicks(); }
+    std::vector<scope::plot::Tick> gainTicksForTest() const { return gainTicks(); }
     juce::Path curveForTest() const { return curve (plot()); }
     std::optional<float> dotGrForTest (float ms) const { return grAt (ms, true); }
-    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    std::vector<scope::plot::LegendItem> legendForTest() const { return legend(); }
     ReferenceSlots& slotsForTest() { return m_slots; }
     void storeForTest() { m_slots.storeForTest(); }
     bool hasStored() const { return m_slots.any(); }
@@ -93,8 +93,8 @@ private:
     // from tab to tab.
     static constexpr int   kButtonW = 78;
     HoverCursor m_cursor;
-    pns::plot::Zoom m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Zoom m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     // What the summary reads: the most gain reduction while the level is up,
     // the bin it first reached 90 % of that, and the bin (after the step
@@ -104,34 +104,34 @@ private:
     static float binMs (int b) { return (float) b / (float) kBins * kCycleMs; }
 
     juce::Rectangle<float> titleRow() const;
-    pns::plot::Plot plot() const;
+    scope::plot::Plot plot() const;
     void rescale();
     int  validBins() const;
-    std::vector<pns::plot::LegendItem> legend() const;
+    std::vector<scope::plot::LegendItem> legend() const;
     // A bin read and a number (the engine stores only finite ones).
     bool readable (int b) const { return m_env.valid[(size_t) b] && std::isfinite (m_env.grDb[(size_t) b]); }
     std::optional<float> grAt (float ms, bool onAxis) const;
     juce::StringArray readoutRows (float ms) const;
-    std::vector<pns::plot::Tick> gainTicks() const;
-    juce::Path curve (const pns::plot::Plot&) const;
-    juce::Path curve (const pns::plot::Plot&, const float* grDb, const float* valid) const;
+    std::vector<scope::plot::Tick> gainTicks() const;
+    juce::Path curve (const scope::plot::Plot&) const;
+    juce::Path curve (const scope::plot::Plot&, const float* grDb, const float* valid) const;
     // The stored gain curves: series "gr", the cut per bin, and
     // "valid", 1 where it was read.
-    std::optional<pns::refs::Curve> captureCurve() const;
-    void drawStored (juce::Graphics&, const pns::plot::Plot&) const;
+    std::optional<scope::refs::Curve> captureCurve() const;
+    void drawStored (juce::Graphics&, const scope::plot::Plot&) const;
     juce::String attackLabel() const;   // "Attack 8 ms": where it reached 90 % of the cut
     juce::String wellMessage() const;   // nothing measured: what Measure does
-    void drawStep   (juce::Graphics&, const pns::plot::Plot&, float ms, const char* name) const;
+    void drawStep   (juce::Graphics&, const scope::plot::Plot&, float ms, const char* name) const;
     // Where a step's name goes: right of its mark, or left of it, or under
     // the legend, whichever first keeps clear of the legend; empty when the
     // mark is zoomed out of view.
-    juce::Rectangle<float> stepNameBox (const pns::plot::Plot&, float ms, const char* name) const;
+    juce::Rectangle<float> stepNameBox (const scope::plot::Plot&, float ms, const char* name) const;
     // "Attack 8 ms" beside its dot; empty with no attack read or the dot
     // zoomed out of view.
-    juce::Rectangle<float> attackLabelBox (const pns::plot::Plot&) const;
-    void drawCurve  (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawAttack (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawCursor (juce::Graphics&, const pns::plot::Plot&) const;
+    juce::Rectangle<float> attackLabelBox (const scope::plot::Plot&) const;
+    void drawCurve  (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawAttack (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawCursor (juce::Graphics&, const scope::plot::Plot&) const;
 
     PostProcessor& m_proc;
     PostProcessor::EnvResult m_env;
@@ -139,7 +139,7 @@ private:
     static const std::array<Range, 15>& ranges();
     Range m_range { 6.0f, 2.0f };
 
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves
     bool m_measureActive = false;

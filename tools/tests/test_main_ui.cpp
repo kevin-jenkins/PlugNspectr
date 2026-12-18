@@ -7,7 +7,7 @@
 #include "Plugin/ScopeUpdateCheck.h"
 #include "case_segments.h"
 
-REGISTER_LISTENER ("case-segments", 1, pnst::CaseSegments);
+REGISTER_LISTENER ("case-segments", 1, scopetest::CaseSegments);
 
 int main (int argc, char** argv)
 {

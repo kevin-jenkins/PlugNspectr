@@ -20,8 +20,8 @@ using E = PostUi;
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p->setTestPreActive (true);
     return p;
 }
@@ -78,7 +78,7 @@ TEST_CASE ("Plugin output UI: the headline says the plugin is outputting NaN or 
     }
 
     // The plugin recovers: half a second of good audio and it clears itself.
-    play (*p, (int) (pns::InvalidOutputWatch::kHoldSeconds * pnst::kSR / 512) + 2, false);
+    play (*p, (int) (scope::InvalidOutputWatch::kHoldSeconds * scopetest::kSR / 512) + 2, false);
     ticks (*e);
     CHECK_FALSE (warned (*e));
     CHECK_FALSE (e->headlineText().setup);
@@ -136,7 +136,7 @@ struct DynFeed
         cap.endPos = pos;
         if (cap.n > 0) v->update (cap);
     }
-    static int blocksFor (double seconds) { return (int) (seconds * pnst::kSR / 512); }
+    static int blocksFor (double seconds) { return (int) (seconds * scopetest::kSR / 512); }
 };
 } // namespace
 
@@ -186,8 +186,8 @@ TEST_CASE ("Plugin output UI: after the plugin is prepared again, Dynamics reads
     DynFeed f (std::numeric_limits<float>::quiet_NaN());
     f.play (DynFeed::blocksFor (20.0), false);
     f.play (DynFeed::blocksFor (0.25), true);
-    REQUIRE (f.p->captureInvalidEnd() > (uint64_t) (20.0 * pnst::kSR));
-    f.p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    REQUIRE (f.p->captureInvalidEnd() > (uint64_t) (20.0 * scopetest::kSR));
+    f.p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     CHECK (f.p->captureInvalidEnd() == 0);
     f.pos = 0;   // the editor's cursor, clamped to the new count
     f.gain = 0.25f;   // and now a 12 dB cut, so a held reading can't pass for it
@@ -211,7 +211,7 @@ TEST_CASE ("Plugin output UI: a runaway level while Dynamics calibrates its scal
         v->setLagSamples (0, true);
         uint64_t pos = 0;
         constexpr int blk = 512;
-        const int blocks = (int) (5.0 * pnst::kSR / blk), bad0 = blocks / 20, bad1 = bad0 + (int) (0.5 * pnst::kSR / blk);
+        const int blocks = (int) (5.0 * scopetest::kSR / blk), bad0 = blocks / 20, bad1 = bad0 + (int) (0.5 * scopetest::kSR / blk);
         for (int k = 0; k < blocks; ++k)
         {
             juce::AudioBuffer<float> pre (2, blk), post (2, blk);
@@ -223,7 +223,7 @@ TEST_CASE ("Plugin output UI: a runaway level while Dynamics calibrates its scal
                     post.setSample (c, i, spoil && k >= bad0 && k < bad1 ? 1.0e20f : 0.5f * x);
                 }
             p->injectProgramBlock (pre, post);
-            now += (uint32_t) (1000 * blk / pnst::kSR) + 1;
+            now += (uint32_t) (1000 * blk / scopetest::kSR) + 1;
             CaptureChunk cap;
             cap.n = p->readCaptureSince (pos, cap.pre, cap.post);
             cap.elapsed = (uint64_t) cap.n;

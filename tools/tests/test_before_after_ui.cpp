@@ -24,8 +24,8 @@ using E = PostUi;
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p->setTestPreActive (true);
     return p;
 }
@@ -41,9 +41,9 @@ void play (P& p, float gain, double seconds = 4.0)
     constexpr int blk = 512;
     std::mt19937 rng (7);
     std::uniform_real_distribution<float> d (-0.5f, 0.5f);
-    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) pnst::kSR);
+    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) scopetest::kSR);
     float y = 0.0f;
-    const int blocks = (int) (seconds * pnst::kSR / blk);
+    const int blocks = (int) (seconds * scopetest::kSR / blk);
     for (int k = 0; k < blocks; ++k)
     {
         juce::AudioBuffer<float> pre (2, blk), post (2, blk);

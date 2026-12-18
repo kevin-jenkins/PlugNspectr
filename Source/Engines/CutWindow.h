@@ -19,7 +19,7 @@
 #include <JuceHeader.h>
 #include <cstdint>
 
-namespace pns::cut
+namespace scope::cut
 {
 
 inline constexpr double kWindowSeconds = 0.03;
@@ -46,4 +46,4 @@ inline bool reachesInvalid (uint64_t invalidEnd, uint64_t endPos, int len, int l
     return invalidEnd > (endPos > reach ? endPos - reach : 0);
 }
 
-} // namespace pns::cut
+} // namespace scope::cut

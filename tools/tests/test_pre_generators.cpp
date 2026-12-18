@@ -39,8 +39,8 @@ int zeroCrossings (const juce::AudioBuffer<float>& b)
 // this before prepareToPlay); replicate that here so the generators see 48 kHz.
 void preparePre (Pre& pre)
 {
-    pre.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    pre.prepareToPlay (pnst::kSR, pnst::kBlk);
+    pre.setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    pre.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 }
 
 // One processBlock pass into a fresh 1-channel buffer.
@@ -56,11 +56,11 @@ TEST_CASE ("Pre: sine test tone — level and frequency")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
 
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
 
     const float expAmp = std::pow (10.0f, -6.0f / 20.0f);   // 0.5012 peak
@@ -75,11 +75,11 @@ TEST_CASE ("Pre: test tone at 0 dBFS plays at 0 dBFS, not the -6 dB default")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = 0.0;
     pre.setTestCommand (cmd);
 
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
     INFO ("peak=" << peakAbs (buf));
     CHECK (std::abs (peakAbs (buf) - 1.0f) < 0.02f);
@@ -89,15 +89,15 @@ TEST_CASE ("Pre: twin tones for IMD - the standard's two tones at the command's 
 {
     // One whole Harmonics frame (the tones repeat once per frame), read with
     // the 7-term window: each tone at its share of the peak.
-    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+    for (uint32_t shape : { (uint32_t) scope::ToneSmpte, (uint32_t) scope::ToneCcif })
     {
         CAPTURE (shape);
-        const auto& s = *pns::imd::standardFor (shape);
-        const auto  t = pns::imd::twinTone (s, pnst::kSR);
+        const auto& s = *scope::imd::standardFor (shape);
+        const auto  t = scope::imd::twinTone (s, scopetest::kSR);
         Pre pre;
-        pre.setRateAndBufferSizeDetails (pnst::kSR, t.fftSize);
-        pre.prepareToPlay (pnst::kSR, t.fftSize);
-        pns::CmdBlock cmd {};
+        pre.setRateAndBufferSizeDetails (scopetest::kSR, t.fftSize);
+        pre.prepareToPlay (scopetest::kSR, t.fftSize);
+        scope::CmdBlock cmd {};
         cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
         cmd.toneShape = shape;
         pre.setTestCommand (cmd);
@@ -109,11 +109,11 @@ TEST_CASE ("Pre: twin tones for IMD - the standard's two tones at the command's 
         CHECK (peakAbs (buf) > amp * 0.98);   // the tones line up within one frame
         std::vector<double> x ((size_t) t.fftSize), spec;
         for (int i = 0; i < t.fftSize; ++i) x[(size_t) i] = buf.getSample (0, i);
-        pns::analysis::amplitudeSpectrum (x.data(), t.fftSize, spec);
-        const double binW = pnst::kSR / t.fftSize;
+        scope::analysis::amplitudeSpectrum (x.data(), t.fftSize, spec);
+        const double binW = scopetest::kSR / t.fftSize;
         CHECK (spec[(size_t) std::lround (t.lowHz  / binW)] == doctest::Approx (amp * t.lowAmp).epsilon (0.001));
         CHECK (spec[(size_t) std::lround (t.highHz / binW)] == doctest::Approx (amp * t.highAmp).epsilon (0.001));
-        const auto r = pns::imd::measure (spec, t.fftSize, pnst::kSR, s, t);
+        const auto r = scope::imd::measure (spec, t.fftSize, scopetest::kSR, s, t);
         // Float samples round the tones: what that leaves at the products is
         // under -140 dB, far below anything a plugin is measured at.
         CHECK (r.valid);
@@ -124,13 +124,13 @@ TEST_CASE ("Pre: twin tones for IMD - the standard's two tones at the command's 
 TEST_CASE ("Pre: CCIF at 32 kHz is silence (21 kHz can't play), and the sine stays the default")
 {
     Pre pre;
-    pre.setRateAndBufferSizeDetails (32000.0, pnst::kBlk);
-    pre.prepareToPlay (32000.0, pnst::kBlk);
-    pns::CmdBlock cmd {};
+    pre.setRateAndBufferSizeDetails (32000.0, scopetest::kBlk);
+    pre.prepareToPlay (32000.0, scopetest::kBlk);
+    scope::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
-    cmd.toneShape = pns::ToneCcif;
+    cmd.toneShape = scope::ToneCcif;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
     CHECK (peakAbs (buf) == 0.0f);
 
@@ -138,18 +138,18 @@ TEST_CASE ("Pre: CCIF at 32 kHz is silence (21 kHz can't play), and the sine sta
     pre.setTestCommand (cmd);
     pump (pre, buf);
     CHECK (peakAbs (buf) > 0.45f);
-    CHECK (pns::CmdBlock {}.toneShape == pns::ToneSine);
+    CHECK (scope::CmdBlock {}.toneShape == scope::ToneSine);
 }
 
 TEST_CASE ("Pre: white-noise stimulus — level and bound")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.measureActive = 1;
     pre.setTestCommand (cmd);
 
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
 
     // Amplitude 0.25 uniform → RMS = 0.25/sqrt(3) ≈ 0.144; peak strictly < 0.25.
@@ -169,11 +169,11 @@ TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
     {
         Pre pre;
         preparePre (pre);
-        pns::CmdBlock cmd {};
+        scope::CmdBlock cmd {};
         cmd.measureActive = 1;
         cmd.noiseLevelDb  = levelDb;
         pre.setTestCommand (cmd);
-        juce::AudioBuffer<float> buf (1, 8 * pnst::kBlk);
+        juce::AudioBuffer<float> buf (1, 8 * scopetest::kBlk);
         pump (pre, buf);
         published = pre.publishedNoiseLevelForTest();
         return std::pair<float, float> { rms (buf) * std::sqrt (3.0f), peakAbs (buf) };
@@ -194,53 +194,53 @@ TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
 
 TEST_CASE ("Pre: the default noise level is today's, and a bad one falls back to it")
 {
-    for (const double asked : { pns::CmdBlock {}.noiseLevelDb, std::nan (""), HUGE_VAL })
+    for (const double asked : { scope::CmdBlock {}.noiseLevelDb, std::nan (""), HUGE_VAL })
     {
         Pre pre;
         preparePre (pre);
-        pns::CmdBlock cmd {};
+        scope::CmdBlock cmd {};
         cmd.measureActive = 1;
         cmd.noiseLevelDb  = asked;
         pre.setTestCommand (cmd);
-        juce::AudioBuffer<float> buf (1, 8 * pnst::kBlk);
+        juce::AudioBuffer<float> buf (1, 8 * scopetest::kBlk);
         pump (pre, buf);
         INFO ("asked " << asked << ": rms " << rms (buf) << ", peak " << peakAbs (buf));
         CHECK (rms (buf) * std::sqrt (3.0f) == doctest::Approx (0.25f).epsilon (0.05));
         CHECK (peakAbs (buf) <= 0.25f);
-        CHECK (pre.publishedNoiseLevelForTest() == pns::kNoiseLevelDefaultDb);
+        CHECK (pre.publishedNoiseLevelForTest() == scope::kNoiseLevelDefaultDb);
     }
-    CHECK ((float) std::pow (10.0, pns::kNoiseLevelDefaultDb / 20.0) == 0.25f);
+    CHECK ((float) std::pow (10.0, scope::kNoiseLevelDefaultDb / 20.0) == 0.25f);
 }
 
 TEST_CASE ("Pre: no noise playing reports no noise level")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.measureActive  = 1;
     cmd.testToneActive = 1;   // the tone wins over the noise
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
-    CHECK (pre.publishedNoiseLevelForTest() == pns::kNoNoiseDb);
+    CHECK (pre.publishedNoiseLevelForTest() == scope::kNoNoiseDb);
 
     cmd = {};
     pre.setTestCommand (cmd);
     pump (pre, buf);
-    CHECK (pre.publishedNoiseLevelForTest() == pns::kNoNoiseDb);
+    CHECK (pre.publishedNoiseLevelForTest() == scope::kNoNoiseDb);
 }
 
 TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.dynMeasureMode = 1;
     pre.setTestCommand (cmd);
 
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     float first = 0.0f, mid = 0.0f, last = 0.0f;
-    const int hold = (int) (pns::LevelRamp::kSettleSeconds * 10.0);
+    const int hold = (int) (scope::LevelRamp::kSettleSeconds * 10.0);
     for (int b = 0; b < hold; ++b) pump (pre, buf);   // it starts in its hold at the bottom
     for (int b = 0; b < 60; ++b)                 // 60 * 0.1 s = 6 s = one full ramp
     {
@@ -270,12 +270,12 @@ double sineLevelDb (const juce::AudioBuffer<float>& b, int from, int n)
 
 juce::AudioBuffer<float> playRamp (Pre& pre, double seconds)
 {
-    const int n = (int) (seconds * pnst::kSR);
-    juce::AudioBuffer<float> all (1, n), buf (1, pnst::kBlk);
-    for (int at = 0; at < n; at += pnst::kBlk)
+    const int n = (int) (seconds * scopetest::kSR);
+    juce::AudioBuffer<float> all (1, n), buf (1, scopetest::kBlk);
+    for (int at = 0; at < n; at += scopetest::kBlk)
     {
         pump (pre, buf);
-        all.copyFrom (0, at, buf, 0, 0, juce::jmin (pnst::kBlk, n - at));
+        all.copyFrom (0, at, buf, 0, 0, juce::jmin (scopetest::kBlk, n - at));
     }
     return all;
 }
@@ -285,16 +285,16 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 17.0);
 
     // 1 kHz, -60 dBFS for the settle time, then -60 -> 0 dBFS over
     // 6 s, then the hold again, and so on. It starts in the hold.
     const double twoPi = 2.0 * juce::MathConstants<double>::pi;
-    const double inc = twoPi * 1000.0 / pnst::kSR, len = 6.0 * pnst::kSR;
-    const double cycle = len + pns::LevelRamp::kSettleSeconds * pnst::kSR;
+    const double inc = twoPi * 1000.0 / scopetest::kSR, len = 6.0 * scopetest::kSR;
+    const double cycle = len + scope::LevelRamp::kSettleSeconds * scopetest::kSR;
     double phase = 0.0, pos = len;
     int differ = 0;
     for (int i = 0; i < got.getNumSamples(); ++i)
@@ -312,17 +312,17 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
 // ramp that jumps back, the first too; one that comes back down has none.
 TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises again")
 {
-    CHECK (pns::LevelRamp::kSettleSeconds == 2.0);
+    CHECK (scope::LevelRamp::kSettleSeconds == 2.0);
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     cmd.rampStartDb = -50.0; cmd.rampEndDb = -10.0; cmd.rampSeconds = 1.0;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 7.0);
 
-    const int w = (int) (0.02 * pnst::kSR);
-    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * pnst::kSR) - w / 2, w); };
+    const int w = (int) (0.02 * scopetest::kSR);
+    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * scopetest::kSR) - w / 2, w); };
     struct Point { double t, db; };
     // 2 s at -50, up over 1 s, 2 s at -50, up again from 5 s, and so on.
     for (const Point p : { Point { 0.1, -50.0 }, Point { 1.9, -50.0 }, Point { 2.5, -30.0 }, Point { 3.1, -50.0 },
@@ -331,25 +331,25 @@ TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises
         INFO ("t " << p.t << " s");
         CHECK (at (p.t) == doctest::Approx (p.db).epsilon (0.01));
     }
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
-    CHECK (pre.publishedRampRiseForTest()  == (uint32_t) pnst::kSR);
-    CHECK (pre.publishedRampCycleForTest() == (uint32_t) (3.0 * pnst::kSR));
+    CHECK (pre.publishedRampRiseForTest()  == (uint32_t) scopetest::kSR);
+    CHECK (pre.publishedRampCycleForTest() == (uint32_t) (3.0 * scopetest::kSR));
 }
 
 TEST_CASE ("Pre: the ramp plays the command's range, tone and length, down to -100 dBFS and back")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     cmd.rampStartDb = -100.0; cmd.rampEndDb = -20.0;
     cmd.rampToneHz  = 500.0;  cmd.rampSeconds = 2.0;  cmd.rampBack = 1;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 5.0);
 
-    const int w = (int) (0.02 * pnst::kSR);   // 10 cycles of 500 Hz
-    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * pnst::kSR) - w / 2, w); };
+    const int w = (int) (0.02 * scopetest::kSR);   // 10 cycles of 500 Hz
+    auto at = [&] (double t) { return sineLevelDb (got, (int) (t * scopetest::kSR) - w / 2, w); };
     // Up from -100 to -20 over 2 s, back down over the next 2, then again.
     struct Point { double t, db; };
     for (const Point p : { Point { 0.25, -90.0 }, Point { 0.5, -80.0 }, Point { 1.5, -40.0 },
@@ -358,15 +358,15 @@ TEST_CASE ("Pre: the ramp plays the command's range, tone and length, down to -1
         INFO ("t " << p.t << " s");
         CHECK (at (p.t) == doctest::Approx (p.db).epsilon (0.01));
     }
-    juce::AudioBuffer<float> second (1, (int) pnst::kSR);
-    second.copyFrom (0, 0, got, 0, (int) pnst::kSR, (int) pnst::kSR);
+    juce::AudioBuffer<float> second (1, (int) scopetest::kSR);
+    second.copyFrom (0, 0, got, 0, (int) scopetest::kSR, (int) scopetest::kSR);
     CHECK (std::abs (zeroCrossings (second) - 1000) <= 2);   // 500 Hz
 }
 
 TEST_CASE ("Pre: ramp settings out of range are kept in range, and a bad range plays the default")
 {
-    using R = pns::LevelRamp;
-    const double sr = pnst::kSR;
+    using R = scope::LevelRamp;
+    const double sr = scopetest::kSR;
     auto s = R::sanitize ({ -150.0, 5.0, 30000.0, 100.0, true }, sr);
     CHECK (s.startDb == -100.0);
     CHECK (s.endDb   == 0.0);
@@ -395,10 +395,10 @@ TEST_CASE ("Pre: a new ramp setting starts the ramp again from its start")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     pre.setTestCommand (cmd);
-    playRamp (pre, pns::LevelRamp::kSettleSeconds + 3.0);   // half way up: -30 dBFS
+    playRamp (pre, scope::LevelRamp::kSettleSeconds + 3.0);   // half way up: -30 dBFS
     cmd.rampStartDb = -90.0;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 0.1);
@@ -409,11 +409,11 @@ TEST_CASE ("Pre: level step — high then low across the 1 s cycle")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
+    scope::CmdBlock cmd {};
     cmd.dynMeasureMode = 2;
     pre.setTestCommand (cmd);
 
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     float highPk = 0.0f, lowPk = 0.0f;
     for (int b = 0; b < 10; ++b)                 // 10 * 0.1 s = one 1 s cycle
     {
@@ -434,14 +434,14 @@ TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
     // old Post) must not make Pre play anything.
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimThdSweep;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimThdSweep;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     for (int b = 0; b < 4; ++b)
     {
         pump (pre, buf);                 // silence in: silence out, as with no stimulus
-        CHECK (buf.getMagnitude (0, 0, pnst::kBlk) == 0.0f);
+        CHECK (buf.getMagnitude (0, 0, scopetest::kBlk) == 0.0f);
     }
 }
 
@@ -449,10 +449,10 @@ TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
 // The exponential sine sweep.
 namespace
 {
-pns::CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
+scope::CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
 {
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode  = pns::StimSweep;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode  = scope::StimSweep;
     cmd.sweepLength     = lengthIndex;
     cmd.testToneLevelDb = levelDb;
     return cmd;
@@ -461,7 +461,7 @@ pns::CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
 // Plays `blocks` blocks of `blk`, checking every sample against the plan's
 // sweep from cycle position `pos` (moved on) and each block's published
 // position. Returns the samples that differed.
-int playAndCompare (Pre& pre, const pns::sweep::Plan& plan, double amp, int& pos, int blocks, int blk)
+int playAndCompare (Pre& pre, const scope::sweep::Plan& plan, double amp, int& pos, int blocks, int blk)
 {
     juce::AudioBuffer<float> buf (2, blk);
     int wrong = 0;
@@ -471,7 +471,7 @@ int playAndCompare (Pre& pre, const pns::sweep::Plan& plan, double amp, int& pos
         if (pre.publishedPositionForTest() != (uint32_t) pos) ++wrong;
         for (int i = 0; i < blk; ++i, pos = (pos + 1) % plan.cycleSamples)
         {
-            const float want = (float) (amp * pns::sweep::sample (plan, pos));
+            const float want = (float) (amp * scope::sweep::sample (plan, pos));
             wrong += (buf.getSample (0, i) != want) + (buf.getSample (1, i) != want);
         }
     }
@@ -481,13 +481,13 @@ int playAndCompare (Pre& pre, const pns::sweep::Plan& plan, double amp, int& pos
 
 TEST_CASE ("Pre: the exponential sweep is the plan's sweep at the command's level, cycle after cycle")
 {
-    for (uint32_t len = 0; len < (uint32_t) pns::sweep::kNumLengths; ++len)
+    for (uint32_t len = 0; len < (uint32_t) scope::sweep::kNumLengths; ++len)
     {
         CAPTURE (len);
         Pre pre;
         preparePre (pre);
         pre.setTestCommand (sweepCommand (len, -12.0));
-        const auto plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[len].seconds);
+        const auto plan = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[len].seconds);
         constexpr int blk = 512;
         const int blocks = (int) (2.2 * plan.cycleSamples / blk);   // past two cycle ends
         int pos = 0;
@@ -500,8 +500,8 @@ TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at t
     Pre pre;
     preparePre (pre);
     const double amp = std::pow (10.0, -6.0 / 20.0);
-    const auto plan0 = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[0].seconds);
-    const auto plan2 = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[2].seconds);
+    const auto plan0 = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[0].seconds);
+    const auto plan2 = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[2].seconds);
     juce::AudioBuffer<float> buf (2, 512);
 
     pre.setTestCommand (sweepCommand (0, -6.0));
@@ -514,7 +514,7 @@ TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at t
     CHECK (playAndCompare (pre, plan2, amp, pos, 10, 512) == 0);
 
     // Stopped for a block, then armed again at the same length: from the start.
-    pns::CmdBlock stop {};
+    scope::CmdBlock stop {};
     pre.setTestCommand (stop);
     pump (pre, buf);
     pre.setTestCommand (sweepCommand (2, -6.0));
@@ -537,7 +537,7 @@ TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at t
     pre2.setTestCommand (sweepCommand (99, -6.0));
     pos = 0;
     CHECK (playAndCompare (pre2, plan2, amp, pos, 4, 512) == 0);
-    CHECK (pre2.publishedSweepLengthForTest() == (uint32_t) (pns::sweep::kNumLengths - 1));
+    CHECK (pre2.publishedSweepLengthForTest() == (uint32_t) (scope::sweep::kNumLengths - 1));
 }
 
 TEST_CASE ("Pre: the test tone wins over the sweep")
@@ -547,7 +547,7 @@ TEST_CASE ("Pre: the test tone wins over the sweep")
     auto cmd = sweepCommand (0, -6.0);
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
     // A 1 kHz tone: 200 crossings in 0.1 s; the sweep's first 0.1 s is near 10 Hz.
     CHECK (std::abs (zeroCrossings (buf) - 200) <= 2);
@@ -574,16 +574,16 @@ void forEachStimulus (uint32_t routing, const std::function<void (const char*, c
 {
     struct Mode { const char* name; uint32_t tone, measure, dyn; };
     const Mode modes[] = { { "tone", 1, 0, 0 }, { "noise", 0, 1, 0 }, { "ramp", 0, 0, 1 },
-                           { "step", 0, 0, 2 }, { "ess", 0, 0, pns::StimSweep } };
+                           { "step", 0, 0, 2 }, { "ess", 0, 0, scope::StimSweep } };
     for (const auto& m : modes)
     {
         Pre pre;
         preparePre (pre);
-        pns::CmdBlock cmd {};
+        scope::CmdBlock cmd {};
         cmd.testToneActive = m.tone; cmd.measureActive = m.measure; cmd.dynMeasureMode = m.dyn;
         cmd.stimRouting = routing;
         pre.setTestCommand (cmd);
-        juce::AudioBuffer<float> buf (2, pnst::kBlk);
+        juce::AudioBuffer<float> buf (2, scopetest::kBlk);
         for (int i = 0; i < 6; ++i) pump (pre, buf);   // past the ramp's quiet start
         check (m.name, buf);
     }
@@ -592,7 +592,7 @@ void forEachStimulus (uint32_t routing, const std::function<void (const char*, c
 
 TEST_CASE ("Pre: routing sends every stimulus in phase, to L, to R, or anti-phase")
 {
-    forEachStimulus (pns::StimInPhase, [] (const char* name, const juce::AudioBuffer<float>& b)
+    forEachStimulus (scope::StimInPhase, [] (const char* name, const juce::AudioBuffer<float>& b)
     {
         const auto s = stats (b);
         INFO (name);
@@ -600,21 +600,21 @@ TEST_CASE ("Pre: routing sends every stimulus in phase, to L, to R, or anti-phas
         CHECK (s.rr == doctest::Approx (s.ll));
         CHECK (s.lr == doctest::Approx (s.ll));          // L == R
     });
-    forEachStimulus (pns::StimLeft, [] (const char* name, const juce::AudioBuffer<float>& b)
+    forEachStimulus (scope::StimLeft, [] (const char* name, const juce::AudioBuffer<float>& b)
     {
         const auto s = stats (b);
         INFO (name);
         CHECK (s.ll > 0.0);
         CHECK (s.rr == 0.0);
     });
-    forEachStimulus (pns::StimRight, [] (const char* name, const juce::AudioBuffer<float>& b)
+    forEachStimulus (scope::StimRight, [] (const char* name, const juce::AudioBuffer<float>& b)
     {
         const auto s = stats (b);
         INFO (name);
         CHECK (s.ll == 0.0);
         CHECK (s.rr > 0.0);
     });
-    forEachStimulus (pns::StimSide, [] (const char* name, const juce::AudioBuffer<float>& b)
+    forEachStimulus (scope::StimSide, [] (const char* name, const juce::AudioBuffer<float>& b)
     {
         const auto s = stats (b);
         INFO (name);
@@ -626,7 +626,7 @@ TEST_CASE ("Pre: routing sends every stimulus in phase, to L, to R, or anti-phas
 
 TEST_CASE ("Pre: stereo routing sends independent noise to L and R")
 {
-    forEachStimulus (pns::StimStereo, [] (const char* name, const juce::AudioBuffer<float>& b)
+    forEachStimulus (scope::StimStereo, [] (const char* name, const juce::AudioBuffer<float>& b)
     {
         const auto s = stats (b);
         INFO (name << "  corr " << s.lr / std::sqrt (s.ll * s.rr));
@@ -647,10 +647,10 @@ TEST_CASE ("Pre: a mono bus gets the stimulus whatever the routing")
     {
         Pre pre;
         preparePre (pre);
-        pns::CmdBlock cmd {};
+        scope::CmdBlock cmd {};
         cmd.testToneActive = 1; cmd.stimRouting = routing;
         pre.setTestCommand (cmd);
-        juce::AudioBuffer<float> buf (1, pnst::kBlk);
+        juce::AudioBuffer<float> buf (1, scopetest::kBlk);
         pump (pre, buf);
         CHECK (peakAbs (buf) > 0.4f);
     }
@@ -662,19 +662,19 @@ TEST_CASE ("Pre: the ramp publishes where it is")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     cmd.rampSeconds = 2.0;
     cmd.rampBack = 1;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     for (int b = 0; b < 25; ++b) pump (pre, buf);
-    const uint32_t rise = (uint32_t) (2.0 * pnst::kSR);
+    const uint32_t rise = (uint32_t) (2.0 * scopetest::kSR);
     CHECK (pre.publishedRampRiseForTest()  == rise);
     CHECK (pre.publishedRampCycleForTest() == 2 * rise);
-    CHECK (pre.publishedPositionForTest()  == (uint32_t) (24 * pnst::kBlk) % (2 * rise));
+    CHECK (pre.publishedPositionForTest()  == (uint32_t) (24 * scopetest::kBlk) % (2 * rise));
 
-    cmd.dynMeasureMode = pns::StimOff;                 // not playing: nothing published
+    cmd.dynMeasureMode = scope::StimOff;                 // not playing: nothing published
     pre.setTestCommand (cmd);
     pump (pre, buf);
     CHECK (pre.publishedRampCycleForTest() == 0u);
@@ -687,20 +687,20 @@ TEST_CASE ("Pre: the default step is today's, sample for sample")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelStep;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelStep;
     pre.setTestCommand (cmd);
 
     // Today's playLevelStep, as it was.
-    const double sr = pnst::kSR, phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
+    const double sr = scopetest::kSR, phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
     const double period = 1.0 * sr, half = period * 0.5;
     double phase = 0.0, pos = 0.0;
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     int wrong = 0;
     for (int b = 0; b < 25; ++b)
     {
         pump (pre, buf);
-        for (int i = 0; i < pnst::kBlk; ++i)
+        for (int i = 0; i < scopetest::kBlk; ++i)
         {
             phase += phaseInc;
             if (phase > juce::MathConstants<double>::twoPi) phase -= juce::MathConstants<double>::twoPi;
@@ -712,54 +712,54 @@ TEST_CASE ("Pre: the default step is today's, sample for sample")
         }
     }
     CHECK (wrong == 0);
-    CHECK (pre.publishedStepCycleForTest() == (uint32_t) pnst::kSR);
+    CHECK (pre.publishedStepCycleForTest() == (uint32_t) scopetest::kSR);
 }
 
 TEST_CASE ("Pre: a three-level step plays its levels, lengths and tone")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelStep;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelStep;
     cmd.stepLevelDb[0] = -50.0; cmd.stepSeconds[0] = 0.3;
     cmd.stepLevelDb[1] =  -6.0; cmd.stepSeconds[1] = 0.2;
     cmd.stepLevelDb[2] = -20.0; cmd.stepSeconds[2] = 0.5;
     cmd.stepToneHz = 500.0;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> all (1, (int) pnst::kSR), buf (1, pnst::kBlk);
-    for (int at = 0; at < (int) pnst::kSR; at += pnst::kBlk)
+    juce::AudioBuffer<float> all (1, (int) scopetest::kSR), buf (1, scopetest::kBlk);
+    for (int at = 0; at < (int) scopetest::kSR; at += scopetest::kBlk)
     {
         pump (pre, buf);
-        all.copyFrom (0, at, buf, 0, 0, pnst::kBlk);
+        all.copyFrom (0, at, buf, 0, 0, scopetest::kBlk);
     }
-    const int ms = (int) (pnst::kSR / 1000.0);
+    const int ms = (int) (scopetest::kSR / 1000.0);
     CHECK (sineLevelDb (all,  50 * ms, 200 * ms) == doctest::Approx (-50.0).epsilon (0.01));
     CHECK (sineLevelDb (all, 320 * ms, 160 * ms) == doctest::Approx  (-6.0).epsilon (0.01));
     CHECK (sineLevelDb (all, 550 * ms, 400 * ms) == doctest::Approx (-20.0).epsilon (0.01));
     int crossings = 0;                                   // 500 Hz: 500 upward zero crossings in the second
     for (int i = 1; i < all.getNumSamples(); ++i) crossings += (all.getSample (0, i - 1) < 0.0f && all.getSample (0, i) >= 0.0f) ? 1 : 0;
     CHECK (std::abs (crossings - 500) <= 2);
-    CHECK (pre.publishedStepCycleForTest() == (uint32_t) pnst::kSR);
+    CHECK (pre.publishedStepCycleForTest() == (uint32_t) scopetest::kSR);
 }
 
 TEST_CASE ("Pre: the step is kept to what Pre can play")
 {
     const double lv[3] = { 20.0, -300.0, std::nan ("") }, secs[3] = { 0.001, 99.0, -1.0 };
-    const auto s = pns::StepShape::of (lv, secs, 30000.0, pnst::kSR);
+    const auto s = scope::StepShape::of (lv, secs, 30000.0, scopetest::kSR);
     CHECK (s.levelDb[0] == 0.0);
     CHECK (s.levelDb[1] == -100.0);
-    CHECK (s.levelDb[2] == pns::StepShape {}.levelDb[2]);
+    CHECK (s.levelDb[2] == scope::StepShape {}.levelDb[2]);
     CHECK (s.seconds[0] == 0.05);
     CHECK (s.seconds[1] == 10.0);
     CHECK (s.seconds[2] == 0.0);
     CHECK (s.segments() == 2);
     CHECK (s.toneHz == 10000.0);
     const double secs3[3] = { 0.5, 0.5, 0.01 };
-    CHECK (pns::StepShape::of (lv, secs3, 1000.0, pnst::kSR).seconds[2] == 0.05);   // a third level, at least 50 ms
+    CHECK (scope::StepShape::of (lv, secs3, 1000.0, scopetest::kSR).seconds[2] == 0.05);   // a third level, at least 50 ms
     const double nan3[3] = { std::nan (""), 0.5, 0.0 };
-    CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).seconds[0] == 0.5);
-    CHECK (pns::StepShape::of (lv, nan3, std::nan (""), pnst::kSR).toneHz == 1000.0);
-    pns::StepShape two, hidden;                                   // a two-level step's third level isn't played
+    CHECK (scope::StepShape::of (lv, nan3, std::nan (""), scopetest::kSR).seconds[0] == 0.5);
+    CHECK (scope::StepShape::of (lv, nan3, std::nan (""), scopetest::kSR).toneHz == 1000.0);
+    scope::StepShape two, hidden;                                   // a two-level step's third level isn't played
     hidden.levelDb[2] = 0.0;
     CHECK (two == hidden);
     hidden.seconds[2] = 0.5;
@@ -770,16 +770,16 @@ TEST_CASE ("Pre: a new step starts its cycle again")
 {
     Pre pre;
     preparePre (pre);
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelStep;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelStep;
     pre.setTestCommand (cmd);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     for (int b = 0; b < 7; ++b) pump (pre, buf);          // 0.7 s: in the low part
     cmd.stepLevelDb[0] = -20.0;
     pre.setTestCommand (cmd);
     pump (pre, buf);
     CHECK (pre.publishedPositionForTest() == 0u);
-    CHECK (sineLevelDb (buf, 0, pnst::kBlk) == doctest::Approx (-20.0).epsilon (0.01));   // the new first level
+    CHECK (sineLevelDb (buf, 0, scopetest::kBlk) == doctest::Approx (-20.0).epsilon (0.01));   // the new first level
 }
 
 // A lower sample rate shortens the cycle in samples: where Pre was may be
@@ -791,39 +791,39 @@ TEST_CASE ("Pre: the ramp starts again in its hold when the rate rises")
 {
     Pre pre;
     preparePre (pre);                                     // 48 kHz
-    pns::CmdBlock cmd {};
-    cmd.dynMeasureMode = pns::StimLevelRamp;
+    scope::CmdBlock cmd {};
+    cmd.dynMeasureMode = scope::StimLevelRamp;
     pre.setTestCommand (cmd);
-    playRamp (pre, pns::LevelRamp::kSettleSeconds + 5.7);   // near the top
-    pre.setRateAndBufferSizeDetails (96000.0, pnst::kBlk);
-    pre.prepareToPlay (96000.0, pnst::kBlk);
-    juce::AudioBuffer<float> buf (1, pnst::kBlk);
+    playRamp (pre, scope::LevelRamp::kSettleSeconds + 5.7);   // near the top
+    pre.setRateAndBufferSizeDetails (96000.0, scopetest::kBlk);
+    pre.prepareToPlay (96000.0, scopetest::kBlk);
+    juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     pump (pre, buf);
     CHECK (pre.publishedPositionForTest() == (uint32_t) (6.0 * 96000.0));   // the hold's first sample
-    CHECK (sineLevelDb (buf, 0, pnst::kBlk) == doctest::Approx (-60.0).epsilon (0.01));
+    CHECK (sineLevelDb (buf, 0, scopetest::kBlk) == doctest::Approx (-60.0).epsilon (0.01));
 }
 
 TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
 {
-    for (const auto mode : { pns::StimLevelStep, pns::StimLevelRamp })
+    for (const auto mode : { scope::StimLevelStep, scope::StimLevelRamp })
     {
         Pre pre;
-        pre.setRateAndBufferSizeDetails (96000.0, pnst::kBlk);
-        pre.prepareToPlay (96000.0, pnst::kBlk);
-        pns::CmdBlock cmd {};
+        pre.setRateAndBufferSizeDetails (96000.0, scopetest::kBlk);
+        pre.prepareToPlay (96000.0, scopetest::kBlk);
+        scope::CmdBlock cmd {};
         cmd.dynMeasureMode = (uint32_t) mode;
         cmd.stepLevelDb[2] = 0.0;                         // unused (two levels)
         cmd.rampSeconds = 1.0;
         pre.setTestCommand (cmd);
-        juce::AudioBuffer<float> buf (1, pnst::kBlk);
+        juce::AudioBuffer<float> buf (1, scopetest::kBlk);
         // Past the cycle at 48 kHz: 1 s for the step, the 1 s rise and the
         // hold for the ramp.
-        const int past = (int) ((mode == pns::StimLevelRamp ? 1.0 + pns::LevelRamp::kSettleSeconds : 1.0) * 48000.0) + 4800;
-        for (int b = 0; b * pnst::kBlk < past; ++b) pump (pre, buf);
+        const int past = (int) ((mode == scope::StimLevelRamp ? 1.0 + scope::LevelRamp::kSettleSeconds : 1.0) * 48000.0) + 4800;
+        for (int b = 0; b * scopetest::kBlk < past; ++b) pump (pre, buf);
         preparePre (pre);                                 // 48 kHz
         pump (pre, buf);
         CAPTURE ((int) mode);
         // The step's start, or the ramp's: its hold, past the 1 s rise.
-        CHECK (pre.publishedPositionForTest() == (mode == pns::StimLevelRamp ? 48000u : 0u));
+        CHECK (pre.publishedPositionForTest() == (mode == scope::StimLevelRamp ? 48000u : 0u));
     }
 }

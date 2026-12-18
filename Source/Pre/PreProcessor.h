@@ -4,7 +4,7 @@
 
     Biltroy Scope's Pre role: passes the audio through *before* the plugin
     under analysis. On every processBlock it publishes the audio to Scope's
-    shared-memory segment (pns::Transport, SharedMemoryBlock.h) so the Post
+    shared-memory segment (scope::Transport, SharedMemoryBlock.h) so the Post
     role can compare the pre-signal against the post-signal, and plays any
     test stimulus Post requests over the same segment.
   ==============================================================================
@@ -51,7 +51,7 @@ public:
     // Audio thread, as the last thing in the host's call: when this block
     // ended, for the plugin's processing time. Only after a block this
     // Pre sent to Post.
-    void stampBlockEnd (const pns::cpu::Moment& end, const pns::cpu::Cycle& cycle, uint64_t track)
+    void stampBlockEnd (const scope::cpu::Moment& end, const scope::cpu::Cycle& cycle, uint64_t track)
     {
         if (std::exchange (m_sentBlock, false)) m_ipc.writePreEnd (end, cycle, track);
     }
@@ -100,12 +100,12 @@ public:
 
     // Test seam — feed a command directly so the stimulus generators can be
     // driven without any shared memory (used by the unit tests).
-    void setTestCommand (const pns::CmdBlock& c) { m_cmd = c; m_testCmd = true; }
+    void setTestCommand (const scope::CmdBlock& c) { m_cmd = c; m_testCmd = true; }
     // What the last block published as its cycle position (dynEnvPos).
     uint32_t publishedPositionForTest() const { return m_dynEnvBlockStart; }
     // And the sweep length it reports with it (sweepLength).
     uint32_t publishedSweepLengthForTest() const { return publishedSweepLength(); }
-    // And the noise level (pns::kNoNoiseDb while no noise plays).
+    // And the noise level (scope::kNoNoiseDb while no noise plays).
     double publishedNoiseLevelForTest() const { return m_noiseLevelPlaying; }
     uint32_t publishedRampCycleForTest() const { return m_stimCycle; }
     uint32_t publishedStepCycleForTest() const { return m_stimCycle; }
@@ -113,8 +113,8 @@ public:
 
 private:
     //==========================================================================
-    pns::Transport     m_ipc;            // single cross-platform IPC segment
-    pns::CmdBlock  m_cmd;            // latest command snapshot (read each block)
+    scope::Transport     m_ipc;            // single cross-platform IPC segment
+    scope::CmdBlock  m_cmd;            // latest command snapshot (read each block)
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
@@ -129,14 +129,14 @@ private:
     // Sine test-tone generator state
     double m_tonePhase = 0.0;
     // The twin tone the test tone plays for intermodulation (toneShape).
-    pns::TwinToneGenerator m_twinTone;
+    scope::TwinToneGenerator m_twinTone;
     // The square, saw and triangle the test tone plays for the Waveform tab
     // (toneShape), and the worker that makes its tables off the audio
     // thread: it looks every few ms while prepared.
-    pns::TestWaveGenerator m_testWave;
+    scope::TestWaveGenerator m_testWave;
     struct WaveBuilder : juce::Thread
     {
-        explicit WaveBuilder (pns::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
+        explicit WaveBuilder (scope::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
         // Every 5 ms while a wave plays; 50 times a second while none does.
         void run() override
         {
@@ -146,7 +146,7 @@ private:
                 if (! gen.build()) wait (gen.wanted() ? 5 : 20);
             }
         }
-        pns::TestWaveGenerator& gen;
+        scope::TestWaveGenerator& gen;
         std::function<void()> hookForTest;   // set before prepareToPlay; read unguarded
     };
     WaveBuilder m_waveBuilder { m_testWave };
@@ -162,11 +162,11 @@ public:
 private:
 
     // White-noise measurement stimulus (Noise.h).
-    pns::NoiseGenerator m_noise;
-    double              m_noiseLevelPlaying = pns::kNoNoiseDb;   // dBFS, as published
+    scope::NoiseGenerator m_noise;
+    double              m_noiseLevelPlaying = scope::kNoNoiseDb;   // dBFS, as published
 
     // Spreads the stimulus just generated into channel 0 across the bus as
-    // m_cmd.stimRouting asks (see pns::StimRouting).
+    // m_cmd.stimRouting asks (see scope::StimRouting).
     void routeStimulus (juce::AudioBuffer<float>& buffer);
 
     // One function per stimulus; generateStimulus picks the one m_cmd asks for.
@@ -178,19 +178,19 @@ private:
     void   playLevelRamp (juce::AudioBuffer<float>& buffer);
     void   playNoise     (juce::AudioBuffer<float>& buffer);
     void   playTone      (juce::AudioBuffer<float>& buffer);
-    void   playTwinTone  (juce::AudioBuffer<float>& buffer, const pns::imd::Standard&);
+    void   playTwinTone  (juce::AudioBuffer<float>& buffer, const scope::imd::Standard&);
 
     // Level ramp (Compression, LevelRamp.h)
-    pns::LevelRamp m_ramp;
+    scope::LevelRamp m_ramp;
     uint32_t       m_stimCycle = 0, m_rampRise = 0;   // ramp's or step's cycle, published with the block: 0 when not playing
     // Level step (Attack/Release, LevelStep.h)
-    pns::LevelStep m_step;
+    scope::LevelStep m_step;
 
     // Level-step (envelope) stimulus position
     uint32_t m_dynEnvBlockStart = 0;   // envelope cycle position at block start
 
     // The exponential sine sweep: position in its cycle, and the length
-    // (index into pns::sweep::kLengths) it is playing (-1: none yet).
+    // (index into scope::sweep::kLengths) it is playing (-1: none yet).
     int    m_sweepPos           = 0;
     int    m_sweepLengthPlaying = -1;
     double m_sweepLevelPlaying  = 0.0;   // dBFS

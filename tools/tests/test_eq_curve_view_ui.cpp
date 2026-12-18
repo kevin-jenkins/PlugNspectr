@@ -15,8 +15,8 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
-using pnst::countExact;
-using pnst::countNear;
+using scopetest::countExact;
+using scopetest::countNear;
 
 #include <cmath>
 #include <cstring>
@@ -37,11 +37,11 @@ struct EqRig
     std::unique_ptr<LinearView> v;
     explicit EqRig (int curves = LinearView::CurvesOne, int w = 1000, int h = 600)
     {
-        p->setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p->prepareToPlay (pnst::kSR, 512);
+        p->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p->prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<LinearView> (*p);
         v->setSize (w, h);
-        v->fillForTest (pnst::kSR, 32768, curves);
+        v->fillForTest (scopetest::kSR, 32768, curves);
     }
     juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
 };
@@ -77,7 +77,7 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     // One stored curve: the reference colour, where the live one has moved off it.
     EqRig one;
     one.v->freezeForTest();
-    one.v->fillForTest (pnst::kSR, 32768, LinearView::CurvesOne, 9.0f);
+    one.v->fillForTest (scopetest::kSR, 32768, LinearView::CurvesOne, 9.0f);
     one.v->setPlotStyle (style);
     const auto img1 = one.snap().getClippedImage (one.v->magPlotRectForTest().toNearestInt());
     CHECK (countNear (img1, style.reference, kCurveTol) > 300);
@@ -157,8 +157,8 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
     REQUIRE (rows.size() == 4);
     CHECK (rows[0] == "1.00 kHz");
     // The test fill at the bin nearest 1 kHz.
-    const int k = (int) std::lround (1000.0 * 32768 / pnst::kSR);
-    const double f = k * pnst::kSR / 32768;
+    const int k = (int) std::lround (1000.0 * 32768 / scopetest::kSR);
+    const double f = k * scopetest::kSR / 32768;
     const double s = f / (f + 1000.0);
     CHECK (rows[1].startsWith ("level "));
     CHECK (rows[1].endsWith (" dB"));
@@ -181,7 +181,7 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
     // Nothing measured: no readout, and the message says how to start.
     EqRig empty;
     auto p = std::make_unique<PostProcessor>();
-    p->prepareToPlay (pnst::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     LinearView fresh (*p);
     fresh.setSize (1000, 600);
     CHECK (fresh.readoutForTest (1000.0).isEmpty());
@@ -207,7 +207,7 @@ TEST_CASE ("EQ curve: the plugin's delay and the crosstalk read in words over th
 
 TEST_CASE ("EQ curve: level lines every 12 dB and phase every 90 degrees, fewer when the panel is short")
 {
-    auto values = [] (const std::vector<pns::plot::Tick>& t)
+    auto values = [] (const std::vector<scope::plot::Tick>& t)
     {
         std::vector<float> v;
         for (const auto& x : t) v.push_back ((float) x.value);
@@ -272,7 +272,7 @@ TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored 
 TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with its controls in the window's look")
 {
     using L = scope::ControlsLookAndFeel;
-    pnst::PostRig r;
+    scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabLinear).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));
@@ -280,7 +280,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
 
     auto& v = f.contentForTest().linearView();
     REQUIRE (v.isVisible());
-    v.fillForTest (pnst::kSR, 32768);
+    v.fillForTest (scopetest::kSR, 32768);
 
     // The FFT sizes (three) and the curves (four, by level the last):
     // two segmented groups, joined, at the segment height.
@@ -336,13 +336,13 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
 
 TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window")
 {
-    pnst::PostRig r;
+    scopetest::PostRig r;
     r.e->setSize (tk::size::windowMinW, tk::size::windowMinH);
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabLinear).onClick();
     auto& v = f.contentForTest().linearView();
     REQUIRE (v.isVisible());
-    v.fillForTest (pnst::kSR, 32768, LinearView::CurvesLR);
+    v.fillForTest (scopetest::kSR, 32768, LinearView::CurvesLR);
     v.setLatencyForTest (12345);
     v.setCrosstalkForTest (-40.0f, -41.0f);
     v.setCursorForTest ((int) v.magPlotRectForTest().getRight() - 4);
@@ -401,7 +401,7 @@ TEST_CASE ("EQ curve: the readout trusts a bin as the line drawn there is, over 
 {
     EqRig r;
     const double f = 1000.0;
-    const auto k = (size_t) std::lround (f * 32768 / pnst::kSR);
+    const auto k = (size_t) std::lround (f * 32768 / scopetest::kSR);
     // A bright column with one weak bin at the cursor: the line is bright, so it reads.
     r.v->setCoherenceForTest (0, k - 20, k + 21, 0.9f);
     r.v->setCoherenceForTest (0, k, k + 1, 0.3f);
@@ -418,23 +418,23 @@ TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen
 {
     EqRig r;
     r.v->clickStoreForTest();
-    const auto c = r.p->references().slot (pns::refs::Tab::Eq, 0);
+    const auto c = r.p->references().slot (scope::refs::Tab::Eq, 0);
     REQUIRE (c.has_value());
     for (auto key : { "mag0", "phase0", "group0", "coh0" }) CHECK (c->get (key) != nullptr);
     CHECK ((int) c->settings["fftSize"] == 32768);
 
     // The shape 1.x and Scope's first EQ curve tab saved: one Frozen child, the
     // curve's coherence optional.
-    auto frozenTree = [] (const pns::refs::Curve& from, bool coh)
+    auto frozenTree = [] (const scope::refs::Curve& from, bool coh)
     {
         juce::ValueTree v ("Linear"), fz ("Frozen"), cv ("Curve");
         v.setProperty ("curves", "One", nullptr);
         fz.setProperty ("fftSize", from.settings["fftSize"], nullptr);
         fz.setProperty ("sampleRate", from.settings["sampleRate"], nullptr);
-        cv.setProperty ("mag",   pns::state::encodeFloats (*from.get ("mag0")),   nullptr);
-        cv.setProperty ("phase", pns::state::encodeFloats (*from.get ("phase0")), nullptr);
-        cv.setProperty ("group", pns::state::encodeFloats (*from.get ("group0")), nullptr);
-        if (coh) cv.setProperty ("coh", pns::state::encodeFloats (*from.get ("coh0")), nullptr);
+        cv.setProperty ("mag",   scope::state::encodeFloats (*from.get ("mag0")),   nullptr);
+        cv.setProperty ("phase", scope::state::encodeFloats (*from.get ("phase0")), nullptr);
+        cv.setProperty ("group", scope::state::encodeFloats (*from.get ("group0")), nullptr);
+        if (coh) cv.setProperty ("coh", scope::state::encodeFloats (*from.get ("coh0")), nullptr);
         fz.appendChild (cv, nullptr);
         v.appendChild (fz, nullptr);
         return v;
@@ -446,14 +446,14 @@ TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen
         back.p->references().allowLegacy (back.p->stateGeneration());   // as a version-1 state does
         back.v->loadState (frozenTree (*c, coh));
         REQUIRE (back.v->hasFrozen());
-        const auto got = back.p->references().slot (pns::refs::Tab::Eq, 0);
+        const auto got = back.p->references().slot (scope::refs::Tab::Eq, 0);
         CHECK (got->name == "Frozen");
         CHECK ((got->get ("coh0") != nullptr) == coh);
         back.v->createComponentSnapshot (back.v->getLocalBounds());   // draws either way
 
         // Once: the editor reloading the same tree doesn't add it again.
         back.v->loadState (frozenTree (*c, coh));
-        CHECK (back.p->references().count (pns::refs::Tab::Eq) == 1);
+        CHECK (back.p->references().count (scope::refs::Tab::Eq) == 1);
     }
     // Without a version-1 state behind it, a stray Frozen child is ignored.
     EqRig fresh;

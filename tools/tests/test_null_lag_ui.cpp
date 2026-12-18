@@ -44,8 +44,8 @@ struct Rig
 
     explicit Rig (double sampleRate) : sr (sampleRate)
     {
-        p.setRateAndBufferSizeDetails (sr, pnst::kBlk);   // what a host sets before prepareToPlay
-        p.prepareToPlay (sr, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (sr, scopetest::kBlk);   // what a host sets before prepareToPlay
+        p.prepareToPlay (sr, scopetest::kBlk);
         p.setTestPreActive (true);
         // Audio here runs far faster than real time: wait for each delay
         // estimate the tick hands to its worker, as real time leaves it the
@@ -83,7 +83,7 @@ struct Rig
         e->selectTabForTest (E::TabNull);
     }
 
-    pns::NullEngine::Result null() const { pns::NullEngine::Result r; p.getNull (r); return r; }
+    scope::NullEngine::Result null() const { scope::NullEngine::Result r; p.getNull (r); return r; }
 
     size_t seconds (double s) const { return (size_t) (s * sr); }
 
@@ -100,17 +100,17 @@ struct Rig
 TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few seconds, and keeps it")
 {
     // The scatter is a time, so it spans twice the samples at 96 kHz.
-    double sr = pnst::kSR;
+    double sr = scopetest::kSR;
     bool highPass = false;
-    SUBCASE ("48 kHz") { sr = pnst::kSR; }
+    SUBCASE ("48 kHz") { sr = scopetest::kSR; }
     SUBCASE ("96 kHz") { sr = 96000.0; }
     SUBCASE ("48 kHz, with a high-pass") { highPass = true; }
     CAPTURE (sr);
     CAPTURE (highPass);
 
     Rig rig (sr);
-    const auto x = pnst::programme ((int) rig.seconds (10.0), 89, sr);
-    const auto y = delayed (pnst::eq (x, sr, highPass), kLatency);
+    const auto x = scopetest::programme ((int) rig.seconds (10.0), 89, sr);
+    const auto y = delayed (scopetest::eq (x, sr, highPass), kLatency);
     rig.play (x, y, 0, rig.seconds (5.0));
     INFO ("alignment lags: " << rig.lagLog());
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
@@ -130,7 +130,7 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
     const auto r = rig.null();
     CHECK (r.frames >= 20);
     if (highPass)   // the estimates themselves centre a few samples early here
-        CHECK (std::abs (r.alignLag - kLatency) <= pns::analysis::LagHold (sr).nearSamples());
+        CHECK (std::abs (r.alignLag - kLatency) <= scope::analysis::LagHold (sr).nearSamples());
     else
         CHECK (r.alignLag == kLatency);   // lined up on the true delay, not near it
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
@@ -138,12 +138,12 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
 
 TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three seconds")
 {
-    constexpr double sr = pnst::kSR;
+    constexpr double sr = scopetest::kSR;
     constexpr int kNewLatency = kLatency + 480;   // swapped for a plugin with 10 ms of lookahead
     Rig rig (sr);
-    const auto x = pnst::programme ((int) rig.seconds (12.0), 90, sr);
+    const auto x = scopetest::programme ((int) rig.seconds (12.0), 90, sr);
     const size_t swap = rig.seconds (5.0);
-    const auto y = delayed (pnst::eq (x, sr), kLatency, swap, kNewLatency);
+    const auto y = delayed (scopetest::eq (x, sr), kLatency, swap, kNewLatency);
 
     rig.play (x, y, 0, swap);
     INFO ("alignment lags: " << rig.lagLog());
@@ -167,10 +167,10 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
 // carries across editor sessions.
 TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
 {
-    constexpr double sr = pnst::kSR;
+    constexpr double sr = scopetest::kSR;
     Rig rig (sr);
-    const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
-    const auto y = delayed (pnst::eq (x, sr), kLatency);
+    const auto x = scopetest::programme ((int) rig.seconds (12.0), 89, sr);
+    const auto y = delayed (scopetest::eq (x, sr), kLatency);
     rig.play (x, y, 0, rig.seconds (6.0));
     REQUIRE (rig.p.getAlignLag() == kLatency);
     const int framesBefore = rig.null().frames;
@@ -198,10 +198,10 @@ TEST_CASE ("Null tab: a delay changed while the window was closed is found again
 {
     for (const int newDelay : { 2000, 140 })   // a new plugin; a small lookahead change
     {
-        constexpr double sr = pnst::kSR;
+        constexpr double sr = scopetest::kSR;
         Rig rig (sr);
-        const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
-        const auto ex = pnst::eq (x, sr);
+        const auto x = scopetest::programme ((int) rig.seconds (12.0), 89, sr);
+        const auto ex = scopetest::eq (x, sr);
         rig.play (x, delayed (ex, kLatency), 0, rig.seconds (6.0));
         REQUIRE (rig.p.getAlignLag() == kLatency);
 
@@ -226,10 +226,10 @@ TEST_CASE ("Null tab: a delay changed while the window was closed is found again
 // chain, and must not confirm the old lag after the chain changes.
 TEST_CASE ("Null tab: two reopens before a confirmation still never show the old lag")
 {
-    constexpr double sr = pnst::kSR;
+    constexpr double sr = scopetest::kSR;
     Rig rig (sr);
-    const auto x = pnst::programme ((int) rig.seconds (14.0), 89, sr);
-    const auto ex = pnst::eq (x, sr);
+    const auto x = scopetest::programme ((int) rig.seconds (14.0), 89, sr);
+    const auto ex = scopetest::eq (x, sr);
     rig.play (x, delayed (ex, kLatency), 0, rig.seconds (6.0));
     REQUIRE (rig.p.getAlignLag() == kLatency);
 
@@ -256,16 +256,16 @@ TEST_CASE ("Null tab: two reopens before a confirmation still never show the old
 // the old lag in force, and says so rather than "assuming none".
 TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
 {
-    constexpr double sr = pnst::kSR;
+    constexpr double sr = scopetest::kSR;
     Rig rig (sr);
-    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, sr);
-    rig.play (x, delayed (pnst::eq (x, sr), kLatency), 0, rig.seconds (6.0));
+    const auto x = scopetest::programme ((int) rig.seconds (6.0), 89, sr);
+    rig.play (x, delayed (scopetest::eq (x, sr), kLatency), 0, rig.seconds (6.0));
     REQUIRE (rig.p.getAlignLag() == kLatency);
 
     rig.reopenEditor();
     rig.e->selectTabForTest (E::TabTransfer);
     std::vector<float> tone (rig.seconds (6.0));
-    for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (pnst::kTwoPi * 1000.0 * (double) i / sr);
+    for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (scopetest::kTwoPi * 1000.0 * (double) i / sr);
     rig.play (tone, delayed (tone, kLatency), 0, tone.size());
     const auto note = rig.e->delayNoteForTest();
     INFO ("note: " << note);
@@ -277,7 +277,7 @@ TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
 // The window opens before any audio has arrived: nothing to read yet.
 TEST_CASE ("Null tab: a window open before any audio waits for it")
 {
-    Rig rig (pnst::kSR);
+    Rig rig (scopetest::kSR);
     for (int i = 0; i < 10; ++i) rig.e->tickForTest();
     CHECK (rig.p.getAlignLag() == 0);
     CHECK (rig.e->summaryForTest().heroLabel != "Null depth");
@@ -285,17 +285,17 @@ TEST_CASE ("Null tab: a window open before any audio waits for it")
 
 TEST_CASE ("Null tab: a new sample rate while the window is closed starts the lag over")
 {
-    Rig rig (pnst::kSR);
-    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, pnst::kSR);
-    rig.play (x, delayed (pnst::eq (x, pnst::kSR), kLatency), 0, rig.seconds (6.0));
+    Rig rig (scopetest::kSR);
+    const auto x = scopetest::programme ((int) rig.seconds (6.0), 89, scopetest::kSR);
+    rig.play (x, delayed (scopetest::eq (x, scopetest::kSR), kLatency), 0, rig.seconds (6.0));
     REQUIRE (rig.p.getAlignLag() == kLatency);
 
     rig.e.reset();
     rig.sr = 96000.0;
-    rig.p.setRateAndBufferSizeDetails (rig.sr, pnst::kBlk);
-    rig.p.prepareToPlay (rig.sr, pnst::kBlk);
+    rig.p.setRateAndBufferSizeDetails (rig.sr, scopetest::kBlk);
+    rig.p.prepareToPlay (rig.sr, scopetest::kBlk);
     rig.reopenEditor();
-    const auto x96 = pnst::programme ((int) rig.seconds (1.0), 89, rig.sr);
+    const auto x96 = scopetest::programme ((int) rig.seconds (1.0), 89, rig.sr);
     rig.lagChanges.clear();
     rig.play (x96, delayed (x96, 2 * kLatency), 0, rig.seconds (0.5));
     CHECK (rig.p.getAlignLag() == 0);   // no lock yet at the new rate: 128 samples is no longer the delay

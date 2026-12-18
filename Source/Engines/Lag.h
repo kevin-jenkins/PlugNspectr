@@ -17,7 +17,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace pns::analysis
+namespace scope::analysis
 {
     //==========================================================================
     // Latency of Post behind Pre — everything between the Pre and Post

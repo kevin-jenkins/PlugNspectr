@@ -7,7 +7,7 @@
 
 namespace
 {
-using A = pns::ToneAverager<8>;
+using A = scope::ToneAverager<8>;
 A::Spectrum flat (float v) { A::Spectrum s; s.fill (v); return s; }
 } // namespace
 

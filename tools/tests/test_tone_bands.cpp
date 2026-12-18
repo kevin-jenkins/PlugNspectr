@@ -13,13 +13,13 @@
 #include <string>
 #include <thread>
 
-namespace an = pns::analysis;
+namespace an = scope::analysis;
 using P = PostProcessor;
 
 namespace
 {
 constexpr int    kBins = P::kNumSpecBins;
-constexpr double kBinW = pnst::kSR / P::kFftSize;   // ~23.4 Hz
+constexpr double kBinW = scopetest::kSR / P::kFftSize;   // ~23.4 Hz
 
 using Spec = std::array<float, kBins>;
 
@@ -248,7 +248,7 @@ void feedPanned (P& proc, int blocks, float sideGain, unsigned seed)
 TEST_CASE ("Processor: the L+R reference is what calls a panned near-mono source 'added'")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
 
     Spec pre {}, post {}, ref {};
@@ -265,7 +265,7 @@ TEST_CASE ("Processor: the L+R reference is what calls a panned near-mono source
     REQUIRE (ePre > 1.0e-12);
     CHECK (10.0 * std::log10 (eRef / ePre) == doctest::Approx (40.0).epsilon (0.05));
 
-    const double binW = pnst::kSR / P::kFftSize;
+    const double binW = scopetest::kSR / P::kFftSize;
     for (const auto& x : an::toneBands (pre.data(), post.data(), ref.data(), kBins, binW))
         CHECK (x.contentAdded);
     // Without the reference the same spectra read as a huge tone change.
@@ -276,7 +276,7 @@ TEST_CASE ("Processor: the L+R reference is what calls a panned near-mono source
 TEST_CASE ("Processor: a channel change drops the old channel's spectra")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     proc->setChannelMode (P::ChanSide);
     feedPanned (*proc, 5, 0.01f, 3);
@@ -297,7 +297,7 @@ TEST_CASE ("Processor: a channel change drops the old channel's spectra")
 TEST_CASE ("Processor: Post's input level is reported whatever the channel, so an empty Side is told from silence")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     proc->setChannelMode (P::ChanSide);
 
@@ -326,7 +326,7 @@ TEST_CASE ("Processor: Post's input level is reported whatever the channel, so a
 TEST_CASE ("Processor: the audio thread never waits for the spectra's reader")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     constexpr double kHoldMs = 10000.0;   // far longer than the blocks take
     std::atomic<bool> held { false }, done { false };
@@ -359,7 +359,7 @@ TEST_CASE ("Processor: the audio thread never waits for the spectra's reader")
 TEST_CASE ("Processor: a channel change waiting for the lock publishes nothing in between")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     auto feedMono = [&] (int blocks)
     {

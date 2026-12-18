@@ -10,7 +10,7 @@
 #include "waits.h"
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
+using scopetest::ScopeRig;
 
 TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals")
 {
@@ -74,9 +74,9 @@ TEST_CASE ("Scope UI: the test signals follow the channel")
     f.measureButtonForTest().onClick();
     f.channelChipForTest().choose (4);   // Side
     CHECK (r.p.postProcessor().getChannelMode() == P::ChanSide);
-    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == pns::StimSide);
+    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == scope::StimSide);
     f.channelChipForTest().choose (2);   // Left
-    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == pns::StimLeft);
+    CHECK (r.p.postProcessor().lastCommandForTest().stimRouting == scope::StimLeft);
 }
 
 TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both channels and takes no input")
@@ -186,7 +186,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
 
     chip.choose (3);   // Right
     juce::PopupMenu::dismissAllActiveMenus();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     // Visible desktop windows other than the editor: the menu, when it's up.
     auto visibleMenus = [&e]
     {
@@ -221,7 +221,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
     // At once, not on the menu's own timer: by then it has drawn with a
     // look that's gone.
     CHECK (visibleMenus() == baseline);
-    pnst::pumpMessages (100);
+    scopetest::pumpMessages (100);
     CHECK_FALSE (juce::PopupMenu::dismissAllActiveMenus());
 }
 

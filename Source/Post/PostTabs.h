@@ -68,7 +68,7 @@ public:
     int  activeTab() const noexcept { return m_activeTab; }
     // The active tab's view, and its numbers if it exports any.
     juce::Component& activeView();
-    const pns::exporting::Source* activeExport();
+    const scope::exporting::Source* activeExport();
     static const char* tabQuestion (int tab);
     static bool toneFreqOn  (int tab);   // TONE and Test Tone belong to this tab
     static bool toneLevelOn (int tab);   // LEVEL does
@@ -88,15 +88,15 @@ public:
     double toneLevel() const noexcept { return m_toneLevel; }
     bool   toneActive() const noexcept { return m_toneActive; }
     bool   isStimulusActive() const;
-    // The Harmonics tab's test signal (pns::ToneShape): the pure tone, or a
+    // The Harmonics tab's test signal (scope::ToneShape): the pure tone, or a
     // twin tone for intermodulation, which the IMD view shows.
     // Saved with the project. The twin tone plays on the Harmonics tab only.
     void     setHarmonicsShape (uint32_t shape);
     uint32_t harmonicsShape() const noexcept { return m_harmShape; }
     // The Waveform tab's test wave: the sine, or a band-limited square,
-    // saw or triangle (pns::ToneShape), at TONE and LEVEL. Saved with the
+    // saw or triangle (scope::ToneShape), at TONE and LEVEL. Saved with the
     // project; it plays on the Waveform tab only, while its Measure is on.
-    static constexpr uint32_t kWaves[] = { pns::ToneSine, pns::ToneSquare, pns::ToneSaw, pns::ToneTriangle };
+    static constexpr uint32_t kWaves[] = { scope::ToneSine, scope::ToneSquare, scope::ToneSaw, scope::ToneTriangle };
     static constexpr int kNumWaves = 4;
     void     setWave (uint32_t shape);
     uint32_t wave() const noexcept { return m_wave; }
@@ -112,8 +112,8 @@ public:
     // one, and music has confirmed none.
     bool     waveLagShown() const noexcept
     { return m_toneActive && m_toneIsWave && ! m_lagTracker.locked() && m_waveLag.lag() >= 0; }
-    const pns::LagTracker& lagTrackerForTest() const noexcept { return m_lagTracker; }
-    pns::LagTracker&       lagTrackerForTest() noexcept       { return m_lagTracker; }
+    const scope::LagTracker& lagTrackerForTest() const noexcept { return m_lagTracker; }
+    scope::LagTracker&       lagTrackerForTest() noexcept       { return m_lagTracker; }
     static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left
@@ -173,7 +173,7 @@ public:
     ImdView&          imdView()          noexcept { return m_imdView; }
     // The plots' look, for the views drawn with the shared plot component
     // (every tab).
-    void setPlotStyle (const pns::plot::PlotStyle& s)
+    void setPlotStyle (const scope::plot::PlotStyle& s)
     {
         m_specView.setPlotStyle (s);
         m_dynView.setPlotStyle (s);
@@ -231,13 +231,13 @@ private:
     int      m_familyChannel = 0;   // the analysis channel the family's curves are on
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
-    uint32_t m_harmShape = pns::ToneSine;   // the Harmonics tab's test signal (pns::ToneShape)
-    uint32_t m_wave      = pns::ToneSine;   // the Waveform tab's test wave (pns::ToneShape)
+    uint32_t m_harmShape = scope::ToneSine;   // the Harmonics tab's test signal (scope::ToneShape)
+    uint32_t m_wave      = scope::ToneSine;   // the Waveform tab's test wave (scope::ToneShape)
     double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
     double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
     // The plugin's delay found from the wave itself, for the Waveform view
     // while the delay tracker has none (a steady tone gives it none).
-    pns::analysis::WaveLag m_waveLag;
+    scope::analysis::WaveLag m_waveLag;
     // The tone playing is the Waveform tab's wave, not the Harmonics tab's
     // signal: it plays m_wave, and no Harmonics reading or scan takes it.
     bool     m_toneIsWave = false;
@@ -248,7 +248,7 @@ private:
 
     CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader
     uint64_t          m_capReadPos = 0;
-    pns::LagTracker&  m_lagTracker;   // owned by the processor (outlives the window); Post-vs-Pre latency, shared by Dynamics + Waveform
+    scope::LagTracker&  m_lagTracker;   // owned by the processor (outlives the window); Post-vs-Pre latency, shared by Dynamics + Waveform
     SpectrumView      m_specView;
     DynamicsView      m_dynView;
     OscilloscopeView  m_oscView;

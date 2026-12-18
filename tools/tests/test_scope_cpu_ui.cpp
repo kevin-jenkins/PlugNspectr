@@ -12,30 +12,30 @@
 #include <utility>
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::rendersSomething;
-using pnst::textWidth;
+using scopetest::ScopeRig;
+using scopetest::rendersSomething;
+using scopetest::textWidth;
 
 // The plugin's processing cost in the toolbar, through the real
 // editor: the meter is fed as Post's audio thread would feed it.
 namespace
 {
-const pns::cpu::ThreadKey kHostThread { 3, 30 }, kOtherThread { 3, 31 };
+const scope::cpu::ThreadKey kHostThread { 3, 30 }, kOtherThread { 3, 31 };
 
 // n Post blocks after one Pre block each, in one host cycle each, the
 // plugin taking `share` of the buffer (512 at 48 kHz on a microsecond
 // clock); Pre on preThread.
-void feedMeter (pns::cpu::Meter& m, uint32_t& count, int n, double share,
-                pns::cpu::ThreadKey preThread = kHostThread)
+void feedMeter (scope::cpu::Meter& m, uint32_t& count, int n, double share,
+                scope::cpu::ThreadKey preThread = kHostThread)
 {
-    const double budget = 1.0e6 * 512.0 / pnst::kSR;
+    const double budget = 1.0e6 * 512.0 / scopetest::kSR;
     for (int k = 0; k < n; ++k)
     {
         ++count;
         const int64_t end = 1000000 + (int64_t) count * 20000;
-        const pns::cpu::Cycle cycle { (uint64_t) count * 1000, 0 };
+        const scope::cpu::Cycle cycle { (uint64_t) count * 1000, 0 };
         m.onPostBlock ({ count, { end, preThread }, cycle },
-                       { { end + (int64_t) (share * budget), kHostThread }, cycle, 512, pnst::kSR, 1.0e6 });
+                       { { end + (int64_t) (share * budget), kHostThread }, cycle, 512, scopetest::kSR, 1.0e6 });
     }
 }
 
@@ -57,9 +57,9 @@ struct CpuRig
         f = r.e->frameForTest();
         REQUIRE (f != nullptr);
     }
-    pns::cpu::Meter& meter() { return r.p.postProcessor().cpuMeter(); }
+    scope::cpu::Meter& meter() { return r.p.postProcessor().cpuMeter(); }
     scope::CpuReadout& cpu() { return f->cpuReadoutForTest(); }
-    void feed (int n, double share, pns::cpu::ThreadKey pre = kHostThread) { feedMeter (meter(), count, n, share, pre); }
+    void feed (int n, double share, scope::cpu::ThreadKey pre = kHostThread) { feedMeter (meter(), count, n, share, pre); }
 };
 } // namespace
 
@@ -99,7 +99,7 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     cpu.resetButton().onClick();
     CHECK (cpu.text().value == scope::cpuText::kWaiting);   // nothing until the audio thread starts again
     CHECK_FALSE (cpu.resetButton().isVisible());
-    c.feed (pns::cpu::Meter::kMinBlocks, 0.20);
+    c.feed (scope::cpu::Meter::kMinBlocks, 0.20);
     nextUpdate (f);
     CHECK (cpu.text().value.startsWith ("20.0 typical"));
     CHECK (cpu.text().value.endsWith ("20.0 peak"));        // the old peak is gone
@@ -120,7 +120,7 @@ TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout a
     CHECK (f.getComponentAt (c.cpu().resetButton().getBounds().getCentre() + c.cpu().getPosition()) == &f);
 
     // Back to back again: once the recent blocks say so, the numbers show.
-    c.feed (pns::cpu::Meter::kHistory, 0.20);
+    c.feed (scope::cpu::Meter::kHistory, 0.20);
     nextUpdate (f);
     CHECK (c.cpu().text().shown);
     CHECK (c.cpu().isVisible());
@@ -130,8 +130,8 @@ TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout a
 
 TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal")
 {
-    using State = pns::cpu::Meter::State;
-    pns::cpu::Meter::Reading r;
+    using State = scope::cpu::Meter::State;
+    scope::cpu::Meter::Reading r;
     for (auto state : { State::Parallel, State::Separate, State::OtherTracks, State::Unconfirmed })
     {
         CAPTURE ((int) state);
@@ -155,7 +155,7 @@ TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, an
     CHECK (scope::CpuReadout::textFor (r, false, true).value == scope::cpuText::kNoPre);
     CHECK (scope::CpuReadout::percent (0.999f) == "99.9");
     CHECK (scope::CpuReadout::percent (1.0f) == "100");
-    CHECK (scope::CpuReadout::percent ((float) pns::cpu::kMaxShare) == "400");
+    CHECK (scope::CpuReadout::percent ((float) scope::cpu::kMaxShare) == "400");
 }
 
 TEST_CASE ("Scope UI: when blocks stop arriving, the readout stops showing the last reading")
@@ -186,11 +186,11 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
 
     const int room = c.cpu().getWidth() - scope::CpuReadout::kResetW - tk::size::gapSmall;
     const auto legend = scope::theme::font (tk::font::legend);
-    pns::cpu::Meter::Reading worst;
-    worst.state = pns::cpu::Meter::State::Measuring;
+    scope::cpu::Meter::Reading worst;
+    worst.state = scope::cpu::Meter::State::Measuring;
     worst.typical = worst.worst = worst.peak = 0.999f;   // "99.9": the widest numbers
     juce::StringArray lines;
-    for (auto state : { pns::cpu::Meter::State::Waiting, pns::cpu::Meter::State::Measuring })
+    for (auto state : { scope::cpu::Meter::State::Waiting, scope::cpu::Meter::State::Measuring })
     {
         auto r = worst;
         r.state = state;

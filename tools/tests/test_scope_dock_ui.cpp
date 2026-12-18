@@ -15,8 +15,8 @@
 #include <utility>
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::countShownButtons;
+using scopetest::ScopeRig;
+using scopetest::countShownButtons;
 
 TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears the top bar")
 {
@@ -28,7 +28,7 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     auto& f = *e.frameForTest();
 
     f.tabForTest (PostTabIds::TabStereo).triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK (f.contentForTest().activeTab() == PostTabIds::TabStereo);
     CHECK (f.headlineText().question.startsWith ("LISTEN"));
     for (int i = 0; i < PostTabIds::TabCount; ++i)
@@ -43,7 +43,7 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
 
     // A TEST tab says so, and shows its knobs and Measure.
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK (f.headlineText().question.startsWith ("TEST"));
     CHECK (f.knobForTest (1).isVisible());   // TONE
     CHECK (f.knobForTest (2).isVisible());   // LEVEL, beside Measure
@@ -282,7 +282,7 @@ TEST_CASE ("Scope UI: arrow keys move between dock tabs, Enter and Space select,
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
-    pnst::TestWindow w (e);
+    scopetest::TestWindow w (e);
     auto& first = f.tabForTest (0);
     first.grabKeyboardFocus();
     // A mouse click never leaves a tab or Measure holding the focus, so the
@@ -387,7 +387,7 @@ TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     auto& panel = f.testPanelForTest();
     REQUIRE (! panel.knobs.empty());
     // The knob beside Measure: a tab that holds it at most 1000.

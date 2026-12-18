@@ -25,7 +25,7 @@ constexpr float  kHalfGainTolDb = 0.2f;   // a gain of a half, read as -6.02 dB
 
 using P = PostProcessor;
 
-std::vector<float> sine (size_t n, double hz, float amp, double sr = pnst::kSR)
+std::vector<float> sine (size_t n, double hz, float amp, double sr = scopetest::kSR)
 {
     std::vector<float> v (n);
     for (size_t i = 0; i < n; ++i) v[i] = amp * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / sr);
@@ -37,7 +37,7 @@ std::vector<float> programme (size_t n, unsigned seed, float amp = 0.5f)
 {
     std::mt19937 rng (seed);
     std::uniform_real_distribution<float> d (-amp, amp);
-    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) pnst::kSR);
+    const float a = std::exp (-juce::MathConstants<float>::twoPi * 1000.0f / (float) scopetest::kSR);
     std::vector<float> x (n);
     float y = 0.0f;
     for (auto& v : x) { y = a * y + (1.0f - a) * d (rng); v = 2.0f * y; }
@@ -60,9 +60,9 @@ std::vector<float> trebleBoost (const std::vector<float>& x, float k)
     return y;
 }
 
-double lufsOf (const std::vector<float>& x, size_t from, size_t to, double sr = pnst::kSR)
+double lufsOf (const std::vector<float>& x, size_t from, size_t to, double sr = scopetest::kSR)
 {
-    pns::ShortTermLoudness m;
+    scope::ShortTermLoudness m;
     m.prepare (sr);
     m.push (x.data() + from, nullptr, (int) (to - from));
     return m.lufs();
@@ -90,7 +90,7 @@ float maxAbs (const std::vector<float>& v, size_t from, size_t to)
 std::unique_ptr<P> monitoringProcessor()
 {
     auto p = std::make_unique<P>();
-    p->prepareToPlay (pnst::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
     return p;
 }
@@ -118,10 +118,10 @@ std::vector<float> run (P& p, const std::vector<float>& pre, const std::vector<f
 }
 
 // The first block boundary at or after `seconds`: switches take effect per block.
-size_t blockAt (double seconds) { return ((size_t) (seconds * pnst::kSR) + 511) / 512 * 512; }
-const size_t kFade = (size_t) (pns::beforeafter::kFadeMs * 1e-3 * pnst::kSR) + 1;
+size_t blockAt (double seconds) { return ((size_t) (seconds * scopetest::kSR) + 511) / 512 * 512; }
+const size_t kFade = (size_t) (scope::beforeafter::kFadeMs * 1e-3 * scopetest::kSR) + 1;
 // The gain is within 1e-5 of its target after 12 time constants of kGainMs.
-const size_t kSettle = (size_t) (12 * pns::beforeafter::kGainMs * 1e-3 * pnst::kSR);
+const size_t kSettle = (size_t) (12 * scope::beforeafter::kGainMs * 1e-3 * scopetest::kSR);
 } // namespace
 
 TEST_CASE ("Loudness: a full-scale 997 Hz sine reads -3.01 LUFS, at any common rate")
@@ -150,12 +150,12 @@ TEST_CASE ("Loudness: K-weighting hears 30 Hz far quieter and 8 kHz louder than 
 TEST_CASE ("Loudness: stereo is the average of the channels, so mono and its stereo copy match")
 {
     const auto x = programme (48000 * 4, 3);
-    pns::ShortTermLoudness mono, stereo;
-    mono.prepare (pnst::kSR); stereo.prepare (pnst::kSR);
+    scope::ShortTermLoudness mono, stereo;
+    mono.prepare (scopetest::kSR); stereo.prepare (scopetest::kSR);
     mono.push (x.data(), nullptr, (int) x.size());
     stereo.push (x.data(), x.data() + 0, (int) x.size());   // same pointer: one channel
     std::vector<float> copy (x);
-    pns::ShortTermLoudness both; both.prepare (pnst::kSR);
+    scope::ShortTermLoudness both; both.prepare (scopetest::kSR);
     both.push (x.data(), copy.data(), (int) x.size());
     CHECK (std::abs (both.lufs() - mono.lufs()) < 1e-9);
     CHECK (stereo.lufs() == mono.lufs());
@@ -229,7 +229,7 @@ TEST_CASE ("Before/after: matched, both sides play at Post's loudness")
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
     REQUIRE (db < -3.0f);
-    CHECK (std::abs (lufsOf (out, to - (int) pnst::kSR, to) - lufsOf (y, to - (int) pnst::kSR, to)) < kLoudnessTolLu);
+    CHECK (std::abs (lufsOf (out, to - (int) scopetest::kSR, to) - lufsOf (y, to - (int) scopetest::kSR, to)) < kLoudnessTolLu);
     for (size_t i = from; i < to; ++i) REQUIRE (std::abs (out[i] - x[i] * std::pow (10.0f, db / 20.0f)) < 1e-4f);
 }
 
@@ -267,7 +267,7 @@ TEST_CASE ("Before/after: switching sides, on and off never clicks")
     // Two sines a fifth apart and 6 dB apart: any jump between them is a click.
     const size_t n = 48000 * 8;
     const auto x = sine (n, 100.0, 0.5f), y = sine (n, 150.0, 0.25f);
-    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / pnst::kSR * 0.5);
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / scopetest::kSR * 0.5);
     auto p = monitoringProcessor();
     const auto out = run (*p, x, y, [&] (size_t s) {
         const size_t blk = s / 512;
@@ -334,7 +334,7 @@ TEST_CASE ("Before/after: a missed Pre block is silence, faded, never Post, and 
         p->setHearBefore (true);
         if (s == at) { REQUIRE (p->getLoudnessMatchDb (dbBefore)); p->missPreBlockForTest(); }
     });
-    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / pnst::kSR * 0.5);
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / scopetest::kSR * 0.5);
     CHECK (maxStep (out, 48000 * 4, n - 512) < bound);
     CHECK (maxAbs (out, at + lag, at + lag + 512) == 0.0f);
     CHECK (rmsOf (out, at + lag + 512 + kFade, n - 512) > 0.1f);
@@ -395,7 +395,7 @@ TEST_CASE ("Before/after: host bypass and back fades in again")
         else                     p->injectProgramBlock (a, b);
         for (int i = 0; i < 512; ++i) out[s + (size_t) i] = b.getSample (0, i);
     }
-    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / pnst::kSR * 0.5);
+    const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 150.0 / scopetest::kSR * 0.5);
     CHECK (maxStep (out, to - 1, n - 512) < bound);
     CHECK (std::abs (out[n - 600] - y[n - 600]) > 0.0f);   // it is back on Before
 }
@@ -447,7 +447,7 @@ struct SineCase
         pre = sine (n, 100.0, 0.5f);
         post.assign (n, 0.0f);
         for (size_t i = (size_t) lag; i < n; ++i) post[i] = 0.5f * pre[i - (size_t) lag];
-        bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / pnst::kSR * 0.5);
+        bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / scopetest::kSR * 0.5);
     }
 };
 }
@@ -556,7 +556,7 @@ TEST_CASE ("Before/after: a mono Post hears stereo Pre as its mid, and matches i
     const size_t n = 48000 * 6;
     const auto l = programme (n, 35), r = programme (n, 36);
     auto p = std::make_unique<P>();
-    p->prepareToPlay (pnst::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
     p->setBeforeAfterOn (true);
     p->setHearBefore (true);
@@ -935,7 +935,7 @@ TEST_CASE ("Before/after: the match in force is the valid one, or after a drop t
     CHECK (inForce == matched);
 
     // A new session forgets it.
-    p->prepareToPlay (pnst::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     CHECK_FALSE (p->getMatchInForceDb (inForce));
     CHECK_FALSE (p->getLoudnessMatchDb (valid));
 }

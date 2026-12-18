@@ -20,7 +20,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace pns::coherence
+namespace scope::coherence
 {
 
 inline constexpr float  kTrustCoh = 0.5f;
@@ -84,4 +84,4 @@ inline bool trusted (const std::vector<float>& coh, int frames, size_t k, size_t
     return sum / (double) (hi - lo + 1) >= kTrustCoh;
 }
 
-} // namespace pns::coherence
+} // namespace scope::coherence

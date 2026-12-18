@@ -9,13 +9,13 @@
 TEST_CASE ("THD+N UI: the band's segments set the processor's band")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     HarmonicsView v (p);
     v.setBounds (0, 0, 900, 500);
     CHECK (v.shownBandForTest() == 0);
     CHECK (v.bandButtonForTest (0).getToggleState());
     CHECK (p.harmonicsInBackground());           // the view moved THD+N's FFTs off this thread
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
     {
         CAPTURE (b);
         auto& btn = v.bandButtonForTest (b);
@@ -24,7 +24,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
         CHECK_FALSE (btn.isVisible());           // nothing to read until the tone runs
     }
     v.setToneActive (true);
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
     {
         CAPTURE (b);
         CHECK (v.bandButtonForTest (b).isVisible());
@@ -32,7 +32,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
         if (b > 0) CHECK (v.bandButtonForTest (b).getX() == v.bandButtonForTest (b - 1).getRight());
     }
     v.bandButtonForTest (2).triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK (p.thdnBand() == 2);
     CHECK (v.shownBandForTest() == 2);
     CHECK_FALSE (v.bandButtonForTest (0).getToggleState());
@@ -44,7 +44,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
 TEST_CASE ("THD+N UI: the rows draw the shown band, marked at the floor")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     HarmonicsView v (p);
     v.setBounds (0, 0, 900, 500);
     v.setToneActive (true);
@@ -76,7 +76,7 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
     // Paused, then the host re-prepares (or the channel mode changes): the
     // processor's frames are gone, the view's reading must not be.
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     HarmonicsView v (p);
     v.setToneActive (true);
     PostProcessor::HarmResult r;
@@ -85,7 +85,7 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
     r.thdnPostBand[1].valid = true; r.thdnPostBand[1].db = -70.0;
     v.setResultForTest (r);
     v.setToneActive (false);                     // paused
-    p.prepareToPlay (pnst::kSR * 2, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR * 2, scopetest::kBlk);
     v.selectBandForTest (1);
     v.update();
     CHECK (v.thdnLabel().post == "-70.0 dB");
@@ -94,7 +94,7 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
 TEST_CASE ("THD+N UI: a project loaded with the view open moves the band's segments")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     HarmonicsView v (p);
     v.setToneActive (true);
     juce::MemoryBlock state;
@@ -117,7 +117,7 @@ namespace
 void feedThdnFrames (PostProcessor& p, int frames)
 {
     const double hz = p.setHarmonicsTone (1000.0, -6.0, true);
-    const int N = pns::analysis::harmonicsFftSize (pnst::kSR, 1000.0);
+    const int N = scope::analysis::harmonicsFftSize (scopetest::kSR, 1000.0);
     std::vector<float> pre ((size_t) N), post ((size_t) N);
     double phase = 0.0;
     juce::Random rnd (4);
@@ -125,7 +125,7 @@ void feedThdnFrames (PostProcessor& p, int frames)
     {
         for (int i = 0; i < N; ++i)
         {
-            phase += juce::MathConstants<double>::twoPi * hz / pnst::kSR;
+            phase += juce::MathConstants<double>::twoPi * hz / scopetest::kSR;
             pre [(size_t) i] = (float) (0.5 * std::sin (phase));
             post[(size_t) i] = pre[(size_t) i] + 1.0e-3f * (rnd.nextFloat() - 0.5f);
         }
@@ -139,7 +139,7 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
     // The test publishes (as the worker would), so the order is fixed: the
     // view reads the averages first, then only THD+N's generation moves.
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 4800);
+    p.prepareToPlay (scopetest::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     CHECK_FALSE (eng.setAfterAnalyseForTest ({}));   // refused: it would race the worker
@@ -157,7 +157,7 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
 TEST_CASE ("THD+N UI: a restart clears THD+N with THD, not the last run's")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 4800);
+    p.prepareToPlay (scopetest::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     eng.setManualAnalysisForTest();

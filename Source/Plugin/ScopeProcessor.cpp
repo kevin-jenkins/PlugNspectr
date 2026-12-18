@@ -111,7 +111,7 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     // The role segment, off the audio thread. The first instance creates it.
     // One with another magic is closed, and the next prepareToPlay tries again.
     if (! m_roleAttachedForTest && m_roleRegion.data() == nullptr)
-        if (auto* shared = pns::openStamped<scope::RoleShared> (m_roleRegion, scope::kRoleSegmentName, scope::kRoleMagic))
+        if (auto* shared = scope::openStamped<scope::RoleShared> (m_roleRegion, scope::kRoleSegmentName, scope::kRoleMagic))
             m_detect.attach (shared);
 
     // Both roles stay ready, so a role found (or set) later starts at once.
@@ -133,7 +133,7 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 // as one chain.
 void BiltroyScopeProcessor::updateTrackProperties (const TrackProperties& p)
 {
-    m_trackKey.store (pns::cpu::trackKey (p.name.value_or (juce::String())), std::memory_order_relaxed);
+    m_trackKey.store (scope::cpu::trackKey (p.name.value_or (juce::String())), std::memory_order_relaxed);
 }
 
 void BiltroyScopeProcessor::releaseResources()
@@ -182,7 +182,7 @@ void BiltroyScopeProcessor::readPosition (const juce::AudioPlayHead::PositionInf
     stamp = scope::cycleStamp (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
                                hostNs.hasValue(), hostNs.orFallback (0));
     check = scope::checkStamp (pos.getIsPlaying(), hostNs.hasValue(), hostNs.orFallback (0));
-    m_cycle = pns::cpu::cycleFrom (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
+    m_cycle = scope::cpu::cycleFrom (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
                                    hostNs.hasValue(), hostNs.orFallback (0));
 }
 
@@ -292,7 +292,7 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 }
 
 // Pre: the end of its block. Post: the start of its own, against Pre's end.
-void BiltroyScopeProcessor::stampCpuTime (scope::Role role, const pns::cpu::Moment& at, int numSamples)
+void BiltroyScopeProcessor::stampCpuTime (scope::Role role, const scope::cpu::Moment& at, int numSamples)
 {
     if (role == scope::Role::Pre)
         m_pre->stampBlockEnd (at, m_cycle, m_trackKey.load (std::memory_order_relaxed));

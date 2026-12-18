@@ -18,12 +18,12 @@ const char* const kPostName = "Through your plugin";
 constexpr int kReadoutRowH = 14;
 constexpr float kToneClearDb = 20.0f;   // how far over its floor a tone must stand to be measured against
 // The scan's steps are read by the same rule.
-static_assert (kToneClearDb == (float) pns::aliasscan::kToneClearDb, "the scan reads a tone as the bars do");
+static_assert (kToneClearDb == (float) scope::aliasscan::kToneClearDb, "the scan reads a tone as the bars do");
 
 // The segments' text, in kThdnBands' order. Not the band's key: that is what
 // a project saves, and must not move with a label.
 const char* const kBandLabels[] = { "20-20k", "22-22k", "20-Nyq" };
-static_assert (std::size (kBandLabels) == (size_t) pns::analysis::kNumThdnBands, "a label per THD+N band");
+static_assert (std::size (kBandLabels) == (size_t) scope::analysis::kNumThdnBands, "a label per THD+N band");
 constexpr float kAxisFloorDb = -200.0f, kAxisTopFloorDb = -100.0f;   // the bottom's limits
 constexpr float kAxisDefaultDb = -120.0f;
 
@@ -43,7 +43,7 @@ juce::String hzText (double f)
 }
 
 // A harmonic not 10 dB clear of the floor reads "<fl"; one past Nyquist "n/a".
-juce::String harmDbStr (const pns::analysis::Harmonics& h, int k, int frames)
+juce::String harmDbStr (const scope::analysis::Harmonics& h, int k, int frames)
 {
     if (frames == 0)      return "---";
     if (! h.inBand[k])    return "n/a";
@@ -52,14 +52,14 @@ juce::String harmDbStr (const pns::analysis::Harmonics& h, int k, int frames)
 }
 
 // THD+N in dB, as it is usually quoted; "---" until there is a frame.
-juce::String fmtThdn (const pns::analysis::Thdn& t)
+juce::String fmtThdn (const scope::analysis::Thdn& t)
 {
     if (! t.valid) return "---";
     return juce::String (t.db, 1) + " dB";
 }
 
 // THD as a percentage while it is readable that way, in dB once it is tiny.
-juce::String fmtThd (const pns::analysis::Harmonics& s, bool valid)
+juce::String fmtThd (const scope::analysis::Harmonics& s, bool valid)
 {
     if (! valid) return "---";
     const double pct = s.thdPct;
@@ -72,7 +72,7 @@ juce::String fmtThd (const pns::analysis::Harmonics& s, bool valid)
 
 //==============================================================================
 HarmonicsView::HarmonicsView (PostProcessor& p)
-    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Harmonics)
+    : m_proc (p), m_slots (p.references(), scope::refs::Tab::Harmonics)
 {
     m_zoom.fixX();
     m_zoom.setMinSpanY (kMinZoomDb);
@@ -81,16 +81,16 @@ HarmonicsView::HarmonicsView (PostProcessor& p)
     addAndMakeVisible (m_slots);
     addAndMakeVisible (m_shapeSeg);
 
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
     {
         auto& btn = m_bandBtn[(size_t) b];
         btn.setButtonText (bandLabel (b));
-        btn.setTooltip (juce::String ("THD+N band ") + pns::analysis::kThdnBands[b].name
+        btn.setTooltip (juce::String ("THD+N band ") + scope::analysis::kThdnBands[b].name
                         + ": the noise and distortion counted are those inside it");
         btn.setClickingTogglesState (true);
         btn.setRadioGroupId (7301);
         btn.setConnectedEdges ((b > 0 ? juce::Button::ConnectedOnLeft : 0)
-                             | (b + 1 < pns::analysis::kNumThdnBands ? juce::Button::ConnectedOnRight : 0));
+                             | (b + 1 < scope::analysis::kNumThdnBands ? juce::Button::ConnectedOnRight : 0));
         // Every band is in the result already: nothing to re-read (a frozen
         // reading must stay the one measured).
         btn.onClick = [this, b] { if (m_bandBtn[(size_t) b].getToggleState()) { m_proc.setThdnBand (b); repaint(); } };
@@ -114,12 +114,12 @@ HarmonicsView::HarmonicsView (PostProcessor& p)
 
 juce::String HarmonicsView::bandLabel (int band) { return kBandLabels[band]; }
 
-bool HarmonicsView::toneClear (const pns::analysis::Harmonics& h)
+bool HarmonicsView::toneClear (const scope::analysis::Harmonics& h)
 {
     return h.amp[0] > 0.0 && ampToDb (h.amp[0]) > (float) h.floorDb + kToneClearDb;
 }
 
-void HarmonicsView::setPlotStyle (const pns::plot::PlotStyle& s)
+void HarmonicsView::setPlotStyle (const scope::plot::PlotStyle& s)
 {
     m_style = s;   // the band's segments take the window's look: in Scope the frame's controls look
     repaint();
@@ -127,7 +127,7 @@ void HarmonicsView::setPlotStyle (const pns::plot::PlotStyle& s)
 
 int HarmonicsView::shownBand() const
 {
-    for (int b = 0; b < pns::analysis::kNumThdnBands; ++b)
+    for (int b = 0; b < scope::analysis::kNumThdnBands; ++b)
         if (m_bandBtn[(size_t) b].getToggleState()) return b;
     return 0;
 }
@@ -159,7 +159,7 @@ void HarmonicsView::resized()
     m_shapeSeg.setBounds (row.withWidth (m_shapeSeg.preferredWidth()));
     m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (10);
-    for (int b = pns::analysis::kNumThdnBands - 1; b >= 0; --b)
+    for (int b = scope::analysis::kNumThdnBands - 1; b >= 0; --b)
         m_bandBtn[(size_t) b].setBounds (row.removeFromRight (kBandW).withSizeKeepingCentre (kBandW, kSegmentH));
     layoutScanButton();
 }
@@ -182,7 +182,7 @@ juce::Rectangle<float> HarmonicsView::titleArea() const
     return r;
 }
 
-void HarmonicsView::drawTitle (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawTitle (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto r = titleArea();
     juce::Graphics::ScopedSaveState clip (g);
@@ -204,7 +204,7 @@ float HarmonicsView::badgeLeft() const
 float HarmonicsView::badgeWidth() const
 {
     float w = 0.0f;
-    using pns::view::averagingBadge;
+    using scope::view::averagingBadge;
     for (const auto& t : { averagingBadge (true, 0), averagingBadge (false, 0),
                            averagingBadge (false, PostProcessor::kHarmAvg) })
         w = juce::jmax (w, textWidth (m_style.legendFont, t));
@@ -332,21 +332,21 @@ void HarmonicsView::update()
 }
 
 //──────────────────────────────────────────────────────────────────────────────
-float HarmonicsView::relDb (const pns::analysis::Harmonics& h, int k)
+float HarmonicsView::relDb (const scope::analysis::Harmonics& h, int k)
 {
     return ampToDb (h.amp[k]) - ampToDb (h.amp[0]);
 }
 
-float HarmonicsView::floorRelDb (const pns::analysis::Harmonics& h) const
+float HarmonicsView::floorRelDb (const scope::analysis::Harmonics& h) const
 {
     return (float) h.floorDb - ampToDb (h.amp[0]);
 }
 
-pns::plot::Plot HarmonicsView::plot() const
+scope::plot::Plot HarmonicsView::plot() const
 {
     auto area = TitleRow::below (getLocalBounds());
     area.removeFromRight ((float) kReadoutW - 8.0f);
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
 
@@ -360,13 +360,13 @@ pns::plot::Plot HarmonicsView::plot() const
         if (postRead()) lowest = juce::jmin (lowest, floorRelDb (m_res.post));
         lo = juce::jlimit (kAxisFloorDb, kAxisTopFloorDb, std::floor ((lowest - 10.0f) / 20.0f) * 20.0f);
     }
-    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.5, kCols + 0.5)), m_zoom.y (pns::plot::Axis::linear (lo, 0.0)) };
+    return { m_style, geo, area, m_zoom.x (scope::plot::Axis::linear (0.5, kCols + 0.5)), m_zoom.y (scope::plot::Axis::linear (lo, 0.0)) };
 }
 
-std::vector<pns::plot::LegendItem> HarmonicsView::legend() const
+std::vector<scope::plot::LegendItem> HarmonicsView::legend() const
 {
-    std::vector<pns::plot::LegendItem> items { { kPreName, m_style.pre }, { kPostName, m_style.post } };
-    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
+    std::vector<scope::plot::LegendItem> items { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    const auto refs = m_slots.legend (m_style.reference, [] (const scope::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
 }
@@ -381,10 +381,10 @@ bool HarmonicsView::storable() const
     return false;
 }
 
-std::optional<pns::refs::Curve> HarmonicsView::captureCurve() const
+std::optional<scope::refs::Curve> HarmonicsView::captureCurve() const
 {
     if (! storable()) return std::nullopt;
-    pns::refs::Curve c;
+    scope::refs::Curve c;
     auto& db = c.series["db"];
     auto& valid = c.series["valid"];
     for (int h = 0; h < kNumH; ++h)
@@ -400,7 +400,7 @@ std::optional<pns::refs::Curve> HarmonicsView::captureCurve() const
 
 // Across the tops of where the plugin's bars would be, H2 to H8; a harmonic
 // not read breaks it.
-juce::Path HarmonicsView::storedPath (const pns::plot::Plot& p, const pns::refs::Curve& c) const
+juce::Path HarmonicsView::storedPath (const scope::plot::Plot& p, const scope::refs::Curve& c) const
 {
     juce::Path path;
     if (! drawable (c)) return path;
@@ -419,7 +419,7 @@ juce::Path HarmonicsView::storedPath (const pns::plot::Plot& p, const pns::refs:
     return path;
 }
 
-void HarmonicsView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawStored (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -429,7 +429,7 @@ void HarmonicsView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) con
 }
 
 // A column per harmonic: the tone alone narrow at left, the plugin's wide beside it.
-juce::Rectangle<float> HarmonicsView::barRect (const pns::plot::Plot& p, int h, bool post, float db) const
+juce::Rectangle<float> HarmonicsView::barRect (const scope::plot::Plot& p, int h, bool post, float db) const
 {
     const float colW  = p.rect().getWidth() / (float) kCols;
     const float postW = juce::jlimit (8.0f, 40.0f, colW * 0.36f), preW = postW * 0.45f, gap = 3.0f;
@@ -439,7 +439,7 @@ juce::Rectangle<float> HarmonicsView::barRect (const pns::plot::Plot& p, int h, 
     return { x, top, w, p.rect().getBottom() - top };
 }
 
-void HarmonicsView::drawBars (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawBars (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -481,7 +481,7 @@ juce::String HarmonicsView::aliasLabel() const
 
 // One side's aliasing for the hover and the export: "-63 dB", "none",
 // "<fl", "n/a" or "---".
-juce::String HarmonicsView::aliasText (const pns::analysis::Harmonics& s, bool read)
+juce::String HarmonicsView::aliasText (const scope::analysis::Harmonics& s, bool read)
 {
     if (! read || ! s.aliasRead) return "---";
     if (s.aliasBlind) return "n/a";   // partly hidden: no number is right
@@ -517,7 +517,7 @@ juce::String HarmonicsView::barLabel (int h) const
     return (db > 0 ? "+" : "") + juce::String (db);   // over the tone: signed, so it isn't read as below it
 }
 
-std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const pns::plot::Plot& p) const
+std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const scope::plot::Plot& p) const
 {
     std::vector<BarLabel> out;
     const auto legendBox = p.legendBounds (legend());
@@ -544,7 +544,7 @@ std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const pns::plot::
     return out;
 }
 
-void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawBarLabels (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     g.setFont (m_style.tickFont);
     for (const auto& l : barLabels (p))
@@ -556,7 +556,7 @@ void HarmonicsView::drawBarLabels (juce::Graphics& g, const pns::plot::Plot& p) 
 }
 
 // The plugin's floor: the deepest a harmonic reads to, dashed across.
-void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawFloor (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (! postRead()) return;
     const float db = floorRelDb (m_res.post);
@@ -578,7 +578,7 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
 // Under the line: the labels over the bars sit on it, so with no room under
 // it (a floor near the axis's bottom), or where it would meet the legend or
 // a label, it goes without; never pushed up onto the line over them.
-juce::Rectangle<float> HarmonicsView::floorLabelBox (const pns::plot::Plot& p) const
+juce::Rectangle<float> HarmonicsView::floorLabelBox (const scope::plot::Plot& p) const
 {
     if (! postRead()) return {};
     const float db = floorRelDb (m_res.post);
@@ -606,9 +606,9 @@ juce::String HarmonicsView::floorLabel() const
          + juce::String (juce::roundToInt (m_res.post.floorDb)) + " dBFS)";
 }
 
-void HarmonicsView::drawBadge (juce::Graphics& g, const pns::plot::Plot&) const
+void HarmonicsView::drawBadge (juce::Graphics& g, const scope::plot::Plot&) const
 {
-    const juce::String badge = pns::view::averagingBadge (m_harmonicsPaused, m_res.frames);
+    const juce::String badge = scope::view::averagingBadge (m_harmonicsPaused, m_res.frames);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
     const auto row = titleRow();
@@ -639,7 +639,7 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
     }
     const double f = (m_res.toneHz > 0.0 ? m_res.toneHz : m_toneFreq) * (h + 1);
     rows.add (harmonicName (h) + (h == 0 ? juce::String() : juce::String (" harmonic")) + "  " + hzText (f));
-    auto side = [h] (const char* name, const pns::analysis::Harmonics& s, int frames, bool read)
+    auto side = [h] (const char* name, const scope::analysis::Harmonics& s, int frames, bool read)
     {
         auto v = harmDbStr (s, h, frames);
         if (read && s.amp[h] > 0.0)
@@ -656,7 +656,7 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
     return rows;
 }
 
-void HarmonicsView::drawHover (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawHover (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (m_hovered < 0 || m_res.frames == 0) return;
     const float cx = p.x (m_hovered + 1);
@@ -682,8 +682,8 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawTitle (g, p);
     drawBandCaption (g);
     p.drawWell (g);
-    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
-    std::vector<pns::plot::Tick> ticks;
+    p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
+    std::vector<scope::plot::Tick> ticks;
     for (int h = 0; h < kNumH; ++h) ticks.push_back ({ (double) (h + 1), harmonicName (h) });
     ticks.push_back ({ (double) kCols, "Alias" });
     p.drawXGrid (g, ticks);
@@ -695,7 +695,7 @@ void HarmonicsView::paint (juce::Graphics& g)
         if (! hasResult())
         {
             drawStored (g, p);
-            p.drawLegend (g, m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); }));
+            p.drawLegend (g, m_slots.legend (m_style.reference, [] (const scope::refs::Curve& c) { return drawable (c); }));
             drawZoomNote (g, p);   // stored curves on a zoomed level
         }
         g.setFont (m_style.messageFont);
@@ -704,7 +704,7 @@ void HarmonicsView::paint (juce::Graphics& g)
         if (! hasResult()) return;
     }
     {
-        const pns::plot::Plot::WellClip clip (p, g);
+        const scope::plot::Plot::WellClip clip (p, g);
         drawBars (g, p);
         drawStored (g, p);
         drawFloor (g, p);
@@ -720,7 +720,7 @@ void HarmonicsView::paint (juce::Graphics& g)
 
 // What the zoomed note keeps clear of: the legend, and with a
 // result the bars' labels and the floor's.
-std::vector<juce::Rectangle<float>> HarmonicsView::zoomNoteKeepClear (const pns::plot::Plot& p) const
+std::vector<juce::Rectangle<float>> HarmonicsView::zoomNoteKeepClear (const scope::plot::Plot& p) const
 {
     std::vector<juce::Rectangle<float>> keepClear { p.legendBounds (legend()) };
     if (hasResult())
@@ -731,7 +731,7 @@ std::vector<juce::Rectangle<float>> HarmonicsView::zoomNoteKeepClear (const pns:
     return keepClear;
 }
 
-void HarmonicsView::drawZoomNote (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawZoomNote (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     m_zoom.drawNote (g, p, zoomNoteKeepClear (p));
 }
@@ -782,7 +782,7 @@ void HarmonicsView::drawReadoutRow (juce::Graphics& g, Column col, int y, const 
     g.drawText (value, col.lx + valueX, y - 1, col.rx - col.lx - valueX, 14, juce::Justification::centredRight);
 }
 
-void HarmonicsView::drawReadouts (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto panel = panelBounds();
     p.drawFrostedPanel (g, panel.toFloat());
@@ -903,10 +903,10 @@ ViewTheme::Summary HarmonicsView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table HarmonicsView::exportTable() const
+scope::exporting::Table HarmonicsView::exportTable() const
 {
     if (m_scanMode) return scanTable();
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Tone (Hz)", juce::String (m_res.toneHz, 2) },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
                    { "THD Pre / Post (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) },
@@ -916,7 +916,7 @@ pns::exporting::Table HarmonicsView::exportTable() const
     for (int h = 0; h < kNumH; ++h) t.x.push_back (h + 1);
     auto& hz = t.add ("Frequency (Hz)").values;
     for (int h = 0; h < kNumH; ++h) hz[(size_t) h] = m_res.toneHz * (h + 1);
-    auto side = [&] (const juce::String& name, const pns::analysis::Harmonics& r, bool read)
+    auto side = [&] (const juce::String& name, const scope::analysis::Harmonics& r, bool read)
     {
         auto& c = t.add (name).values;
         for (int h = 0; h < kNumH; ++h)
@@ -963,7 +963,7 @@ void HarmonicsView::setScanMode (bool on)
 
 juce::String HarmonicsView::scanVerdict() const
 {
-    return pns::aliasscan::verdictOf (m_scan.steps()).text;
+    return scope::aliasscan::verdictOf (m_scan.steps()).text;
 }
 
 juce::String HarmonicsView::scanStatus() const
@@ -972,13 +972,13 @@ juce::String HarmonicsView::scanStatus() const
     const int total = (int) steps.size();
     if (m_scan.running())
         return "Step " + juce::String (m_scan.stepIndex() + 1) + " of " + juce::String (total) + ": "
-             + pns::aliasscan::hzText (m_scan.wantHz());
+             + scope::aliasscan::hzText (m_scan.wantHz());
     const int taken = (int) std::count_if (steps.begin(), steps.end(),
-                                           [] (const auto& s) { return s.state != pns::aliasscan::StepState::Pending; });
+                                           [] (const auto& s) { return s.state != scope::aliasscan::StepState::Pending; });
     if (total == 0) return {};
     if (taken < total) return "Stopped after " + juce::String (taken) + " of " + juce::String (total) + " steps";
     return "Tone at " + juce::String (m_scan.levelDb(), 1) + " dBFS; counted from "
-         + juce::String (juce::roundToInt (pns::aliasscan::kOnsetDb)) + " dB below it";
+         + juce::String (juce::roundToInt (scope::aliasscan::kOnsetDb)) + " dB below it";
 }
 
 void HarmonicsView::setToneLevel (double db)
@@ -989,10 +989,10 @@ void HarmonicsView::setToneLevel (double db)
 }
 
 // The scan as the export has it: each step's tone, and its aliasing where read.
-pns::exporting::Table HarmonicsView::scanTable() const
+scope::exporting::Table HarmonicsView::scanTable() const
 {
-    namespace as = pns::aliasscan;
-    pns::exporting::Table t;
+    namespace as = scope::aliasscan;
+    scope::exporting::Table t;
     const auto v = as::verdictOf (m_scan.steps());
     t.settings = { { "Aliasing scan", v.text.isNotEmpty() ? v.text : scanStatus() },
                    { "Tone level (dBFS)", juce::String (m_scan.steps().empty() ? m_toneLevelDb : m_scan.levelDb(), 1) },
@@ -1025,7 +1025,7 @@ void HarmonicsView::saveState (juce::ValueTree& v) const
     // The level the steps were played at; none without steps.
     if (m_scan.steps().empty()) v.removeProperty ("aliasScanLevelDb", nullptr);
     else                        v.setProperty ("aliasScanLevelDb", m_scan.levelDb(), nullptr);
-    if (! m_scan.steps().empty()) v.setProperty ("aliasScanSteps", pns::aliasscan::toString (m_scan.steps()), nullptr);
+    if (! m_scan.steps().empty()) v.setProperty ("aliasScanSteps", scope::aliasscan::toString (m_scan.steps()), nullptr);
     else                          v.removeProperty ("aliasScanSteps", nullptr);
 }
 
@@ -1033,24 +1033,24 @@ void HarmonicsView::saveState (juce::ValueTree& v) const
 void HarmonicsView::loadState (const juce::ValueTree& v)
 {
     const double level = v.getProperty ("aliasScanLevelDb", -6.0);
-    m_scan.setSteps (pns::aliasscan::fromString (v["aliasScanSteps"].toString()),
+    m_scan.setSteps (scope::aliasscan::fromString (v["aliasScanSteps"].toString()),
                      std::isfinite (level) ? juce::jlimit (-48.0, 0.0, level) : -6.0);
     setScanMode ((bool) v.getProperty ("aliasScan", false));
 }
 
-pns::plot::Plot HarmonicsView::scanPlot() const
+scope::plot::Plot HarmonicsView::scanPlot() const
 {
     auto area = TitleRow::below (getLocalBounds());
     area.removeFromRight ((float) kReadoutW - 8.0f);
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    return { m_style, geo, area, pns::plot::Axis::log (400.0, 25000.0), pns::plot::Axis::linear (kScanFloorDb, 0.0) };
+    return { m_style, geo, area, scope::plot::Axis::log (400.0, 25000.0), scope::plot::Axis::linear (kScanFloorDb, 0.0) };
 }
 
-void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::paintScan (juce::Graphics& g, const scope::plot::Plot& p) const
 {
-    namespace as = pns::aliasscan;
+    namespace as = scope::aliasscan;
     {
         const auto r = titleArea();
         juce::Graphics::ScopedSaveState clip (g);
@@ -1058,8 +1058,8 @@ void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) cons
         p.drawTitle (g, r, kScanTitle, kScanTech);
     }
     p.drawWell (g);
-    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
-    p.drawXGrid (g, pns::plot::fixedTicks ({ 500, 1000, 2000, 5000, 10000, 20000 }, true));
+    p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
+    p.drawXGrid (g, scope::plot::fixedTicks ({ 500, 1000, 2000, 5000, 10000, 20000 }, true));
 
     const auto& steps = m_scan.steps();
     if (steps.empty())
@@ -1074,7 +1074,7 @@ void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) cons
     }
     const auto v = as::verdictOf (steps);
     {
-        const pns::plot::Plot::WellClip clip (p, g);
+        const scope::plot::Plot::WellClip clip (p, g);
         // The threshold: aliasing this loud or louder counts.
         const float ty = p.y (as::kOnsetDb);
         g.setColour (m_style.warn.withAlpha (0.6f));
@@ -1117,7 +1117,7 @@ void HarmonicsView::paintScan (juce::Graphics& g, const pns::plot::Plot& p) cons
     drawScanPanel (g, p);
 }
 
-void HarmonicsView::drawScanPanel (juce::Graphics& g, const pns::plot::Plot& p) const
+void HarmonicsView::drawScanPanel (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto panel = panelBounds().withHeight (juce::jmin (panelBounds().getHeight(), kScanPanelH));
     p.drawFrostedPanel (g, panel.toFloat());
@@ -1125,7 +1125,7 @@ void HarmonicsView::drawScanPanel (juce::Graphics& g, const pns::plot::Plot& p) 
     int y = panel.getY() + 8;
     drawSectionTitle (g, col, y, "ALIASING SCAN");
     y += 18;
-    const auto v = pns::aliasscan::verdictOf (m_scan.steps());
+    const auto v = scope::aliasscan::verdictOf (m_scan.steps());
     g.setFont (readoutValueFont (m_style));
     g.setColour (v.onset >= 0 ? m_style.warn : m_style.post);
     const auto verdict = v.text.isNotEmpty() ? v.text : juce::String (m_scan.running() ? "Reading..." : "---");
@@ -1139,7 +1139,7 @@ void HarmonicsView::drawScanPanel (juce::Graphics& g, const pns::plot::Plot& p) 
 // The banner while Scan is on: the verdict, and where it starts as the hero.
 ViewTheme::Summary HarmonicsView::scanSummary() const
 {
-    namespace as = pns::aliasscan;
+    namespace as = scope::aliasscan;
     const auto& steps = m_scan.steps();
     if (steps.empty())
         return { juce::String (Names::kStartToneNow) + "  -  Pre plays the tone in steps and finds where aliasing starts." };

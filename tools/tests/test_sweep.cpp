@@ -14,7 +14,7 @@
 #include <memory>
 #include <vector>
 
-namespace sw = pns::sweep;
+namespace sw = scope::sweep;
 
 namespace
 {
@@ -26,11 +26,11 @@ constexpr double kHarmonicTolDb  = 0.2;    // a harmonic's level, dB
 
 const double kPi = 3.14159265358979323846;
 
-using pnst::Biquad;
-using pnst::bandLimitedShaper;
-using pnst::sweepPost;
-using pnst::feedFor;
-using pnst::SweepFeed;
+using scopetest::Biquad;
+using scopetest::bandLimitedShaper;
+using scopetest::sweepPost;
+using scopetest::feedFor;
+using scopetest::SweepFeed;
 
 // One cycle of the sweep at `amp` (Pre), and what `system` makes of it (Post).
 struct Cycle { std::vector<float> pre, post; };
@@ -48,11 +48,11 @@ Cycle runCycle (const sw::Plan& p, double amp, const std::function<double (doubl
     return c;
 }
 
-pns::SweepResult analyse (const sw::Plan& p, double amp, const std::function<double (double)>& system)
+scope::SweepResult analyse (const sw::Plan& p, double amp, const std::function<double (double)>& system)
 {
     const auto c = runCycle (p, amp, system);
-    pns::SweepResult r;
-    pns::SweepEngine::analyseCycle (p, c.pre, c.post, r);
+    scope::SweepResult r;
+    scope::SweepEngine::analyseCycle (p, c.pre, c.post, r);
     return r;
 }
 } // namespace
@@ -76,7 +76,7 @@ TEST_CASE ("Sweep: the plan keeps f1 L whole, so the harmonics stay in phase")
             CHECK ((p.fftSize & (p.fftSize - 1)) == 0);
         }
     // Longer lengths, longer sweeps.
-    const auto a = sw::planFor (pnst::kSR, sw::kLengths[0].seconds), b = sw::planFor (pnst::kSR, sw::kLengths[2].seconds);
+    const auto a = sw::planFor (scopetest::kSR, sw::kLengths[0].seconds), b = sw::planFor (scopetest::kSR, sw::kLengths[2].seconds);
     CHECK (b.sweepSamples > 2 * a.sweepSamples);
     CHECK_FALSE (sw::planFor (0.0, 2.0).valid);
 }
@@ -85,7 +85,7 @@ TEST_CASE ("Sweep: the n-th harmonic of the sweep is the sweep, L ln n earlier")
 {
     // sin (n phi(t)) = sin (phi(t + L ln n)): the identity the separation
     // rests on, checked on the closed form at a few instants.
-    const auto p = sw::planFor (pnst::kSR, 2.0);
+    const auto p = sw::planFor (scopetest::kSR, 2.0);
     const double twoPi = 2.0 * kPi;
     auto phi = [&] (double t) { return twoPi * p.f1 * p.L * std::exp (t / p.L); };
     for (int n = 2; n <= sw::kMaxHarmonic; ++n)
@@ -96,15 +96,15 @@ TEST_CASE ("Sweep: the n-th harmonic of the sweep is the sweep, L ln n earlier")
         }
     // The generator is that sweep: starts at 0, fades to 0 at its end, then silence.
     CHECK (sw::sample (p, 0) == doctest::Approx (0.0).epsilon (1e-9));
-    CHECK (sw::sample (p, 1000) == doctest::Approx (std::sin (phi (1000.0 / pnst::kSR))).epsilon (1e-12));
+    CHECK (sw::sample (p, 1000) == doctest::Approx (std::sin (phi (1000.0 / scopetest::kSR))).epsilon (1e-12));
     CHECK (std::abs (sw::sample (p, p.sweepSamples - 1)) < 1e-3);
     CHECK (sw::sample (p, p.sweepSamples) == 0.0);
-    CHECK (sw::harmonicDelaySamples (p, 2) == doctest::Approx (-p.L * std::log (2.0) * pnst::kSR));
+    CHECK (sw::harmonicDelaySamples (p, 2) == doctest::Approx (-p.L * std::log (2.0) * scopetest::kSR));
 }
 
 TEST_CASE ("Sweep: a wire reads 0 dB and 0 degrees, and no harmonics")
 {
-    const auto p = sw::planFor (pnst::kSR, 1.0);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
     const auto r = analyse (p, 0.5, [] (double x) { return x; });
     REQUIRE (r.valid);
     REQUIRE (r.freqHz.size() == (size_t) sw::kGridPoints);
@@ -122,7 +122,7 @@ TEST_CASE ("Sweep: a wire reads 0 dB and 0 degrees, and no harmonics")
 
 TEST_CASE ("Sweep: a gain reads as that gain, whatever level Pre plays")
 {
-    const auto p = sw::planFor (pnst::kSR, 1.0);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
     for (double amp : { 0.05, 0.5, 1.0 })
     {
         CAPTURE (amp);
@@ -154,7 +154,7 @@ TEST_CASE ("Sweep: an EQ reads within 0.2 dB of its exact response, 20 Hz to 20 
             {
                 const double f = r.freqHz[(size_t) i];
                 const auto want = ref.first.response (f, sr) * ref.second.response (f, sr);
-                worst = std::max (worst, std::abs (r.linearDb (i) - pns::SweepResult::db (want)));
+                worst = std::max (worst, std::abs (r.linearDb (i) - scope::SweepResult::db (want)));
                 worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] / want)) * 180.0 / kPi);
             }
             CHECK (worst < kResponseTolDb);
@@ -173,15 +173,15 @@ TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
     for (const auto& len : sw::kLengths)
     {
         CAPTURE (len.seconds);
-        const auto p = sw::planFor (pnst::kSR, len.seconds);
+        const auto p = sw::planFor (scopetest::kSR, len.seconds);
         std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
         for (int i = 0; i < p.cycleSamples; ++i)
         {
             pre [(size_t) i] = (float) (A * sw::sample (p, i));
             post[(size_t) i] = (float) bandLimitedShaper (p, i, A, a2, a3);
         }
-        pns::SweepResult r;
-        pns::SweepEngine::analyseCycle (p, pre, post, r);
+        scope::SweepResult r;
+        scope::SweepEngine::analyseCycle (p, pre, post, r);
         REQUIRE (r.valid);
         double worst1 = 0.0, worst2 = 0.0, worst3 = 0.0, worstRest = -300.0;
         int read2 = 0, read3 = 0;
@@ -220,7 +220,7 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
     // Post late (a look-ahead) and Pre late (alignment overshooting).
     const double A = 0.5, a2 = 0.1, a3 = 0.05;
     const double h2 = 20.0 * std::log10 (a2 * A / 2.0), h3 = 20.0 * std::log10 (a3 * A * A / 4.0);
-    const auto p = sw::planFor (pnst::kSR, 1.0);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
     for (int delay : { 1200, -1200 })
     {
         CAPTURE (delay);
@@ -231,8 +231,8 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
             if (ip >= 0) pre [(size_t) i] = (float) (A * sw::sample (p, ip));
             if (io >= 0) post[(size_t) i] = (float) bandLimitedShaper (p, io, A, a2, a3);
         }
-        pns::SweepResult r;
-        pns::SweepEngine::analyseCycle (p, pre, post, r);
+        scope::SweepResult r;
+        scope::SweepEngine::analyseCycle (p, pre, post, r);
         REQUIRE (r.valid);
         CHECK (r.delaySamples == delay);
         double worst2 = 0.0, worst3 = 0.0, worstPh = 0.0, worstPh2 = 0.0;
@@ -263,7 +263,7 @@ TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
     // Two 200 Hz low-pass sections (4th order): no latency, but the impulse
     // response peaks ~100 samples in. The windows follow the peak; the
     // phase must still be the filter's own, not the peak taken out.
-    const auto p = sw::planFor (pnst::kSR, 2.0);
+    const auto p = sw::planFor (scopetest::kSR, 2.0);
     auto s1 = Biquad::lowPass (p.sampleRate, 200.0, 0.7071), s2 = s1;
     const auto ref = s1;
     std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
@@ -273,8 +273,8 @@ TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
         pre [(size_t) i] = (float) x;
         post[(size_t) i] = (float) s2.process (s1.process (x));
     }
-    pns::SweepResult r;
-    pns::SweepEngine::analyseCycle (p, pre, post, r);
+    scope::SweepResult r;
+    scope::SweepEngine::analyseCycle (p, pre, post, r);
     REQUIRE (r.valid);
     CHECK (r.delaySamples > 50);
     double worst = 0.0, worstPh = 0.0;
@@ -290,16 +290,16 @@ TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
 
 TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
 {
-    const auto p = sw::planFor (pnst::kSR, 1.0);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
     std::vector<float> silent ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.1f);
-    pns::SweepResult r;
+    scope::SweepResult r;
     r.valid = true;
-    pns::SweepEngine::analyseCycle (p, silent, post, r);
+    scope::SweepEngine::analyseCycle (p, silent, post, r);
     CHECK_FALSE (r.valid);
-    CHECK (pns::SweepResult::db (std::complex<double> (std::nan (""), 0.0)) == doctest::Approx (-300.0));
+    CHECK (scope::SweepResult::db (std::complex<double> (std::nan (""), 0.0)) == doctest::Approx (-300.0));
 
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
     const auto q = e.plan();
     std::vector<float> zero ((size_t) q.cycleSamples, 0.0f);
@@ -311,7 +311,7 @@ TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
 
 TEST_CASE ("Sweep: a harmonic past the swept range is not read")
 {
-    const auto p = sw::planFor (pnst::kSR, 4.0);
+    const auto p = sw::planFor (scopetest::kSR, 4.0);
     const auto r = analyse (p, 0.5, [] (double x) { return x; });
     const double top = p.f2 * std::pow (2.0, -sw::kEdgeOctaves);
     for (int i = 0; i < sw::kGridPoints; ++i)
@@ -328,13 +328,13 @@ TEST_CASE ("Sweep: a harmonic is read only where its window resolves it")
     // which reads H3 of 28 Hz 0.5 dB off.
     auto lowestRead = [] (double seconds, int n)
     {
-        const auto p = sw::planFor (pnst::kSR, seconds);
+        const auto p = sw::planFor (scopetest::kSR, seconds);
         const auto r = analyse (p, 0.5, [] (double x) { return x; });
         for (int i = 0; i < sw::kGridPoints; ++i)
             if (r.harmonicOk (n, i)) return r.freqHz[(size_t) i];
         return 0.0;
     };
-    const auto p1 = sw::planFor (pnst::kSR, 1.0);
+    const auto p1 = sw::planFor (scopetest::kSR, 1.0);
     const double win3 = p1.L * 0.5 * (std::log (4.0 / 3.0) + std::log (3.0 / 2.0));
     CHECK (lowestRead (1.0, 3) == doctest::Approx (p1.f1 + sw::kMinWindowCycles / win3 / 3.0).epsilon (0.03));
     CHECK (lowestRead (1.0, 3) > 40.0);
@@ -347,12 +347,12 @@ TEST_CASE ("Sweep: a harmonic is read only where its window resolves it")
 
 TEST_CASE ("Sweep: the engine records a whole cycle from its start, and shows progress")
 {
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
     const auto p = e.plan();
     REQUIRE (p.valid);
-    auto bell = Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
+    auto bell = Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0);
     const auto c = runCycle (p, 0.5, [&] (double x) { return bell.process (x); });
     constexpr int kBlock = 512;
     // Start mid-cycle: nothing recorded until the cycle comes round to 0.
@@ -374,7 +374,7 @@ TEST_CASE ("Sweep: the engine records a whole cycle from its start, and shows pr
     feed (p.cycleSamples / 2);
     CHECK (e.progress() == doctest::Approx (0.5).epsilon (0.02));
     CHECK (e.captures() == 0u);
-    pns::SweepResult r;
+    scope::SweepResult r;
     CHECK_FALSE (e.analyse (r));
     feed (p.cycleSamples - p.cycleSamples / 2);
     CHECK (e.captures() == 1u);
@@ -386,8 +386,8 @@ TEST_CASE ("Sweep: the engine records a whole cycle from its start, and shows pr
 
 TEST_CASE ("Sweep: a block of Pre that isn't real drops the cycle it is in")
 {
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
     const auto p = e.plan();
     const auto c = runCycle (p, 0.5, [] (double x) { return x; });
@@ -416,7 +416,7 @@ TEST_CASE ("Sweep: a new sample rate forgets the last capture")
 {
     // Its buffers are sized for the new rate: a lower rate's are shorter
     // than the last capture at the old one.
-    pns::SweepEngine e;
+    scope::SweepEngine e;
     e.prepare (96000.0);
     e.setLength (2);
     const auto p = e.plan();
@@ -425,15 +425,15 @@ TEST_CASE ("Sweep: a new sample rate forgets the last capture")
         e.push (c.pre.data() + pos, c.post.data() + pos, std::min (4096, p.cycleSamples - pos), pos, true);
     REQUIRE (e.captures() == 1u);
     e.prepare (44100.0);
-    pns::SweepResult r;
+    scope::SweepResult r;
     CHECK_FALSE (e.analyse (r));
     CHECK (e.plan().sampleRate == 44100.0);
 }
 
 TEST_CASE ("Sweep: a length change drops the capture under way and plans the new length")
 {
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
     const auto p0 = e.plan();
     const auto c = runCycle (p0, 0.5, [] (double x) { return x; });
@@ -461,18 +461,18 @@ using P = PostProcessor;
 P::MeasResult noiseMeasured (std::function<float (float)> eq)
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     proc->setEqFftSize (65536);
     juce::Random rng (11);
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
     for (int b = 0; b < 600; ++b)
     {
-        for (int i = 0; i < pnst::kBlk; ++i)
+        for (int i = 0; i < scopetest::kBlk; ++i)
         {
             pre[(size_t) i]  = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
             post[(size_t) i] = eq (pre[(size_t) i]);
         }
-        proc->injectMeasurementBlock (pre.data(), post.data(), pnst::kBlk);
+        proc->injectMeasurementBlock (pre.data(), post.data(), scopetest::kBlk);
     }
     P::MeasResult r;
     proc->getMeasurement (r);
@@ -481,7 +481,7 @@ P::MeasResult noiseMeasured (std::function<float (float)> eq)
 
 double noiseDbAt (const P::MeasResult& r, double f)
 {
-    const double b = f * r.fftSize / pnst::kSR;
+    const double b = f * r.fftSize / scopetest::kSR;
     const int k = (int) b;
     const double a = b - k;
     return r.magDb[(size_t) k] * (1.0 - a) + r.magDb[(size_t) k + 1] * a;
@@ -492,8 +492,8 @@ TEST_CASE ("Sweep in Post: an EQ matches its noise-measured curve within 0.2 dB,
 {
     // Acceptance: the same EQ, measured by sweep and by the noise
     // measurement, within 0.2 dB across 20 Hz..20 kHz.
-    const auto shelf = Biquad::highShelf (pnst::kSR, 6000.0, 5.0);
-    const auto bell  = Biquad::peak (pnst::kSR, 350.0, 1.0, -4.0);
+    const auto shelf = Biquad::highShelf (scopetest::kSR, 6000.0, 5.0);
+    const auto bell  = Biquad::peak (scopetest::kSR, 350.0, 1.0, -4.0);
     auto s0 = shelf; auto b0 = bell;
     const auto noise = noiseMeasured ([&] (float x) { return b0.process (s0.process (x)); });
     auto proc = sweepPost (1);
@@ -501,7 +501,7 @@ TEST_CASE ("Sweep in Post: an EQ matches its noise-measured curve within 0.2 dB,
     auto s1 = shelf; auto b1 = bell;
     feed.plugin = [&] (double x) { return b1.process (s1.process (x)); };
     feed.run (*proc, 2 * feed.plan.cycleSamples);
-    pns::SweepResult r;
+    scope::SweepResult r;
     REQUIRE (proc->analyseSweep (r));
     double worst = 0.0, worstAt = 0.0;
     for (int i = 0; i < sw::kGridPoints; ++i)
@@ -541,16 +541,16 @@ TEST_CASE ("Sweep in Post: nothing is recorded unless Pre plays this sweep, at t
         auto proc = sweepPost (0);
         auto feed = feedFor (0);
         change (*proc, feed);
-        feed.run (*proc, feed.plan.cycleSamples + pnst::kBlk);
+        feed.run (*proc, feed.plan.cycleSamples + scopetest::kBlk);
         return proc->sweepCaptures();
     };
     CHECK (capturesAfterACycle ([] (P&, SweepFeed&) {}) == 1u);
     CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setSweepMeasuring (false); }) == 0u);
-    CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.mode = pns::StimLevelStep; }) == 0u);
+    CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.mode = scope::StimLevelStep; }) == 0u);
     // Pre still plays the old length (its command not through yet).
     CHECK (capturesAfterACycle ([] (P&, SweepFeed& f) { f.stim.sweepLength = 1; }) == 0u);
     // Pre at another rate than Post.
-    CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setRateAndBufferSizeDetails (44100.0, pnst::kBlk); }) == 0u);
+    CHECK (capturesAfterACycle ([] (P& p, SweepFeed&) { p.setRateAndBufferSizeDetails (44100.0, scopetest::kBlk); }) == 0u);
 }
 
 TEST_CASE ("Sweep in Post: it says whether Pre plays this sweep, and progress drops when it stops")
@@ -562,14 +562,14 @@ TEST_CASE ("Sweep in Post: it says whether Pre plays this sweep, and progress dr
     CHECK (proc->isSweepRunning());
     CHECK (proc->getSweepProgress() > 0.4f);
     proc->setSweepMeasuring (false);               // stopped mid-cycle
-    feed.run (*proc, pnst::kBlk);
+    feed.run (*proc, scopetest::kBlk);
     CHECK (proc->getSweepProgress() == 0.0f);
     proc->setSweepMeasuring (true);
     feed.stim.sweepLength = 2;                     // Pre still on another length
-    feed.run (*proc, pnst::kBlk);
+    feed.run (*proc, scopetest::kBlk);
     CHECK_FALSE (proc->isSweepRunning());
-    feed.stim = { pns::StimLevelStep, 0, 0 };      // another stimulus has the command
-    feed.run (*proc, pnst::kBlk);
+    feed.stim = { scope::StimLevelStep, 0, 0 };      // another stimulus has the command
+    feed.run (*proc, scopetest::kBlk);
     CHECK_FALSE (proc->isSweepRunning());
 }
 
@@ -582,14 +582,14 @@ TEST_CASE ("Sweep in Post: host blocks larger than Post's analysis pieces are pl
         CAPTURE (block);
         auto proc = sweepPost (0);
         auto feed = feedFor (0);
-        auto bell = Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
+        auto bell = Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0);
         feed.plugin = [&] (double x) { return bell.process (x); };
         feed.run (*proc, 2 * feed.plan.cycleSamples + block, block);
-        pns::SweepResult r;
+        scope::SweepResult r;
         REQUIRE (proc->analyseSweep (r));
         double worst = 0.0;
         for (int i = 0; i < sw::kGridPoints; ++i)
-            worst = std::max (worst, std::abs (r.linearDb (i) - Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0).magDb (r.freqHz[(size_t) i], pnst::kSR)));
+            worst = std::max (worst, std::abs (r.linearDb (i) - Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0).magDb (r.freqHz[(size_t) i], scopetest::kSR)));
         CHECK (worst < 0.05);
         CHECK (r.delaySamples == 0);
     }
@@ -608,7 +608,7 @@ TEST_CASE ("Sweep in Post: many Pre glitches with the null off don't mark later 
     for (int g = 0; g < 9; ++g)                    // nine glitches, a clean block apart
     {
         proc->missPreBlockForTest();
-        feed.run (*proc, 2 * pnst::kBlk);
+        feed.run (*proc, 2 * scopetest::kBlk);
     }
     feed.run (*proc, 3 * feed.plan.cycleSamples);  // well clear of them
     const int cycle = feed.plan.cycleSamples;
@@ -617,12 +617,12 @@ TEST_CASE ("Sweep in Post: many Pre glitches with the null off don't mark later 
     for (;;)
     {
         const int alignedStart = ((feed.pos - kLag) % cycle + cycle) % cycle;
-        if (alignedStart + pnst::kBlk >= cycle && alignedStart < cycle) break;
-        feed.run (*proc, pnst::kBlk);
+        if (alignedStart + scopetest::kBlk >= cycle && alignedStart < cycle) break;
+        feed.run (*proc, scopetest::kBlk);
     }
     const auto before = proc->sweepCaptures();
     proc->missPreBlockForTest();
-    feed.run (*proc, pnst::kBlk);
+    feed.run (*proc, scopetest::kBlk);
     CHECK (proc->sweepCaptures() == before + 1u);
 }
 
@@ -653,19 +653,19 @@ TEST_CASE ("Sweep in Post: with a chain delay longer than the gap, the first swe
     size_t at = 0;
     auto delay = [&] (double x) { const double y = line[at]; line[at] = x; at = (at + 1) % line.size(); return y; };
     {   // Silence first: real Pre, no stimulus, through the delay.
-        juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+        juce::AudioBuffer<float> pre (1, scopetest::kBlk), post (1, scopetest::kBlk);
         pre.clear();
-        for (int b = 0; b < 2 * kDelay / pnst::kBlk; ++b)
+        for (int b = 0; b < 2 * kDelay / scopetest::kBlk; ++b)
         {
-            for (int i = 0; i < pnst::kBlk; ++i) post.setSample (0, i, (float) delay (0.0));
+            for (int i = 0; i < scopetest::kBlk; ++i) post.setSample (0, i, (float) delay (0.0));
             proc->injectProgramBlock (pre, post);
         }
     }
     auto feed = feedFor (1);
     feed.plugin = delay;
-    feed.run (*proc, feed.plan.cycleSamples + kDelay + pnst::kBlk);
+    feed.run (*proc, feed.plan.cycleSamples + kDelay + scopetest::kBlk);
     REQUIRE (proc->sweepCaptures() == 1u);
-    pns::SweepResult r;
+    scope::SweepResult r;
     REQUIRE (proc->analyseSweep (r));
     double worst = 0.0, worstPh = 0.0;
     for (int i = 0; i < sw::kGridPoints; ++i)
@@ -681,15 +681,15 @@ TEST_CASE ("Sweep in Post: the command asks Pre for the sweep only when nothing 
 {
     auto proc = sweepPost (2);
     proc->setSweepLevelDb (-18.0f);
-    pns::CmdBlock idle;
+    scope::CmdBlock idle;
     auto c = proc->withSweepCommand (idle);
-    CHECK (c.dynMeasureMode == pns::StimSweep);
+    CHECK (c.dynMeasureMode == scope::StimSweep);
     CHECK (c.sweepLength == 2u);
     CHECK (c.testToneLevelDb == doctest::Approx (-18.0));
 
-    pns::CmdBlock tone;  tone.testToneActive = 1u; tone.testToneLevelDb = -6.0;
-    pns::CmdBlock noise; noise.measureActive = 1u;
-    pns::CmdBlock thd;   thd.dynMeasureMode = pns::StimThdSweep;
+    scope::CmdBlock tone;  tone.testToneActive = 1u; tone.testToneLevelDb = -6.0;
+    scope::CmdBlock noise; noise.measureActive = 1u;
+    scope::CmdBlock thd;   thd.dynMeasureMode = scope::StimThdSweep;
     for (const auto& other : { tone, noise, thd })
     {
         const auto o = proc->withSweepCommand (other);
@@ -697,7 +697,7 @@ TEST_CASE ("Sweep in Post: the command asks Pre for the sweep only when nothing 
         CHECK (o.testToneLevelDb == doctest::Approx (other.testToneLevelDb));
     }
     proc->setSweepMeasuring (false);
-    CHECK (proc->withSweepCommand (idle).dynMeasureMode == pns::StimOff);
+    CHECK (proc->withSweepCommand (idle).dynMeasureMode == scope::StimOff);
     // The default level.
     CHECK (sweepPost (0)->withSweepCommand (idle).testToneLevelDb == doctest::Approx (sw::kDefaultLevelDb));
 }

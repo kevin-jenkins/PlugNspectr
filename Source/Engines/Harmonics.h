@@ -7,14 +7,14 @@
     snapped to an odd bin of the FFT, so it repeats exactly once per frame and
     the average keeps it (and its harmonics) while noise falls away. read()
     runs the 7-term Blackman-Harris FFT and the harmonic search on the
-    caller's thread (pns::analysis::measureHarmonics).
+    caller's thread (scope::analysis::measureHarmonics).
 
     THD+N can't use that average: it cancels the noise THD+N has to count. The
     engine also keeps the last kThdnFrames whole frames of each channel, each
     stamped with a sequence number and the tone of the run it belongs to.
     analysePending() analyses each new frame once (cached by sequence
     number), in every band, power-averages the frames of the current run
-    (pns::analysis::thdnPower / thdnFrom) and publishes the result. With
+    (scope::analysis::thdnPower / thdnFrom) and publishes the result. With
     startBackground() a worker thread does that as frames arrive, so a
     reader (the editor, on the host's message thread) only copies it and
     pays for no FFT beyond the two averages; thdnGeneration() moves when a
@@ -41,7 +41,7 @@
 #include <memory>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 class HarmonicsEngine
@@ -598,4 +598,4 @@ private:
     mutable juce::CriticalSection m_workerLock;
 };
 
-} // namespace pns
+} // namespace scope

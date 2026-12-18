@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     class AlignRing
     {

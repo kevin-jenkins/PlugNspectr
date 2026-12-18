@@ -31,7 +31,7 @@
 #include <atomic>
 #include <cmath>
 
-namespace pns::cpu
+namespace scope::cpu
 {
 
 class Meter
@@ -221,4 +221,4 @@ private:
     std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back
 };
 
-} // namespace pns::cpu
+} // namespace scope::cpu

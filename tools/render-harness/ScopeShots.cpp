@@ -21,7 +21,7 @@
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Plugin/ScopeUserSettings.h"
-#include "helpers.h"   // tools/tests: pnst::Biquad
+#include "helpers.h"   // tools/tests: scopetest::Biquad
 
 #include <cmath>
 #include <functional>
@@ -30,7 +30,7 @@
 
 namespace
 {
-using pnst::Biquad;
+using scopetest::Biquad;
 constexpr int kBlk = 512;
 
 //==============================================================================
@@ -215,8 +215,8 @@ struct Chain
 
     explicit Chain (double rate) : sr (rate)
     {
-        pns::SharedRegion::unlinkEarlierCases();       // the last shot's names (POSIX) are done with
-        pns::SharedRegion::testCase().fetch_add (1);   // each shot opens segments of its own
+        scope::SharedRegion::unlinkEarlierCases();       // the last shot's names (POSIX) are done with
+        scope::SharedRegion::testCase().fetch_add (1);   // each shot opens segments of its own
         std::memset ((void*) &shared, 0, sizeof (shared));
         head.sr = rate;
         for (auto* p : { &pre, &post })

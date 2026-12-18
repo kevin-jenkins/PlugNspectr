@@ -26,14 +26,14 @@
 // controls in the window's look. The view draws and forwards input only.
 //==============================================================================
 class LinearView : public juce::Component,
-                   public pns::exporting::Source,
+                   public scope::exporting::Source,
                    public MeasureControl
 {
 public:
     explicit LinearView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then each curve's level change, phase and coherence (and stored ones).
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
@@ -102,7 +102,7 @@ public:
     void clickStoreForTest()                     { m_slots.storeForTest(); }
     ReferenceSlots& slotsForTest()               { return m_slots; }
     void selectCurvesForTest (int c)             { selectCurves (c); }
-    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    std::vector<scope::plot::LegendItem> legendForTest() const { return legend(); }
     juce::StringArray readoutForTest (double hz) const { return readoutRows (hz, hz, hz); }
     // Over a pixel column from fLo to fHi: trusted as the line drawn there is.
     juce::StringArray readoutForTest (double hz, double fLo, double fHi) const { return readoutRows (hz, fLo, fHi); }
@@ -116,8 +116,8 @@ public:
     juce::String delayNoteForTest() const     { return delayNote(); }
     juce::String crosstalkNoteForTest() const { return crosstalkNote(); }
     juce::String messageForTest() const       { return wellMessage(); }
-    std::vector<pns::plot::Tick> magTicksForTest() const   { return levelTicks (QMag, kMagLo, kMagHi, magPlotRectForTest().getHeight()); }
-    std::vector<pns::plot::Tick> phaseTicksForTest() const { return levelTicks (QPhase, kPhaseLo, kPhaseHi, phasePlotRectForTest().getHeight()); }
+    std::vector<scope::plot::Tick> magTicksForTest() const   { return levelTicks (QMag, kMagLo, kMagHi, magPlotRectForTest().getHeight()); }
+    std::vector<scope::plot::Tick> phaseTicksForTest() const { return levelTicks (QPhase, kPhaseLo, kPhaseHi, phasePlotRectForTest().getHeight()); }
     void setCrosstalkForTest (float aToB, float bToA) { m_xtalkDb[0] = aToB; m_xtalkDb[1] = bToA; }
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
@@ -126,7 +126,7 @@ public:
     static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
     // The plots' look (the Biltroy theme's).
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Test seam: a known one-curve result at the given rate and FFT size, as if
     // measured (a gentle shelf, a phase ramp, a group-delay bump, coherence
@@ -174,9 +174,9 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest (int panel) noexcept { return m_zoom[(size_t) panel]; }   // 0 level, 1 phase
-    pns::plot::Axis freqAxisForTest() const;
-    pns::plot::Axis magAxisForTest() const;
+    scope::plot::Zoom& zoomForTest (int panel) noexcept { return m_zoom[(size_t) panel]; }   // 0 level, 1 phase
+    scope::plot::Axis freqAxisForTest() const;
+    scope::plot::Axis magAxisForTest() const;
 
 private:
     // Frames before a curve with no trusted bins is reported as unmeasurable.
@@ -185,9 +185,9 @@ private:
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
     // a zoom per panel, the frequency range shared.
-    pns::plot::ZoomGroup<2> m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
-    pns::plot::Plot panelPlotOf (int panel) const;   // 0 level, 1 phase
+    scope::plot::ZoomGroup<2> m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Plot panelPlotOf (int panel) const;   // 0 level, 1 phase
 
     // One measured curve with what the panels draw from it. Bins are those of
     // an m_n-point FFT.
@@ -209,10 +209,10 @@ private:
     struct Panels { juce::Rectangle<float> mag, phase; };
     juce::Rectangle<float> titleRow() const;
     Panels panels() const;
-    std::vector<pns::plot::LegendItem> legend() const;
+    std::vector<scope::plot::LegendItem> legend() const;
     static constexpr float kMinTickGap = 18.0f;   // px between level labels, at least
-    static std::vector<pns::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
-    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;   // pns::coherence::trusted on its bins
+    static std::vector<scope::plot::Tick> levelTicks (Quantity q, float vMin, float vMax, float wellH);
+    bool trusted (int curve, size_t bin, size_t lo, size_t hi) const;   // scope::coherence::trusted on its bins
     void syncStoreEnabled();
     juce::String delayNote() const;
     juce::String crosstalkNote() const;
@@ -221,21 +221,21 @@ private:
     CursorBins cursorBins (double f, double fLo, double fHi) const;
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
-    bool judged (const Curve& c) const;   // the verdict can read it: pns::coherence::judged
-    pns::coherence::JudgeBand judgeBand() const;
+    bool judged (const Curve& c) const;   // the verdict can read it: scope::coherence::judged
+    scope::coherence::JudgeBand judgeBand() const;
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
-    std::optional<pns::refs::Curve> captureCurve() const;   // what Store keeps
-    bool shown (const pns::refs::Curve& c) const;            // a slot taken in this curves mode
+    std::optional<scope::refs::Curve> captureCurve() const;   // what Store keeps
+    bool shown (const scope::refs::Curve& c) const;            // a slot taken in this curves mode
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
-    pns::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const;
+    scope::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const;
     bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to
     void selectCurves (int c);
     void selectFftSize (int n);
     // Phase de-rotated by the bulk delay, and group delay from it, into
-    // c.phaseDeg / c.groupMs (pns::phase::phaseAndGroupDelay).
+    // c.phaseDeg / c.groupMs (scope::phase::phaseAndGroupDelay).
     void derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const;
     juce::String curveName (int i) const;   // "L" / "R" / "Mid" / "Side" ("" for one curve)
     juce::Colour curveColour (int i) const;
@@ -246,17 +246,17 @@ private:
     juce::Colour levelColour (int i) const;   // curve i of the family's count, quietest first
     static juce::String levelName (float db); // "-18 dBFS"
     juce::String levelStatus() const;         // the line at the level well's bottom left
-    static juce::Rectangle<int> levelStatusArea (const pns::plot::Plot& magP);   // the area it's fitted into
-    juce::Rectangle<float> levelStatusBox (const pns::plot::Plot& magP) const;   // where it's drawn
-    std::vector<pns::plot::LegendItem> levelLegend() const;
+    static juce::Rectangle<int> levelStatusArea (const scope::plot::Plot& magP);   // the area it's fitted into
+    juce::Rectangle<float> levelStatusBox (const scope::plot::Plot& magP) const;   // where it's drawn
+    std::vector<scope::plot::LegendItem> levelLegend() const;
     juce::StringArray levelReadout (double hz) const;
     size_t levelPoint (double hz) const;      // the family's grid point nearest hz
     bool   levelRead (int curve, size_t k) const;   // curve's point k is drawn
     double levelTopHz() const;                // as topHz, at the family's rate
-    void drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const;
-    void drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) const;
+    void drawFamily (juce::Graphics& g, const scope::plot::Plot& p) const;
+    void drawLevelCursor (juce::Graphics& g, const scope::plot::Plot& p) const;
     ViewTheme::Summary levelSummary() const;
-    pns::exporting::Table levelTable() const;
+    scope::exporting::Table levelTable() const;
 
     PostProcessor& m_proc;
 
@@ -268,7 +268,7 @@ private:
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;               // the noise measurement's curves (kept while by level)
     bool   m_byLevel = false;
-    pns::DriveFamilyResult m_family;           // by level: the last read
+    scope::DriveFamilyResult m_family;           // by level: the last read
     uint32_t m_familyGen = 0xffffffffu;
     float  m_progress = 0.0f;                  // the sweep's, while by level
     float  m_stepWant = 0.0f;                  // STEP as last turned (0: none yet); TOP and the count keep it
@@ -276,7 +276,7 @@ private:
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves
@@ -290,7 +290,7 @@ private:
         juce::Rectangle<float> rect;
         int curves = -1;
         double top = -1.0;
-        pns::plot::Axis x, y;   // the panel's axes, zoomed or not
+        scope::plot::Axis x, y;   // the panel's axes, zoomed or not
         struct Entry { juce::Path path; int curve, dash; };
         std::vector<Entry> paths;
     };

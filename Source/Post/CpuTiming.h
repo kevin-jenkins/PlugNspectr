@@ -34,7 +34,7 @@
  #include <unistd.h>
 #endif
 
-namespace pns::cpu
+namespace scope::cpu
 {
 
 // A thread, told apart across processes: Pre and Post may be in two.
@@ -204,4 +204,4 @@ struct RealClock final : Clock
 
 inline const Clock& realClock() { static const RealClock c; return c; }
 
-} // namespace pns::cpu
+} // namespace scope::cpu

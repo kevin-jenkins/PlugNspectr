@@ -24,7 +24,7 @@
 // drawn as the plugin's curve instead: out against in, sample by sample.
 //==============================================================================
 class OscilloscopeView : public juce::Component,
-                         public pns::exporting::Source
+                         public scope::exporting::Source
 {
 public:
     // The clock, in ms, paces the look-back's scan; tests pass their own.
@@ -33,10 +33,10 @@ public:
                                Clock clock = &juce::Time::getMillisecondCounterHiRes);
     void paint   (juce::Graphics& g) override;
     // The shown moment: time, then the samples into and out of the plugin.
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();   // the tab on show: a new picture at most every kRefreshMs
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // How the moment is drawn: over time, or out of the plugin against
     // into it, sample by sample, Pre read the plugin's delay plus `trim`
@@ -53,7 +53,7 @@ public:
     int     thinnerTrimForTest() const noexcept { return m_thinnerTrim; }
     juce::String curveNote() const;
     juce::Rectangle<float> noteBoxForTest() const { return noteBox (curvePlot()); }
-    const std::vector<pns::waveshaper::Point>& curvePoints() const noexcept { return m_points; }
+    const std::vector<scope::waveshaper::Point>& curvePoints() const noexcept { return m_points; }
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
     // What the plot says with nothing to show: "Play some audio", or which
@@ -105,16 +105,16 @@ public:
     juce::TextButton& displayButtonForTest (int i) { return m_displayBtn[(size_t) i]; }
     juce::Slider&     trimSliderForTest()          { return m_trimSlider; }
     juce::Rectangle<float> curvePlotRectForTest() const { return curvePlot().rect(); }
-    juce::Point<float> curveDotForTest (const pns::waveshaper::Point& pt) const
-    { return pns::waveshaper::dotAt (curvePlot(), pt, m_curveRange); }
+    juce::Point<float> curveDotForTest (const scope::waveshaper::Point& pt) const
+    { return scope::waveshaper::dotAt (curvePlot(), pt, m_curveRange); }
     float curveRangeForTest() const noexcept { return m_curveRange; }
     juce::String curveTitleTechForTest() const { return curveTitleTech(); }
     void rescanNowForTest() noexcept { m_moment.rescanNow(); }   // audio faster than real time: skip the refresh wait
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::String titleTechForTest() const { return titleTech(); }
     juce::Rectangle<float> plotAreaForTest() const { return plot().area(); }
-    pns::plot::Axis timeAxisForTest() const { return plot().xAxis(); }
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Axis timeAxisForTest() const { return plot().xAxis(); }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Zoom: drag, wheel, double-click. Over time only: the curve's
     // axes are the signal's full scale.
@@ -139,10 +139,10 @@ public:
 public:
     std::function<void()> onEdited;   // the window or levels changed by a click
 private:
-    pns::plot::Zoom m_zoom;
+    scope::plot::Zoom m_zoom;
     // The loudest moment, its ring and the delay it is lined up by.
-    using Ch = pns::MomentRing::Channel;
-    pns::LoudestMoment m_moment { kWindowsMs[kNumWindows - 1], kWindowsMs[kDefaultWindow] };
+    using Ch = scope::MomentRing::Channel;
+    scope::LoudestMoment m_moment { kWindowsMs[kNumWindows - 1], kWindowsMs[kDefaultWindow] };
     Clock m_clock;
     int  shownCount() const { return m_moment.shownCount(); }   // the window within the held moment
     int  shownFirst() const { return m_moment.shownFirst(); }
@@ -168,8 +168,8 @@ private:
     int      m_thinnerTrim = 0;
     void checkPairing (int n, int first, bool leftOnly);
     bool hasThinnerTrim() const noexcept { return curveReady() && m_thinnerTrim != m_trim; }
-    juce::Rectangle<float> noteBox (const pns::plot::Plot& p) const;
-    std::vector<pns::waveshaper::Point> m_points;   // left's pairs, then right's
+    juce::Rectangle<float> noteBox (const scope::plot::Plot& p) const;
+    std::vector<scope::waveshaper::Point> m_points;   // left's pairs, then right's
     size_t   m_rightFrom = 0;         // the first of right's (m_points.size(): none)
     float    m_curveRange = 1.0f;
     juce::RectangleList<float> m_dots;   // the points as drawn, kept between paints
@@ -183,10 +183,10 @@ private:
     void setTrim (int samples);
     void pairShown();             // the curve's points, from the window on show
     juce::Rectangle<float> plotArea() const;
-    static pns::plot::PlotGeometry geometry();   // where the plot sits under the toolbar
-    pns::plot::Plot curvePlot() const;
+    static scope::plot::PlotGeometry geometry();   // where the plot sits under the toolbar
+    scope::plot::Plot curvePlot() const;
     void paintCurve (juce::Graphics& g) const;
-    pns::exporting::Table curveTable() const;
+    scope::exporting::Table curveTable() const;
 
     // Level matching: Post is drawn scaled to Pre's loudness so only the shape
     // difference is left to see. Off shows the real levels.
@@ -204,23 +204,23 @@ private:
     juce::String titleTech() const;
 
     // paint()'s stages.
-    struct Ticks { std::vector<pns::plot::Tick> lines, edges; };   // edges: labelled, no line
-    static Ticks amplitudeTicks (const pns::plot::Plot& p, float range);
-    Ticks timeTicks (const pns::plot::Plot& p) const;
-    void drawGrid (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
-    void drawTraces (juce::Graphics& g, const pns::plot::Plot& p, float range) const;
-    void drawCeiling (juce::Graphics& g, const pns::plot::Plot& p, float ceilY) const;
-    juce::Path tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const;
-    std::vector<pns::plot::LegendItem> legendItems() const;
-    void drawHeaderLegend (juce::Graphics& g, const pns::plot::Plot& p, const std::vector<pns::plot::LegendItem>& legend,
+    struct Ticks { std::vector<scope::plot::Tick> lines, edges; };   // edges: labelled, no line
+    static Ticks amplitudeTicks (const scope::plot::Plot& p, float range);
+    Ticks timeTicks (const scope::plot::Plot& p) const;
+    void drawGrid (juce::Graphics& g, const scope::plot::Plot& p, float range) const;
+    void drawTraces (juce::Graphics& g, const scope::plot::Plot& p, float range) const;
+    void drawCeiling (juce::Graphics& g, const scope::plot::Plot& p, float ceilY) const;
+    juce::Path tracePath (const scope::plot::Plot& p, const std::vector<float>& held, float k, float range) const;
+    std::vector<scope::plot::LegendItem> legendItems() const;
+    void drawHeaderLegend (juce::Graphics& g, const scope::plot::Plot& p, const std::vector<scope::plot::LegendItem>& legend,
                            const juce::String& title, const juce::String& tech) const;
 
     float postGain() const;      // Post's display gain: matched to Pre's RMS, or 1
     float shownRange() const;    // the vertical range: 1, 0.5, 0.25 or 0.125
     juce::Rectangle<float> titleRow() const;
-    pns::plot::Plot plot() const;
+    scope::plot::Plot plot() const;
 
     PostProcessor& m_proc;
-    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeView)
 };

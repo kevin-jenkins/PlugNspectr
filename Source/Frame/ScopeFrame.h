@@ -108,7 +108,7 @@ public:
     // The snapshot menu's actions on the active tab; the menu asks for
     // the files. Each says whether it worked.
     juce::Image snapshotImage();                     // the graph, at snapshot::kScale
-    pns::exporting::Table exportTable();             // the tab's numbers, named for the tab
+    scope::exporting::Table exportTable();             // the tab's numbers, named for the tab
     bool savePng (const juce::File&);
     bool exportCsv (const juce::File&);
     bool copyImage();

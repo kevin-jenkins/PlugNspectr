@@ -25,7 +25,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace pns
+namespace scope
 {
 
 class NoiseLevelMatch
@@ -53,4 +53,4 @@ private:
     int64_t m_heard = std::numeric_limits<int64_t>::max() / 2;
 };
 
-} // namespace pns
+} // namespace scope

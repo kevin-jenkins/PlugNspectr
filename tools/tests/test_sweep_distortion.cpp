@@ -19,7 +19,7 @@
 #include <thread>
 #include <vector>
 
-namespace sw = pns::sweep;
+namespace sw = scope::sweep;
 using P = PostProcessor;
 
 namespace
@@ -42,18 +42,18 @@ struct Shaper
     double pct3() const { return 100.0 * a3 * A * A / 4.0 / h1(); }
 };
 
-pns::SweepDistortion sweepDistortion (const sw::Plan& p, const Shaper& s, const std::function<double (double)>& after)
+scope::SweepDistortion sweepDistortion (const sw::Plan& p, const Shaper& s, const std::function<double (double)>& after)
 {
     std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
     for (int i = 0; i < p.cycleSamples; ++i)
     {
         pre [(size_t) i] = (float) (s.A * sw::sample (p, i));
-        post[(size_t) i] = (float) after (pnst::bandLimitedShaper (p, i, s.A, s.a2, s.a3));
+        post[(size_t) i] = (float) after (scopetest::bandLimitedShaper (p, i, s.A, s.a2, s.a3));
     }
-    pns::SweepResult r;
-    pns::SweepEngine::analyseCycle (p, pre, post, r);
+    scope::SweepResult r;
+    scope::SweepEngine::analyseCycle (p, pre, post, r);
     REQUIRE (r.valid);
-    return pns::distortionFrom (r);
+    return scope::distortionFrom (r);
 }
 
 // The same device on a single tone, read by Post's Harmonics engine (the
@@ -63,7 +63,7 @@ std::array<double, 4> toneHarmonicsPct (double sr, double hz, const Shaper& s, c
     P proc;
     proc.prepareToPlay (sr, 4800);
     const double f0 = proc.setHarmonicsTone (hz, 20.0 * std::log10 (s.A), true);
-    const int N = pns::analysis::harmonicsFftSize (sr, hz);
+    const int N = scope::analysis::harmonicsFftSize (sr, hz);
     const long total = (long) N * (4 + P::kHarmWarmup);
     std::vector<float> pre (4800), post (4800);
     double phase = 0.0;
@@ -92,14 +92,14 @@ std::array<double, 4> toneHarmonicsPct (double sr, double hz, const Shaper& s, c
 double identity (double x) { return x; }
 
 // One whole cycle of a waveshaper into an engine, from the cycle's start.
-void pushCycle (pns::SweepEngine& e, const Shaper& s)
+void pushCycle (scope::SweepEngine& e, const Shaper& s)
 {
     const auto p = e.plan();
     std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
     for (int i = 0; i < p.cycleSamples; ++i)
     {
         pre [(size_t) i] = (float) (s.A * sw::sample (p, i));
-        post[(size_t) i] = (float) pnst::bandLimitedShaper (p, i, s.A, s.a2, s.a3);
+        post[(size_t) i] = (float) scopetest::bandLimitedShaper (p, i, s.A, s.a2, s.a3);
     }
     for (int pos = 0; pos < p.cycleSamples; pos += 4096)
         e.push (pre.data() + pos, post.data() + pos, std::min (4096, p.cycleSamples - pos), pos, true);
@@ -159,7 +159,7 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
 {
     const Shaper s;
     // Absent: where 3f is past the top but 2f isn't, THD is H2 alone.
-    const auto p4 = sw::planFor (pnst::kSR, 4.0);
+    const auto p4 = sw::planFor (scopetest::kSR, 4.0);
     const auto d4 = sweepDistortion (p4, s, identity);
     int absent = 0;
     for (int i = 0; i < d4.size(); ++i)
@@ -175,7 +175,7 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
 
     // Unknown: at the bottom of the 1 s sweep a harmonic's window is too
     // short to resolve it, and THD there is not given.
-    const auto p1 = sw::planFor (pnst::kSR, 1.0);
+    const auto p1 = sw::planFor (scopetest::kSR, 1.0);
     const auto d1 = sweepDistortion (p1, s, identity);
     int unknown = 0;
     for (int i = 0; i < d1.size(); ++i)
@@ -193,12 +193,12 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
 
 TEST_CASE ("Sweep distortion: nothing from a sweep that couldn't be read")
 {
-    pns::SweepResult r;
-    CHECK_FALSE (pns::distortionFrom (r).valid);
-    const auto p = sw::planFor (pnst::kSR, 1.0);
+    scope::SweepResult r;
+    CHECK_FALSE (scope::distortionFrom (r).valid);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
     std::vector<float> silent ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.1f);
-    pns::SweepEngine::analyseCycle (p, silent, post, r);
-    const auto d = pns::distortionFrom (r);
+    scope::SweepEngine::analyseCycle (p, silent, post, r);
+    const auto d = scope::distortionFrom (r);
     CHECK_FALSE (d.valid);
     CHECK (d.freqHz.empty());
 }
@@ -208,7 +208,7 @@ TEST_CASE ("Sweep distortion: no fundamental at the output (Post silent, the dev
     // Pre plays; Post carries the sweep at `gain` (0: silence). Below
     // kMinGain (-100 dB) there is no fundamental to divide by, and a sweep
     // with no point read is no result, so the last curve stays up.
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     auto run = [&p] (double gain)
     {
         std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
@@ -217,9 +217,9 @@ TEST_CASE ("Sweep distortion: no fundamental at the output (Post silent, the dev
             pre [(size_t) i] = (float) (0.5 * sw::sample (p, i));
             post[(size_t) i] = (float) (gain * pre[(size_t) i]);
         }
-        pns::SweepResult r;
-        pns::SweepEngine::analyseCycle (p, pre, post, r);
-        return pns::distortionFrom (r);
+        scope::SweepResult r;
+        scope::SweepEngine::analyseCycle (p, pre, post, r);
+        return scope::distortionFrom (r);
     };
     CHECK_FALSE (run (0.0).valid);
     CHECK_FALSE (run (1.0e-6).valid);                 // -120 dB
@@ -233,15 +233,15 @@ TEST_CASE ("Sweep distortion: each harmonic within 1 dB of the single-tone Harmo
     // harmonics against the fundamental change with frequency, and the
     // output fundamental is not the input's, so only a ratio to the output
     // fundamental matches the tab.
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const Shaper s;
     const auto p = sw::planFor (sr, 2.0);
-    auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+    auto lp = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
     const auto d = sweepDistortion (p, s, [&] (double x) { return 0.5 * lp.process (x); });
     for (double hz : { 100.0, 1000.0, 3000.0 })
     {
         CAPTURE (hz);
-        auto lpTone = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+        auto lpTone = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
         const auto tone = toneHarmonicsPct (sr, hz, s, [&] (double x) { return 0.5 * lpTone.process (x); });
         int i = 0;
         while (i + 1 < d.size() && d.freqHz[(size_t) i + 1] <= hz) ++i;
@@ -261,10 +261,10 @@ TEST_CASE ("Sweep distortion: each harmonic within 1 dB of the single-tone Harmo
 
 TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
 {
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
-    pns::SweepAnalyser a (e);
+    scope::SweepAnalyser a (e);
     CHECK_FALSE (a.analysePending());                 // nothing captured yet
     CHECK (a.generation() == 0u);
 
@@ -273,7 +273,7 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
     REQUIRE (e.captures() == 1u);
     CHECK (a.analysePending());
     CHECK (a.generation() == 1u);
-    pns::SweepDistortion d;
+    scope::SweepDistortion d;
     a.read (d);
     REQUIRE (d.valid);
     CHECK (d.capture == 1u);
@@ -297,16 +297,16 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
 
 TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it doesn't")
 {
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
-    pns::SweepAnalyser a (e);
+    scope::SweepAnalyser a (e);
     a.start();
     CHECK (a.running());
     pushCycle (e, Shaper {});
     // A guard against a hang only: a busy machine can leave the thread
     // waiting for seconds.
-    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + scopetest::kWorkerWaitMs;
     while (a.generation() == 0u && juce::Time::getMillisecondCounterHiRes() < deadline)
         std::this_thread::sleep_for (std::chrono::milliseconds (10));
     CHECK (a.generation() == 1u);
@@ -324,12 +324,12 @@ TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it 
 TEST_CASE ("Sweep analyser: Post's processor analyses its captures once the editor starts it")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 4800);
+    proc.prepareToPlay (scopetest::kSR, 4800);
     CHECK_FALSE (proc.sweepInBackground());
     proc.startSweepBackground();
     CHECK (proc.sweepInBackground());
     CHECK (proc.sweepDistortionGeneration() == 0u);
-    pns::SweepDistortion d;
+    scope::SweepDistortion d;
     proc.getSweepDistortion (d);
     CHECK_FALSE (d.valid);
 }
@@ -341,14 +341,14 @@ TEST_CASE ("Sweep distortion: agrees with 1.3.0's stepped THD sweep, and with th
     // at 48 kHz: what mixers read on 1.3.0's Distortion tab.
     struct Ref { double hz, steppedPct; };
     const Ref refs[] = { { 100.0, 2.85889 }, { 1000.0, 1.80957 }, { 5000.0, 0.490265 } };
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const Shaper s;
-    auto lpRef = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+    auto lpRef = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
     for (int len = 0; len < sw::kNumLengths; ++len)
     {
         CAPTURE (len);
         const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
-        auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+        auto lp = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
         const auto d = sweepDistortion (p, s, [&] (double x) { return 0.5 * lp.process (x); });
         for (const auto& ref : refs)
         {
@@ -385,10 +385,10 @@ TEST_CASE ("Sweep distortion: at the default length a result is in well before t
     {
         CAPTURE (sr);
         const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
-        pns::SweepEngine e;
+        scope::SweepEngine e;
         e.prepare (sr);
         pushCycle (e, Shaper {});
-        pns::SweepAnalyser a (e);
+        scope::SweepAnalyser a (e);
         const auto t0 = std::chrono::steady_clock::now();
         REQUIRE (a.analysePending());
         const double analyse = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
@@ -411,11 +411,11 @@ TEST_CASE ("Sweep distortion: the closed form at the ends of the new range, 30 H
             CAPTURE (sr);
             CAPTURE (len);
             const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
-            auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+            auto lp = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
             const auto d = sweepDistortion (p, s, [&] (double x) { return 0.5 * lp.process (x); });
             auto closed = [&] (double f)
             {
-                auto ref = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
+                auto ref = scopetest::Biquad::lowPass (sr, 2000.0, 0.7071);
                 const auto top = sw::harmonicTopHz (p);
                 const double h2 = 100.0 * s.a2 * s.A / 2.0 * std::abs (ref.response (2.0 * f, sr));
                 const double h3 = 3.0 * f <= top ? 100.0 * s.a3 * s.A * s.A / 4.0 * std::abs (ref.response (3.0 * f, sr)) : 0.0;
@@ -452,7 +452,7 @@ namespace
 {
 // Pre plays the sweep at amplitude 0.5; Post is `post (i, x)` for sample i
 // of the cycle, x being Pre's sample there.
-pns::SweepResult analysedWith (const sw::Plan& p, const std::function<double (int, double)>& post)
+scope::SweepResult analysedWith (const sw::Plan& p, const std::function<double (int, double)>& post)
 {
     std::vector<float> pre ((size_t) p.cycleSamples), out ((size_t) p.cycleSamples);
     for (int i = 0; i < p.cycleSamples; ++i)
@@ -460,8 +460,8 @@ pns::SweepResult analysedWith (const sw::Plan& p, const std::function<double (in
         pre[(size_t) i] = (float) (0.5 * sw::sample (p, i));
         out[(size_t) i] = (float) post (i, pre[(size_t) i]);
     }
-    pns::SweepResult r;
-    pns::SweepEngine::analyseCycle (p, pre, out, r);
+    scope::SweepResult r;
+    scope::SweepEngine::analyseCycle (p, pre, out, r);
     return r;
 }
 
@@ -477,7 +477,7 @@ std::function<double (int, double)> noiseOnly (double rms, juce::int64 seed)
 std::function<double (int, double)> unrelatedProgramme (double sr, juce::int64 seed)
 {
     auto rng = std::make_shared<juce::Random> (seed);
-    auto lp  = std::make_shared<pnst::Biquad> (pnst::Biquad::lowPass (sr, 3000.0, 0.7071));
+    auto lp  = std::make_shared<scopetest::Biquad> (scopetest::Biquad::lowPass (sr, 3000.0, 0.7071));
     return [rng, lp, sr] (int i, double)
     {
         const double t = i / sr;
@@ -552,9 +552,9 @@ TEST_CASE ("Sweep floor: Post holding only noise is not a reading: Post isn't he
                 CAPTURE (len);
                 CAPTURE (rms);
                 const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
-                const auto d = pns::distortionFrom (analysedWith (p, noiseOnly (rms, 3 + len)));
+                const auto d = scope::distortionFrom (analysedWith (p, noiseOnly (rms, 3 + len)));
                 CHECK_FALSE (d.valid);
-                CHECK (d.status == pns::SweepStatus::NotHearingPre);
+                CHECK (d.status == scope::SweepStatus::NotHearingPre);
             }
 }
 
@@ -566,22 +566,22 @@ TEST_CASE ("Sweep floor: Post fed unrelated programme material is not a reading 
             CAPTURE (sr);
             CAPTURE (len);
             const auto p = sw::planFor (sr, sw::kLengths[len].seconds);
-            const auto d = pns::distortionFrom (analysedWith (p, unrelatedProgramme (sr, 5 + len)));
+            const auto d = scope::distortionFrom (analysedWith (p, unrelatedProgramme (sr, 5 + len)));
             CHECK_FALSE (d.valid);
-            CHECK (d.status == pns::SweepStatus::NotHearingPre);
+            CHECK (d.status == scope::SweepStatus::NotHearingPre);
         }
 }
 
 TEST_CASE ("Sweep floor: a clean device at a low level reads under the floor, and what is clear of it is right")
 {
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     // A clean device 40 dB down, over a -100 dB noise floor: H1 is read,
     // every harmonic is under the floor, and so is THD.
     {
         auto noise = noiseOnly (1.0e-5, 21);
-        const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x) { return 0.01 * x + noise (i, x); }));
+        const auto d = scope::distortionFrom (analysedWith (p, [&] (int i, double x) { return 0.01 * x + noise (i, x); }));
         REQUIRE (d.valid);
-        CHECK (d.status == pns::SweepStatus::Read);
+        CHECK (d.status == scope::SweepStatus::Read);
         int read = 0, under = 0;
         for (int i = 0; i < d.size(); ++i)
         {
@@ -601,8 +601,8 @@ TEST_CASE ("Sweep floor: a clean device at a low level reads under the floor, an
     {
         auto noise = noiseOnly (1.0e-6, 22);
         const double a2 = 0.04, A = 0.5, h2 = 100.0 * a2 * A / 2.0;
-        const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x)
-                         { return 0.1 * pnst::bandLimitedShaper (p, i, A, a2, 0.0) + noise (i, x); }));
+        const auto d = scope::distortionFrom (analysedWith (p, [&] (int i, double x)
+                         { return 0.1 * scopetest::bandLimitedShaper (p, i, A, a2, 0.0) + noise (i, x); }));
         REQUIRE (d.valid);
         int read = 0;
         for (int i = 0; i < d.size(); ++i)
@@ -625,8 +625,8 @@ TEST_CASE ("Sweep floor: a device's higher harmonics are not taken for noise")
     // sweep reads them), no noise: the floor is measured past where those
     // land (it stops before H20's place), so H2 stays clear of it and reads
     // 1% wherever H2..H5 are all read.
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
-    const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double x)
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = scope::distortionFrom (analysedWith (p, [&p] (int i, double x)
     {
         const double w = sw::envelope (p, i), ph = sw::phase (p, i);
         const double f = p.f1 * std::exp (i / p.sampleRate / p.L);
@@ -654,10 +654,10 @@ namespace
 // or high-pass at fc.
 std::function<double (int, double)> filtered (const sw::Plan& p, bool lowPass, double fc, int stages)
 {
-    auto bq = std::make_shared<std::vector<pnst::Biquad>>();
+    auto bq = std::make_shared<std::vector<scopetest::Biquad>>();
     for (int k = 0; k < stages; ++k)
-        bq->push_back (lowPass ? pnst::Biquad::lowPass (p.sampleRate, fc, 0.7071)
-                               : pnst::Biquad::highPass (p.sampleRate, fc, 0.7071));
+        bq->push_back (lowPass ? scopetest::Biquad::lowPass (p.sampleRate, fc, 0.7071)
+                               : scopetest::Biquad::highPass (p.sampleRate, fc, 0.7071));
     return [bq] (int, double x)
     {
         double y = x;
@@ -679,9 +679,9 @@ TEST_CASE ("Sweep floor: a steep filter is read where it passes, not taken for a
             const auto p = sw::planFor (sr, sw::kLengths[sw::kDefaultLength].seconds);
             auto noise = noiseOnly (1.0e-6, 21);
             auto filter = filtered (p, lowPass, lowPass ? 300.0 : 2000.0, 4);
-            const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x) { return filter (i, x) + noise (i, x); }));
+            const auto d = scope::distortionFrom (analysedWith (p, [&] (int i, double x) { return filter (i, x) + noise (i, x); }));
             CHECK (d.valid);
-            CHECK (d.status == pns::SweepStatus::Read);
+            CHECK (d.status == scope::SweepStatus::Read);
         }
 }
 
@@ -694,13 +694,13 @@ TEST_CASE ("Sweep floor: a tail longer than the gap leaves a device's distortion
     for (auto [len, rt60] : { std::pair<int, double> { 0, 0.6 }, std::pair<int, double> { 1, 1.0 }, std::pair<int, double> { 2, 1.5 } })
     {
         CAPTURE (len);
-        const auto p = sw::planFor (pnst::kSR, sw::kLengths[len].seconds);
+        const auto p = sw::planFor (scopetest::kSR, sw::kLengths[len].seconds);
         const int D = (int) (0.037 * p.sampleRate);
         const double g = std::pow (10.0, -3.0 * 0.037 / rt60);
         auto line = std::make_shared<std::vector<double>> ((size_t) D, 0.0);
-        const auto d = pns::distortionFrom (analysedWith (p, [&p, line, D, g] (int i, double)
+        const auto d = scope::distortionFrom (analysedWith (p, [&p, line, D, g] (int i, double)
         {
-            const double x = pnst::bandLimitedShaper (p, i, 0.5, 0.04, 0.0);
+            const double x = scopetest::bandLimitedShaper (p, i, 0.5, 0.04, 0.0);
             double& z = (*line)[(size_t) (i % D)];
             const double y = x + g * z;
             z = y;
@@ -723,8 +723,8 @@ TEST_CASE ("Sweep floor: a hard clipper's high harmonics don't hide its low ones
     // Odd harmonics at 1/n up to H99 (a square wave's, band-limited): H3
     // and H5 read within 1 dB of 33% and 20% wherever both are read, over a
     // floor (THD's) under 6%.
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
-    const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double)
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = scope::distortionFrom (analysedWith (p, [&p] (int i, double)
     {
         const double w = sw::envelope (p, i), ph = sw::phase (p, i);
         const double f = p.f1 * std::exp (i / p.sampleRate / p.L);
@@ -757,9 +757,9 @@ TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide 
     // Hum lands in the harmonic windows (H2 of 25 Hz, H3 of 33 Hz...) and
     // the tone in H3..H5 of 200..333 Hz: none of it may read as the device's
     // H3..H5 (there are none), and H2 stays readable at most points.
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     auto noise = noiseOnly (1.0e-6, 31);
-    const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x)
+    const auto d = scope::distortionFrom (analysedWith (p, [&] (int i, double x)
     {
         const double t = i / p.sampleRate;
         double hum = 0.0;
@@ -775,7 +775,7 @@ TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide 
         CAPTURE (d.freqHz[(size_t) i]);
         ++read;
         h2 += d.ok (2, i) ? 1 : 0;
-        for (int n = 3; n <= pns::sweepdist::kMaxHarmonic; ++n)
+        for (int n = 3; n <= scope::sweepdist::kMaxHarmonic; ++n)
         {
             CAPTURE (n);
             if (d.ok (n, i)) CHECK (d.pct (n, i) < kAbsentPct);
@@ -821,33 +821,33 @@ TEST_CASE ("Sweep floor: hum doesn't raise the floor beside it")
 
 TEST_CASE ("Sweep floor: a device that blows up is not taken for a routing mistake")
 {
-    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
-    const auto d = pns::distortionFrom (analysedWith (p, [] (int i, double x)
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto d = scope::distortionFrom (analysedWith (p, [] (int i, double x)
     {
         return i % 4000 == 7 ? std::numeric_limits<double>::infinity() : x;
     }));
     CHECK_FALSE (d.valid);
-    CHECK (d.status != pns::SweepStatus::NotHearingPre);
+    CHECK (d.status != scope::SweepStatus::NotHearingPre);
 }
 
 TEST_CASE ("Sweep floor: why a capture gives nothing is said: Pre silent, no fundamental, not hearing Pre")
 {
-    const auto p = sw::planFor (pnst::kSR, 1.0);
-    pns::SweepResult none;
-    CHECK (pns::distortionFrom (none).status == pns::SweepStatus::PreSilent);
-    CHECK (pns::distortionFrom (analysedWith (p, [] (int, double) { return 0.0; })).status == pns::SweepStatus::NoFundamental);
-    CHECK (pns::distortionFrom (analysedWith (p, noiseOnly (0.05, 9))).status == pns::SweepStatus::NotHearingPre);
-    CHECK (pns::distortionFrom (analysedWith (p, [] (int, double x) { return x; })).status == pns::SweepStatus::Read);
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
+    scope::SweepResult none;
+    CHECK (scope::distortionFrom (none).status == scope::SweepStatus::PreSilent);
+    CHECK (scope::distortionFrom (analysedWith (p, [] (int, double) { return 0.0; })).status == scope::SweepStatus::NoFundamental);
+    CHECK (scope::distortionFrom (analysedWith (p, noiseOnly (0.05, 9))).status == scope::SweepStatus::NotHearingPre);
+    CHECK (scope::distortionFrom (analysedWith (p, [] (int, double x) { return x; })).status == scope::SweepStatus::Read);
 
     // The analyser keeps the last good result and says what the last capture gave.
-    pns::SweepEngine e;
-    e.prepare (pnst::kSR);
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
     e.setLength (0);
-    pns::SweepAnalyser a (e);
-    CHECK (a.status() == pns::SweepStatus::None);
+    scope::SweepAnalyser a (e);
+    CHECK (a.status() == scope::SweepStatus::None);
     pushCycle (e, Shaper {});
     a.analysePending();
-    CHECK (a.status() == pns::SweepStatus::Read);
+    CHECK (a.status() == scope::SweepStatus::Read);
     const auto ep = e.plan();
     std::vector<float> pre ((size_t) ep.cycleSamples), post ((size_t) ep.cycleSamples);
     auto noise = noiseOnly (0.05, 4);
@@ -855,8 +855,8 @@ TEST_CASE ("Sweep floor: why a capture gives nothing is said: Pre silent, no fun
     for (int pos = 0; pos < ep.cycleSamples; pos += 4096)
         e.push (pre.data() + pos, post.data() + pos, std::min (4096, ep.cycleSamples - pos), pos, true);
     a.analysePending();
-    CHECK (a.status() == pns::SweepStatus::NotHearingPre);
-    pns::SweepDistortion d;
+    CHECK (a.status() == scope::SweepStatus::NotHearingPre);
+    scope::SweepDistortion d;
     a.read (d);
     CHECK (d.valid);                                  // the last good curve
     CHECK (d.capture == 1u);

@@ -15,7 +15,7 @@
 #include <vector>
 
 using P = PostProcessor;
-namespace an = pns::analysis;
+namespace an = scope::analysis;
 
 namespace
 {
@@ -91,7 +91,7 @@ TEST_CASE ("THD+N: a sine plus known noise reads within 0.5 dB")
 
 TEST_CASE ("THD+N: with no noise it is the THD")
 {
-    const auto r = runThdn (pnst::kSR, 0.5, 3, 0.0, 0.001);   // H2 at -60 dB
+    const auto r = runThdn (scopetest::kSR, 0.5, 3, 0.0, 0.001);   // H2 at -60 dB
     REQUIRE (r.thdnPost().valid);
     CHECK (r.thdnPost().db == doctest::Approx (-60.0).epsilon (0.005));
     CHECK (db (r.post.thdPct / 100.0) == doctest::Approx (r.thdnPost().db).epsilon (0.005));
@@ -101,20 +101,20 @@ TEST_CASE ("THD+N: readings within 6 dB of the floor are marked")
 {
     // Post no worse than Pre (the same noise on both): at the floor.
     const double sd = 1.0e-4;
-    const auto same = runThdn (pnst::kSR, 0.5, 3, sd, 0.0, 0, 1.0);
+    const auto same = runThdn (scopetest::kSR, 0.5, 3, sd, 0.0, 0, 1.0);
     REQUIRE (same.thdnPre().valid);
     REQUIRE (same.thdnPost().valid);
     CHECK (std::abs (same.thdnPost().db - same.thdnPre().db) < 1.0);
     CHECK (an::thdnAtFloor (same.thdnPre(), same.thdnPost(), false));
     // 4 dB over the floor: still marked. 8 dB: not.
-    const auto four  = runThdn (pnst::kSR, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -4.0 / 20.0));
+    const auto four  = runThdn (scopetest::kSR, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -4.0 / 20.0));
     CHECK (four.thdnPost().db - four.thdnPre().db == doctest::Approx (4.0).epsilon (0.05));
     CHECK (an::thdnAtFloor (four.thdnPre(), four.thdnPost(), false));
-    const auto eight = runThdn (pnst::kSR, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -8.0 / 20.0));
+    const auto eight = runThdn (scopetest::kSR, 0.5, 3, sd, 0.0, 0, std::pow (10.0, -8.0 / 20.0));
     CHECK (eight.thdnPost().db - eight.thdnPre().db == doctest::Approx (8.0).epsilon (0.05));
     CHECK_FALSE (an::thdnAtFloor (eight.thdnPre(), eight.thdnPost(), false));
     // Post far over a clean Pre: not.
-    const auto clear = runThdn (pnst::kSR, 0.5, 3, sd);
+    const auto clear = runThdn (scopetest::kSR, 0.5, 3, sd);
     CHECK_FALSE (an::thdnAtFloor (clear.thdnPre(), clear.thdnPost(), false));
 }
 
@@ -122,7 +122,7 @@ TEST_CASE ("THD+N: the band is selectable")
 {
     // A tone at 1 kHz with a spur at 21 kHz (48 kHz): outside 20 Hz-20 kHz,
     // inside 22 kHz and Nyquist.
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const int n = an::harmonicsFftSize (sr, 1000.0);
     const double f0 = an::coherentToneHz (1000.0, sr, n);
     const double fs = 21000.0;
@@ -151,7 +151,7 @@ TEST_CASE ("THD+N: the band is selectable")
 TEST_CASE ("THD+N: nothing measured, nothing read")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     P::HarmResult r;
     proc.getHarmonics (r);
     CHECK_FALSE (r.thdnPre().valid);
@@ -159,15 +159,15 @@ TEST_CASE ("THD+N: nothing measured, nothing read")
     CHECK_FALSE (an::thdnAtFloor (r.thdnPre(), r.thdnPost(), false));
     // An empty band, or a tone past Nyquist.
     std::vector<double> amp (4097, 1.0e-3);
-    CHECK_FALSE (an::measureThdn (amp, 8192, pnst::kSR, 1000.0, 5000.0, 4000.0).valid);
-    CHECK_FALSE (an::measureThdn (amp, 8192, pnst::kSR, 30000.0, 20.0, 20000.0).valid);
+    CHECK_FALSE (an::measureThdn (amp, 8192, scopetest::kSR, 1000.0, 5000.0, 4000.0).valid);
+    CHECK_FALSE (an::measureThdn (amp, 8192, scopetest::kSR, 30000.0, 20.0, 20000.0).valid);
 }
 
 TEST_CASE ("THD+N: the noise under the fundamental's notch is counted")
 {
     // In a narrow band the notch (15 bins) is a large part of it: leaving
     // its noise out would read low.
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const int n = an::harmonicsFftSize (sr, 1000.0);
     const double f0 = an::coherentToneHz (1000.0, sr, n);
     std::mt19937 rng (5);
@@ -224,7 +224,7 @@ std::vector<double> perFrame (double sr, int frames, const std::function<double 
 
 TEST_CASE ("THD+N: a steady sine plus noise holds within 0.2 dB from frame to frame")
 {
-    const auto r = perFrame (pnst::kSR, 12, [] (int) { return 3.9e-4; });   // about -60 dB
+    const auto r = perFrame (scopetest::kSR, 12, [] (int) { return 3.9e-4; });   // about -60 dB
     for (size_t i = (size_t) an::kThdnFrames; i < r.size(); ++i)
     {
         CAPTURE (i);
@@ -238,7 +238,7 @@ TEST_CASE ("THD+N: a level change shows within about a second, fully after the a
     // Noise 10 dB up from frame 6. A frame is 0.68 s at 48 kHz: the first
     // frame after the change is a power average of old and new (+7.4 dB),
     // the next is all new. Averaging dB instead would read +5.
-    const auto r = perFrame (pnst::kSR, 9, [] (int f) { return f < 6 ? 3.9e-4 : 3.9e-4 * std::sqrt (10.0); });
+    const auto r = perFrame (scopetest::kSR, 9, [] (int f) { return f < 6 ? 3.9e-4 : 3.9e-4 * std::sqrt (10.0); });
     const double before = r[5];
     CHECK (r[6] - before == doctest::Approx (10.0 * std::log10 (5.5)).epsilon (0.04));
     CHECK (r[7] - before == doctest::Approx (10.0).epsilon (0.03));
@@ -263,12 +263,12 @@ TEST_CASE ("THD+N: the band is saved with the project")
     juce::MemoryBlock state;
     {
         auto p = std::make_unique<P>();
-        p->prepareToPlay (pnst::kSR, 512);
+        p->prepareToPlay (scopetest::kSR, 512);
         p->setThdnBand (2);
         p->getStateInformation (state);
     }
     auto q = std::make_unique<P>();
-    q->prepareToPlay (pnst::kSR, 512);
+    q->prepareToPlay (scopetest::kSR, 512);
     CHECK (q->thdnBand() == 0);
     q->setStateInformation (state.getData(), (int) state.getSize());
     CHECK (q->thdnBand() == 2);
@@ -299,7 +299,7 @@ TEST_CASE ("THD+N: after a restart, only the new run's frames count")
     // it must not average in a frame from before.
     auto procPtr = std::make_unique<P>();
     auto& proc = *procPtr;
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     proc.prepareToPlay (sr, 4800);
     const int N = an::harmonicsFftSize (sr, 1000.0);
     std::mt19937 rng (3);
@@ -335,7 +335,7 @@ TEST_CASE ("THD+N: after a restart, only the new run's frames count")
 
 TEST_CASE ("THD+N: every band is in each result, so a band change needs no re-read")
 {
-    const auto r = runThdn (pnst::kSR, 0.5, 3, 3.9e-4);
+    const auto r = runThdn (scopetest::kSR, 0.5, 3, 3.9e-4);
     for (int b = 0; b < an::kNumThdnBands; ++b)
     {
         CAPTURE (b);
@@ -350,7 +350,7 @@ TEST_CASE ("THD+N: each frame is analysed once, at its own run's tone")
 {
     auto procPtr = std::make_unique<P>();
     auto& proc = *procPtr;
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);
@@ -445,7 +445,7 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
     // generation tells the view to copy the new result.
     auto procPtr = std::make_unique<P>();
     auto& proc = *procPtr;
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);
@@ -468,7 +468,7 @@ TEST_CASE ("THD+N: with the worker on, a read does no FFT for it")
     // Polls until `done` or the shared worker budget runs out.
     auto waitFor = [] (auto done)
     {
-        const auto end = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+        const auto end = juce::Time::getMillisecondCounterHiRes() + scopetest::kWorkerWaitMs;
         bool ok = done();
         while (! ok && juce::Time::getMillisecondCounterHiRes() < end)
         {
@@ -524,7 +524,7 @@ TEST_CASE ("THD+N: the engine marks Post at the floor, with hysteresis across re
     // Pre carries noise sd, Post sd * g. Each read sees the last two frames.
     auto procPtr = std::make_unique<P>();
     auto& proc = *procPtr;
-    const double sr = pnst::kSR, sd = 1.0e-4;
+    const double sr = scopetest::kSR, sd = 1.0e-4;
     proc.prepareToPlay (sr, 4800);
     double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);
@@ -580,7 +580,7 @@ TEST_CASE ("THD+N: an analysis a restart overtook publishes nothing")
     // they are the old run's, and must not become the new run's reading.
     auto procPtr = std::make_unique<P>();
     auto& proc = *procPtr;
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     bool restarted = false;
@@ -612,7 +612,7 @@ TEST_CASE ("THD+N: a frame finished before the audio thread takes a reset is not
     auto& proc = *procPtr;
     auto& eng = proc.harmonicsEngineForTest();
     eng.setManualAnalysisForTest();
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     proc.prepareToPlay (sr, 4800);
     const double hz = proc.setHarmonicsTone (1000.0, -6.0, true);
     const int N = an::harmonicsFftSize (sr, 1000.0);

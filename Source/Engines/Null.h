@@ -65,7 +65,7 @@
 #include <utility>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 class NullEngine
@@ -593,4 +593,4 @@ private:
     std::atomic<bool>   m_fitted { false };      // a gain fitted since the last reset
 };
 
-} // namespace pns
+} // namespace scope

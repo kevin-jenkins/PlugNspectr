@@ -37,7 +37,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns::analysis
+namespace scope::analysis
 {
 
 class WaveLag
@@ -171,4 +171,4 @@ private:
     double   m_rate = 0.0;
 };
 
-} // namespace pns::analysis
+} // namespace scope::analysis

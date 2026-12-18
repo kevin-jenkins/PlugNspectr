@@ -13,7 +13,7 @@ namespace
 {
 constexpr double kPi = 3.14159265358979323846;
 constexpr int    kN  = 1024;
-constexpr double kDf = pnst::kSR / kN;
+constexpr double kDf = scopetest::kSR / kN;
 
 // A phase per bin, wrapped as an FFT reports it.
 template <typename F>
@@ -34,7 +34,7 @@ struct Out { std::vector<float> phaseDeg, groupMs; bool ok; };
 Out run (const std::vector<float>& ph, int latency)
 {
     Out o;
-    o.ok = pns::phase::phaseAndGroupDelay (ph, latency, kN, pnst::kSR, o.phaseDeg, o.groupMs);
+    o.ok = scope::phase::phaseAndGroupDelay (ph, latency, kN, scopetest::kSR, o.phaseDeg, o.groupMs);
     return o;
 }
 } // namespace
@@ -44,11 +44,11 @@ TEST_CASE ("phaseAndGroupDelay: under three bins there is no slope, and the last
     std::vector<float> deg { 1.0f, 2.0f, 3.0f, 4.0f }, ms { 5.0f, 6.0f, 7.0f, 8.0f };
     for (const std::vector<float>& ph : { std::vector<float> {}, std::vector<float> { 0.1f, 0.2f } })
     {
-        CHECK_FALSE (pns::phase::phaseAndGroupDelay (ph, 0, kN, pnst::kSR, deg, ms));
+        CHECK_FALSE (scope::phase::phaseAndGroupDelay (ph, 0, kN, scopetest::kSR, deg, ms));
         CHECK (deg == std::vector<float> { 1.0f, 2.0f, 3.0f, 4.0f });
         CHECK (ms == std::vector<float> { 5.0f, 6.0f, 7.0f, 8.0f });
     }
-    CHECK (pns::phase::phaseAndGroupDelay ({ 0.1f, 0.2f, 0.3f }, 0, kN, pnst::kSR, deg, ms));
+    CHECK (scope::phase::phaseAndGroupDelay ({ 0.1f, 0.2f, 0.3f }, 0, kN, scopetest::kSR, deg, ms));
     CHECK (deg.size() == 3);
     CHECK (ms.size() == 3);
 }
@@ -73,7 +73,7 @@ TEST_CASE ("phaseAndGroupDelay: the delay left over reads as group delay in ever
     const auto o = run (delayPhase (48.0, bins), 10);
     REQUIRE (o.ok);
     for (size_t k = 0; k < (size_t) bins; ++k)
-        CHECK (o.groupMs[k] == doctest::Approx (1000.0 * 38.0 / pnst::kSR).epsilon (1.0e-4));
+        CHECK (o.groupMs[k] == doctest::Approx (1000.0 * 38.0 / scopetest::kSR).epsilon (1.0e-4));
 }
 
 TEST_CASE ("phaseAndGroupDelay: group delay is a central difference inside, one-sided at the ends")
@@ -111,21 +111,21 @@ TEST_CASE ("phaseAndGroupDelay: a negative leftover (more named than measured) r
 {
     const auto o = run (delayPhase (5.0, 100), 9);
     REQUIRE (o.ok);
-    CHECK (o.groupMs[50] == doctest::Approx (-1000.0 * 4.0 / pnst::kSR).epsilon (1.0e-4));
+    CHECK (o.groupMs[50] == doctest::Approx (-1000.0 * 4.0 / scopetest::kSR).epsilon (1.0e-4));
 }
 
 TEST_CASE ("group delay: under two bins there is no slope to read")
 {
     std::vector<float> out { 9.0f, 9.0f };
-    pns::phase::groupDelayMs ({ 1.0 }, kDf, out);
+    scope::phase::groupDelayMs ({ 1.0 }, kDf, out);
     CHECK (out == std::vector<float> { 0.0f });
-    pns::phase::groupDelayMs ({}, kDf, out);
+    scope::phase::groupDelayMs ({}, kDf, out);
     CHECK (out.empty());
 }
 
 TEST_CASE ("phase unwrap: a jump over pi is taken back, either way")
 {
-    using pns::phase::unwrap;
+    using scope::phase::unwrap;
     const auto up = unwrap ({ 3.0, -3.0, -2.9 });     // +0.28 across the wrap
     CHECK (up[1] == doctest::Approx (-3.0 + 2.0 * kPi));
     CHECK (up[2] == doctest::Approx (-2.9 + 2.0 * kPi));

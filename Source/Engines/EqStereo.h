@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     EqStereo.h  —  the EQ Curve's two-curve measurement: the plugin's full
-    2x2 response. Pre sends independent noise to L and R (pns::StimStereo);
+    2x2 response. Pre sends independent noise to L and R (scope::StimStereo);
     per bin we average the input and output cross-spectral matrices and solve
     H = Syx · Sxx⁻¹, which gives L→L, R→R and both crosstalk paths at once.
     The same H in the Mid/Side basis is T·H·T⁻¹ (T = ½[[1,1],[1,-1]]), so one
@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     class EqStereo
     {

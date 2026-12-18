@@ -3,7 +3,7 @@
     Envelope.h
     The Attack/Release tab's engine: gain reduction against time.
 
-    Pre steps a tone's level in a cycle (pns::StepShape) and publishes where
+    Pre steps a tone's level in a cycle (scope::StepShape) and publishes where
     each block falls in it and the cycle's length. A short-window RMS of the
     aligned Pre (input) and of Post (output) gives the gain reduction, binned
     by the cycle position in 4 ms bins, so the cycles average synchronously.
@@ -30,7 +30,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 
 class EnvelopeEngine
@@ -198,4 +198,4 @@ private:
     mutable juce::SpinLock m_lock;
 };
 
-} // namespace pns
+} // namespace scope

@@ -5,7 +5,7 @@
     The title bar's snapshot button
     and what its menu does, the same on every tab: Save PNG (the graph at 2x),
     Copy image (to the system clipboard), Export CSV (the tab's table, from
-    pns::exporting). The tab gives only its view and its table.
+    scope::exporting). The tab gives only its view and its table.
   ==============================================================================
 */
 

@@ -41,7 +41,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 class TestWaveGenerator
@@ -343,4 +343,4 @@ private:
     int    m_playing = 0;
 };
 
-} // namespace pns
+} // namespace scope

@@ -1,11 +1,11 @@
 #include "ReferenceSlots.h"
 
-ReferenceSlots::ReferenceSlots (pns::refs::Store& s, pns::refs::Tab t, int firstDash)
+ReferenceSlots::ReferenceSlots (scope::refs::Store& s, scope::refs::Tab t, int firstDash)
     : m_store (s), m_tab (t), m_firstDash (firstDash)
 {
     m_storeBtn.getProperties().set (kDashedProperty, true);
     m_storeBtn.setTooltip ("Keep this measurement, dashed, to compare a change against (up to "
-                           + juce::String (pns::refs::Store::kMaxSlots) + ")");
+                           + juce::String (scope::refs::Store::kMaxSlots) + ")");
     m_storeBtn.onClick = [this] { storeNow(); };
     addAndMakeVisible (m_storeBtn);
 
@@ -25,7 +25,7 @@ ReferenceSlots::ReferenceSlots (pns::refs::Store& s, pns::refs::Tab t, int first
     };
     addChildComponent (m_slotsBtn);
 
-    m_editor.setInputRestrictions (pns::refs::Store::kMaxNameLen);
+    m_editor.setInputRestrictions (scope::refs::Store::kMaxNameLen);
     m_editor.onReturnKey = [this] { endRename (true); };
     m_editor.onEscapeKey = [this] { endRename (false); };
     m_editor.onFocusLost = [this] { endRename (true); };
@@ -54,7 +54,7 @@ void ReferenceSlots::refresh (bool canStore)
     if (changed) { m_seenRev = rev; m_cache = m_store.slots (m_tab); }
     const int n = (int) m_cache.size();
     m_storeBtn.setEnabled (canStore);
-    const bool full = n >= pns::refs::Store::kMaxSlots;
+    const bool full = n >= scope::refs::Store::kMaxSlots;
     const bool any  = n > 0;
     const bool layout = m_storeBtn.isVisible() == full || m_slotsBtn.isVisible() != any;
     m_storeBtn.setVisible (! full);
@@ -81,10 +81,10 @@ void ReferenceSlots::resized()
     m_editor.setBounds (m_slotsBtn.getBounds().withLeft (juce::jmax (0, m_slotsBtn.getRight() - kEditW)));
 }
 
-std::vector<pns::plot::LegendItem> ReferenceSlots::legend (juce::Colour colour,
-                                                           std::function<bool (const pns::refs::Curve&)> shows) const
+std::vector<scope::plot::LegendItem> ReferenceSlots::legend (juce::Colour colour,
+                                                           std::function<bool (const scope::refs::Curve&)> shows) const
 {
-    std::vector<pns::plot::LegendItem> items;
+    std::vector<scope::plot::LegendItem> items;
     int i = 0;
     for (const auto& c : m_cache)
     {
@@ -127,12 +127,12 @@ void ReferenceSlots::chooseAt (int id, uint32_t rev)
         endRename (false);
         m_store.removeAll (m_tab, rev);
     }
-    else if (id >= kClear && id < kClear + pns::refs::Store::kMaxSlots)
+    else if (id >= kClear && id < kClear + scope::refs::Store::kMaxSlots)
     {
         endRename (false);
         m_store.remove (m_tab, id - kClear, rev);
     }
-    else if (id >= kRename && id < kRename + pns::refs::Store::kMaxSlots)
+    else if (id >= kRename && id < kRename + scope::refs::Store::kMaxSlots)
     {
         refresh (m_storeBtn.isEnabled());
         if (m_seenRev == rev) beginRename (id - kRename);

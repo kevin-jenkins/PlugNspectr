@@ -5,7 +5,7 @@
 #include "Plugin/ScopeUpdateCheck.h"
 #include "helpers.h"
 
-namespace pnst
+namespace scopetest
 {
 struct RealUpdateCheck
 {
@@ -28,4 +28,4 @@ struct RealUpdateCheck
     RealUpdateCheck (const RealUpdateCheck&) = delete;
     RealUpdateCheck& operator= (const RealUpdateCheck&) = delete;
 };
-} // namespace pnst
+} // namespace scopetest

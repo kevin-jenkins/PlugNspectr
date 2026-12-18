@@ -20,7 +20,7 @@
 #include <array>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 template <int Points>
@@ -119,4 +119,4 @@ private:
     float m_peak  = 0.0f;
 };
 
-} // namespace pns
+} // namespace scope

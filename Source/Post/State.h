@@ -18,7 +18,7 @@
 //
 // Curves (frozen A/B references) are float arrays stored as base64 text.
 //==============================================================================
-namespace pns::state
+namespace scope::state
 {
     inline juce::String encodeFloats (const float* v, size_t n)
     {
@@ -61,4 +61,4 @@ namespace pns::state
         for (size_t i = 0; i < out.size(); ++i) out[i] = (text[(int) i] == '1');
         return true;
     }
-} // namespace pns::state
+} // namespace scope::state

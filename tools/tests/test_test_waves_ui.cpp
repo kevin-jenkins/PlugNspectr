@@ -19,8 +19,8 @@ using P = PostProcessor;
 std::unique_ptr<P> prepared (bool preActive = true)
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, 512);
-    p->prepareToPlay (pnst::kSR, 512);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (preActive);
     return p;
 }
@@ -42,7 +42,7 @@ struct WaveRig
     PostTabs& tabs() { return e->contentForTest(); }
     juce::Slider& waveKnob() { return e->knobForTest (0); }
     void measure (bool on) { e->measureButtonForTest().onClick(); e->tickForTest(); (void) on; }
-    const pns::CmdBlock& cmd() { return p->lastCommandForTest(); }
+    const scope::CmdBlock& cmd() { return p->lastCommandForTest(); }
     std::unique_ptr<P> p;
     std::unique_ptr<PostUi> e;
 };
@@ -87,7 +87,7 @@ TEST_CASE ("Test waves in Scope's window: Measure plays the wave at TONE and LEV
     r.measure (true);
     CHECK (r.tabs().measureActive());
     CHECK (r.cmd().testToneActive == 1);
-    CHECK (r.cmd().toneShape == pns::ToneSaw);
+    CHECK (r.cmd().toneShape == scope::ToneSaw);
     CHECK (r.cmd().testToneFrequency == 440.0);     // the knob's tone: no Harmonics bin to snap to
     CHECK (r.cmd().testToneLevelDb == -12.0);
     // Amber, as on every TEST tab: the frame, the question line, Measure.
@@ -97,7 +97,7 @@ TEST_CASE ("Test waves in Scope's window: Measure plays the wave at TONE and LEV
     CHECK (r.e->measureButtonForTest().isAmber());
     // Another wave while it plays: the new one plays on.
     r.waveKnob().setValue (1, juce::sendNotificationSync);
-    CHECK (r.cmd().toneShape == pns::ToneSquare);
+    CHECK (r.cmd().toneShape == scope::ToneSquare);
     CHECK (r.cmd().testToneActive == 1);
     // Measure again: stopped, and no amber.
     r.measure (false);
@@ -127,7 +127,7 @@ TEST_CASE ("Test waves in Scope's window: the wave is no Harmonics tone; it star
     r.e->selectTabForTest (PostTabs::TabOscilloscope);
     r.waveKnob().setValue (3, juce::sendNotificationSync);   // triangle
     r.measure (true);
-    CHECK (r.cmd().toneShape == pns::ToneTriangle);
+    CHECK (r.cmd().toneShape == scope::ToneTriangle);
     CHECK_FALSE (hv.scanRunning());
     CHECK_FALSE (r.p->isHarmonicsMeasuringForTest());
     // And a Harmonics tone is the sine (or its twin tone), never the wave.
@@ -135,7 +135,7 @@ TEST_CASE ("Test waves in Scope's window: the wave is no Harmonics tone; it star
     r.e->selectTabForTest (PostTabs::TabHarmonics);
     hv.setScanMode (false);
     r.e->setToneActiveForTest (true);
-    CHECK (r.cmd().toneShape == pns::ToneSine);
+    CHECK (r.cmd().toneShape == scope::ToneSine);
     CHECK (r.p->isHarmonicsMeasuringForTest());
 }
 
@@ -213,7 +213,7 @@ TEST_CASE ("Test waves in Scope's window: saved with the project, the wave comes
     e->tickForTest();
     auto& t = e->contentForTest();
     CHECK (t.activeTab() == PostTabs::TabOscilloscope);
-    CHECK (t.wave() == pns::ToneSquare);
+    CHECK (t.wave() == scope::ToneSquare);
     CHECK (e->measureButtonForTest().signal() == "Square");
     CHECK_FALSE (t.measureActive());
     CHECK (q->lastCommandForTest().testToneActive == 0);
@@ -229,7 +229,7 @@ TEST_CASE ("Test waves in Scope's window: saved with the project, the wave comes
         q2->setUiStateFromEditor (ui, q2->stateGeneration());
         auto e2 = openPostUi (*q2);
         e2->tickForTest();
-        CHECK (e2->contentForTest().wave() == pns::ToneSine);
+        CHECK (e2->contentForTest().wave() == scope::ToneSine);
     }
 }
 
@@ -315,9 +315,9 @@ namespace
 // it: nothing before the wave to find the delay from.
 void playThrough (WaveRig& r, uint32_t shape, double hz, double db, int delay, double seconds, float gain = 1.0f)
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const int tick = 800;
-    pns::TestWaveGenerator g;
+    scope::TestWaveGenerator g;
     float none = 0.0f;
     g.render (&none, 0, shape, hz, sr, 1.0);
     g.build();
@@ -350,7 +350,7 @@ void playMusic (WaveRig& r, int delay, double seconds)
     const int tick = 800;   // the music's tick, in samples
     juce::Random rng (7);
     std::vector<float> history ((size_t) delay, 0.0f);
-    for (int t = 0; t < (int) (seconds * pnst::kSR / tick); ++t)
+    for (int t = 0; t < (int) (seconds * scopetest::kSR / tick); ++t)
     {
         juce::AudioBuffer<float> a (2, tick), b (2, tick);
         const float burst = (t / 6) % 2 == 0 ? 0.5f : 0.1f;
@@ -383,9 +383,9 @@ TEST_CASE ("Test waves in Scope's window: the rig finds the delay from music how
     REQUIRE (r.tabs().lagTrackerForTest().locked());
     CHECK (r.tabs().lagTrackerForTest().lagSamples() == 200);
     const int tick = 800;   // playMusic's
-    const int fed = (int) (seconds * pnst::kSR / tick) * tick;
-    const int firstDue = (pns::analysis::requiredLagSamples (pnst::kSR) + tick - 1) / tick * tick;
-    const int interval = (int) (pnst::kSR * pns::analysis::kLagEstimateIntervalMs * 1.0e-3);
+    const int fed = (int) (seconds * scopetest::kSR / tick) * tick;
+    const int firstDue = (scope::analysis::requiredLagSamples (scopetest::kSR) + tick - 1) / tick * tick;
+    const int interval = (int) (scopetest::kSR * scope::analysis::kLagEstimateIntervalMs * 1.0e-3);
     REQUIRE (interval % tick == 0);   // else each estimate falls due a part-tick late
     CHECK (r.tabs().lagTrackerForTest().estimatesForTest() == 1 + (fed - firstDue) / interval);
 }
@@ -396,10 +396,10 @@ TEST_CASE ("Test waves in Scope's window: a delay found from music before the wa
     playMusic (r, 200, 6.0);
     REQUIRE (r.tabs().lagTrackerForTest().locked());
     REQUIRE (r.tabs().lagTrackerForTest().lagSamples() == 200);
-    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWave (scope::ToneSaw);
     r.tabs().setWaveFreq (440.0);
     r.measure (true);
-    playThrough (r, pns::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
+    playThrough (r, scope::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
     CHECK (r.tabs().lagTrackerForTest().locked());
     CHECK (r.tabs().lagTrackerForTest().lagSamples() == 200);   // the wave didn't move it
     auto& v = r.tabs().oscilloscopeView();
@@ -412,7 +412,7 @@ TEST_CASE ("Test waves in Scope's window: a delay found from music before the wa
 
 TEST_CASE ("Test waves in Scope's window: on a fresh session the Waveform tab shows the wave, Post beside the Pre that made it")
 {
-    for (uint32_t shape : { (uint32_t) pns::ToneSquare, (uint32_t) pns::ToneSaw, (uint32_t) pns::ToneTriangle })
+    for (uint32_t shape : { (uint32_t) scope::ToneSquare, (uint32_t) scope::ToneSaw, (uint32_t) scope::ToneTriangle })
         for (double hz : { 100.0, 440.0, 1000.0 })
         {
             CAPTURE (shape); CAPTURE (hz);
@@ -448,9 +448,9 @@ TEST_CASE ("Test waves in Scope's window: the wave's LEVEL stops at -1 dBFS, so 
     CHECK (r.tabs().waveLevel() == -1.0);
     r.tabs().setWaveLevel (5.0);
     CHECK (r.tabs().waveLevel() == -1.0);
-    r.tabs().setWave (pns::ToneSquare);
+    r.tabs().setWave (scope::ToneSquare);
     r.measure (true);
-    playThrough (r, pns::ToneSquare, 100.0, r.tabs().waveLevel(), 96, 3.0);
+    playThrough (r, scope::ToneSquare, 100.0, r.tabs().waveLevel(), 96, 3.0);
     auto& v = r.tabs().oscilloscopeView();
     REQUIRE (v.hasSnapshot());
     CHECK_FALSE (v.summary().text.contains ("clipping"));
@@ -481,12 +481,12 @@ TEST_CASE ("Test waves in Scope's window: reopened, with a kept delay not yet co
     REQUIRE (r.tabs().lagTrackerForTest().aligning());
     auto& v = r.tabs().oscilloscopeView();
     v.displayButtonForTest (1).triggerClick();   // Out vs in
-    pnst::pumpMessages (20);
+    scopetest::pumpMessages (20);
     REQUIRE ((int) v.display() == 1);
-    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWave (scope::ToneSaw);
     r.tabs().setWaveFreq (440.0);
     r.measure (true);
-    playThrough (r, pns::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
+    playThrough (r, scope::ToneSaw, 440.0, r.tabs().waveLevel(), 200, 3.0);
     CHECK (r.tabs().waveLagForTest() == 200);
     CHECK (r.tabs().waveLagShown());
     CHECK (worstPair (v, 1.0f) < 0.01f);
@@ -496,14 +496,14 @@ TEST_CASE ("Test waves in Scope's window: reopened, with a kept delay not yet co
 TEST_CASE ("Test waves in Scope's window: a turn of TONE or WAVE keeps the delay found; it is the plugin's")
 {
     WaveRig r;
-    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWave (scope::ToneSaw);
     r.measure (true);
-    playThrough (r, pns::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0);
+    playThrough (r, scope::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0);
     REQUIRE (r.tabs().waveLagForTest() == 96);
     r.tabs().setWaveFreq (110.0);
     CHECK (r.tabs().waveLagForTest() == 96);
     CHECK (r.tabs().waveLagShown());
-    r.tabs().setWave (pns::ToneSquare);
+    r.tabs().setWave (scope::ToneSquare);
     CHECK (r.tabs().waveLagForTest() == 96);
     r.measure (false);   // stopped: found again next time
     CHECK (r.tabs().waveLagForTest() == -1);
@@ -512,9 +512,9 @@ TEST_CASE ("Test waves in Scope's window: a turn of TONE or WAVE keeps the delay
 TEST_CASE ("Test waves in Scope's window: a plugin that flips the wave over is lined up flipped")
 {
     WaveRig r;
-    r.tabs().setWave (pns::ToneSaw);
+    r.tabs().setWave (scope::ToneSaw);
     r.measure (true);
-    playThrough (r, pns::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0, -1.0f);
+    playThrough (r, scope::ToneSaw, 100.0, r.tabs().waveLevel(), 96, 3.0, -1.0f);
     CHECK (r.tabs().waveLagForTest() == 96);
     auto& v = r.tabs().oscilloscopeView();
     REQUIRE (v.hasSnapshot());
@@ -524,13 +524,13 @@ TEST_CASE ("Test waves in Scope's window: a plugin that flips the wave over is l
 TEST_CASE ("Test waves in Scope's window: a clean plugin is never drawn flipped, whatever its delay against the wave's half cycle")
 {
     struct Case { uint32_t shape; double hz; int delay; };
-    for (auto c : { Case { pns::ToneSquare, 100.0, 300 }, Case { pns::ToneTriangle, 100.0, 300 },
-                    Case { pns::ToneSquare, 1000.0, 30 }, Case { pns::ToneTriangle, 1000.0, 30 },
-                    Case { pns::ToneSaw, 100.0, 300 },
+    for (auto c : { Case { scope::ToneSquare, 100.0, 300 }, Case { scope::ToneTriangle, 100.0, 300 },
+                    Case { scope::ToneSquare, 1000.0, 30 }, Case { scope::ToneTriangle, 1000.0, 30 },
+                    Case { scope::ToneSaw, 100.0, 300 },
                     // a cycle that isn't a whole number of samples
-                    Case { pns::ToneTriangle, 997.0, 0 }, Case { pns::ToneTriangle, 997.0, 91 },
-                    Case { pns::ToneTriangle, 997.0, 104 }, Case { pns::ToneTriangle, 997.0, 300 },
-                    Case { pns::ToneSquare, 997.0, 91 }, Case { pns::ToneSaw, 997.0, 91 } })
+                    Case { scope::ToneTriangle, 997.0, 0 }, Case { scope::ToneTriangle, 997.0, 91 },
+                    Case { scope::ToneTriangle, 997.0, 104 }, Case { scope::ToneTriangle, 997.0, 300 },
+                    Case { scope::ToneSquare, 997.0, 91 }, Case { scope::ToneSaw, 997.0, 91 } })
     {
         CAPTURE (c.shape); CAPTURE (c.hz); CAPTURE (c.delay);
         WaveRig r;

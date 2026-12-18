@@ -5,7 +5,7 @@
     curves.
 
     Pre plays the exponential sweep (SweepPlan.h) at each level in turn;
-    every analysed capture (pns::SweepResult) is filed under the level it
+    every analysed capture (scope::SweepResult) is filed under the level it
     was played at, read from Pre's own capture (SweepResult::preLevelDb),
     not from what was asked for, so a capture that straddles a change of
     level, or one played at a level no longer listed, can't land under the
@@ -31,7 +31,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 namespace drive
 {
@@ -163,4 +163,4 @@ private:
     int                m_cycleSamples = 0;   // the sweep the curves are from
     int                m_next = 0;
 };
-} // namespace pns
+} // namespace scope

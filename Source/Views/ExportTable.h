@@ -16,7 +16,7 @@
 // settings it was taken with. Each tab builds it from its own typed result;
 // the window's snapshot menu writes it as CSV, the same for every tab.
 //==============================================================================
-namespace pns::exporting
+namespace scope::exporting
 {
 struct Column
 {
@@ -186,4 +186,4 @@ inline std::optional<Table> fromCsv (const juce::String& csv)
     }
     return t;
 }
-} // namespace pns::exporting
+} // namespace scope::exporting

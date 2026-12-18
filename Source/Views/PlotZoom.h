@@ -18,7 +18,7 @@
 #include <array>
 #include <optional>
 
-namespace pns::plot
+namespace scope::plot
 {
 class Zoom
 {
@@ -314,4 +314,4 @@ private:
     std::array<Zoom, N> m_z;
     int m_press = -1;   // the plot a press started in
 };
-} // namespace pns::plot
+} // namespace scope::plot

@@ -21,7 +21,7 @@
 // The store is used from the message thread; the lock only covers a host
 // that saves or loads the project from another thread.
 //==============================================================================
-namespace pns::refs
+namespace scope::refs
 {
 enum class Tab { Eq = 0, Compression, AttackRelease, Distortion, Harmonics, Count };
 constexpr int kNumTabs = (int) Tab::Count;
@@ -94,7 +94,7 @@ public:
         // Encoded once, here, outside the lock: a save copies the text (a
         // 64k L/R EQ curve is about 1.4 MB of it), never re-encodes it.
         Encoded enc;
-        for (const auto& [key, data] : c.series) enc[key] = pns::state::encodeFloats (data);
+        for (const auto& [key, data] : c.series) enc[key] = scope::state::encodeFloats (data);
         {
             const juce::ScopedLock sl (m_lock);
             auto& v = m_tabs[(size_t) t];
@@ -243,7 +243,7 @@ public:
                         std::vector<float> data;
                         const auto key = child["key"].toString();
                         const auto text = child["data"].toString();
-                        ok = ok && key.isNotEmpty() && pns::state::decodeFloats (text, data);
+                        ok = ok && key.isNotEmpty() && scope::state::decodeFloats (text, data);
                         if (ok) { c.series[key] = std::move (data); enc[key] = text; }
                     }
                 }
@@ -331,4 +331,4 @@ private:
     int m_legacyGen = -1, m_applyGen = 0;   // the load m_legacy belongs to; the load the editor applies
     std::atomic<uint32_t> m_rev { 0 };
 };
-} // namespace pns::refs
+} // namespace scope::refs

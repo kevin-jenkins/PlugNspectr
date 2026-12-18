@@ -44,8 +44,8 @@ void DynamicsView::scanWaveform (int samples)
 {
     const double sr = m_proc.getSampleRate();
     const int displaySamples = (sr > 0.0)
-        ? juce::jmin ((int) (sr * (double) m_zoomSeconds), pns::WaveHistory::kLen)
-        : pns::WaveHistory::kLen;
+        ? juce::jmin ((int) (sr * (double) m_zoomSeconds), scope::WaveHistory::kLen)
+        : scope::WaveHistory::kLen;
     const float peak = m_history.envelope (displaySamples, m_lagSamples, m_env);
     m_scale.follow (peak, samples, sr);
 }
@@ -58,18 +58,18 @@ void DynamicsView::scanWaveform (int samples)
 void DynamicsView::measureCut (const CaptureChunk& cap)
 {
     const double sr = m_proc.getSampleRate();
-    const int W   = pns::cut::windowSamples (sr);
-    const int len = pns::cut::measureLength (cap.n, W, m_lagSamples, pns::WaveHistory::kLen);
-    pns::analysis::GainReduction measured;
+    const int W   = scope::cut::windowSamples (sr);
+    const int len = scope::cut::measureLength (cap.n, W, m_lagSamples, scope::WaveHistory::kLen);
+    scope::analysis::GainReduction measured;
     if (m_history.alignedCopy (len, m_lagSamples, m_alignPre, m_alignPost))
-        measured = pns::analysis::gainReduction (m_alignPre.data(), m_alignPost.data(), len, W);
+        measured = scope::analysis::gainReduction (m_alignPre.data(), m_alignPost.data(), len, W);
 
     const auto rms = m_proc.getRms();
     m_preConnected = rms.preValid;
-    if (pns::cut::reachesInvalid (m_proc.captureInvalidEnd(), cap.endPos, len, m_lagSamples))
+    if (scope::cut::reachesInvalid (m_proc.captureInvalidEnd(), cap.endPos, len, m_lagSamples))
         return;
 
-    pns::GrStats::Tick t;
+    scope::GrStats::Tick t;
     t.samples    = cap.n;
     t.sampleRate = sr;
     t.preValid   = rms.preValid;
@@ -156,10 +156,10 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 
     const WaveArea wa { area.getX(), kML, px, py, pw, ph, midY, m_scale.scale() };
 
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-    const pns::plot::Plot plot (m_style, geo, area, pns::plot::Axis::linear (0.0, 1.0),
-                                pns::plot::Axis::linear (-1.0, 1.0));
+    const scope::plot::Plot plot (m_style, geo, area, scope::plot::Axis::linear (0.0, 1.0),
+                                scope::plot::Axis::linear (-1.0, 1.0));
 
     // ── Title ─────────────────────────────────────────────────────────────
     plot.drawTitle (g, area.withHeight (16.0f), "LEVEL OVER TIME", "pre vs post waveform");
@@ -173,7 +173,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 }
 
 // The clip lines, the center line and the edges' level labels.
-void DynamicsView::drawLevelGuides (juce::Graphics& g, const pns::plot::Plot& plot, const WaveArea& wa) const
+void DynamicsView::drawLevelGuides (juce::Graphics& g, const scope::plot::Plot& plot, const WaveArea& wa) const
 {
     const float px = wa.px, py = wa.py, pw = wa.pw, ph = wa.ph, midY = wa.midY;
     auto ampToY = [&] (float a) -> float { return wa.y (a); };
@@ -210,7 +210,7 @@ void DynamicsView::drawLevelGuides (juce::Graphics& g, const pns::plot::Plot& pl
 
 // The waveform: the per-column envelope built in update(), Pre ghosted
 // behind Post, and the compression between them.
-void DynamicsView::drawEnvelope (juce::Graphics& g, const pns::plot::Plot& plot, const WaveArea& wa) const
+void DynamicsView::drawEnvelope (juce::Graphics& g, const scope::plot::Plot& plot, const WaveArea& wa) const
 {
     if (m_env.colsValid <= 0) return;
     const float px = wa.px, py = wa.py, pw = wa.pw, ph = wa.ph;
@@ -307,11 +307,11 @@ void DynamicsView::drawReadoutChips (juce::Graphics& g, const WaveArea& wa)
     const float px = wa.px, py = wa.py, ph = wa.ph;
     auto dbStr = [] (float v) -> juce::String
     {
-        return pns::GrStats::noLevel (v) ? juce::String ("---") : juce::String (v, 1) + " dB";
+        return scope::GrStats::noLevel (v) ? juce::String ("---") : juce::String (v, 1) + " dB";
     };
     const bool  flashing = (m_clock() < m_grFlashEnd);
     const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
-    juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
+    juce::String deltaStr = scope::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
                           : ViewTheme::fmtDb (delta);
 
     struct Chip { const char* label; juce::String value; juce::Colour col; };
@@ -382,10 +382,10 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
         return py + ph * (-juce::jlimit (kMinGr, kMaxGr, gr)) / (-kMinGr);
     };
 
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-    const pns::plot::Plot plot (m_style, geo, area, pns::plot::Axis::linear (-3.0, 0.0),
-                                pns::plot::Axis::linear (kMinGr, kMaxGr));
+    const scope::plot::Plot plot (m_style, geo, area, scope::plot::Axis::linear (-3.0, 0.0),
+                                scope::plot::Axis::linear (kMinGr, kMaxGr));
 
     plot.drawTitle (g, area.withHeight (16.0f), "HOW MUCH IT TURNS DOWN", "gain reduction, dB");
 
@@ -482,8 +482,8 @@ void DynamicsView::paint (juce::Graphics& g)
 ViewTheme::Summary DynamicsView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
-        return { pns::channelSilentText (m_proc.getChannelMode()) };
-    if (pns::GrStats::noLevel (m_grStats.readings().preDb))
+        return { scope::channelSilentText (m_proc.getChannelMode()) };
+    if (scope::GrStats::noLevel (m_grStats.readings().preDb))
         return { "Play some audio  -  this shows how much the plugin turns the level down." };
 
     juce::String s;
@@ -503,9 +503,9 @@ ViewTheme::Summary DynamicsView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table DynamicsView::exportTable() const
+scope::exporting::Table DynamicsView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Window (s)", juce::String (m_zoomSeconds) },
                    { "Sample rate (Hz)", juce::String (m_proc.getSampleRate(), 0) } };
     t.xName = "Time (s, 0 = now)";

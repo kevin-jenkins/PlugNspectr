@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
-#include "Transport/SharedMemoryBlock.h"   // pns::ToneShape
+#include "Transport/SharedMemoryBlock.h"   // scope::ToneShape
 #include "ViewTheme.h"
 
 //==============================================================================
@@ -46,7 +46,7 @@ public:
         m_btn[0].setToggleState (true, juce::dontSendNotification);
     }
 
-    // The shape shown (pns::ToneShape), without calling onChange.
+    // The shape shown (scope::ToneShape), without calling onChange.
     void setShape (uint32_t shape)
     {
         m_btn[(size_t) juce::jlimit (0, kNumShapes - 1, (int) shape)].setToggleState (true, juce::dontSendNotification);
@@ -55,7 +55,7 @@ public:
     {
         for (int i = 0; i < kNumShapes; ++i)
             if (m_btn[(size_t) i].getToggleState()) return (uint32_t) i;
-        return pns::ToneSine;
+        return scope::ToneSine;
     }
     std::function<void (uint32_t)> onChange;   // a segment clicked: the shape asked for
 
@@ -87,7 +87,7 @@ private:
         return juce::jmax (kMinSegmentW, (int) ViewTheme::textWidth (b.getLookAndFeel().getTextButtonFont (b, kSegmentH), b.getButtonText()) + 2 * kTextPad);
     }
 
-    static_assert (pns::ToneSine == 0 && pns::ToneSmpte == 1 && pns::ToneCcif == 2,
+    static_assert (scope::ToneSine == 0 && scope::ToneSmpte == 1 && scope::ToneCcif == 2,
                    "a segment per shape, in ToneShape's order");
     std::array<juce::TextButton, kNumShapes> m_btn;
 };
