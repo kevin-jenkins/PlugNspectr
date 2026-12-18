@@ -20,7 +20,7 @@
 #include <cstring>
 #include <memory>
 
-namespace pnst
+namespace scopetest
 {
 struct ScopeRig
 {
@@ -162,4 +162,4 @@ inline int countNear (const juce::Image& img, juce::Colour want, int tol)
 {
     return countNear (img, want, tol, img.getBounds());
 }
-} // namespace pnst
+} // namespace scopetest

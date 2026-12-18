@@ -16,11 +16,11 @@
 #include <vector>
 #include <sstream>
 
-namespace an = pns::analysis;
+namespace an = scope::analysis;
 
 namespace
 {
-using pnst::kSR;
+using scopetest::kSR;
 const double     kPi = 3.14159265358979323846;
 
 // Drum-like programme: a decaying noise hit every 250 ms over a quiet bed.
@@ -215,9 +215,9 @@ LagRun estimateOverTime (const std::vector<float>& pre, const std::vector<float>
 // sections) and +6 dB at 100 Hz.
 std::vector<float> lowCutAndBell (const std::vector<float>& x, double sr)
 {
-    auto hp1 = pnst::Biquad::highPass (sr, 80.0, 0.7071), hp2 = hp1;
-    auto bell = pnst::Biquad::peak (sr, 100.0, 0.7, 6.0);
-    auto y = pnst::eq (x, sr);
+    auto hp1 = scopetest::Biquad::highPass (sr, 80.0, 0.7071), hp2 = hp1;
+    auto bell = scopetest::Biquad::peak (sr, 100.0, 0.7, 6.0);
+    auto y = scopetest::eq (x, sr);
     for (auto& v : y) v = bell.process (hp2.process (hp1.process (v)));
     return y;
 }
@@ -230,7 +230,7 @@ TEST_CASE ("Analysis: a low cut and a low bell give one cluster of delay estimat
     for (unsigned seed : { 89u, 90u })
     {
         CAPTURE (seed);
-        const auto x   = pnst::programme ((int) (60.0 * kSR), seed, kSR);
+        const auto x   = scopetest::programme ((int) (60.0 * kSR), seed, kSR);
         const auto run = estimateOverTime (x, delayed (lowCutAndBell (x, kSR), kTrueDelay), kSR);
         int total = 0, atTrue = 0, far = 0;
         for (auto [e, count] : run.estimates)
@@ -252,9 +252,9 @@ TEST_CASE ("Analysis: a high-pass leaves the held delay on the true delay, at 48
     for (double sr : { kSR, 2.0 * kSR })
     {
         CAPTURE (sr);
-        const auto x   = pnst::programme ((int) (60.0 * sr), 89, sr);
+        const auto x   = scopetest::programme ((int) (60.0 * sr), 89, sr);
         const int  d   = (int) std::lround (kTrueDelay * sr / kSR);
-        const auto run = estimateOverTime (x, delayed (pnst::eq (x, sr, true), d), sr);
+        const auto run = estimateOverTime (x, delayed (scopetest::eq (x, sr, true), d), sr);
         CHECK (std::abs (run.held - d) <= 2);   // was ~8 samples early at 48 kHz
         CHECK (run.heldChanges <= 1);
     }
@@ -275,7 +275,7 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
     {
         CAPTURE (f0);
         CAPTURE (harmonics);
-        auto x = pnst::programme ((int) (60.0 * kSR), 91, kSR);
+        auto x = scopetest::programme ((int) (60.0 * kSR), 91, kSR);
         double ph = 0.0;
         for (size_t i = 0; i < x.size(); ++i)
         {
@@ -289,7 +289,7 @@ TEST_CASE ("Analysis: a sustained note through an EQ doesn't slip the delay by w
         // A pure tone through an EQ moves by the EQ's phase at its pitch, which
         // nothing in a single tone tells apart from delay: that one goes
         // through a plain delay.
-        const auto post = harmonics > 1 ? pnst::eq (x, kSR, true) : x;
+        const auto post = harmonics > 1 ? scopetest::eq (x, kSR, true) : x;
         const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
         int total = 0, near = 0;
         for (auto [e, count] : run.estimates)
@@ -309,7 +309,7 @@ namespace
 // minute; optionally with a tremolo of `tremHz`.
 std::vector<float> heldNotes (double f0, double tremHz = 0.0)
 {
-    auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    auto x = scopetest::programme ((int) (60.0 * kSR), 116, kSR);
     double ph = 0.0;
     for (size_t i = 0; i < x.size(); ++i)
     {
@@ -363,7 +363,7 @@ TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't mov
             CAPTURE (f0);
             CAPTURE (throughEq);
             const auto x    = heldNotes (f0);
-            const auto post = throughEq ? pnst::eq (x, kSR) : x;
+            const auto post = throughEq ? scopetest::eq (x, kSR) : x;
             const auto run  = estimateOverTime (x, delayed (post, kTrueDelay), kSR);
             CAPTURE (run.heldChanges);
             CHECK (std::abs (run.held - kTrueDelay) <= 2);
@@ -388,7 +388,7 @@ TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay
     }
     {
         INFO ("sub");
-        auto x = pnst::programme ((int) (60.0 * kSR), 9, kSR);
+        auto x = scopetest::programme ((int) (60.0 * kSR), 9, kSR);
         for (size_t i = 0; i < x.size(); ++i)
             x[i] = (float) (0.5 * std::sin (2.0 * kPi * 49.0 * (double) i / kSR)) + 0.3f * x[i];
         const auto run = estimateOverTime (x, delayed (x, kTrueDelay), kSR);
@@ -458,7 +458,7 @@ TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay")
     // Smoothed energy can't see through a limiter that releases in tens of
     // milliseconds, and its spread is smaller than the peaks' at any level:
     // the peaks still find these.
-    const auto x = pnst::programme ((int) (60.0 * kSR), 116, kSR);
+    const auto x = scopetest::programme ((int) (60.0 * kSR), 116, kSR);
     SUBCASE ("limiter, 0.2 ms attack, 50 ms release, 30:1")
     {
         const auto run = estimateOverTime (x, delayed (compress (x, 0.2, 50.0, 0.03, 30.0), kTrueDelay), kSR);
@@ -479,11 +479,11 @@ TEST_CASE ("Analysis: Post's own noise on a low cut doesn't split the delay esti
 {
     // A plugin that adds hiss and cuts the lows: the noise fills the band an
     // EQ leaves alone, and the low cut shifts the band the mix fills.
-    const auto x = pnst::programme ((int) (60.0 * kSR), 89, kSR);
+    const auto x = scopetest::programme ((int) (60.0 * kSR), 89, kSR);
     auto y = x;
     std::mt19937 rng (4);
     std::normal_distribution<float> noise (0.0f, 2.5e-2f);
-    auto hp1 = pnst::Biquad::highPass (kSR, 80.0, 0.7071), hp2 = hp1;
+    auto hp1 = scopetest::Biquad::highPass (kSR, 80.0, 0.7071), hp2 = hp1;
     for (auto& v : y) v = hp2.process (hp1.process (v + noise (rng)));
     const auto run = estimateOverTime (x, delayed (y, kTrueDelay), kSR);
     CHECK (run.held == kTrueDelay);   // ~1 ms late before the fine pass's weighting
@@ -498,7 +498,7 @@ TEST_CASE ("Analysis: a bass-only mix under Post's own noise still finds its del
     SUBCASE ("one estimate")
     {
         const int n = an::requiredLagSamples (kSR) + 4800;
-        auto lp1 = pnst::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
+        auto lp1 = scopetest::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
         auto pre = hits (n, 5);
         for (auto& v : pre) v = lp2.process (lp1.process (v));
         for (int d : { 64, 2048 })
@@ -513,8 +513,8 @@ TEST_CASE ("Analysis: a bass-only mix under Post's own noise still finds its del
     }
     SUBCASE ("a minute of a mix: the equal vote's peaks on the search edges are not answers")
     {
-        auto x = pnst::programme ((int) (60.0 * kSR), 89, kSR);
-        auto lp1 = pnst::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
+        auto x = scopetest::programme ((int) (60.0 * kSR), 89, kSR);
+        auto lp1 = scopetest::Biquad::lowPass (kSR, 300.0, 0.7071), lp2 = lp1;
         for (auto& v : x) v = lp2.process (lp1.process (v));
         auto y = delayed (x, kTrueDelay);
         std::mt19937 rng (3);
@@ -544,7 +544,7 @@ TEST_CASE ("Analysis: no delay estimate once the newest half second is silent")
     // The transport stopped: the coarse pass still sees music, the fine pass
     // only silence, so there's nothing to place the lag within a bin.
     const int n = an::requiredLagSamples (kSR);
-    auto pre = pnst::programme (n, 11, kSR);
+    auto pre = scopetest::programme (n, 11, kSR);
     std::fill (pre.end() - (int) (0.7 * kSR), pre.end(), 0.0f);
     const auto post = delayed (pre, kTrueDelay);
     CHECK (an::estimateLag (pre.data(), post.data(), n, kSR) == -1);
@@ -607,10 +607,10 @@ TEST_CASE ("Analysis: waveform shape changes are named correctly")
 // The Attack/Release step (a 1 kHz tone stepping between -10 and -40 dBFS every
 // half second) through a compressor. The tone alone is the same half a period
 // off, inverted: the delay must still read the plugin's, not half a period.
-using pnst::levelStep;
-using pnst::levelSteps;
-using pnst::compressAt;
-using pnst::dynamicsAt;
+using scopetest::levelStep;
+using scopetest::levelSteps;
+using scopetest::compressAt;
+using scopetest::dynamicsAt;
 
 // The step's delay estimates over time, as the tracker takes them, through a LagHold.
 LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr, double toneHz = 1000.0)
@@ -648,7 +648,7 @@ TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the com
 
 TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or only changes its level")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const auto pre = levelStep ((int) (10.0 * sr), sr);
     const int need = an::requiredLagSamples (sr);
     auto flipped = delayed (compressAt (pre, sr), 64);
@@ -660,7 +660,7 @@ TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or 
 
 TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too small")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     const int need = an::requiredLagSamples (sr);
     const auto tone = sine (need, 1000.0, 0.3f);
     CHECK (an::stepLag (tone.data(), tone.data(), need, sr, 1000.0) == -1);
@@ -705,7 +705,7 @@ TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, eithe
     // A cycle within the search: no answer, since a delay a cycle out
     // matches as well as the truth (once, a plugin delay of 6000 read 1200).
     // Past it, the delay is read.
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     for (double seconds : { 0.05, 0.1, 0.2 })
         for (int latency : { 0, 30, 4800, 6000, 9000 })
         {

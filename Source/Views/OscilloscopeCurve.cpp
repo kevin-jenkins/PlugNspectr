@@ -35,12 +35,12 @@ void OscilloscopeView::addCurveControls()
         addAndMakeVisible (b);
     }
     addTrimSlider();
-    m_points.reserve ((size_t) pns::waveshaper::kMaxPoints * 2);   // left's and right's
+    m_points.reserve ((size_t) scope::waveshaper::kMaxPoints * 2);   // left's and right's
 }
 
 void OscilloscopeView::addTrimSlider()
 {
-    m_trimSlider.setRange (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, 1.0);
+    m_trimSlider.setRange (-scope::waveshaper::kMaxTrim, scope::waveshaper::kMaxTrim, 1.0);
     m_trimSlider.textFromValueFunction = [] (double v)
     {
         const int s = juce::roundToInt (v);
@@ -77,7 +77,7 @@ void OscilloscopeView::selectDisplay (Display d)
 
 void OscilloscopeView::setTrim (int samples)
 {
-    m_trim = juce::jlimit (-pns::waveshaper::kMaxTrim, pns::waveshaper::kMaxTrim, samples);
+    m_trim = juce::jlimit (-scope::waveshaper::kMaxTrim, scope::waveshaper::kMaxTrim, samples);
     if (m_moment.hasMoment()) pairShown();
     syncButtons();
     repaint();
@@ -88,7 +88,7 @@ void OscilloscopeView::setTrim (int samples)
 // Over time, nothing is paired: the curve's work is done when it is shown.
 void OscilloscopeView::pairShown()
 {
-    using namespace pns::waveshaper;
+    using namespace scope::waveshaper;
     const int n = shownCount(), first = shownFirst();
     m_points.clear();
     auto at = [&] (Ch c) { return m_moment.held (c).data() + first; };
@@ -109,7 +109,7 @@ void OscilloscopeView::pairShown()
 // moment, window and trim: the refresh holds the same moment again and again.
 void OscilloscopeView::checkPairing (int n, int first, bool leftOnly)
 {
-    using namespace pns::waveshaper;
+    using namespace scope::waveshaper;
     const PairingKey key { m_moment.heldAt(), first, n, m_trim, m_moment.heldLag() };
     if (key == m_checked) return;
     m_checked = key;
@@ -135,35 +135,35 @@ void OscilloscopeView::layoutDots()
     m_dots.ensureStorageAllocated ((int) m_points.size());
     for (const auto& pt : m_points)
     {
-        const auto c = pns::waveshaper::dotAt (p, pt, m_curveRange);
-        m_dots.addWithoutMerging ({ c.x - pns::waveshaper::kDot * 0.5f, c.y - pns::waveshaper::kDot * 0.5f,
-                                    pns::waveshaper::kDot, pns::waveshaper::kDot });
+        const auto c = scope::waveshaper::dotAt (p, pt, m_curveRange);
+        m_dots.addWithoutMerging ({ c.x - scope::waveshaper::kDot * 0.5f, c.y - scope::waveshaper::kDot * 0.5f,
+                                    scope::waveshaper::kDot, scope::waveshaper::kDot });
     }
 }
 
 // The curve's square plot: the title's row kept, as over time.
-pns::plot::Plot OscilloscopeView::curvePlot() const
+scope::plot::Plot OscilloscopeView::curvePlot() const
 {
-    return pns::waveshaper::curvePlot (m_style, geometry(), plotArea(), m_curveRange);
+    return scope::waveshaper::curvePlot (m_style, geometry(), plotArea(), m_curveRange);
 }
 
 // The curve, or why there is none.
 void OscilloscopeView::paintCurve (juce::Graphics& g) const
 {
-    const pns::plot::Plot titleRow (m_style, geometry(), plotArea(), plot().xAxis(), plot().yAxis());
+    const scope::plot::Plot titleRow (m_style, geometry(), plotArea(), plot().xAxis(), plot().yAxis());
     if (! titleRow.isValid()) return;
     titleRow.drawTitle (g, "Waveform", curveTitleTech());
     const auto p = curvePlot();
     if (! p.isValid()) return;
     if (curveReady())
     {
-        pns::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
+        scope::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
         if (const auto note = curveNote(); note.isNotEmpty())
-            pns::waveshaper::drawNote (g, m_style, noteBox (p), note);
+            scope::waveshaper::drawNote (g, m_style, noteBox (p), note);
         return;
     }
     p.drawWell (g);
-    pns::waveshaper::drawMessage (g, p, m_style, curveMessage());
+    scope::waveshaper::drawMessage (g, p, m_style, curveMessage());
 }
 
 // With no confirmed delay a pair would set an output sample against the
@@ -185,11 +185,11 @@ juce::String OscilloscopeView::curveNote() const
 }
 
 // The note's box: the well's corner that hides the fewest dots.
-juce::Rectangle<float> OscilloscopeView::noteBox (const pns::plot::Plot& p) const
+juce::Rectangle<float> OscilloscopeView::noteBox (const scope::plot::Plot& p) const
 {
     std::array<juce::Rectangle<float>, 4> corners;
     for (size_t i = 0; i < corners.size(); ++i)
-        corners[i] = pns::waveshaper::noteCorner (p, m_style, (int) i);
+        corners[i] = scope::waveshaper::noteCorner (p, m_style, (int) i);
     auto hidden = [&] (const juce::Rectangle<float>& box)
     {
         return std::count_if (m_dots.begin(), m_dots.end(), [&] (const auto& d) { return box.intersects (d); });
@@ -211,15 +211,15 @@ juce::String OscilloscopeView::curveMessage() const
 
 // The curve's points as drawn: into the plugin, then out of it, a column per
 // channel (empty on the other channel's rows), with what made the pairing.
-pns::exporting::Table OscilloscopeView::curveTable() const
+scope::exporting::Table OscilloscopeView::curveTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
                    { "Sample rate (Hz)", juce::String (m_moment.sampleRate(), 0) },
                    { "Plugin delay found (samples)", juce::String (m_moment.heldLag()) },
                    { "Pairs thinner at trim (samples)", hasThinnerTrim() ? juce::String (m_thinnerTrim) : juce::String() },
                    { "Trim (samples)", juce::String (m_trim) },
-                   { "Samples per point", juce::String (pns::waveshaper::strideFor (shownCount())) } };
+                   { "Samples per point", juce::String (scope::waveshaper::strideFor (shownCount())) } };
     t.xName = "Into your plugin";
     if (! curveReady()) return t;
     for (const auto& p : m_points) t.x.push_back (p.in);

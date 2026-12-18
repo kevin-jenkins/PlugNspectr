@@ -23,8 +23,8 @@ struct Rig
     int changed = 0;
     Rig()
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-        p.prepareToPlay (pnst::kSR, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+        p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
         ui = std::make_unique<PostUi> (p);
         ui->onProjectChanged = [this] { ++changed; };
     }
@@ -130,10 +130,10 @@ TEST_CASE ("Project changed: the Harmonics signal and each tab's saved options t
     auto& c = f.content();
 
     f.selectTabForTest (PostTabs::TabHarmonics);
-    c.harmonicsView().shapeSegments().onChange (pns::ToneSmpte);
-    CHECK (c.harmonicsShape() == pns::ToneSmpte);
+    c.harmonicsView().shapeSegments().onChange (scope::ToneSmpte);
+    CHECK (c.harmonicsShape() == scope::ToneSmpte);
     CHECK (r.changed == 1);
-    c.imdView().shapeSegments().onChange (pns::ToneSmpte);   // the signal already playing
+    c.imdView().shapeSegments().onChange (scope::ToneSmpte);   // the signal already playing
     CHECK (r.changed == 1);
 
     f.selectTabForTest (PostTabs::TabSpectrum);

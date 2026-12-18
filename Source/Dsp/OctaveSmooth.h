@@ -19,7 +19,7 @@
 #include <array>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 template <int Bins>
@@ -63,4 +63,4 @@ private:
     std::array<double, (size_t) Bins + 1> m_cumV {}, m_cumN {};
 };
 
-} // namespace pns
+} // namespace scope

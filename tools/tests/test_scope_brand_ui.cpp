@@ -13,8 +13,8 @@
 #include "view_rig.h"
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::textWidth;
+using scopetest::ScopeRig;
+using scopetest::textWidth;
 
 TEST_CASE ("Scope UI: the theme draws with the embedded Inter and Bebas Neue")
 {
@@ -372,7 +372,7 @@ TEST_CASE ("Scope UI: in a real window, About keeps the keyboard and hands it ba
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
     auto& about = f.aboutForTest();
-    pnst::TestWindow w (e);
+    scopetest::TestWindow w (e);
 
     auto focused = [] { return juce::Component::getCurrentlyFocusedComponent(); };
     auto pressKey = [&e] (juce::KeyPress k) { REQUIRE (e.getPeer() != nullptr); return e.getPeer()->handleKeyPress (k); };

@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-using T = pns::ToneActivity;
+using T = scope::ToneActivity;
 
 namespace
 {

@@ -13,7 +13,7 @@ const char* const kPostName = "Your plugin";
 
 //==============================================================================
 EnvelopeView::EnvelopeView (PostProcessor& p)
-    : m_proc (p), m_slots (p.references(), pns::refs::Tab::AttackRelease)
+    : m_proc (p), m_slots (p.references(), scope::refs::Tab::AttackRelease)
 {
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -32,10 +32,10 @@ EnvelopeView::EnvelopeView (PostProcessor& p)
 }
 
 // The gain curve with every bin it read, as the store keeps it.
-std::optional<pns::refs::Curve> EnvelopeView::captureCurve() const
+std::optional<scope::refs::Curve> EnvelopeView::captureCurve() const
 {
     if (validBins() < 2) return std::nullopt;
-    pns::refs::Curve c;
+    scope::refs::Curve c;
     auto& gr = c.series["gr"];
     auto& valid = c.series["valid"];
     for (int b = 0; b < kBins; ++b)
@@ -100,9 +100,9 @@ void EnvelopeView::rescale()
         if (c.span >= want) { m_range = c; break; }
 }
 
-std::vector<pns::plot::Tick> EnvelopeView::gainTicks() const
+std::vector<scope::plot::Tick> EnvelopeView::gainTicks() const
 {
-    std::vector<pns::plot::Tick> t;
+    std::vector<scope::plot::Tick> t;
     for (float v = -m_range.span; v <= m_range.step + 0.01f; v += m_range.step)
         t.push_back ({ (double) v, juce::String (juce::roundToInt (v)) });
     return t;
@@ -167,19 +167,19 @@ void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
 //==============================================================================
 // Time across the cycle; the gain as a cut below 0 dB, on round steps, with
 // a step of headroom over 0.
-pns::plot::Plot EnvelopeView::plot() const
+scope::plot::Plot EnvelopeView::plot() const
 {
     auto area = TitleRow::below (getLocalBounds());
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
-    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::linear (0.0, kCycleMs)),
-             m_zoom.y (pns::plot::Axis::linear (-m_range.span, m_range.step)) };
+    return { m_style, geo, area, m_zoom.x (scope::plot::Axis::linear (0.0, kCycleMs)),
+             m_zoom.y (scope::plot::Axis::linear (-m_range.span, m_range.step)) };
 }
 
-std::vector<pns::plot::LegendItem> EnvelopeView::legend() const
+std::vector<scope::plot::LegendItem> EnvelopeView::legend() const
 {
-    std::vector<pns::plot::LegendItem> items;
+    std::vector<scope::plot::LegendItem> items;
     if (validBins() >= 2) items.push_back ({ kPostName, m_style.post });
     // Each stored curve this tab can draw, in its slot's pattern.
     int slot = 0;
@@ -210,7 +210,7 @@ EnvelopeView::Times EnvelopeView::times() const
 
 // A level step: the plot's dashed mark, named to its right at the name's
 // own width (the plot's mark label is a fixed 100 px, too short here).
-void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float ms, const char* name) const
+void EnvelopeView::drawStep (juce::Graphics& g, const scope::plot::Plot& p, float ms, const char* name) const
 {
     p.drawMark (g, ms, {});
     const auto box = stepNameBox (p, ms, name);
@@ -220,7 +220,7 @@ void EnvelopeView::drawStep (juce::Graphics& g, const pns::plot::Plot& p, float 
     g.drawText (name, box, juce::Justification::centredLeft, false);
 }
 
-juce::Rectangle<float> EnvelopeView::stepNameBox (const pns::plot::Plot& p, float ms, const char* name) const
+juce::Rectangle<float> EnvelopeView::stepNameBox (const scope::plot::Plot& p, float ms, const char* name) const
 {
     const auto r = p.rect();
     const float gx = p.x (ms);
@@ -241,14 +241,14 @@ juce::Rectangle<float> EnvelopeView::stepDownNameBoxForTest() const { return ste
 
 // The gain through the cycle, joined across bins not read: at some rates
 // the window never ends in some bins, so they stay empty every cycle.
-juce::Path EnvelopeView::curve (const pns::plot::Plot& p) const
+juce::Path EnvelopeView::curve (const scope::plot::Plot& p) const
 {
     std::vector<float> valid (kBins);
     for (int b = 0; b < kBins; ++b) valid[(size_t) b] = readable (b) ? 1.0f : 0.0f;
     return curve (p, m_env.grDb.data(), valid.data());
 }
 
-juce::Path EnvelopeView::curve (const pns::plot::Plot& p, const float* grDb, const float* valid) const
+juce::Path EnvelopeView::curve (const scope::plot::Plot& p, const float* grDb, const float* valid) const
 {
     juce::Path path;
     bool started = false;
@@ -264,7 +264,7 @@ juce::Path EnvelopeView::curve (const pns::plot::Plot& p, const float* grDb, con
 }
 
 // The stored curves, dashed, under the live one.
-void EnvelopeView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) const
+void EnvelopeView::drawStored (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -279,7 +279,7 @@ void EnvelopeView::drawStored (juce::Graphics& g, const pns::plot::Plot& p) cons
     }
 }
 
-void EnvelopeView::drawCurve (juce::Graphics& g, const pns::plot::Plot& p) const
+void EnvelopeView::drawCurve (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (validBins() < 2) return;
     const auto path = curve (p);
@@ -296,7 +296,7 @@ juce::String EnvelopeView::attackLabel() const
 }
 
 // Where it reached 90 % of the cut: a dot on the curve, named beside it.
-void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) const
+void EnvelopeView::drawAttack (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto box = attackLabelBox (p);
     if (box.isEmpty()) return;
@@ -311,7 +311,7 @@ void EnvelopeView::drawAttack (juce::Graphics& g, const pns::plot::Plot& p) cons
     g.drawText (attackLabel(), box, juce::Justification::centredLeft, false);
 }
 
-juce::Rectangle<float> EnvelopeView::attackLabelBox (const pns::plot::Plot& p) const
+juce::Rectangle<float> EnvelopeView::attackLabelBox (const scope::plot::Plot& p) const
 {
     const auto label = attackLabel();
     if (label.isEmpty()) return {};
@@ -362,7 +362,7 @@ juce::StringArray EnvelopeView::readoutRows (float ms) const
     return rows;
 }
 
-void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+void EnvelopeView::drawCursor (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (validBins() < 2 || m_cursor.x < 0.0f) return;
     const auto r = p.rect();
@@ -393,16 +393,16 @@ void EnvelopeView::paint (juce::Graphics& g)
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
     // Zoomed, round ticks for the range shown.
-    p.drawYGrid (g, p.yAxis().clamp ? gainTicks() : pns::plot::linearTicks (p.yAxis(), 6));
-    std::vector<pns::plot::Tick> ticks;
+    p.drawYGrid (g, p.yAxis().clamp ? gainTicks() : scope::plot::linearTicks (p.yAxis(), 6));
+    std::vector<scope::plot::Tick> ticks;
     if (p.xAxis().clamp)
         for (int ms = 0; ms <= (int) kCycleMs; ms += 100)
             ticks.push_back ({ (double) ms, juce::String (ms) });
     else
-        ticks = pns::plot::linearTicks (p.xAxis(), 8);
+        ticks = scope::plot::linearTicks (p.xAxis(), 8);
     p.drawXGrid (g, ticks);
     {
-        const pns::plot::Plot::WellClip clip (p, g);
+        const scope::plot::Plot::WellClip clip (p, g);
         if (validBins() >= 2)   // empty, the well says what the steps are
         {
             drawStep (g, p, 0.0f, kStepUp);
@@ -441,9 +441,9 @@ ViewTheme::Summary EnvelopeView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table EnvelopeView::exportTable() const
+scope::exporting::Table EnvelopeView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Sample rate (Hz)", juce::String (m_env.sampleRate, 0) },
                    { "Cycle (ms)", juce::String (kCycleMs, 0) } };
     t.xName = "Time (ms)";

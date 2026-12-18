@@ -43,7 +43,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace pns
+namespace scope
 {
     class StereoImage
     {

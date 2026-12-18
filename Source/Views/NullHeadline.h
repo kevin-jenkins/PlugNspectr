@@ -2,7 +2,7 @@
   ==============================================================================
     NullHeadline.h
     The Null view's headline in words, from the engine's reading
-    (pns::NullEngine::Result): text belongs to the view side, not the DSP.
+    (scope::NullEngine::Result): text belongs to the view side, not the DSP.
   ==============================================================================
 */
 #pragma once
@@ -10,7 +10,7 @@
 #include <JuceHeader.h>
 #include "Engines/Null.h"
 
-namespace pns
+namespace scope
 {
 
 //==============================================================================
@@ -85,4 +85,4 @@ inline juce::String nullListenNote (NullEngine::Depth d)
     return {};
 }
 
-} // namespace pns
+} // namespace scope

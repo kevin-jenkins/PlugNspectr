@@ -10,7 +10,7 @@
 #include <cstring>
 #include <memory>
 
-using namespace pns::cpu;
+using namespace scope::cpu;
 
 namespace
 {
@@ -31,7 +31,7 @@ PreEnd preEnd (uint32_t count, int64_t ticks, ThreadKey t = kAudio, Cycle c = kC
 
 PostStart postStart (int64_t ticks, ThreadKey t = kAudio, Cycle c = kCycle)
 {
-    return { { ticks, t }, c, kBlk, pnst::kSR, kTicksPerSecond };
+    return { { ticks, t }, c, kBlk, scopetest::kSR, kTicksPerSecond };
 }
 
 enum class Run { BackToBack, OtherThread, OtherProcess, OtherTrack, OutOfOrder, Unchecked, FrozenTime };
@@ -333,8 +333,8 @@ TEST_CASE ("CPU meter: the judged count moves only while blocks arrive")
 
 TEST_CASE ("CPU timing: Pre's block end crosses the shared segment whole, and counts")
 {
-    auto hdr = std::make_unique<pns::SharedHeader>();
-    pns::Transport pre, post;
+    auto hdr = std::make_unique<scope::SharedHeader>();
+    scope::Transport pre, post;
     pre.openForTest (hdr.get());
     post.openForTest (hdr.get());   // the same memory: as two processes map it
     CHECK (post.readPreEnd().count == 0);

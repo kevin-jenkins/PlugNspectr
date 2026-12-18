@@ -37,7 +37,7 @@
 #include <thread>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     class LagTracker
     {

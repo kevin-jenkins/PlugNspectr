@@ -13,7 +13,7 @@
 #include <JuceHeader.h>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 // The Attack/Release step as Pre plays the command's: levels kept to
@@ -56,6 +56,6 @@ struct StepShape
     }
 };
 
-} // namespace pns
+} // namespace scope
 
 #endif // SCOPE_STEP_SHAPE_H

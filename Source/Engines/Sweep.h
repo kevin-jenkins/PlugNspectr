@@ -37,7 +37,7 @@
 #include <complex>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 //==============================================================================
 // One analysed sweep. Responses are complex gains on the log grid: the
@@ -460,4 +460,4 @@ private:
     mutable juce::CriticalSection m_lock;
 };
 
-} // namespace pns
+} // namespace scope

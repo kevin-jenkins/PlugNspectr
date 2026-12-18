@@ -23,13 +23,13 @@
 // both read lag 0, and a wrong lag reads as a shallow null.
 //==============================================================================
 class NullView : public juce::Component,
-                 public pns::exporting::Source
+                 public scope::exporting::Source
 {
 public:
     explicit NullView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then what the plugin changed (|H - g|, dB re Pre).
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;
@@ -63,14 +63,14 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
-    pns::plot::Axis freqAxisForTest() const { return nullPlot().xAxis(); }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Axis freqAxisForTest() const { return nullPlot().xAxis(); }
     juce::Rectangle<float> plotRectForTest() const { return plotArea(); }
 
     void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
-    void setResultForTest (const pns::NullEngine::Result& r) { m_res = r; m_lagLocked = true; settleDepth(); }
+    void setResultForTest (const scope::NullEngine::Result& r) { m_res = r; m_lagLocked = true; settleDepth(); }
     void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     static constexpr float kTopDb = 10.0f, kBottomDb = -150.0f;
 
@@ -83,21 +83,21 @@ private:
     void settleDepth()
     {
         if (! showing()) { m_depthShown = false; return; }
-        m_shownDepth = m_depthShown ? pns::NullEngine::settle (m_shownDepth, m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames)
-                                    : pns::NullEngine::depthOf (m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames);
+        m_shownDepth = m_depthShown ? scope::NullEngine::settle (m_shownDepth, m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames)
+                                    : scope::NullEngine::depthOf (m_res.nullDepthDb, m_res.movingLevelDb, m_res.rideFrames);
         m_depthShown = true;
     }
 
     PostProcessor& m_proc;
-    pns::NullEngine::Result   m_res;
-    pns::NullEngine::Depth    m_shownDepth = pns::NullEngine::Depth::Deep;   // the note's case, settled
+    scope::NullEngine::Result   m_res;
+    scope::NullEngine::Depth    m_shownDepth = scope::NullEngine::Depth::Deep;   // the note's case, settled
     bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown
     bool                      m_lagLocked = false;
     HoverCursor               m_cursor;
-    pns::plot::Zoom           m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
-    pns::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
-    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
+    scope::plot::Zoom           m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
+    scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
     scope::SoloButton m_listenBtn;   // "Solo difference"
     juce::TextButton m_resetBtn  { "Start over" };

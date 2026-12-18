@@ -12,7 +12,7 @@
 #include <memory>
 
 using P = PostProcessor;
-namespace refs = pns::refs;
+namespace refs = scope::refs;
 
 namespace
 {
@@ -24,7 +24,7 @@ refs::Curve curve (const juce::String& name, float base, size_t n = 8)
     refs::Curve c;
     c.name = name;
     c.settings.set ("fftSize", 4096);
-    c.settings.set ("sampleRate", pnst::kSR);
+    c.settings.set ("sampleRate", scopetest::kSR);
     for (size_t i = 0; i < n; ++i)
     {
         c.series["a"].push_back (base + (float) i);

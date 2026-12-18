@@ -49,7 +49,7 @@
  #include <unistd.h>
 #endif
 
-namespace pns
+namespace scope
 {
 
 inline constexpr int      kMaxChannels  = 2;
@@ -130,7 +130,7 @@ struct CmdBlock
     // two-curve EQ measurement; the other generators send it in phase).
     uint32_t stimRouting       = 0;
     // The exponential sine sweep's length (StimSweep): an index into
-    // pns::sweep::kLengths (SweepPlan.h). Its level is testToneLevelDb.
+    // scope::sweep::kLengths (SweepPlan.h). Its level is testToneLevelDb.
     uint32_t sweepLength       = 0;
     // The noise stimulus's level (measureActive), peak dBFS: see
     // clampNoiseLevelDb.
@@ -152,7 +152,7 @@ struct CmdBlock
     // The Attack/Release step (StimLevelStep): a tone at stepLevelDb[0]
     // (peak dBFS) for stepSeconds[0], then [1] for [1], then [2] for [2]
     // (0 s: two levels), over and over. Pre keeps each to what it can play
-    // (pns::StepShape, StepShape.h); the defaults are the step it has
+    // (scope::StepShape, StepShape.h); the defaults are the step it has
     // always played.
     double   stepLevelDb[3]    = { -10.0, -40.0, -40.0 };
     double   stepSeconds[3]    = { 0.5, 0.5, 0.0 };
@@ -172,7 +172,7 @@ enum StimMode : uint32_t
 
 // What testToneActive plays (CmdBlock::toneShape): the sine at
 // testToneFrequency, a twin tone for intermodulation, whose frequencies
-// both sides work out from the shape (pns::imd::twinTone, Imd.h), or a
+// both sides work out from the shape (scope::imd::twinTone, Imd.h), or a
 // band-limited test wave at testToneFrequency (Pre's TestWave.h).
 // A Pre that doesn't know a shape plays the sine.
 enum ToneShape : uint32_t
@@ -215,7 +215,7 @@ struct AudioPayload
     float    preData[kMaxChannels][kMaxSamples] = {};
 };
 
-// Pre's latest block end (pns::cpu::PreEnd), written by Pre's audio thread
+// Pre's latest block end (scope::cpu::PreEnd), written by Pre's audio thread
 // after its block, read by Post's at the start of its own. `seq` is
 // odd while Pre writes; seq / 2 is how many blocks Pre has stamped.
 struct PreTiming
@@ -884,6 +884,6 @@ inline bool isOtherVersionAlive (uint32_t timeoutMs = kHeartbeatTimeoutMs, const
     return false;
 }
 
-} // namespace pns
+} // namespace scope
 
 #endif // SCOPE_SHARED_MEMORY_BLOCK_H

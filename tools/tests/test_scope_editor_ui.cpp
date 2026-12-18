@@ -16,8 +16,8 @@
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::rendersSomething;
+using scopetest::ScopeRig;
+using scopetest::rendersSomething;
 
 TEST_CASE ("Scope UI: the Post role shows the window frame, with the role switch in its title bar")
 {
@@ -134,7 +134,7 @@ TEST_CASE ("Scope UI: a role picked from the menu survives a refresh before its 
     // does; the editor's timer can tick in between.
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationAsync);   // Pre
     e.refreshForTest();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK (r.p.roleSetting() == Setting::Pre);
     CHECK (e.roleBoxForTest().getSelectedId() == 2);
     CHECK (watch.changes == 1);
@@ -174,7 +174,7 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     std::memset ((void*) &shared, 0, sizeof (shared));
     BiltroyScopeProcessor a, b;
     a.attachRoleForTest (&shared); b.attachRoleForTest (&shared);
-    a.prepareToPlay (pnst::kSR, 512); b.prepareToPlay (pnst::kSR, 512);
+    a.prepareToPlay (scopetest::kSR, 512); b.prepareToPlay (scopetest::kSR, 512);
     juce::MidiBuffer midi;
     const auto now = juce::Time::getMillisecondCounter();
     for (int i = 0; i < 20; ++i)

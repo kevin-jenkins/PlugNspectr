@@ -16,10 +16,10 @@
 
 namespace scope::theme
 {
-inline pns::plot::PlotStyle plotStyle (const ::biltroy::theme::DataPalette& pal = ::biltroy::theme::palette::standard)
+inline scope::plot::PlotStyle plotStyle (const ::biltroy::theme::DataPalette& pal = ::biltroy::theme::palette::standard)
 {
     namespace tk = ::biltroy::theme;
-    pns::plot::PlotStyle s;
+    scope::plot::PlotStyle s;
     s.background = colour (tk::colour::surface::window);
     s.well       = colour (tk::colour::surface::plotWell);
     s.wellBorder = colour (tk::colour::surface::plotWell);

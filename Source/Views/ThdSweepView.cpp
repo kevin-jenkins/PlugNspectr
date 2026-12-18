@@ -21,7 +21,7 @@ float pctToDb (float pct) { return 20.0f * std::log10 (juce::jmax (pct, 1.0e-13f
 // where that stretch ends: a reading that stops short of the axis's top (the
 // harmonics past the sweep, a clean top end under the floor) leaves no fill
 // over what wasn't read.
-void fillUnderRuns (juce::Graphics& g, const pns::plot::Plot& p, const juce::Path& curve, juce::Colour c)
+void fillUnderRuns (juce::Graphics& g, const scope::plot::Plot& p, const juce::Path& curve, juce::Colour c)
 {
     const float floorY = p.rect().getBottom();
     juce::Path fill;
@@ -73,7 +73,7 @@ constexpr double kLegacyLoHz = 50.0, kLegacyHiHz = 5000.0;
 const char* const kNotHearingPre = "Post isn't hearing Pre's sweep - check the routing (Pre before the plugin, Post after it, on the same track)";
 
 // THD read clear of the floor at point i (not "<fl").
-bool thdRead (const pns::SweepDistortion& d, int i) { return d.thdOk[(size_t) i] && ! d.thdFl[(size_t) i]; }
+bool thdRead (const scope::SweepDistortion& d, int i) { return d.thdOk[(size_t) i] && ! d.thdFl[(size_t) i]; }
 
 juce::String hzText (double f)
 {
@@ -83,7 +83,7 @@ juce::String hzText (double f)
 
 //==============================================================================
 ThdSweepView::ThdSweepView (PostProcessor& p)
-    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Distortion)
+    : m_proc (p), m_slots (p.references(), scope::refs::Tab::Distortion)
 {
     m_proc.startSweepBackground();   // analyses each capture off the message thread
 
@@ -104,16 +104,16 @@ ThdSweepView::ThdSweepView (PostProcessor& p)
     m_slots.onChanged = [this] { repaint(); };
     addAndMakeVisible (m_slots);
 
-    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
     {
         auto& b = m_lengthBtn[(size_t) i];
-        b.setButtonText (pns::sweep::kLengths[i].name);
+        b.setButtonText (scope::sweep::kLengths[i].name);
         b.setClickingTogglesState (true);
         b.setRadioGroupId (7201);
         b.setTooltip ("Sweep length: longer reads lower harmonics at the bottom and averages more noise away");
         b.onClick = [this, i] { if (m_lengthBtn[(size_t) i].getToggleState()) selectLength (i); };
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
-                           | (i + 1 < pns::sweep::kNumLengths ? juce::Button::ConnectedOnRight : 0));
+                           | (i + 1 < scope::sweep::kNumLengths ? juce::Button::ConnectedOnRight : 0));
         addAndMakeVisible (b);
     }
     syncButtons();
@@ -121,7 +121,7 @@ ThdSweepView::ThdSweepView (PostProcessor& p)
 
 // The plots' look. The sweep lengths (one segmented group) and the stored
 // curves' buttons take the window's: in Scope the frame's controls look.
-void ThdSweepView::setPlotStyle (const pns::plot::PlotStyle& s)
+void ThdSweepView::setPlotStyle (const scope::plot::PlotStyle& s)
 {
     m_style = s;
     repaint();
@@ -151,7 +151,7 @@ void ThdSweepView::syncButtons()
 {
     m_measureBtn.setToggleState (isMeasureActive(), juce::dontSendNotification);
     const int len = m_proc.getSweepLength();
-    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
         m_lengthBtn[(size_t) i].setToggleState (i == len, juce::dontSendNotification);
     int read = 0;   // Store offers once two points were read
     for (int i = 0; i < m_dist.size() && read < 2; ++i) read += thdRead (m_dist, i) ? 1 : 0;
@@ -177,9 +177,9 @@ void ThdSweepView::update()
 
 // The THD curve where it was read, with the sweep it came from; none
 // unless at least two points were.
-std::optional<pns::refs::Curve> ThdSweepView::captureCurve() const
+std::optional<scope::refs::Curve> ThdSweepView::captureCurve() const
 {
-    pns::refs::Curve c;
+    scope::refs::Curve c;
     auto& hz = c.series["hz"];
     auto& thd = c.series["thd"];
     for (int i = 0; i < m_dist.size(); ++i)
@@ -220,7 +220,7 @@ void ThdSweepView::resized()
     }
     m_slots.setBounds (row.removeFromRight (m_slots.preferredWidth()));
     row.removeFromRight (kGroupGap);
-    for (int i = pns::sweep::kNumLengths - 1; i >= 0; --i)
+    for (int i = scope::sweep::kNumLengths - 1; i >= 0; --i)
         m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kSegW).withSizeKeepingCentre (kSegW, kSegmentH));
 }
 
@@ -237,10 +237,10 @@ juce::Rectangle<float> ThdSweepView::titleRow() const
     return TitleRow::in (getLocalBounds());
 }
 
-pns::plot::Plot ThdSweepView::plot() const
+scope::plot::Plot ThdSweepView::plot() const
 {
     auto area = TitleRow::below (getLocalBounds());
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 4.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
 
@@ -252,27 +252,27 @@ pns::plot::Plot ThdSweepView::plot() const
     // Topped one decade (20 dB) above the highest reading, never above 100 %.
     const float top = pctToDb (std::pow (10.0f, std::ceil (std::log10 (juce::jmax (peak, 1.0e-3f) * 1.5f))));
     const float hi  = juce::jlimit (-kSpanDb / 2.0f, 0.0f, top);
-    const double hiHz = std::min (pns::sweepdist::hiHz (rateShown()), pns::sweep::kGridHiHz);
-    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::log (pns::sweepdist::kLoHz, hiHz)),
-             m_zoom.y (pns::plot::Axis::linear (hi - kSpanDb, hi)) };
+    const double hiHz = std::min (scope::sweepdist::hiHz (rateShown()), scope::sweep::kGridHiHz);
+    return { m_style, geo, area, m_zoom.x (scope::plot::Axis::log (scope::sweepdist::kLoHz, hiHz)),
+             m_zoom.y (scope::plot::Axis::linear (hi - kSpanDb, hi)) };
 }
 
-juce::Path ThdSweepView::curve (const pns::plot::Plot& p, const std::vector<double>& hz, const std::vector<float>& pct,
+juce::Path ThdSweepView::curve (const scope::plot::Plot& p, const std::vector<double>& hz, const std::vector<float>& pct,
                                 const std::vector<uint8_t>& ok) const
 {
     // Points off the axis (a curve frozen at another rate) are left out; a
     // point not read, or with no finite level, breaks the line.
-    return pns::plot::curvePath (p, (int) hz.size(),
+    return scope::plot::curvePath (p, (int) hz.size(),
                                  [&] (int i) { return hz[(size_t) i]; },
                                  // A level that isn't finite gets one, or the reducer would
                                  // drop the point and its break with it.
                                  [&] (int i) { return std::isfinite (pct[(size_t) i]) ? (double) pctToDb (pct[(size_t) i]) : 0.0; },
                                  [&] (int i) { return (ok.empty() || ok[(size_t) i]) && std::isfinite (pct[(size_t) i]) ? 1.0 : 0.0; },
-                                 pns::plot::Reduce::None, 0.5);
+                                 scope::plot::Reduce::None, 0.5);
 }
 
 // The floor under everything, the stored curves, then THD over its fill.
-void ThdSweepView::drawCurves (juce::Graphics& g, const pns::plot::Plot& p) const
+void ThdSweepView::drawCurves (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -298,12 +298,12 @@ juce::String ThdSweepView::frozenLabel() const
     return s.empty() ? juce::String() : s[0].name;
 }
 
-std::vector<pns::plot::LegendItem> ThdSweepView::legend() const
+std::vector<scope::plot::LegendItem> ThdSweepView::legend() const
 {
-    std::vector<pns::plot::LegendItem> items;
+    std::vector<scope::plot::LegendItem> items;
     if (m_dist.valid)
         items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, { kThdName, m_style.post } };
-    const auto refs = m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); });
+    const auto refs = m_slots.legend (m_style.reference, [] (const scope::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
 }
@@ -343,7 +343,7 @@ juce::StringArray ThdSweepView::readoutRows (int i) const
 juce::String ThdSweepView::thdName (int i) const
 {
     const int top = m_dist.thdTop[(size_t) i];
-    if (top >= pns::sweepdist::kMaxHarmonic) return "THD";
+    if (top >= scope::sweepdist::kMaxHarmonic) return "THD";
     return top <= 2 ? "THD (H2)" : "THD (H2-H" + juce::String (top) + ")";
 }
 
@@ -355,7 +355,7 @@ int ThdSweepView::pointAt (double f) const
     return i;
 }
 
-void ThdSweepView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+void ThdSweepView::drawCursor (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (! m_dist.valid || m_dist.size() == 0 || m_cursor.x < 0.0f) return;
     const auto r  = p.rect();
@@ -392,7 +392,7 @@ juce::String ThdSweepView::statusText() const
 
 // The status line at the well's top left: under the legend's row when there
 // is one, so the two never overprint.
-juce::Rectangle<float> ThdSweepView::statusRect (const pns::plot::Plot& p) const
+juce::Rectangle<float> ThdSweepView::statusRect (const scope::plot::Plot& p) const
 {
     const auto r = p.rect();
     const float top = r.getY() + (legend().empty() ? 8.0f : kLegendClear - 6.0f);
@@ -401,7 +401,7 @@ juce::Rectangle<float> ThdSweepView::statusRect (const pns::plot::Plot& p) const
 
 // Nothing measured: the message centred in the well. Otherwise the status
 // at the well's top left, and the sweep's progress along its bottom.
-void ThdSweepView::drawStatus (juce::Graphics& g, const pns::plot::Plot& p) const
+void ThdSweepView::drawStatus (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto text = statusText();
     const auto r = p.rect();
@@ -435,10 +435,10 @@ void ThdSweepView::paint (juce::Graphics& g)
     if (! p.isValid()) return;
     p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
     p.drawWell (g);
-    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
-    p.drawXGrid (g, pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
+    p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
+    p.drawXGrid (g, scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
     {
-        const pns::plot::Plot::WellClip clip (p, g);
+        const scope::plot::Plot::WellClip clip (p, g);
         drawCurves (g, p);
     }
     m_zoom.drawBand (g, p);
@@ -536,8 +536,8 @@ static bool loadLegacyFrozen (const juce::ValueTree& v, std::vector<float>& hz, 
 {
     std::vector<float> curve;
     std::array<bool, kLegacyBins> valid {};
-    if (! pns::state::decodeFloats (v["frozenCurve"].toString(), curve, (size_t) kLegacyBins)
-        || ! pns::state::decodeBools (v["frozenValid"].toString(), valid))
+    if (! scope::state::decodeFloats (v["frozenCurve"].toString(), curve, (size_t) kLegacyBins)
+        || ! scope::state::decodeBools (v["frozenValid"].toString(), valid))
         return false;
     for (int b = 0; b < kLegacyBins; ++b)
         if (valid[(size_t) b])
@@ -554,14 +554,14 @@ static bool loadLegacyFrozen (const juce::ValueTree& v, std::vector<float>& hz, 
 // where it was measured). Either becomes the first slot, once.
 void ThdSweepView::loadState (const juce::ValueTree& v)
 {
-    if ((bool) v.getProperty ("frozen", false) && m_proc.references().takeLegacy (pns::refs::Tab::Distortion))
+    if ((bool) v.getProperty ("frozen", false) && m_proc.references().takeLegacy (scope::refs::Tab::Distortion))
     {
         std::vector<float> hz, thd;
         bool ok = false, from130 = false;
         if (v.hasProperty ("frozenHz"))
         {
-            ok = pns::state::decodeFloats (v["frozenHz"].toString(),  hz)
-              && pns::state::decodeFloats (v["frozenThd"].toString(), thd, hz.size());
+            ok = scope::state::decodeFloats (v["frozenHz"].toString(),  hz)
+              && scope::state::decodeFloats (v["frozenThd"].toString(), thd, hz.size());
             from130 = (bool) v.getProperty ("frozenFrom130", false);
         }
         else
@@ -571,12 +571,12 @@ void ThdSweepView::loadState (const juce::ValueTree& v)
         }
         if (ok && hz.size() > 1 && hz.size() == thd.size())
         {
-            pns::refs::Curve c;
+            scope::refs::Curve c;
             c.name = from130 ? "Frozen (1.3.0, H2-H8)" : "Frozen";
             c.settings.set ("from130", from130);
             c.series["hz"] = std::move (hz);
             c.series["thd"] = std::move (thd);
-            m_proc.references().add (pns::refs::Tab::Distortion, std::move (c));
+            m_proc.references().add (scope::refs::Tab::Distortion, std::move (c));
         }
     }
     syncButtons();
@@ -584,9 +584,9 @@ void ThdSweepView::loadState (const juce::ValueTree& v)
 }
 
 //==============================================================================
-pns::exporting::Table ThdSweepView::exportTable() const
+scope::exporting::Table ThdSweepView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Sample rate (Hz)", juce::String (rateShown(), 0) } };
     t.xName = "Frequency (Hz)";
     if (m_dist.valid)

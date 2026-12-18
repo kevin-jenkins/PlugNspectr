@@ -18,14 +18,14 @@
 #include <atomic>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
     class StimulusRequests
     {
     public:
         // The EQ Curve's noise level, as Pre will play it (clamped the same
         // way). True if it is new: blocks at another level are then not
-        // averaged (pns::NoiseLevelMatch).
+        // averaged (scope::NoiseLevelMatch).
         bool askNoiseLevel (double db)
         {
             db = clampNoiseLevelDb (db);

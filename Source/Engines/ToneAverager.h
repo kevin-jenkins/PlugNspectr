@@ -15,7 +15,7 @@
 #pragma once
 #include <array>
 
-namespace pns
+namespace scope
 {
 
 template <int Bins>
@@ -65,4 +65,4 @@ struct ToneAverager
     }
 };
 
-} // namespace pns
+} // namespace scope

@@ -7,7 +7,7 @@
 #include "doctest.h"
 #include "Transport/SharedMemoryBlock.h"
 
-namespace pnst
+namespace scopetest
 {
 struct CaseSegments : doctest::IReporter
 {
@@ -27,8 +27,8 @@ struct CaseSegments : doctest::IReporter
     // Unlinks the names earlier cases created (POSIX), then moves on.
     static void nextCase()
     {
-        pns::SharedRegion::unlinkEarlierCases();
-        pns::SharedRegion::testCase().fetch_add (1, std::memory_order_relaxed);
+        scope::SharedRegion::unlinkEarlierCases();
+        scope::SharedRegion::testCase().fetch_add (1, std::memory_order_relaxed);
     }
 
     void test_case_exception (const doctest::TestCaseException&) override {}
@@ -39,4 +39,4 @@ struct CaseSegments : doctest::IReporter
     void log_message (const doctest::MessageData&) override {}
     void test_case_skipped (const doctest::TestCaseData&) override {}
 };
-} // namespace pnst
+} // namespace scopetest

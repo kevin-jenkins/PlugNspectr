@@ -20,13 +20,13 @@
 // Spectrum analyzer view
 //==============================================================================
 class SpectrumView : public juce::Component,
-                     public pns::exporting::Source
+                     public scope::exporting::Source
 {
 public:
     explicit SpectrumView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then Pre and Post as drawn (and their averages, when shown).
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
@@ -38,7 +38,7 @@ public:
     void setSmoothPreset (SmoothPreset p);
 
     // The plot's look (the Biltroy theme's).
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Test seam: known Pre, Post and average curves (magnitudes per bin), as
     // if they had been measured, so a render is the same every time.
@@ -71,8 +71,8 @@ public:
     // Test seam: the hairline locked at x.
     void setCursorForTest (float x) { m_mouseX = x; m_mouseLocked = true; repaint(); }
     bool lockedForTest() const noexcept { return m_mouseLocked; }
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
-    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     // What the hairline reads at a bin: the Pre and Post curves drawn there,
     // in dB.
@@ -138,7 +138,7 @@ private:
     std::array<float, PostProcessor::kNumSpecBins> m_rawPost {};
 
     // The display curves and the long-term averages (ToneAverager.h).
-    using Curves = pns::ToneAverager<PostProcessor::kNumSpecBins>;
+    using Curves = scope::ToneAverager<PostProcessor::kNumSpecBins>;
     Curves m_curves;
 
     // Pre's L+R, raw and long-term averaged, while the channel is Side, L or R:
@@ -149,9 +149,9 @@ private:
     // Per band, the two "content added" edges (with hysteresis, so they don't flip as the average drifts).
     // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
-    mutable pns::analysis::ToneEdgeState m_toneEdge;
+    mutable scope::analysis::ToneEdgeState m_toneEdge;
     // Silence, the warm-up and the markers' cadence (ToneActivity.h).
-    pns::ToneActivity m_activity;
+    scope::ToneActivity m_activity;
 
     bool m_showAvg = true;
     // The long-term average lines are smoothed over this many bins each side.
@@ -159,27 +159,27 @@ private:
     // One bin of an average line, smoothed as it is drawn.
     static float smoothedAvg (const std::array<float, PostProcessor::kNumSpecBins>& avg, int bin);
     static float magToDb (float mag) { return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f)); }
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     // The one place Tone's margins and axes live: drawing, clipping,
     // hit-testing and marker spacing all map through it.
     static constexpr float kMinFreq = 20.0f, kMaxFreq = 20000.0f;
     static constexpr float kMinDb   = -90.0f, kMaxDb   = +12.0f;
-    pns::plot::Plot plot() const
+    scope::plot::Plot plot() const
     {
-        return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
-                 m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
+        return { m_style, scope::plot::PlotGeometry {}, getLocalBounds().toFloat(),
+                 m_zoom.x (scope::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (scope::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
     // paint()'s stages, in the order it draws them.
-    void drawGrid     (juce::Graphics& g, const pns::plot::Plot& plot) const;
-    void drawSpectra  (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const;
-    void drawAverages (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const;
-    void drawMarkers  (juce::Graphics& g, const pns::plot::Plot& plot, float binW);
-    juce::Rectangle<float> drawLegend (juce::Graphics& g, const pns::plot::Plot& plot) const;
-    void drawHover    (juce::Graphics& g, const pns::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect);
-    pns::plot::Zoom m_zoom;
+    void drawGrid     (juce::Graphics& g, const scope::plot::Plot& plot) const;
+    void drawSpectra  (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const;
+    void drawAverages (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const;
+    void drawMarkers  (juce::Graphics& g, const scope::plot::Plot& plot, float binW);
+    juce::Rectangle<float> drawLegend (juce::Graphics& g, const scope::plot::Plot& plot) const;
+    void drawHover    (juce::Graphics& g, const scope::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect);
+    scope::plot::Zoom m_zoom;
     std::vector<juce::Rectangle<float>> m_markerBoxes;   // the markers as last drawn (pill, stem, dot)
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     // The lock before the last press that took: a drag, or a double-click,
     // puts it back.
     std::optional<std::pair<bool, float>> m_lockBefore;
@@ -201,7 +201,7 @@ private:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
     // ── Fluctuation markers (PeakMarkers.h) ────────────────────────────
-    pns::PeakMarkers<PostProcessor::kNumSpecBins> m_markers;
+    scope::PeakMarkers<PostProcessor::kNumSpecBins> m_markers;
     void pickMarkers();
     juce::String smoothingName() const;   // the export's Smoothing row
 

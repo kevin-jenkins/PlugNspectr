@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     Thdn.h - THD+N: the maths of one reading, from the
-    amplitude spectra of whole frames. pns::HarmonicsEngine (Harmonics.h)
+    amplitude spectra of whole frames. scope::HarmonicsEngine (Harmonics.h)
     feeds it frames and keeps the readings; nothing here knows about threads,
     the editor or saved state.
   ==============================================================================
@@ -13,7 +13,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns::analysis
+namespace scope::analysis
 {
     //==========================================================================
     // THD+N: everything in the band except the fundamental,
@@ -130,4 +130,4 @@ namespace pns::analysis
         const auto p = thdnPower (ampSpec, n, sampleRate, f0, loHz, hiHz);
         return thdnFrom (&p, 1);
     }
-} // namespace pns::analysis
+} // namespace scope::analysis

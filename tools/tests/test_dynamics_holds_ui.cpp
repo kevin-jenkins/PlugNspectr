@@ -31,8 +31,8 @@ struct Plucks
 
     Plucks()
     {
-        p->setRateAndBufferSizeDetails (pnst::kSR, kBlk);
-        p->prepareToPlay (pnst::kSR, kBlk);
+        p->setRateAndBufferSizeDetails (scopetest::kSR, kBlk);
+        p->prepareToPlay (scopetest::kSR, kBlk);
         p->setTestPreActive (true);
         v = std::make_unique<DynamicsView> (*p);
         v->setSize (1000, 600);
@@ -42,7 +42,7 @@ struct Plucks
 
     void play (double seconds, int missOneIn, double gapMs)
     {
-        const double sr = pnst::kSR, pi = juce::MathConstants<double>::pi;
+        const double sr = scopetest::kSR, pi = juce::MathConstants<double>::pi;
         const double aA = std::exp (-1.0 / (3.0e-3 * sr)), aR = std::exp (-1.0 / (4.0 * sr));
         const double thr = std::pow (10.0, -19.1 / 20.0), ratio = 3.5;
         const int blocks = (int) (seconds * sr / kBlk);
@@ -139,7 +139,7 @@ TEST_CASE ("Dynamics: a short silence in Pre keeps the cut, a long one reads 0")
     stops.play (4.0, 0, 0.0);
     CHECK (stops.v->cutNowForTest() < -3.0f);
     // The music stops: Pre and Post silent for 2 s.
-    for (int b = 0; b < (int) (2.0 * pnst::kSR / Plucks::kBlk); ++b)
+    for (int b = 0; b < (int) (2.0 * scopetest::kSR / Plucks::kBlk); ++b)
     {
         juce::AudioBuffer<float> silent (2, Plucks::kBlk);
         silent.clear();
@@ -162,8 +162,8 @@ TEST_CASE ("Dynamics: Pre that stops arriving altogether reads as no cut, not he
 TEST_CASE ("Dynamics: music louder than the scale was set for widens it at once, and the edges say so")
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, 512);
-    p->prepareToPlay (pnst::kSR, 512);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
     auto v = std::make_unique<DynamicsView> (*p);
     v->setSize (1000, 600);
@@ -172,7 +172,7 @@ TEST_CASE ("Dynamics: music louder than the scale was set for widens it at once,
     uint64_t capPos = 0;
     auto playAt = [&] (float amp, double seconds)
     {
-        for (int b = 0; b < (int) (seconds * pnst::kSR / 512); ++b)
+        for (int b = 0; b < (int) (seconds * scopetest::kSR / 512); ++b)
         {
             juce::AudioBuffer<float> pre (2, 512), post (2, 512);
             for (int c = 0; c < 2; ++c)
@@ -208,16 +208,16 @@ TEST_CASE ("Dynamics: a hit just after digital silence is measured, a stretch of
         pre[(size_t) i]  = 0.5f * (float) std::sin (0.2 * i);
         post[(size_t) i] = 0.5f * pre[(size_t) i];
     }
-    const auto hit = pns::analysis::gainReduction (pre.data(), post.data(), 1440, 1440);
+    const auto hit = scope::analysis::gainReduction (pre.data(), post.data(), 1440, 1440);
     CHECK (hit.audible);
     CHECK (hit.minDb == doctest::Approx (-6.02f).epsilon (0.01));
 
     // Post a sample early (the lag a sample off): still silence, still measured.
     std::vector<float> early (post.begin() + 1, post.end());
     early.push_back (0.0f);
-    CHECK (pns::analysis::gainReduction (pre.data(), early.data(), 1440, 1440).audible);
+    CHECK (scope::analysis::gainReduction (pre.data(), early.data(), 1440, 1440).audible);
 
     // The same, but Post plays through the zeros: Pre was missing there.
     for (int i = 0; i < 1200; ++i) post[(size_t) i] = 0.25f * (float) std::sin (0.2 * i);
-    CHECK_FALSE (pns::analysis::gainReduction (pre.data(), post.data(), 1440, 1440).audible);
+    CHECK_FALSE (scope::analysis::gainReduction (pre.data(), post.data(), 1440, 1440).audible);
 }

@@ -16,7 +16,7 @@
 #pragma once
 #include <JuceHeader.h>
 
-namespace pns
+namespace scope
 {
 
 class ToneActivity
@@ -78,4 +78,4 @@ private:
     int   m_silenceN = 0;   // silent frames in a row
 };
 
-} // namespace pns
+} // namespace scope

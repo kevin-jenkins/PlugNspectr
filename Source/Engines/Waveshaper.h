@@ -25,7 +25,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace pns::waveshaper
+namespace scope::waveshaper
 {
 // Every sample of the longest window (100 ms) up to 192 kHz is kept, per
 // channel: keeping every n-th would lock to a tone's phase and draw a dotted
@@ -143,4 +143,4 @@ inline float rangeFor (const std::vector<Point>& points)
     return range;
 }
 
-} // namespace pns::waveshaper
+} // namespace scope::waveshaper

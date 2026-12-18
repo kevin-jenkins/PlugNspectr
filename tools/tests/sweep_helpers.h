@@ -9,7 +9,7 @@
 #include <functional>
 #include <memory>
 
-namespace pnst
+namespace scopetest
 {
 // y = x + a2 x² + a3 x³ for x = A w sin phi, written as its harmonics
 //   x² = A² w² (1 - cos 2 phi) / 2,   x³ = A³ w³ (3 sin phi - sin 3 phi) / 4
@@ -17,11 +17,11 @@ namespace pnst
 // Computed sample by sample, a memoryless one at the plain rate folds its
 // harmonics above Nyquist back down; a folded harmonic is off the sweep's
 // time map and lands anywhere, in the linear window too, whatever the engine.
-inline double bandLimitedShaper (const pns::sweep::Plan& p, int i, double A, double a2, double a3)
+inline double bandLimitedShaper (const scope::sweep::Plan& p, int i, double A, double a2, double a3)
 {
-    const double w = pns::sweep::envelope (p, i);
+    const double w = scope::sweep::envelope (p, i);
     if (w == 0.0) return 0.0;
-    const double ph = pns::sweep::phase (p, i);
+    const double ph = scope::sweep::phase (p, i);
     const double f  = p.f1 * std::exp (i / p.sampleRate / p.L);   // instantaneous frequency
     auto mute = [&] (int n)
     {
@@ -34,11 +34,11 @@ inline double bandLimitedShaper (const pns::sweep::Plan& p, int i, double A, dou
 }
 
 // Post's processor measuring the sweep at `lengthIndex`, and Pre feeding it.
-inline std::unique_ptr<PostProcessor> sweepPost (int lengthIndex, double sr = pnst::kSR)
+inline std::unique_ptr<PostProcessor> sweepPost (int lengthIndex, double sr = scopetest::kSR)
 {
     auto proc = std::make_unique<PostProcessor>();
-    proc->setRateAndBufferSizeDetails (sr, pnst::kBlk);
-    proc->prepareToPlay (sr, pnst::kBlk);
+    proc->setRateAndBufferSizeDetails (sr, scopetest::kBlk);
+    proc->prepareToPlay (sr, scopetest::kBlk);
     proc->setSweepLength (lengthIndex);
     proc->setSweepMeasuring (true);
     return proc;
@@ -48,16 +48,16 @@ inline std::unique_ptr<PostProcessor> sweepPost (int lengthIndex, double sr = pn
 // `amp`; Post gets it through `plugin`, with Pre's report `stim`.
 struct SweepFeed
 {
-    pns::sweep::Plan plan;
+    scope::sweep::Plan plan;
     double amp = 0.5;
     int pos = 0;
-    PostProcessor::PreStimulus stim { pns::StimSweep, 0, 0 };
+    PostProcessor::PreStimulus stim { scope::StimSweep, 0, 0 };
     std::function<double (double)> plugin = [] (double x) { return x; };
     // Or a device that needs the sample's place in the cycle (the
     // band-limited shaper): used instead of `plugin` when set.
     std::function<double (int index, double x)> device;
 
-    void run (PostProcessor& proc, int samples, int block = pnst::kBlk)
+    void run (PostProcessor& proc, int samples, int block = scopetest::kBlk)
     {
         for (int done = 0; done < samples; done += block)
         {
@@ -65,7 +65,7 @@ struct SweepFeed
             juce::AudioBuffer<float> pre (1, n), post (1, n);
             for (int i = 0; i < n; ++i)
             {
-                const double x = amp * pns::sweep::sample (plan, (pos + i) % plan.cycleSamples);
+                const double x = amp * scope::sweep::sample (plan, (pos + i) % plan.cycleSamples);
                 pre.setSample (0, i, (float) x);
                 const int at = (pos + i) % plan.cycleSamples;
                 post.setSample (0, i, (float) (device ? device (at, x) : plugin (x)));
@@ -80,8 +80,8 @@ struct SweepFeed
 inline SweepFeed feedFor (int lengthIndex)
 {
     SweepFeed f;
-    f.plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[lengthIndex].seconds);
+    f.plan = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[lengthIndex].seconds);
     f.stim.sweepLength = (uint32_t) lengthIndex;
     return f;
 }
-} // namespace pnst
+} // namespace scopetest

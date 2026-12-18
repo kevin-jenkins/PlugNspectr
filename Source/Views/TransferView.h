@@ -24,7 +24,7 @@
 // the way up and the way down in two colours and the threshold marked.
 //==============================================================================
 class TransferView : public juce::Component,
-                     public pns::exporting::Source,
+                     public scope::exporting::Source,
                      public MeasureControl
 {
 public:
@@ -33,7 +33,7 @@ public:
     void resized ()                   override;
     void update  ();
     // Input level, then each curve drawn (live and stored): its output and gain.
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     bool isMeasureActive() const override { return m_measureActive; }
@@ -61,7 +61,7 @@ public:
                     repaint(); return true; }
 
     // The plot's look (the Biltroy theme's).
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Two plots side by side over the ramp's range, under the TEST tabs' row:
     // the controls at the heights of the frame's look, the row
     // where every TEST tab has it, so nothing moves between tabs.
@@ -97,7 +97,7 @@ public:
     // setTransferForTest's curves read as measured with the current ramp.
     void setTransferForTest (const PostProcessor::TransferResult& t)
     { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
-    pns::TransferFit fitForTest() const { return fit(); }
+    scope::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
     juce::Rectangle<float> levelPlotAreaForTest() const { return levelPlot().area(); }   // Scope: the plot with its title
     juce::Rectangle<float> gainPlotRectForTest() const;
@@ -116,7 +116,7 @@ public:
     std::vector<juce::TextButton*> toolbarButtonsForTest() { std::vector<juce::TextButton*> v { &m_slots.storeButtonForTest() };
                                                              if (m_measureBtn.isVisible()) v.push_back (&m_measureBtn);
                                                              return v; }
-    std::vector<pns::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
+    std::vector<scope::plot::LegendItem> legendForTest() const { return legendItems (shownSeries()); }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -125,26 +125,26 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest (int plot) noexcept { return m_zoom[(size_t) plot]; }   // 0 level, 1 gain
-    pns::plot::Axis inAxisForTest() const   { return levelPlot().xAxis(); }
-    pns::plot::Axis gainLevelAxisForTest() const { return gainPlot().yAxis(); }
+    scope::plot::Zoom& zoomForTest (int plot) noexcept { return m_zoom[(size_t) plot]; }   // 0 level, 1 gain
+    scope::plot::Axis inAxisForTest() const   { return levelPlot().xAxis(); }
+    scope::plot::Axis gainLevelAxisForTest() const { return gainPlot().yAxis(); }
 
 private:
-    using Engine = pns::TransferEngine;
+    using Engine = scope::TransferEngine;
     static constexpr int   kBins = Engine::kBins;
     // The stored curves, as the view draws them: every window's curve, its
     // valid bins, and its slot's dash pattern.
     struct Stored { std::array<float, kBins> out {}; std::array<bool, kBins> valid {}; int dash = 0; };
     std::vector<Stored> stored() const;
-    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per bin
+    static bool drawable (const scope::refs::Curve& c)   // this tab's shape: a level and a flag per bin
     {
         const auto* out = c.get ("out");
         const auto* valid = c.get ("valid");
         return out != nullptr && valid != nullptr && out->size() == (size_t) kBins && valid->size() == (size_t) kBins;
     }
     bool storable() const;
-    std::optional<pns::refs::Curve> captureCurve() const;
-    pns::TransferFit fit() const;
+    std::optional<scope::refs::Curve> captureCurve() const;
+    scope::TransferFit fit() const;
     bool cursorInPlot (juce::Point<float>) const;
 
     // The two plots and what they show.
@@ -154,20 +154,20 @@ private:
     Range gainRange() const;                // the gain change's, from what is measured
     struct Series { Engine::Curve curve; juce::Colour colour; juce::String name, shortName; };
     std::vector<Series> shownSeries() const;
-    std::vector<pns::plot::LegendItem> legendItems (const std::vector<Series>&) const;
+    std::vector<scope::plot::LegendItem> legendItems (const std::vector<Series>&) const;
     float cursorInputDb() const;            // the input level under the cursor, on the nearer plot
-    pns::plot::Plot levelPlot() const;
-    pns::plot::Plot gainPlot() const;
+    scope::plot::Plot levelPlot() const;
+    scope::plot::Plot gainPlot() const;
     void paintScope (juce::Graphics&);
 
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
     // Zoom, Scope's look only: level in vs out and the gain change, the input
     // level shared.
-    pns::plot::ZoomGroup<2> m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
-    pns::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
-    void keepCursor (const pns::plot::Plot& lpBefore, const pns::plot::Plot& gpBefore);
+    scope::plot::ZoomGroup<2> m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Plot scopePlot (int i) const { return i == 0 ? levelPlot() : gainPlot(); }
+    void keepCursor (const scope::plot::Plot& lpBefore, const scope::plot::Plot& gpBefore);
 
     PostProcessor& m_proc;
     PostProcessor::TransferResult m_tr;

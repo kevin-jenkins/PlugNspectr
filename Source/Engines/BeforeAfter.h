@@ -34,7 +34,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 namespace beforeafter
 {
@@ -230,4 +230,4 @@ private:
     int      m_dropRun = 0;   // segments in a row of Pre playing with Post dropped away
     double   m_preRef = -200.0;   // Pre's loudness while the music played, LUFS
 };
-} // namespace pns
+} // namespace scope

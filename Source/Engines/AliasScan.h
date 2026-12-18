@@ -36,7 +36,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace pns::aliasscan
+namespace scope::aliasscan
 {
     inline constexpr double kStartHz        = 500.0;
     inline constexpr double kTopHz          = 20000.0;   // Pre's tone goes no higher
@@ -253,4 +253,4 @@ namespace pns::aliasscan
         if (steps.size() > 64) return {};
         return steps;
     }
-} // namespace pns::aliasscan
+} // namespace scope::aliasscan

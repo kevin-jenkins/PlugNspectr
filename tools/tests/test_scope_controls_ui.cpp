@@ -12,7 +12,7 @@
 #include "view_rig.h"
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
+using scopetest::ScopeRig;
 
 //==============================================================================
 // The tabs' own controls
@@ -293,7 +293,7 @@ TEST_CASE ("Scope controls: a click leaves no focus ring; a key brings it back")
     auto& e = r.open();
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
-    pnst::TestWindow w (e);
+    scopetest::TestWindow w (e);
 
     // The Listen tab's view has its options pill: a plain button in the look.
     f.tabForTest (PostTabIds::TabSpectrum).onClick();

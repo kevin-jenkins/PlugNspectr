@@ -18,7 +18,7 @@
 #include <memory>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     class EqFrame
     {

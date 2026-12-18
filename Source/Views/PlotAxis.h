@@ -14,7 +14,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns::plot
+namespace scope::plot
 {
 enum class Scale { Linear, Log };
 
@@ -216,4 +216,4 @@ private:
     int    m_col = INT_MIN, m_n = 0;
     double m_sx = 0.0, m_sv = 0.0, m_sw = 0.0, m_first = 0.0, m_min = 0.0, m_max = 0.0;
 };
-} // namespace pns::plot
+} // namespace scope::plot

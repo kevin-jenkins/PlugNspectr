@@ -55,7 +55,7 @@ public:
     static constexpr int kFftOrder    = 11;
     static constexpr int kFftSize     = 1 << kFftOrder;   // 2048
     static constexpr int kNumSpecBins = kFftSize / 2 + 1; // 1025
-    static_assert (kFftSize == pns::ToneSpectrum::kSize, "the Tone spectra are kNumSpecBins wide");
+    static_assert (kFftSize == scope::ToneSpectrum::kSize, "the Tone spectra are kNumSpecBins wide");
 
     // EQ Curve FFT (transfer function H = Post/Pre): selectable, 16k by default
     // (2.9 Hz bins at 48 kHz). Frames overlap by half. Sizes from 4096 are
@@ -68,19 +68,19 @@ public:
     // over a -60..0 dBFS input range at 0.5 dB resolution.
     // The Dynamics view's range; the engine measures -100..0 (kTransfer*).
     static constexpr float kDynMinDb = -60.0f;
-    static constexpr float kDynBinW  = pns::TransferEngine::kBinW;
+    static constexpr float kDynBinW  = scope::TransferEngine::kBinW;
     static constexpr int   kDynBins  = 121;
-    static constexpr float kTransferMinDb = pns::TransferEngine::kMinDb;
-    static constexpr float kTransferBinW  = pns::TransferEngine::kBinW;
-    static constexpr int   kTransferBins  = pns::TransferEngine::kBins;
+    static constexpr float kTransferMinDb = scope::TransferEngine::kMinDb;
+    static constexpr float kTransferBinW  = scope::TransferEngine::kBinW;
+    static constexpr int   kTransferBins  = scope::TransferEngine::kBins;
 
     // Attack/release envelope: gain reduction vs time, synchronously averaged
     // over a 1 s level-step cycle (250 bins → 4 ms resolution).
-    static constexpr int   kEnvBins  = pns::EnvelopeEngine::kBins;
+    static constexpr int   kEnvBins  = scope::EnvelopeEngine::kBins;
 
     //==========================================================================
     // The capture ring the views drain (CaptureRing.h).
-    static constexpr int kCaptureRingLen = pns::CaptureRing::kLen;
+    static constexpr int kCaptureRingLen = scope::CaptureRing::kLen;
 
     // Per-block RMS levels, published for the dynamics display.
     struct RmsPair
@@ -206,12 +206,12 @@ public:
     //==========================================================================
     // Stereo image analysis — what the plugin does to the stereo field
     // (StereoImage.h).
-    using StereoResult = pns::StereoImage::Result;
-    static constexpr float kStereoFloorDb = pns::StereoImage::kFloorDb;   // display floor for width
-    static_assert (kFftSize == pns::StereoImage::kSize, "the Stereo tab's bins are the Tone tab's");
+    using StereoResult = scope::StereoImage::Result;
+    static constexpr float kStereoFloorDb = scope::StereoImage::kFloorDb;   // display floor for width
+    static_assert (kFftSize == scope::StereoImage::kSize, "the Stereo tab's bins are the Tone tab's");
     // Capture layout: 0 = derived analysis signal, 1 = raw L, 2 = raw R.
-    static constexpr int   kCaptureChannels = pns::CaptureRing::kChannels;
-    static constexpr int   kCapL = pns::CaptureRing::kL, kCapR = pns::CaptureRing::kR;
+    static constexpr int   kCaptureChannels = scope::CaptureRing::kChannels;
+    static constexpr int   kCapL = scope::CaptureRing::kL, kCapR = scope::CaptureRing::kR;
 
     void getStereo (StereoResult& out) const;
     void resetStereo ();
@@ -233,19 +233,19 @@ public:
     void setNullActive (bool b) { m_nullActive.store (b); }
     bool isNullActive () const  { return m_nullActive.load(); }
     void resetNull ()           { m_null.reset(); }
-    void getNull (pns::NullEngine::Result& out) const { m_null.getResult (out); }
+    void getNull (scope::NullEngine::Result& out) const { m_null.getResult (out); }
 
     //==========================================================================
     // Exponential sine sweep. While measuring, Pre plays the
     // sweep (withSweepCommand puts it in the command) and the engine records
     // aligned Pre and Post cycle by cycle; analyseSweep reads the latest
-    // whole one: the linear response and H2..H7 (pns::SweepResult).
+    // whole one: the linear response and H2..H7 (scope::SweepResult).
     void  setSweepMeasuring (bool b)   // a new measurement forgets why the last capture gave nothing
     {
         if (! m_sweepMeasuring.exchange (b) && b) m_sweepAnalyser.clearStatus();
     }
     bool  isSweepMeasuring () const  { return m_sweepMeasuring.load(); }
-    void  setSweepLength (int index) { m_sweep.setLength (index); }   // into pns::sweep::kLengths
+    void  setSweepLength (int index) { m_sweep.setLength (index); }   // into scope::sweep::kLengths
     int   getSweepLength () const    { return m_sweep.length(); }
     void  setSweepLevelDb (float db) { m_sweepLevelDb.store (db); }
     float getSweepLevelDb () const   { return m_sweepLevelDb.load(); }
@@ -258,12 +258,12 @@ public:
     uint32_t sweepCaptures () const    { return m_sweep.captures(); }
     // On the calling thread, never the audio thread (it runs the FFTs).
     // False if no cycle has finished.
-    bool  analyseSweep (pns::SweepResult& out) const { return m_sweep.analyse (out); }
+    bool  analyseSweep (scope::SweepResult& out) const { return m_sweep.analyse (out); }
     // `c` as the editor made it, with the sweep in it (its mode, length and
     // level) while the sweep is measuring and `c` asks for no other stimulus.
     // The editor applies it to what it sends; every way the editor stops the
     // stimuli (a load, the transport stopping, closing) also stops this.
-    pns::CmdBlock withSweepCommand (pns::CmdBlock c) const;
+    scope::CmdBlock withSweepCommand (scope::CmdBlock c) const;
     // Distortion against frequency (THD and H2..H5) from each new capture,
     // analysed on a worker thread once the editor starts it (an analysis
     // takes up to a second). A reader copies the result when its
@@ -271,8 +271,8 @@ public:
     void     startSweepBackground ()                              { m_sweepAnalyser.start(); }
     bool     sweepInBackground () const                           { return m_sweepAnalyser.running(); }
     uint32_t sweepDistortionGeneration () const                   { return m_sweepAnalyser.generation(); }
-    void     getSweepDistortion (pns::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
-    pns::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
+    void     getSweepDistortion (scope::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
+    scope::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
     // The response at several drive levels. While on, the
     // sweep steps through the levels (withSweepCommand asks Pre for the next
@@ -290,7 +290,7 @@ public:
     float    getDriveNextLevelDb () const                                { return m_sweepAnalyser.nextDriveLevelDb(); }
     void     clearDriveFamily ()                                         { m_sweepAnalyser.clearDriveFamily(); }
     uint32_t driveFamilyGeneration () const                              { return m_sweepAnalyser.driveGeneration(); }
-    void     getDriveFamily (pns::DriveFamilyResult& out) const          { m_sweepAnalyser.readDriveFamily (out); }
+    void     getDriveFamily (scope::DriveFamilyResult& out) const          { m_sweepAnalyser.readDriveFamily (out); }
     // Listen to the difference: Post's output becomes Post minus
     // aligned, gain-matched Pre (the analysis channel, on every output
     // channel), crossfaded in and out over kListenFadeMs. Level-safe: every
@@ -300,7 +300,7 @@ public:
     // active; the editor also holds it off until the plugin's delay is known.
     void setNullListen (bool b) { m_nullListen.store (b); }
     bool isNullListening () const { return m_nullListen.load(); }
-    static constexpr double kListenFadeMs = pns::ListenDifference::kFadeMs;   // Listen.h
+    static constexpr double kListenFadeMs = scope::ListenDifference::kFadeMs;   // Listen.h
 
     // Before/after: while on, Post's output is the aligned Pre
     // ("before": the plugin bypassed) or Post ("after"), switched click-free.
@@ -340,7 +340,7 @@ public:
     // the next (a match that wobbles).
     void  setMatchReadoutForTest (float validDb, float inForceDb) { m_baReadout.store ({ validDb, inForceDb }); }
     // The engine, for tests (audio thread's).
-    const pns::BeforeAfter& beforeAfterForTest () const { return m_ba; }
+    const scope::BeforeAfter& beforeAfterForTest () const { return m_ba; }
     // Test seam: drive the engine directly, no IPC or editor required.
     void injectStereoBlock (const float* preL, const float* preR,
                             const float* postL, const float* postR, int n);
@@ -349,7 +349,7 @@ public:
     // Linear measurement — transfer function of the plugin(s) under analysis,
     // estimated as H1 = Sxy / Sxx (cross-spectrum of Pre→Post). Drives the
     // magnitude / phase / group-delay display on the Linear tab.
-    using MeasResult = pns::EqMono::Result;   // EqMono.h
+    using MeasResult = scope::EqMono::Result;   // EqMono.h
     void getMeasurement (MeasResult& out) const;
     void resetMeasurement ();
     // EQ Curve FFT size (power of two, kEqFftMin..kEqFftMax). Message thread;
@@ -360,7 +360,7 @@ public:
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
     enum ChannelMode { ChanLR = 0, ChanSide = 1, ChanL = 2, ChanR = 3 };
-    static_assert (ChanLR == pns::ChannelSilence::kStereoMode, "ChannelSilence names Stereo by its number");
+    static_assert (ChanLR == scope::ChannelSilence::kStereoMode, "ChannelSilence names Stereo by its number");
     // A change restarts the averaging engines that read the derived signal,
     // so they never blend two channels' readings.
     void setChannelMode (int m);
@@ -372,12 +372,12 @@ public:
 
     //==========================================================================
     // Two-curve EQ measurement — the plugin's full 2x2 response. Pre sends
-    // independent noise to L and R (pns::StimStereo); per bin we average the
+    // independent noise to L and R (scope::StimStereo); per bin we average the
     // input and output cross-spectral matrices and solve H = Syx · Sxx⁻¹, which
     // gives L→L, R→R and both crosstalk paths at once. The same H in the
     // Mid/Side basis is T·H·T⁻¹ (T = ½[[1,1],[1,-1]]), so one measurement
     // serves both views.
-    using StereoMeasResult = pns::EqStereo::Result;   // EqStereo.h
+    using StereoMeasResult = scope::EqStereo::Result;   // EqStereo.h
     void getStereoMeasurement (StereoMeasResult& out, bool midSide) const;
     void resetStereoMeasurement ();
     // Gate, like setLinearMeasuring: accumulate only while the two-curve
@@ -421,11 +421,11 @@ public:
 
     // The whole transfer curve, -100..0 dBFS: every window, and the windows
     // on the ramp's way up and way down apart (Transfer.h).
-    using TransferCurve = pns::TransferEngine::Curve;
-    static constexpr TransferCurve AllWindows = pns::TransferEngine::AllWindows;
-    static constexpr TransferCurve Rising     = pns::TransferEngine::Rising;
-    static constexpr TransferCurve Falling    = pns::TransferEngine::Falling;
-    struct TransferResult : pns::TransferEngine::Curves { double sampleRate = 0.0; };
+    using TransferCurve = scope::TransferEngine::Curve;
+    static constexpr TransferCurve AllWindows = scope::TransferEngine::AllWindows;
+    static constexpr TransferCurve Rising     = scope::TransferEngine::Rising;
+    static constexpr TransferCurve Falling    = scope::TransferEngine::Falling;
+    struct TransferResult : scope::TransferEngine::Curves { double sampleRate = 0.0; };
     void getTransfer (TransferResult& out) const;
     // The ramp the curves average: the last one Measure sent (peak dBFS).
     // New settings empty the curves only once Measure sends them, so a view
@@ -447,11 +447,11 @@ public:
     };
     void getEnvelope (EnvResult& out) const;   // the first second, as the view draws it
     // The whole cycle (4 ms bins, however long the step), and how fast the
-    // plugin reacted to each of the step's level changes (pns::fitEnvelope).
+    // plugin reacted to each of the step's level changes (scope::fitEnvelope).
     // Message thread.
-    using EnvelopeCurve = pns::EnvelopeEngine::Curve;
+    using EnvelopeCurve = scope::EnvelopeEngine::Curve;
     void getEnvelopeCurve (EnvelopeCurve& out) const;
-    pns::EnvelopeFit getEnvelopeFit() const;
+    scope::EnvelopeFit getEnvelopeFit() const;
     void resetEnvelope ();
     // Straight into the engine, at `period` samples a cycle (0: today's 1 s).
     void injectEnvelopeBlock (const float* pre, const float* post, int n, uint32_t envPosAtStart,
@@ -459,30 +459,30 @@ public:
 
     //==========================================================================
     // Harmonics: the test tone's spectrum, harmonics and THD+N
-    // (pns::HarmonicsEngine, Harmonics.h). The processor feeds it the
+    // (scope::HarmonicsEngine, Harmonics.h). The processor feeds it the
     // analysis channel while the tone is on, and passes the sample rate.
-    static constexpr int kHarmAvg    = pns::HarmonicsEngine::kAvg;
-    static constexpr int kHarmWarmup = pns::HarmonicsEngine::kWarmup;
-    using HarmResult = pns::HarmonicsEngine::Result;
-    // THD+N band: an index into pns::analysis::kThdnBands. Any thread.
+    static constexpr int kHarmAvg    = scope::HarmonicsEngine::kAvg;
+    static constexpr int kHarmWarmup = scope::HarmonicsEngine::kWarmup;
+    using HarmResult = scope::HarmonicsEngine::Result;
+    // THD+N band: an index into scope::analysis::kThdnBands. Any thread.
     // Saved with the project (by key).
     void setThdnBand (int index) { m_harm.setBand (index); }
     int  thdnBand() const        { return m_harm.band(); }
     // The tone frequency Pre should play for a requested one: the nearest odd
     // bin of the Harmonics FFT at the current sample rate.
-    double harmonicsToneHz (double requestedHz) const { return pns::HarmonicsEngine::toneHz (requestedHz, measSampleRate()); }
+    double harmonicsToneHz (double requestedHz) const { return scope::HarmonicsEngine::toneHz (requestedHz, measSampleRate()); }
     // Editor: what the tone is doing. A change of frequency or level, or the
     // tone starting, restarts the average. Off = hold the last result.
     // Returns the snapped frequency Pre must play (harmonicsToneHz).
-    // With a twin tone (shape: pns::ToneShape) the averager runs
+    // With a twin tone (shape: scope::ToneShape) the averager runs
     // at the standard's high tone, which Pre snaps the same way
-    // (pns::imd::twinTone), and requestedHz is not used. A new shape restarts
+    // (scope::imd::twinTone), and requestedHz is not used. A new shape restarts
     // the average, whatever else changed.
     double setHarmonicsTone (double requestedHz, double levelDb, bool measuring,
-                             uint32_t shape = pns::ToneSine)
+                             uint32_t shape = scope::ToneSine)
     {
-        const auto* imdStandard = pns::imd::standardFor (shape);
-        const uint32_t now = imdStandard != nullptr ? shape : (uint32_t) pns::ToneSine;
+        const auto* imdStandard = scope::imd::standardFor (shape);
+        const uint32_t now = imdStandard != nullptr ? shape : (uint32_t) scope::ToneSine;
         if (m_harmShape.exchange (now) != now) m_harm.reset();
         return m_harm.setTone (imdStandard != nullptr ? imdStandard->highHz : requestedHz,
                                levelDb, measuring, measSampleRate());
@@ -490,8 +490,8 @@ public:
     uint32_t harmonicsShape() const { return m_harmShape.load(); }
     bool isHarmonicsMeasuringForTest() const { return m_harm.measuring(); }
     // Intermodulation: the twin tone's products in the Harmonics averages,
-    // read by pns::imd::measure. Nothing (no standard) while the shape is the sine.
-    using ImdResult = pns::imd::Result;
+    // read by scope::imd::measure. Nothing (no standard) while the shape is the sine.
+    using ImdResult = scope::imd::Result;
     void getImd (ImdResult& out) const;
     uint32_t harmonicsGeneration() const   { return m_harm.generation(); }
     uint32_t harmonicsToneRevision() const { return m_harm.toneRevision(); }
@@ -503,7 +503,7 @@ public:
     void     startHarmonicsBackground()               { m_harm.startBackground(); }
     bool     harmonicsInBackground() const            { return m_harm.background(); }
     uint64_t thdnInlineForTest() const                { return m_harm.thdnInlineForTest(); }
-    pns::HarmonicsEngine& harmonicsEngineForTest()    { return m_harm; }
+    scope::HarmonicsEngine& harmonicsEngineForTest()    { return m_harm; }
     uint64_t thdnAnalysedForTest() const { return m_harm.thdnAnalysedForTest(); }
     void resetHarmonics () { m_harm.reset(); }
     // Test seams: feed Pre/Post straight into the averager (ignores the
@@ -514,7 +514,7 @@ public:
     // The plugin's processing cost. Audio thread, before this block's
     // processing: judges the time since Pre's block ended. A Pre that stops
     // stamps nothing new, which the meter doesn't judge.
-    void measurePluginTime (const pns::cpu::PostStart& start)
+    void measurePluginTime (const scope::cpu::PostStart& start)
     {
         m_cpuMeter.onPostBlock (m_ipc.readPreEnd(), start);
     }
@@ -526,15 +526,15 @@ public:
         const juce::PluginHostType host;
         return host.isCubase() || host.isNuendo();
     }
-    pns::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
-    const pns::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
+    scope::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
+    const scope::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
 
     // Returns true if Pre has set a heartbeat within the last 500ms.
     bool isPreActive() const
     {
         if (m_testPreActive) return true;   // forced on by the offline render harness
         if (m_testPreAbsent) return false;  // forced off: a test that must not see a real Pre
-        return m_ipc.isPreAlive (pns::kHeartbeatTimeoutMs);
+        return m_ipc.isPreAlive (scope::kHeartbeatTimeoutMs);
     }
 
     // Plugin-chain delay (samples) measured by lagTracker(). The
@@ -550,15 +550,15 @@ public:
     // The Post-vs-Pre lag tracker. The processor owns it so the measured lag
     // outlives the editor: closing and reopening the window keeps it. Message
     // thread only, like the editor that drives it.
-    pns::LagTracker& lagTracker() { return m_lagTracker; }
+    scope::LagTracker& lagTracker() { return m_lagTracker; }
     // The TEST tabs' reference curves, saved with the project.
-    pns::refs::Store&       references()       noexcept { return m_refs; }
-    const pns::refs::Store& references() const noexcept { return m_refs; }
+    scope::refs::Store&       references()       noexcept { return m_refs; }
+    const scope::refs::Store& references() const noexcept { return m_refs; }
 
-    // True while the host's blocks exceed what Pre can send (pns::kMaxSamples).
+    // True while the host's blocks exceed what Pre can send (scope::kMaxSamples).
     bool isHostBlockTooLarge() const { return m_hostBlockTooLarge.load(); }
     // True while the plugin under test is putting out invalid samples (NaN,
-    // Inf, or beyond pns::InvalidOutputWatch::kMaxValid): one within the last
+    // Inf, or beyond scope::InvalidOutputWatch::kMaxValid): one within the last
     // kHoldSeconds. The averages and levels leave them out, so readings hold
     // at the last good measurement meanwhile. Any thread.
     bool pluginOutputInvalid() const { return m_invalidOut.recent (m_msClock.load()()); }
@@ -571,7 +571,7 @@ public:
     // memory: call it from the message thread, not the audio thread.
     bool isVersionClash() const
     {
-        return ! m_ipc.isOpen() || (! isPreActive() && pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, m_ipc.clockForTest()));
+        return ! m_ipc.isOpen() || (! isPreActive() && scope::isOtherVersionAlive (scope::kHeartbeatTimeoutMs, m_ipc.clockForTest()));
     }
     // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
     // so there is no L/R pair to measure.
@@ -584,7 +584,7 @@ public:
 
     // Command channel — the editor routes test-stimulus commands to Pre through
     // the processor's IPC segment (same process; mirrors setChannelMode etc.).
-    void postCommand (pns::CmdBlock c)
+    void postCommand (scope::CmdBlock c)
     {
         if (m_released.load())
         {
@@ -592,11 +592,11 @@ public:
             // play, so a start goes to Pre as a stop.
             c.testToneActive = 0;
             c.measureActive  = 0;
-            c.dynMeasureMode = pns::StimOff;
+            c.dynMeasureMode = scope::StimOff;
         }
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
-        if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
-        if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
+        if (c.dynMeasureMode == scope::StimLevelRamp) setRamp (c);
+        if (c.dynMeasureMode == scope::StimLevelStep) setStep (c);
         c.stimulusId = m_asked.stimulusId();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
@@ -605,19 +605,19 @@ public:
     // transfer curves, and blocks Pre played with older ones are not
     // averaged. postCommand sets it whenever the ramp is asked for. Message
     // thread.
-    void setRamp (const pns::CmdBlock& c);
+    void setRamp (const scope::CmdBlock& c);
     // Test seam: the stimulus id Post asks Pre to echo.
     uint32_t askedStimulusIdForTest() const { return m_asked.stimulusId(); }
     // The same for the Attack/Release step (the command's step fields): new
     // settings empty the envelope. Message thread.
-    void setStep (const pns::CmdBlock& c);
+    void setStep (const scope::CmdBlock& c);
     // The EQ Curve's noise level, as Pre will play it (clamped the same way).
     // A new level restarts both EQ averages, and blocks at another level are
-    // not averaged (pns::NoiseLevelMatch). postCommand sets it only with the
+    // not averaged (scope::NoiseLevelMatch). postCommand sets it only with the
     // noise on, so pausing or closing the window keeps the curve. Message
     // thread.
     void setNoiseLevelDb (double db);
-    const pns::CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
+    const scope::CmdBlock& lastCommandForTest() const { return m_lastCommand; }   // message thread
 
     // Host transport state — used by the editor to auto-stop a measurement
     // stimulus when playback stops (the test signal replaces your audio, so it
@@ -653,8 +653,8 @@ public:
     // sweep's length.
     struct PreStimulus
     {
-        uint32_t mode = pns::StimOff, position = 0, sweepLength = 0;
-        double   noiseLevelDb = pns::kNoNoiseDb;   // the noise level Pre reports
+        uint32_t mode = scope::StimOff, position = 0, sweepLength = 0;
+        double   noiseLevelDb = scope::kNoNoiseDb;   // the noise level Pre reports
         uint32_t stimulusId = 0, cycleLength = 0, riseLength = 0;   // the ramp's (see AudioPayload)
     };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
@@ -700,17 +700,17 @@ private:
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void updateChannelSilence (const juce::AudioBuffer<float>&, const AnaBlock&);
-    bool preLevels (const AnaBlock&, pns::ChannelSilence::Levels&) const;
+    bool preLevels (const AnaBlock&, scope::ChannelSilence::Levels&) const;
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
 
     //==========================================================================
-    pns::Transport     m_ipc;      // single cross-platform IPC segment
-    pns::cpu::Meter    m_cpuMeter;   // the plugin's processing cost
-    pns::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
+    scope::Transport     m_ipc;      // single cross-platform IPC segment
+    scope::cpu::Meter    m_cpuMeter;   // the plugin's processing cost
+    scope::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
 
-    pns::CaptureRing              m_capture;   // the raw audio the views drain (CaptureRing.h)
+    scope::CaptureRing              m_capture;   // the raw audio the views drain (CaptureRing.h)
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
@@ -718,7 +718,7 @@ private:
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
-    pns::InvalidOutputWatch       m_invalidOut;   // push: audio thread
+    scope::InvalidOutputWatch       m_invalidOut;   // push: audio thread
     static uint32_t               realMsClock() { return juce::Time::getMillisecondCounter(); }
     std::atomic<MsClock>          m_msClock { &realMsClock };
     // The plugin's own output, a whole host block, before anything here
@@ -733,45 +733,45 @@ private:
     std::atomic<int>                       m_channelMode { 0 };
 
     // Saved state: the editor's part (see setUiState) and a count of loads.
-    pns::PostUiState                       m_uiState;
+    scope::PostUiState                       m_uiState;
     std::array<float, kAnaBlock>           m_anaPre  {};
     std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};
 
     // Pre delayed by m_alignLag, for the measurement engines (AlignRing.h).
-    static_assert (kAnaBlock == pns::AlignRing::kMaxBlock, "the align ring takes one analysis block at a time");
-    static constexpr int kMaxAlignLag  = pns::AlignRing::kMaxLag;
-    pns::AlignRing                         m_align;   // audio thread
+    static_assert (kAnaBlock == scope::AlignRing::kMaxBlock, "the align ring takes one analysis block at a time");
+    static constexpr int kMaxAlignLag  = scope::AlignRing::kMaxLag;
+    scope::AlignRing                         m_align;   // audio thread
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
-    pns::LagTracker                        m_lagTracker;   // used from the message thread only (lagTracker()); its estimates run on its own worker
-    pns::refs::Store                       m_refs;
+    scope::LagTracker                        m_lagTracker;   // used from the message thread only (lagTracker()); its estimates run on its own worker
+    scope::refs::Store                       m_refs;
 
     // Null measurement, fed from m_anaPreAligned and m_anaPost.
-    pns::NullEngine                        m_null;
+    scope::NullEngine                        m_null;
     std::atomic<bool>                      m_nullActive { false };
     std::array<float, kAnaBlock>           m_anaNull {};
     bool                                   m_nullWasActive = false;   // audio thread
 
     // Exponential sine sweep, fed from m_anaPreAligned and m_anaPost.
-    pns::SweepEngine                       m_sweep;
+    scope::SweepEngine                       m_sweep;
     std::atomic<bool>                      m_sweepMeasuring { false };
-    std::atomic<float>                     m_sweepLevelDb { pns::sweep::kDefaultLevelDb };
+    std::atomic<float>                     m_sweepLevelDb { scope::sweep::kDefaultLevelDb };
     std::atomic<bool>                      m_sweepRunning { false };
-    pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
-    pns::CmdBlock                      m_lastCommand;              // message thread
-    pns::StimulusRequests                  m_asked;                    // what Pre is asked to play (StimulusRequests.h)
+    scope::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
+    scope::CmdBlock                      m_lastCommand;              // message thread
+    scope::StimulusRequests                  m_asked;                    // what Pre is asked to play (StimulusRequests.h)
     uint32_t                               m_noiseLevelSeen = 0;       // audio thread
-    pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
+    scope::NoiseLevelMatch                   m_noiseMatch;               // audio thread
     std::atomic<bool>                      m_nullListen { false };
-    pns::BeforeAfter                       m_ba;             // audio thread
+    scope::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
     std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { true };
     struct BaReadout { float validDb, inForceDb; };   // NaN: none
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
-    pns::ListenDifference                  m_listen;                  // audio thread (Listen.h)
+    scope::ListenDifference                  m_listen;                  // audio thread (Listen.h)
     bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
     bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
@@ -779,16 +779,16 @@ private:
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================
-    pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (ToneSpectrum.h)
+    scope::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (ToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
-    pns::ChannelSilence                  m_channelSilence;   // audio thread only
+    scope::ChannelSilence                  m_channelSilence;   // audio thread only
     std::atomic<int>                     m_silentChannel { kNoSilentChannel };   // the mode found silent, or none
     static constexpr int                 kNoSilentChannel = -1;
 
     //==========================================================================
     // Stereo engine (StereoImage.h). Gated by m_stereoActive: it costs
     // four extra FFTs per frame.
-    pns::StereoImage                     m_stereo;
+    scope::StereoImage                     m_stereo;
     std::atomic<bool>                    m_stereoActive { false };
     // False when the track is mono (L == R by construction) — the view says so
     // rather than drawing a floored width curve and a flat +1 correlation.
@@ -797,18 +797,18 @@ private:
     //==========================================================================
     // EQ Curve frame (EqFrame.h), sized by setEqFftSize; everything below
     // sized to match.
-    pns::EqFrame                         m_eqFrame;
+    scope::EqFrame                         m_eqFrame;
     int eqBins() const { return m_eqFrame.bins(); }
 
     // The EQ worker (EqWorker.h): the audio thread hands it finished
     // frames, one slot per engine.
-    pns::EqWorker                        m_eqWorker { [this] { runEqJobs(); } };
+    scope::EqWorker                        m_eqWorker { [this] { runEqJobs(); } };
     // Bumped by a reset or resize: the audio thread restarts its frame and
     // the worker drops frames gathered before it.
     void runEqJobs();   // on the worker, under its work lock
 
     // The one-curve EQ measurement (EqMono.h).
-    pns::EqMono                          m_eqMono { m_eqFrame, m_eqWorker };
+    scope::EqMono                          m_eqMono { m_eqFrame, m_eqWorker };
     std::atomic<double>                  m_measSampleRate { 0.0 };   // prepareToPlay; read on every thread
     //==========================================================================
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
@@ -821,11 +821,11 @@ private:
     std::vector<float>                   m_anaPreAlignedR = std::vector<float> ((size_t) kAnaBlock, 0.0f);
 
     // The two-curve EQ measurement (EqStereo.h).
-    pns::EqStereo                        m_eqStereo { m_eqFrame, m_eqWorker };
+    scope::EqStereo                        m_eqStereo { m_eqFrame, m_eqWorker };
 
     //==========================================================================
     // Dynamics transfer-curve engine (Transfer.h).
-    pns::TransferEngine                  m_transfer;
+    scope::TransferEngine                  m_transfer;
     uint32_t                             m_stimulusSeen = 0;         // audio thread
     bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
     int64_t                              m_rampNextPos = 0;          // audio thread: where Pre's ramp goes on, if unbroken
@@ -834,18 +834,18 @@ private:
     bool                                 m_rampWaiting = false;      // audio thread: the ramp's wait is under way
     int64_t                              m_rampLastPreBlock = 0;     // audio thread: Pre's block before this one
     int                                  m_rampPreAhead = 0;         // audio thread: Pre's last block past what Post analysed of it
-    pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
+    scope::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================
     // Attack/release envelope engine (Envelope.h).
-    pns::EnvelopeEngine                  m_envelope;
+    scope::EnvelopeEngine                  m_envelope;
     uint32_t                             m_stepSeen = 0;             // audio thread
     bool                                 m_stepPlaying = false;      // audio thread
-    pns::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
+    scope::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
 
     //==========================================================================
-    pns::HarmonicsEngine                 m_harm;
-    std::atomic<uint32_t>                m_harmShape { pns::ToneSine };   // what the averages hold (ToneShape)
+    scope::HarmonicsEngine                 m_harm;
+    std::atomic<uint32_t>                m_harmShape { scope::ToneSine };   // what the averages hold (ToneShape)
     // The rate the engines measure at: prepareToPlay's, else the host's.
     double measSampleRate() const { const double r = m_measSampleRate.load(); return r > 0.0 ? r : getSampleRate(); }
 

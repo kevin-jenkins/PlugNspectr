@@ -20,7 +20,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 class MomentRing
@@ -104,4 +104,4 @@ private:
     }
 };
 
-} // namespace pns
+} // namespace scope

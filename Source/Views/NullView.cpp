@@ -47,7 +47,7 @@ void NullView::update()
 
 juce::String NullView::listenNote() const
 {
-    return showing() ? pns::nullListenNote (m_shownDepth) : juce::String();
+    return showing() ? scope::nullListenNote (m_shownDepth) : juce::String();
 }
 
 juce::Rectangle<int> NullView::noteArea() const
@@ -103,13 +103,13 @@ void NullView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
 
 // The well is plotArea() itself; its area, for the wheel on the labels, takes
 // in the labels' gutters left and below.
-pns::plot::Plot NullView::nullPlot() const
+scope::plot::Plot NullView::nullPlot() const
 {
     const auto plot = plotArea();
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 0.0f; geo.marginT = 0.0f; geo.marginB = 20.0f;
     return { m_style, geo, { plot.getX() - 44.0f, plot.getY(), plot.getWidth() + 44.0f, plot.getHeight() + 20.0f },
-             m_zoom.x (pns::plot::Axis::frequency()), m_zoom.y (pns::plot::Axis::linear (kBottomDb, kTopDb)) };
+             m_zoom.x (scope::plot::Axis::frequency()), m_zoom.y (scope::plot::Axis::linear (kBottomDb, kTopDb)) };
 }
 
 void NullView::paint (juce::Graphics& g)
@@ -146,8 +146,8 @@ void NullView::paint (juce::Graphics& g)
 
     if (zoomed)   // round ticks for the range shown
     {
-        well.drawYGrid (g, pns::plot::linearTicks (well.yAxis(), 6));
-        well.drawXGrid (g, pns::plot::frequencyTicks (well.xAxis(), pw, 36.0f));
+        well.drawYGrid (g, scope::plot::linearTicks (well.yAxis(), 6));
+        well.drawXGrid (g, scope::plot::frequencyTicks (well.xAxis(), pw, 36.0f));
     }
     else for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
     {
@@ -191,10 +191,10 @@ void NullView::paint (juce::Graphics& g)
 
     // Thousands of bins onto a few hundred pixels, a point per pixel column.
     const auto& v = m_res.relativeDb;
-    const double binHz = m_res.sampleRate / pns::NullEngine::kFftSize;
+    const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize;
     juce::Path path;
     bool started = false;
-    for (const auto& c : pns::powerColumns (v, binHz, kLoHz, juce::jmin (kHiHz, 0.5 * m_res.sampleRate),
+    for (const auto& c : scope::powerColumns (v, binHz, kLoHz, juce::jmin (kHiHz, 0.5 * m_res.sampleRate),
                                             [&] (double f) { return (int) std::floor (X (f) - px); }))
     {
         const float x = px + (float) c.column + 0.5f, y = traceY (c.db);
@@ -231,19 +231,19 @@ void NullView::paint (juce::Graphics& g)
 ViewTheme::Summary NullView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
-        return { pns::channelSilentText (m_proc.getChannelMode()) };
+        return { scope::channelSilentText (m_proc.getChannelMode()) };
     if (! m_lagLocked)
         return { "Finding the plugin's delay  -  play music with some movement; the null needs Pre and Post lined up" };
-    const auto h = pns::nullHeadline (m_res);
+    const auto h = scope::nullHeadline (m_res);
     if (! h.hasDepth) return { h.text };
     return { h.text, false, "Null depth", juce::String (juce::roundToInt (h.depthDb)), "dB" };
 }
 
 //==============================================================================
-pns::exporting::Table NullView::exportTable() const
+scope::exporting::Table NullView::exportTable() const
 {
-    pns::exporting::Table t;
-    t.settings = { { "FFT size", juce::String (pns::NullEngine::kFftSize) },
+    scope::exporting::Table t;
+    t.settings = { { "FFT size", juce::String (scope::NullEngine::kFftSize) },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
                    { "Frames", juce::String (m_res.frames) },
                    { "Gain fitted (dB)", juce::String (m_res.gainDb, 2) },
@@ -251,7 +251,7 @@ pns::exporting::Table NullView::exportTable() const
                    { "Null depth (dB)", juce::String (m_res.nullDepthDb, 1) } };
     t.xName = "Frequency (Hz)";
     if (! showing() || m_res.sampleRate <= 0.0) return t;
-    const double binHz = m_res.sampleRate / pns::NullEngine::kFftSize, top = juce::jmin (20000.0, 0.5 * m_res.sampleRate);
+    const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize, top = juce::jmin (20000.0, 0.5 * m_res.sampleRate);
     std::vector<double> vs;
     for (size_t k = 1; k < m_res.relativeDb.size(); ++k)
     {

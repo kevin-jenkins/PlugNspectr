@@ -22,7 +22,7 @@ std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
 TEST_CASE ("Null tab: active only while showing; Listen needs the delay locked")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
 
     CHECK_FALSE (p.isNullActive());
@@ -69,11 +69,11 @@ TEST_CASE ("Null tab: active only while showing; Listen needs the delay locked")
 TEST_CASE ("Null tab: the headline states an identical null in words and as the hero number")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
 
-    pns::NullEngine::Result r;
+    scope::NullEngine::Result r;
     r.frames = 64; r.signalPresent = true; r.nullDepthDb = -132.4;
     e->setNullResultForTest (r);
     e->setNullLagLockedForTest (true);
@@ -87,7 +87,7 @@ TEST_CASE ("Null tab: the headline states an identical null in words and as the 
 TEST_CASE ("Null tab: saved and restored by name")
 {
     auto a = std::make_unique<P>();
-    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     {
         auto e = openEditor (*a);
         e->selectTabForTest (E::TabNull);
@@ -96,7 +96,7 @@ TEST_CASE ("Null tab: saved and restored by name")
     a->getStateInformation (mb);
 
     P b;
-    b.prepareToPlay (pnst::kSR, pnst::kBlk);
+    b.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     b.setStateInformation (mb.getData(), (int) mb.getSize());
     auto e = openEditor (b);
     CHECK (e->activeTabForTest() == E::TabNull);
@@ -108,14 +108,14 @@ TEST_CASE ("Null tab: saved and restored by name")
 // Under the headline: why the difference holds most of the song.
 namespace
 {
-pns::NullEngine::Result shownResult (double depthDb, double movingDb)
+scope::NullEngine::Result shownResult (double depthDb, double movingDb)
 {
-    pns::NullEngine::Result r;
+    scope::NullEngine::Result r;
     r.frames = 64; r.signalPresent = true; r.nullDepthDb = depthDb;
     r.movingLevelDb = movingDb; r.rideFrames = 64;
-    r.depth = pns::NullEngine::depthOf (depthDb, movingDb, r.rideFrames);
-    r.relativeDb.assign ((size_t) pns::NullEngine::kNumBins, -40.0f);
-    r.residualDb.assign ((size_t) pns::NullEngine::kNumBins, -60.0f);
+    r.depth = scope::NullEngine::depthOf (depthDb, movingDb, r.rideFrames);
+    r.relativeDb.assign ((size_t) scope::NullEngine::kNumBins, -40.0f);
+    r.residualDb.assign ((size_t) scope::NullEngine::kNumBins, -60.0f);
     return r;
 }
 
@@ -136,9 +136,9 @@ bool sameImage (const juce::Image& a, const juce::Image& b)
 
 TEST_CASE ("Null tab: a shallow null says, under the headline, that most of the song comes through")
 {
-    using D = pns::NullEngine::Depth;
+    using D = scope::NullEngine::Depth;
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
     e->setNullLagLockedForTest (true);
@@ -163,14 +163,14 @@ TEST_CASE ("Null tab: a shallow null says, under the headline, that most of the 
 
 TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge")
 {
-    using NE = pns::NullEngine;
+    using NE = scope::NullEngine;
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
     auto& v = e->content().nullView();
-    const auto compressing = pns::nullListenNote (NE::Depth::Compressing);
-    const auto shallow     = pns::nullListenNote (NE::Depth::Shallow);
+    const auto compressing = scope::nullListenNote (NE::Depth::Compressing);
+    const auto shallow     = scope::nullListenNote (NE::Depth::Shallow);
     const double justUnder = NE::kMovingLevelDb - 0.5 * NE::kMoveHysteresisDb;
 
     e->setNullResultForTest (shownResult (-8.0, 5.0));
@@ -197,9 +197,9 @@ TEST_CASE ("Null tab: the note holds its case while the reading sits on an edge"
 
 TEST_CASE ("Null tab: the first reading shown is read at the edges, not held from before")
 {
-    using NE = pns::NullEngine;
+    using NE = scope::NullEngine;
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
     auto& v = e->content().nullView();
@@ -210,15 +210,15 @@ TEST_CASE ("Null tab: the first reading shown is read at the edges, not held fro
     e->setNullLagLockedForTest (false);
     e->tickForTest(); e->tickForTest();
     e->setNullResultForTest (shownResult (-NE::kShallowNullDb + 0.5 * NE::kDepthHysteresisDb, 0.0));
-    CHECK (v.listenNote() == pns::nullListenNote (NE::Depth::Shallow));
+    CHECK (v.listenNote() == scope::nullListenNote (NE::Depth::Shallow));
 }
 
 TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at the default and the smallest size")
 {
-    using D = pns::NullEngine::Depth;
+    using D = scope::NullEngine::Depth;
     namespace tk = biltroy::theme;
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
     auto& v = e->content().nullView();
@@ -232,7 +232,7 @@ TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at th
             CAPTURE ((int) d);
             const auto area = v.noteAreaForTest();
             CHECK (area.getRight() <= v.soloButtonForTest().getX());
-            CHECK (scope::theme::textWidth (font, pns::nullListenNote (d)) <= area.getWidth());
+            CHECK (scope::theme::textWidth (font, scope::nullListenNote (d)) <= area.getWidth());
         }
     }
 }
@@ -246,7 +246,7 @@ void playThrough (P& p, E& e, Plugin&& plugin, int seconds)
 {
     juce::Random rnd (31);
     const int blk = 512, step = 12000;
-    for (int s = 0; s + blk <= seconds * (int) pnst::kSR; s += blk)
+    for (int s = 0; s + blk <= seconds * (int) scopetest::kSR; s += blk)
     {
         juce::AudioBuffer<float> a (2, blk), b (2, blk);
         for (int i = 0; i < blk; ++i)
@@ -265,7 +265,7 @@ void playThrough (P& p, E& e, Plugin&& plugin, int seconds)
 TEST_CASE ("Null tab: music through a compressor or a static EQ shows the right note, from the engine")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, pnst::kBlk);
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p.setTestPreActive (true);
     auto e = openEditor (p);
     e->selectTabForTest (E::TabNull);
@@ -274,18 +274,18 @@ TEST_CASE ("Null tab: music through a compressor or a static EQ shows the right 
 
     // 3.5:1 from -26 dB, 10 ms RMS detector, with 6 dB of make-up.
     double ms = 0.0;
-    const double k = std::exp (-1.0 / (0.010 * pnst::kSR));
+    const double k = std::exp (-1.0 / (0.010 * scopetest::kSR));
     playThrough (p, *e, [&] (float x)
     {
         ms = k * ms + (1.0 - k) * (double) x * x;
         const double cut = juce::jmax (0.0, 10.0 * std::log10 (ms + 1e-12) + 3.01 + 26.0) * (1.0 - 1.0 / 3.5);
         return (float) (x * std::pow (10.0, (6.0 - cut) / 20.0));
     }, 8);
-    CHECK (v.listenNote() == pns::nullListenNote (pns::NullEngine::Depth::Compressing));
+    CHECK (v.listenNote() == scope::nullListenNote (scope::NullEngine::Depth::Compressing));
 
     // Start over, and a heavy static high-pass instead.
     p.resetNull();
-    auto hp = pnst::Biquad::highPass (pnst::kSR, 400.0, 0.7071);
+    auto hp = scopetest::Biquad::highPass (scopetest::kSR, 400.0, 0.7071);
     playThrough (p, *e, [&] (float x) { return (float) hp.process (x); }, 8);
-    CHECK (v.listenNote() == pns::nullListenNote (pns::NullEngine::Depth::Shallow));
+    CHECK (v.listenNote() == scope::nullListenNote (scope::NullEngine::Depth::Shallow));
 }

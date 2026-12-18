@@ -21,7 +21,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace pns::analysis
+namespace scope::analysis
 {
     //==========================================================================
     // Gain reduction of an already delay-aligned Pre / Post stretch, measured as

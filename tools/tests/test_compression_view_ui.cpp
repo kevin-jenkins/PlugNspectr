@@ -22,7 +22,7 @@
 namespace
 {
 // The Transfer tab of a Post window.
-TransferView& openTransfer (pnst::ScopeRig& r)
+TransferView& openTransfer (scopetest::ScopeRig& r)
 {
     auto& tabs = r.openPost().contentForTest();
     tabs.switchTab (PostTabs::TabTransfer);
@@ -30,7 +30,7 @@ TransferView& openTransfer (pnst::ScopeRig& r)
 }
 
 using P  = PostProcessor;
-using E  = pns::TransferEngine;
+using E  = scope::TransferEngine;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 
 void fill (P::TransferResult& t, E::Curve c, double lo, double hi, const std::function<double (double)>& f)
@@ -58,7 +58,7 @@ int countColour (const juce::Image& img, juce::Colour c, juce::Rectangle<int> in
 
 TEST_CASE ("Compression: Scope shows level in vs out beside the gain change")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     for (auto size : { juce::Point<int> (1280, 800), juce::Point<int> (960, 600), juce::Point<int> (2560, 1600) })
     {
@@ -78,7 +78,7 @@ TEST_CASE ("Compression: the plots span the RMS levels the ramp fills, out to 5 
 {
     // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     TransferView v (p);
     v.setSize (1100, 500);
     CHECK (v.inputRangeForTest() == juce::Range<float> (-65.0f, 0.0f));
@@ -91,7 +91,7 @@ TEST_CASE ("Compression: the plots span the RMS levels the ramp fills, out to 5 
 TEST_CASE ("Compression: the ways up and down draw in two colours; one way, in Post's alone")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     TransferView v (p);
     auto s = scope::theme::plotStyle();
     s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
@@ -125,7 +125,7 @@ TEST_CASE ("Compression: the ways up and down draw in two colours; one way, in P
 TEST_CASE ("Compression: the finding names the knee and ratio, and hysteresis when the ways differ")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     TransferView v (p);
     CHECK (v.summary().text == "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses.");
 
@@ -177,13 +177,13 @@ TEST_CASE ("Compression: the ramp's settings are kept to what Pre plays")
 
 TEST_CASE ("Compression: Measure sends the ramp's settings to Pre, and new ones go at once")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     auto& post = r.p.postProcessor();
     tv.setRamp ({ -90.0, -6.0, 250.0, 12.0, true });
     tv.setMeasureForTest (true);
     auto c = post.lastCommandForTest();
-    CHECK (c.dynMeasureMode == (uint32_t) pns::StimLevelRamp);
+    CHECK (c.dynMeasureMode == (uint32_t) scope::StimLevelRamp);
     CHECK (c.rampStartDb == -90.0);
     CHECK (c.rampEndDb == -6.0);
     CHECK (c.rampToneHz == 250.0);
@@ -204,12 +204,12 @@ TEST_CASE ("Compression: the ramp's settings survive save and reopen")
 {
     juce::MemoryBlock blob;
     {
-        pnst::ScopeRig a;
+        scopetest::ScopeRig a;
         openTransfer (a).setRamp ({ -84.0, -3.0, 2000.0, 20.0, true });
         a.close();   // closing the editor hands its state to the processor
         a.p.getStateInformation (blob);
     }
-    pnst::ScopeRig b;
+    scopetest::ScopeRig b;
     b.p.setStateInformation (blob.getData(), (int) blob.getSize());
     const auto& got = openTransfer (b).ramp();
     CHECK (got == TransferView::Ramp { -84.0, -3.0, 2000.0, 20.0, true });
@@ -219,7 +219,7 @@ TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the
 {
     auto pp = std::make_unique<P>();   // on the heap: two processors overflow the test thread's stack
     auto& p = *pp;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     p.references().allowLegacy (p.stateGeneration());   // as a version-1 state does
     TransferView v (p);
     std::array<float, P::kDynBins> old {};
@@ -227,13 +227,13 @@ TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the
     for (int b = 0; b < P::kDynBins; ++b) { old[(size_t) b] = -60.0f + 0.5f * (float) b - 1.0f; valid[(size_t) b] = b % 2 == 0; }
     juce::ValueTree t ("Compression");
     t.setProperty ("frozen", true, nullptr);
-    t.setProperty ("frozenCurve", pns::state::encodeFloats (old.data(), old.size()), nullptr);
-    t.setProperty ("frozenValid", pns::state::encodeBools (valid), nullptr);
+    t.setProperty ("frozenCurve", scope::state::encodeFloats (old.data(), old.size()), nullptr);
+    t.setProperty ("frozenValid", scope::state::encodeBools (valid), nullptr);
     v.loadState (t);
     REQUIRE (v.hasFrozen());
     CHECK (v.ramp() == TransferView::Ramp {});   // no ramp saved: the default
 
-    const auto c = p.references().slot (pns::refs::Tab::Compression, 0);
+    const auto c = p.references().slot (scope::refs::Tab::Compression, 0);
     REQUIRE (c.has_value());
     CHECK (c->name == "Frozen");
     const auto& curve = *c->get ("out");
@@ -257,7 +257,7 @@ TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the
     auto q = std::make_unique<P>();
     q->references().allowLegacy (q->stateGeneration());
     TransferView w (*q);
-    t.setProperty ("frozenCurve", pns::state::encodeFloats (old.data(), 50), nullptr);
+    t.setProperty ("frozenCurve", scope::state::encodeFloats (old.data(), 50), nullptr);
     w.loadState (t);
     CHECK_FALSE (w.hasFrozen());
 }
@@ -266,7 +266,7 @@ TEST_CASE ("Compression: render the Scope tab for a look (SCOPE_RENDER_DIR)")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("SCOPE_RENDER_DIR", {});
     if (dir.isEmpty()) return;
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     tv.setRamp ({ -80.0, 0.0, 1000.0, 6.0, true });
     P::TransferResult t {};
@@ -301,7 +301,7 @@ struct ScopeView
     std::unique_ptr<TransferView> v;
     ScopeView()
     {
-        p.prepareToPlay (pnst::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<TransferView> (p);
         v->setSize (1100, 520);
     }
@@ -393,12 +393,12 @@ TEST_CASE ("Compression review: an older project's whole -100..0 dB curve comes 
     const int from = E::kBins - P::kDynBins;
     juce::ValueTree saved ("Compression");
     saved.setProperty ("frozen", true, nullptr);
-    saved.setProperty ("frozenCurve", pns::state::encodeFloats (out.data() + from, (size_t) P::kDynBins), nullptr);
-    saved.setProperty ("frozenValid", pns::state::encodeBools (slice), nullptr);
-    saved.setProperty ("frozenCurveFull", pns::state::encodeFloats (out.data(), out.size()), nullptr);
-    saved.setProperty ("frozenValidFull", pns::state::encodeBools (valid), nullptr);
+    saved.setProperty ("frozenCurve", scope::state::encodeFloats (out.data() + from, (size_t) P::kDynBins), nullptr);
+    saved.setProperty ("frozenValid", scope::state::encodeBools (slice), nullptr);
+    saved.setProperty ("frozenCurveFull", scope::state::encodeFloats (out.data(), out.size()), nullptr);
+    saved.setProperty ("frozenValidFull", scope::state::encodeBools (valid), nullptr);
 
-    auto firstValid = [] (const pns::refs::Curve& c)
+    auto firstValid = [] (const scope::refs::Curve& c)
     {
         const auto& v = *c.get ("valid");
         for (size_t b = 0; b < v.size(); ++b) if (v[b] == 1.0f) return (int) b;
@@ -413,7 +413,7 @@ TEST_CASE ("Compression review: an older project's whole -100..0 dB curve comes 
         TransferView v (*p);
         v.loadState (saved);
         REQUIRE (v.hasFrozen());
-        CHECK (firstValid (*p->references().slot (pns::refs::Tab::Compression, 0)) == (full ? 0 : from));
+        CHECK (firstValid (*p->references().slot (scope::refs::Tab::Compression, 0)) == (full ? 0 : from));
     }
 }
 
@@ -463,7 +463,7 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
 // speed in the tab's toolbar. The defaults are today's ramp.
 TEST_CASE ("Compression: the dock's knobs are FROM and TONE, and turn the ramp")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     auto& tabs = r.e->frameForTest()->contentForTest();
     auto panel = tabs.testPanel (PostTabs::TabTransfer);
@@ -492,7 +492,7 @@ TEST_CASE ("Compression: the dock's knobs are FROM and TONE, and turn the ramp")
 
 TEST_CASE ("Compression: the toolbar sets the way back and the speed; the defaults are today's ramp")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     CHECK (tv.rampControlsShownForTest());
     CHECK (tv.ramp() == TransferView::Ramp {});
@@ -513,7 +513,7 @@ TEST_CASE ("Compression: the toolbar sets the way back and the speed; the defaul
 
 TEST_CASE ("Compression: the toolbar's labels fit their segments")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     for (const auto& b : tv.rampButtonsForTest())
     {
@@ -528,7 +528,7 @@ TEST_CASE ("Compression: the toolbar's labels fit their segments")
 
 TEST_CASE ("Compression: the toolbar is the TEST tabs' row, in the frame's look")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     auto& laf = r.e->frameForTest()->controlsLookForTest();
     CHECK (TransferView::kSegmentH == biltroy::theme::size::segmentHeight);
@@ -563,7 +563,7 @@ TEST_CASE ("Compression: the toolbar is the TEST tabs' row, in the frame's look"
 TEST_CASE ("Compression: the dock's readouts fit beside their knobs, over the whole range")
 {
     namespace tk = biltroy::theme;
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     openTransfer (r);
     auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
     const auto f = scope::theme::font (tk::font::knobValue);
@@ -581,7 +581,7 @@ TEST_CASE ("Compression: the dock's readouts fit beside their knobs, over the wh
 
 TEST_CASE ("Compression review: FROM stops 1 dB under the ramp's end, never resetting it")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     tv.setRamp ({ -80.0, -50.0, 1000.0, 6.0, false });   // a saved end below FROM's top
     auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
@@ -598,7 +598,7 @@ TEST_CASE ("Compression review: FROM stops 1 dB under the ramp's end, never rese
 
 TEST_CASE ("Compression review: a stored curve keeps its whole range when the ramp narrows")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     P::TransferResult t {};
     fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
@@ -611,7 +611,7 @@ TEST_CASE ("Compression review: a stored curve keeps its whole range when the ra
 
 TEST_CASE ("Compression review: the toolbar's segments are a radio group that toggles on click")
 {
-    pnst::ScopeRig r;
+    scopetest::ScopeRig r;
     auto& tv = openTransfer (r);
     for (auto* b : tv.rampButtonsForTest())
     {
@@ -648,7 +648,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
 {
     namespace we = welledge;
     P p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     TransferView v (p);
     auto s = scope::theme::plotStyle();
     s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
@@ -711,7 +711,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
 TEST_CASE ("Compression: the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
 {
     P p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     TransferView v (p);
     v.setPlotStyle (scope::theme::plotStyle());
     v.setSize (1100, 520);

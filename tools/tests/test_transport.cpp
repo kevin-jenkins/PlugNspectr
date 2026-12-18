@@ -15,11 +15,11 @@
 
 TEST_CASE ("Transport: command round-trips intact")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();   // heap — not OS shared memory
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();   // heap — not OS shared memory
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
-    pns::CmdBlock c;
+    scope::CmdBlock c;
     c.testToneActive    = 1u;
     c.testToneFrequency = 440.0;
     c.measureActive     = 0u;
@@ -28,7 +28,7 @@ TEST_CASE ("Transport: command round-trips intact")
     c.sweepLength       = 2u;
     tx.writeCommand (c);
 
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     REQUIRE (tx.readCommand (out));
     CHECK (out.testToneActive    == 1u);
     CHECK (out.testToneFrequency == doctest::Approx (440.0));
@@ -40,23 +40,23 @@ TEST_CASE ("Transport: command round-trips intact")
 
 TEST_CASE ("Transport: a block carries Pre's stimulus mode, cycle position and sweep length")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     std::vector<float> chan (64, 0.5f);
     const float* chans[1] = { chan.data() };
-    tx.writeBlock (chans, 1, 64, pnst::kSR, 12345u, pns::StimSweep, 2u);
-    auto out = std::make_unique<pns::AudioPayload>();
+    tx.writeBlock (chans, 1, 64, scopetest::kSR, 12345u, scope::StimSweep, 2u);
+    auto out = std::make_unique<scope::AudioPayload>();
     REQUIRE (tx.readBlock (*out));
     CHECK (out->dynEnvPos     == 12345u);
-    CHECK (out->dynModeActive == (uint32_t) pns::StimSweep);
+    CHECK (out->dynModeActive == (uint32_t) scope::StimSweep);
     CHECK (out->sweepLength   == 2u);
 }
 
 TEST_CASE ("Transport: concurrent command writer/reader never tears")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
     std::atomic<bool> stop  { false };
@@ -70,7 +70,7 @@ TEST_CASE ("Transport: concurrent command writer/reader never tears")
     {
         for (uint32_t v = 1; ! stop.load (std::memory_order_relaxed); ++v)
         {
-            pns::CmdBlock c;
+            scope::CmdBlock c;
             c.testToneActive    = v & 1u;
             c.testToneFrequency = (double) v;
             c.measureActive     = v & 1u;
@@ -80,7 +80,7 @@ TEST_CASE ("Transport: concurrent command writer/reader never tears")
         }
     });
 
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     for (int i = 0; i < 300000; ++i)
     {
         if (! tx.readCommand (out)) continue;
@@ -99,8 +99,8 @@ TEST_CASE ("Transport: concurrent command writer/reader never tears")
 
 TEST_CASE ("Transport: heartbeats drive Pre/Post liveness independently")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     uint32_t now = 100000u;   // the test's clock, which no stall moves
     tx.setClockForTest (&now);
@@ -127,15 +127,15 @@ TEST_CASE ("Transport: heartbeats drive Pre/Post liveness independently")
 
 TEST_CASE ("Transport: block sequence tells a new block from a repeated one")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
     std::vector<float> chan (300, 0.25f);
     const float* chans[1] = { chan.data() };
-    auto out = std::make_unique<pns::AudioPayload>();
+    auto out = std::make_unique<scope::AudioPayload>();
 
-    tx.writeBlock (chans, 1, 300, pnst::kSR, 0u, 0u);
+    tx.writeBlock (chans, 1, 300, scopetest::kSR, 0u, 0u);
     uint32_t s1 = 0, s2 = 0, s3 = 0;
     REQUIRE (tx.readBlock (*out, &s1));
     CHECK (out->numSamples == 300);
@@ -145,24 +145,24 @@ TEST_CASE ("Transport: block sequence tells a new block from a repeated one")
     REQUIRE (tx.readBlock (*out, &s2));
     CHECK (s2 == s1);
 
-    tx.writeBlock (chans, 1, 300, pnst::kSR, 0u, 0u);
+    tx.writeBlock (chans, 1, 300, scopetest::kSR, 0u, 0u);
     REQUIRE (tx.readBlock (*out, &s3));
     CHECK (s3 != s1);
 }
 
 TEST_CASE ("Transport: a block larger than 4096 samples arrives whole")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
     constexpr int N = 8192;
     std::vector<float> chan ((size_t) N);
     for (int i = 0; i < N; ++i) chan[(size_t) i] = (float) i;
     const float* chans[1] = { chan.data() };
-    tx.writeBlock (chans, 1, N, pnst::kSR, 0u, 0u);
+    tx.writeBlock (chans, 1, N, scopetest::kSR, 0u, 0u);
 
-    auto out = std::make_unique<pns::AudioPayload>();
+    auto out = std::make_unique<scope::AudioPayload>();
     REQUIRE (tx.readBlock (*out));
     CHECK (out->numSamples == N);
     CHECK (out->preData[0][N - 1] == (float) (N - 1));
@@ -170,8 +170,8 @@ TEST_CASE ("Transport: a block larger than 4096 samples arrives whole")
 
 TEST_CASE ("Transport: only one Pre owns the segment; a second is turned away")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     uint32_t now = 100000u;   // the test's clock: A stays live however long the thread stalls
     tx.setClockForTest (&now);
@@ -194,8 +194,8 @@ TEST_CASE ("Transport: only one Pre owns the segment; a second is turned away")
 
 TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
     uint32_t now = 100000u;   // the test's clock
@@ -211,43 +211,43 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
 TEST_CASE ("Transport: a segment its creator never stamped is stamped by the next to open it")
 {
     // The creator made the segment and died (or stalled) before stamping it.
-    pns::SharedRegion planted;
-    REQUIRE (planted.open (sizeof (pns::SharedHeader), pns::kSegmentName));
+    scope::SharedRegion planted;
+    REQUIRE (planted.open (sizeof (scope::SharedHeader), scope::kSegmentName));
     REQUIRE (planted.created());
-    auto* ph = static_cast<pns::SharedHeader*> (planted.data());
+    auto* ph = static_cast<scope::SharedHeader*> (planted.data());
 
-    pns::Transport tx;
+    scope::Transport tx;
     CHECK (tx.open());
-    CHECK (ph->magic.load() == pns::kMagic);
+    CHECK (ph->magic.load() == scope::kMagic);
 }
 
 TEST_CASE ("Transport: a segment with another magic is closed at once, and the next open tries it again")
 {
-    pns::SharedRegion planted;
-    REQUIRE (planted.open (sizeof (pns::SharedHeader), pns::kSegmentName));
+    scope::SharedRegion planted;
+    REQUIRE (planted.open (sizeof (scope::SharedHeader), scope::kSegmentName));
     REQUIRE (planted.created());
-    auto* ph = static_cast<pns::SharedHeader*> (planted.data());
+    auto* ph = static_cast<scope::SharedHeader*> (planted.data());
     ph->magic.store (0xdeadbeefu);
 
-    pns::SharedRegion r;
+    scope::SharedRegion r;
     // No 200 ms wait for a stamp. The quickest of five opens: a wait would
     // make every one slow, where a busy machine only delays some.
     double quickest = 1.0e9;
     for (int i = 0; i < 5; ++i)
     {
         const double t0 = juce::Time::getMillisecondCounterHiRes();
-        CHECK (pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic) == nullptr);
+        CHECK (scope::openStamped<scope::SharedHeader> (r, scope::kSegmentName, scope::kMagic) == nullptr);
         quickest = std::min (quickest, juce::Time::getMillisecondCounterHiRes() - t0);
     }
     CHECK (quickest < 100.0);
     CHECK (r.data() == nullptr);                 // closed, so the next open starts afresh
     CHECK (ph->magic.load() == 0xdeadbeefu);     // and never restamped
 
-    pns::Transport tx;
+    scope::Transport tx;
     CHECK_FALSE (tx.open());
 
-    ph->magic.store (pns::kMagic);
-    auto* h = pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic);
+    ph->magic.store (scope::kMagic);
+    auto* h = scope::openStamped<scope::SharedHeader> (r, scope::kSegmentName, scope::kMagic);
     REQUIRE (h != nullptr);
     CHECK_FALSE (r.created());
     h->cmdSeq.store (42u);                       // the same segment, another view

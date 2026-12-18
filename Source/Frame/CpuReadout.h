@@ -8,7 +8,7 @@
     Reset with it: a reason there would read as a fault. It comes back with
     numbers once the host does (the meter judges from its recent blocks).
 
-    It only draws what pns::cpu::Meter reads; the meter decides.
+    It only draws what scope::cpu::Meter reads; the meter decides.
   ==============================================================================
 */
 
@@ -56,9 +56,9 @@ public:
     };
 
     // `flowing`: blocks have reached the meter lately.
-    static Text textFor (const pns::cpu::Meter::Reading& r, bool preActive, bool flowing)
+    static Text textFor (const scope::cpu::Meter::Reading& r, bool preActive, bool flowing)
     {
-        using State = pns::cpu::Meter::State;
+        using State = scope::cpu::Meter::State;
         const juce::String title (cpuText::kTitle);
         if (! preActive) return { title, cpuText::kNoPre };
         if (! flowing)   return { title, cpuText::kNoAudio };
@@ -88,7 +88,7 @@ public:
     // Updates in a row with no new block judged before the reading counts as stopped.
     static constexpr int kStaleUpdates = 10;   // a second at the frame's 10 Hz
 
-    explicit CpuReadout (pns::cpu::Meter& m) : m_meter (m)
+    explicit CpuReadout (scope::cpu::Meter& m) : m_meter (m)
     {
         setTooltip (cpuText::kTooltip);
         m_reset.setTooltip ("Start the reading again");
@@ -141,7 +141,7 @@ private:
         repaint();
     }
 
-    pns::cpu::Meter& m_meter;
+    scope::cpu::Meter& m_meter;
     juce::TextButton m_reset { "Reset" };
     Text m_text;
     bool m_preActive = false;

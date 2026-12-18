@@ -8,7 +8,7 @@
 #include <random>
 #include <vector>
 
-namespace pnst
+namespace scopetest
 {
 constexpr double kTwoPi = 6.283185307179586476925;
 

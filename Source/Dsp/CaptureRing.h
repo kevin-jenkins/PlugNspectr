@@ -31,7 +31,7 @@
 #include <cstring>
 #include <functional>
 
-namespace pns
+namespace scope
 {
     class CaptureRing
     {

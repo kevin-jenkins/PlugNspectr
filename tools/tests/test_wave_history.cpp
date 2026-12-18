@@ -11,8 +11,8 @@
 
 namespace
 {
-using H = pns::WaveHistory;
-constexpr int kCols = pns::WaveEnvelope::kCols;
+using H = scope::WaveHistory;
+constexpr int kCols = scope::WaveEnvelope::kCols;
 
 std::unique_ptr<H> history() { return std::make_unique<H>(); }   // 4.6 MB: not on the stack
 
@@ -96,7 +96,7 @@ TEST_CASE ("wave history: each column is its bin's min and max, the newest on th
     a[1199] = 0.9f;   // the last full bin (column 119 is bin 120, partial)
     a[1100] = -0.6f;  // bin 110: column 109
     h->push (a.data(), a.data(), 1205, 1205);
-    pns::WaveEnvelope env;
+    scope::WaveEnvelope env;
     const float peak = h->envelope (kCols * 10, 0, env);
     CHECK (peak == 0.9f);
     CHECK (env.colsValid == kCols);
@@ -117,7 +117,7 @@ TEST_CASE ("wave history: the same audio keeps its column as the window scrolls"
     std::vector<float> a (1000, 0.0f);
     a[505] = 0.5f;
     h->push (a.data(), a.data(), 1000, 1000);
-    pns::WaveEnvelope env;
+    scope::WaveEnvelope env;
     h->envelope (kCols * 10, 0, env);
     const int col = kCols - 1 - (100 - 50);   // bin 50 of 100
     CHECK (env.postTop[(size_t) col] == 0.5f);
@@ -131,7 +131,7 @@ TEST_CASE ("wave history: the same audio keeps its column as the window scrolls"
 TEST_CASE ("wave history: with nothing stored the columns stay as they were")
 {
     auto h = history();
-    pns::WaveEnvelope env;
+    scope::WaveEnvelope env;
     CHECK (h->envelope (1200, 0, env) == 0.0f);
     CHECK (env.colsValid == 0);
     env.clear();
@@ -158,7 +158,7 @@ namespace
 // the fill and whether there is data.
 void checkSameAsScanningAll (const H& h, int display, int lag)
 {
-    pns::WaveEnvelope kept, all;
+    scope::WaveEnvelope kept, all;
     const float a = h.envelope (display, lag, kept);
     const float b = h.envelopeScanningAllForTest (display, lag, all);
     CHECK (a == b);
@@ -216,7 +216,7 @@ TEST_CASE ("wave history: a frame scans the new audio, not the whole history")
 {
     auto h = history();
     std::vector<float> x (800, 0.25f);
-    pns::WaveEnvelope env;
+    scope::WaveEnvelope env;
     const int bin = H::kLen / kCols;
     for (const int lag : { 0, 1234, 48000 })             // 48000: 250 ms at 192 kHz
     {
@@ -240,7 +240,7 @@ TEST_CASE ("wave history: after a clear, the same bins hold the new audio")
 {
     auto h = history();
     std::vector<float> loud (12000, 0.9f), quiet (12000, 0.1f);
-    pns::WaveEnvelope env;
+    scope::WaveEnvelope env;
     h->push (loud.data(), loud.data(), 12000, 12000);
     h->envelope (kCols * 100, 0, env);
     h->clear();

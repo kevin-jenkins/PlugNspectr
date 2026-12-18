@@ -25,18 +25,18 @@
 // view draws and forwards input only.
 //==============================================================================
 class ThdSweepView : public juce::Component,
-                     public pns::exporting::Source,
+                     public scope::exporting::Source,
                      public MeasureControl
 {
 public:
     explicit ThdSweepView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then THD through the plugin and the floor (and stored curves).
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
-    void setPlotStyle (const pns::plot::PlotStyle& s);
+    void setPlotStyle (const scope::plot::PlotStyle& s);
 
     // Its own sweep: while the EQ curve's family by level has the sweep,
     // this tab's Measure is off, and turning it on takes the sweep back.
@@ -63,7 +63,7 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
     // Tests.
     void freezeForTest();
@@ -73,7 +73,7 @@ public:
     juce::TextButton& lengthButtonForTest (int index) { return m_lengthBtn[(size_t) index]; }
     juce::TextButton& freezeButtonForTest()           { return m_slots.storeButtonForTest(); }
     ReferenceSlots& slotsForTest()                    { return m_slots; }
-    const pns::SweepDistortion& resultForTest() const { return m_dist; }
+    const scope::SweepDistortion& resultForTest() const { return m_dist; }
     // The first stored curve's points and name.
     std::vector<float> frozenHzForTest() const  { const auto s = stored(); return s.empty() ? std::vector<float>() : s[0].hz; }
     std::vector<float> frozenThdForTest() const { const auto s = stored(); return s.empty() ? std::vector<float>() : s[0].thd; }
@@ -83,11 +83,11 @@ public:
     juce::String thdNameForTest (int i) const { return thdName (i); }
     juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
     double axisTopHzForTest() const { return plot().xAxis().hi; }
-    pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    scope::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     const HoverCursor& cursorForTest() const noexcept { return m_cursor; }
     int cursorPointForTest() const { return pointAt (plot().xValueAt (m_cursor.x)); }   // the reading the cursor shows
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
-    pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
+    scope::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
     juce::Path frozenPathForTest() const
     {
         const auto s = stored();
@@ -96,9 +96,9 @@ public:
         return curve (plot(), hz, s[0].thd, {});
     }
     // A result to draw without a capture.
-    void setResultForTest (const pns::SweepDistortion& d) { m_dist = d; repaint(); }
+    void setResultForTest (const scope::SweepDistortion& d) { m_dist = d; repaint(); }
     juce::String plotTitleForTest() const { return kPlotTitle; }
-    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    std::vector<scope::plot::LegendItem> legendForTest() const { return legend(); }
 
     static constexpr const char* kPlotTitle = "Distortion by frequency";
     static constexpr const char* kPlotTech  = "THD, dB below the tone";
@@ -113,14 +113,14 @@ private:
     static constexpr float kLegendClear = 28.0f;   // the cursor box starts under the legend
     // The plot: 20 Hz to fs/4 across (20 kHz at most), the level in dB below
     // the tone, kSpanDb tall and topped 20 dB above the highest reading.
-    pns::plot::Plot plot() const;
+    scope::plot::Plot plot() const;
     juce::Rectangle<float> titleRow() const;
     double rateShown() const;
-    void drawCurves  (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawCursor  (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawStatus  (juce::Graphics&, const pns::plot::Plot&) const;
-    juce::Rectangle<float> statusRect (const pns::plot::Plot&) const;
-    std::vector<pns::plot::LegendItem> legend() const;
+    void drawCurves  (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawCursor  (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawStatus  (juce::Graphics&, const scope::plot::Plot&) const;
+    juce::Rectangle<float> statusRect (const scope::plot::Plot&) const;
+    std::vector<scope::plot::LegendItem> legend() const;
     int  pointAt (double hz) const;   // the result's point nearest hz
     juce::String statusText() const;
     juce::String frozenLabel() const;
@@ -129,20 +129,20 @@ private:
     std::vector<uint8_t> thdShown() const;
     std::vector<uint8_t> floorShown() const;
     // The last capture held mostly noise: Post isn't hearing Pre's sweep.
-    bool notHearingPre() const { return m_proc.sweepStatus() == pns::SweepStatus::NotHearingPre; }
-    juce::Path curve (const pns::plot::Plot&, const std::vector<double>& hz, const std::vector<float>& pct,
+    bool notHearingPre() const { return m_proc.sweepStatus() == scope::SweepStatus::NotHearingPre; }
+    juce::Path curve (const scope::plot::Plot&, const std::vector<double>& hz, const std::vector<float>& pct,
                       const std::vector<uint8_t>& ok) const;
     // The stored THD curves as the view draws them: where each was read, its
     // values, its name and its slot's dash pattern.
     struct Stored { std::vector<float> hz, thd; juce::String name; int dash = 0; };
     std::vector<Stored> stored() const;
-    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: two or more points, each a level
+    static bool drawable (const scope::refs::Curve& c)   // this tab's shape: two or more points, each a level
     {
         const auto* hz = c.get ("hz");
         const auto* thd = c.get ("thd");
         return hz != nullptr && thd != nullptr && hz->size() >= 2 && hz->size() == thd->size();
     }
-    std::optional<pns::refs::Curve> captureCurve() const;
+    std::optional<scope::refs::Curve> captureCurve() const;
     void syncButtons();
     void selectLength (int index);
     // A click as the user makes it (toggle, then onClick), now: triggerClick
@@ -155,18 +155,18 @@ private:
     }
 
     PostProcessor& m_proc;
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
-    pns::SweepDistortion m_dist;
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::SweepDistortion m_dist;
     uint32_t m_gen = 0;
     float    m_progress = 0.0f;
     bool     m_running = false;
     HoverCursor m_cursor;
-    pns::plot::Zoom m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Zoom m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves
-    std::array<juce::TextButton, pns::sweep::kNumLengths> m_lengthBtn;
+    std::array<juce::TextButton, scope::sweep::kNumLengths> m_lengthBtn;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThdSweepView)
 };

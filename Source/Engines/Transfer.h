@@ -37,7 +37,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 
 class TransferEngine
@@ -171,4 +171,4 @@ private:
     mutable juce::SpinLock m_lock;
 };
 
-} // namespace pns
+} // namespace scope

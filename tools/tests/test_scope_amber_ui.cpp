@@ -12,8 +12,8 @@
 #include "waits.h"
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
-using pnst::ScopeRig;
-using pnst::countShownButtons;
+using scopetest::ScopeRig;
+using scopetest::countShownButtons;
 
 TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and the question line")
 {
@@ -31,7 +31,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK_FALSE (f.headlineText().warn);
 
     f.measureButtonForTest().triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     REQUIRE (f.contentForTest().isStimulusActive());
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK (edge() == tk::colour::accent::warning);
@@ -40,7 +40,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK (f.headlineText().question.contains ("your audio is replaced until you stop or leave this tab"));
 
     f.measureButtonForTest().triggerClick();
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK_FALSE (f.contentForTest().isStimulusActive());
     CHECK (edge() != tk::colour::accent::warning);
 }
@@ -290,7 +290,7 @@ TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced")
     f.measureButtonForTest().onClick();
     f.tickForTest();
     f.showAboutForTest (true);
-    pnst::pumpMessages (50);
+    scopetest::pumpMessages (50);
     CHECK (edgeOf (e) == tk::colour::accent::warning);
     f.showAboutForTest (false);
 }

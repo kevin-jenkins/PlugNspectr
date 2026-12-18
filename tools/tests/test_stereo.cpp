@@ -32,14 +32,14 @@ void drive (P& proc, const std::vector<float>& l, const std::vector<float>& r, i
 // Bin index for a frequency, matching the engine's linear FFT bin spacing.
 int binOf (double hz)
 {
-    const double binW = pnst::kSR / (double) P::kFftSize;
+    const double binW = scopetest::kSR / (double) P::kFftSize;
     return juce::jlimit (0, P::kNumSpecBins - 1, (int) std::lround (hz / binW));
 }
 
 std::vector<float> sine (double hz, double amp, int n, double phase = 0.0)
 {
     std::vector<float> v ((size_t) n);
-    const double inc = 2.0 * PI * hz / pnst::kSR;
+    const double inc = 2.0 * PI * hz / scopetest::kSR;
     for (int i = 0; i < n; ++i) v[(size_t) i] = (float) (amp * std::sin (inc * i + phase));
     return v;
 }
@@ -48,9 +48,9 @@ std::vector<float> sine (double hz, double amp, int n, double phase = 0.0)
 TEST_CASE ("Stereo: mono source — correlation +1, width at floor")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
-    const auto l = sine (1000.0, 0.5, pnst::kBlk);
+    const auto l = sine (1000.0, 0.5, scopetest::kBlk);
     drive (proc, l, l);                            // R == L
 
     P::StereoResult r;
@@ -68,9 +68,9 @@ TEST_CASE ("Stereo: mono source — correlation +1, width at floor")
 TEST_CASE ("Stereo: anti-phase — correlation -1 and mono collapse")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
-    const auto l = sine (1000.0, 0.5, pnst::kBlk);
+    const auto l = sine (1000.0, 0.5, scopetest::kBlk);
     std::vector<float> r_ (l.size());
     for (size_t i = 0; i < l.size(); ++i) r_[i] = -l[i];   // R == -L
     drive (proc, l, r_);
@@ -89,17 +89,17 @@ TEST_CASE ("Stereo: anti-phase — correlation -1 and mono collapse")
 TEST_CASE ("Stereo: uncorrelated noise — correlation ~0, width ~0 dB")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
     std::mt19937 rngL (1234), rngR (9876);
     std::uniform_real_distribution<float> d (-0.3f, 0.3f);
-    std::vector<float> l ((size_t) pnst::kBlk), r_ ((size_t) pnst::kBlk);
+    std::vector<float> l ((size_t) scopetest::kBlk), r_ ((size_t) scopetest::kBlk);
 
     // Fresh independent noise every block so the averages see many realisations.
     for (int b = 0; b < 200; ++b)
     {
-        for (int i = 0; i < pnst::kBlk; ++i) { l[(size_t) i] = d (rngL); r_[(size_t) i] = d (rngR); }
-        proc.injectStereoBlock (l.data(), r_.data(), l.data(), r_.data(), pnst::kBlk);
+        for (int i = 0; i < scopetest::kBlk; ++i) { l[(size_t) i] = d (rngL); r_[(size_t) i] = d (rngR); }
+        proc.injectStereoBlock (l.data(), r_.data(), l.data(), r_.data(), scopetest::kBlk);
     }
 
     P::StereoResult r;
@@ -122,16 +122,16 @@ TEST_CASE ("Stereo: known Mid/Side ratio reads the expected width")
     // L = m + s, R = m - s  =>  Mid = m, Side = s, width = 20·log10(s/m).
     // s/m = 0.5 → -6.02 dB.
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
     const double m = 0.4, s = 0.2;
-    const auto mid  = sine (1000.0, m, pnst::kBlk);
+    const auto mid  = sine (1000.0, m, scopetest::kBlk);
     // Side at a different frequency would land in another bin, so use the same
     // tone with a 90° offset: still Mid/Side separable per bin by power.
-    const auto side = sine (1000.0, s, pnst::kBlk, PI * 0.5);
+    const auto side = sine (1000.0, s, scopetest::kBlk, PI * 0.5);
 
-    std::vector<float> l ((size_t) pnst::kBlk), r_ ((size_t) pnst::kBlk);
-    for (int i = 0; i < pnst::kBlk; ++i)
+    std::vector<float> l ((size_t) scopetest::kBlk), r_ ((size_t) scopetest::kBlk);
+    for (int i = 0; i < scopetest::kBlk; ++i)
     {
         l [(size_t) i] = mid[(size_t) i] + side[(size_t) i];
         r_[(size_t) i] = mid[(size_t) i] - side[(size_t) i];
@@ -151,14 +151,14 @@ TEST_CASE ("Stereo: band-limited widener — width rises only above the corner")
 {
     // Side energy only on the high tone: narrow at 200 Hz, wide at 5 kHz.
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
 
-    const auto lowMid  = sine (200.0,  0.4, pnst::kBlk);          // mono content
-    const auto highMid = sine (5000.0, 0.3, pnst::kBlk);
-    const auto highSide = sine (5000.0, 0.3, pnst::kBlk, PI * 0.5);   // equal side → ~0 dB
+    const auto lowMid  = sine (200.0,  0.4, scopetest::kBlk);          // mono content
+    const auto highMid = sine (5000.0, 0.3, scopetest::kBlk);
+    const auto highSide = sine (5000.0, 0.3, scopetest::kBlk, PI * 0.5);   // equal side → ~0 dB
 
-    std::vector<float> l ((size_t) pnst::kBlk), r_ ((size_t) pnst::kBlk);
-    for (int i = 0; i < pnst::kBlk; ++i)
+    std::vector<float> l ((size_t) scopetest::kBlk), r_ ((size_t) scopetest::kBlk);
+    for (int i = 0; i < scopetest::kBlk; ++i)
     {
         const float lo = lowMid[(size_t) i];
         l [(size_t) i] = lo + highMid[(size_t) i] + highSide[(size_t) i];
@@ -183,16 +183,16 @@ TEST_CASE ("Stereo: band-limited widener — width rises only above the corner")
 TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
-    const auto l = sine (1000.0, 0.5, pnst::kBlk);
-    const auto inv = sine (1000.0, -0.5, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+    const auto l = sine (1000.0, 0.5, scopetest::kBlk);
+    const auto inv = sine (1000.0, -0.5, scopetest::kBlk);
     for (int b = 0; b < 40; ++b)
     {
         auto postL = l;
         if (b == 10) postL[5] = std::numeric_limits<float>::quiet_NaN();
         if (b == 20) postL[5] = std::numeric_limits<float>::infinity();
         if (b == 30) postL[5] = 1.0e20f;   // a runaway level, finite
-        proc.injectStereoBlock (l.data(), l.data(), postL.data(), inv.data(), pnst::kBlk);
+        proc.injectStereoBlock (l.data(), l.data(), postL.data(), inv.data(), scopetest::kBlk);
     }
     P::StereoResult r;
     proc.getStereo (r);
@@ -208,7 +208,7 @@ TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
 TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     const auto l = sine (1000.0, 0.5, P::kFftSize), r = sine (1000.0, 0.25, P::kFftSize);
     proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
     REQUIRE (proc.stereoFramesPublishedForTest() == 1);
@@ -229,7 +229,7 @@ TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
     });
     // Blocked on the held lock it would never finish, so the guard is only a
     // guard: on a busy machine the thread may take seconds to be scheduled.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (pnst::kWorkerWaitMs);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (scopetest::kWorkerWaitMs);
     while (! done && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     CHECK (done.load());   // eight frames finished while the reader held the lock
     release = true;
@@ -245,7 +245,7 @@ TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
 TEST_CASE ("Stereo: sums begun before a reset are never published after it")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     const auto l = sine (1000.0, 0.5, P::kFftSize), r = sine (1000.0, 0.25, P::kFftSize);
     for (int i = 0; i < 3; ++i) proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
     proc.setStereoBeforePublishForTest ([&] { proc.resetStereo(); });
@@ -262,7 +262,7 @@ TEST_CASE ("Stereo: sums begun before a reset are never published after it")
 TEST_CASE ("Stereo: a reset forgets the half-filled frame")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     const int half = P::kFftSize / 2;
     const auto l = sine (1000.0, 0.5, half), r = sine (1000.0, -0.5, half);
     const std::vector<float> quiet ((size_t) P::kFftSize, 0.0f);
@@ -284,7 +284,7 @@ TEST_CASE ("Stereo: a reset forgets the half-filled frame")
 TEST_CASE ("Stereo: a reader racing the writer and resets never sees a torn snapshot")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     const double widthDb = 20.0 * std::log10 (1.0 / 3.0);   // side (1 - g) / mid (1 + g) with g = 1/2
     std::atomic<bool> stop { false };
     std::thread audio ([&]
@@ -297,7 +297,7 @@ TEST_CASE ("Stereo: a reader racing the writer and resets never sees a torn snap
             const double amp = 0.05 + 0.9 * ((rng() % 1000) / 1000.0);
             for (int i = 0; i < 512; ++i)
             {
-                l[(size_t) i] = (float) (amp * std::sin (2.0 * PI * 997.0 * (b * 512 + i) / pnst::kSR));
+                l[(size_t) i] = (float) (amp * std::sin (2.0 * PI * 997.0 * (b * 512 + i) / scopetest::kSR));
                 r[(size_t) i] = 0.5f * l[(size_t) i];
             }
             proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), 512);

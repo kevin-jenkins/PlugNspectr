@@ -10,7 +10,7 @@
 #include "helpers.h"
 #include "doctest.h"
 
-namespace pnst
+namespace scopetest
 {
 // Calls step() until cond() holds, for up to `ms`. True if it held.
 template <typename Cond, typename Step>
@@ -48,4 +48,4 @@ inline void pumpMessages (int ms)
         FAIL_CHECK ("the message loop didn't run what was posted");
 }
 #endif
-} // namespace pnst
+} // namespace scopetest

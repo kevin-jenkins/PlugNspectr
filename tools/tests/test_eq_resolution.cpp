@@ -17,27 +17,27 @@ using P = PostProcessor;
 
 namespace
 {
-using pnst::Biquad;
+using scopetest::Biquad;
 
 // White noise through `eq` into the mono EQ engine at the given FFT size.
 P::MeasResult measure (Biquad eq, int fftSize, int seconds = 40)
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     proc->setTestPreActive (true);
     proc->setEqFftSize (fftSize);
     proc->resetMeasurement();
 
     juce::Random rng (7);
-    std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+    std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
     for (int b = 0; b < seconds * 10; ++b)
     {
-        for (int i = 0; i < pnst::kBlk; ++i)
+        for (int i = 0; i < scopetest::kBlk; ++i)
         {
             pre[(size_t) i]  = 0.25f * (rng.nextFloat() * 2.0f - 1.0f);
             post[(size_t) i] = eq.process (pre[(size_t) i]);
         }
-        proc->injectMeasurementBlock (pre.data(), post.data(), pnst::kBlk);
+        proc->injectMeasurementBlock (pre.data(), post.data(), scopetest::kBlk);
     }
     P::MeasResult r;
     proc->getMeasurement (r);
@@ -48,9 +48,9 @@ P::MeasResult measure (Biquad eq, int fftSize, int seconds = 40)
 double worstErrDb (const P::MeasResult& r, const Biquad& eq, double lo, double hi)
 {
     double worst = 0.0;
-    for (int k = pnst::binAt (lo, r.fftSize); k <= pnst::binAt (hi, r.fftSize); ++k)
+    for (int k = scopetest::binAt (lo, r.fftSize); k <= scopetest::binAt (hi, r.fftSize); ++k)
         worst = std::max (worst, std::abs (r.magDb[(size_t) k]
-                                           - eq.magDb ((double) k * pnst::kSR / r.fftSize, pnst::kSR)));
+                                           - eq.magDb ((double) k * scopetest::kSR / r.fftSize, scopetest::kSR)));
     return worst;
 }
 
@@ -58,7 +58,7 @@ double worstErrDb (const P::MeasResult& r, const Biquad& eq, double lo, double h
 double maxDb (const P::MeasResult& r, double lo, double hi)
 {
     double m = -300.0;
-    for (int k = pnst::binAt (lo, r.fftSize); k <= pnst::binAt (hi, r.fftSize); ++k)
+    for (int k = scopetest::binAt (lo, r.fftSize); k <= scopetest::binAt (hi, r.fftSize); ++k)
         m = std::max (m, (double) r.magDb[(size_t) k]);
     return m;
 }
@@ -67,7 +67,7 @@ double maxDb (const P::MeasResult& r, double lo, double hi)
 TEST_CASE ("EQ resolution: default FFT is 16k, sizes are selectable and clamped")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
     CHECK (proc.getEqFftSize() == 16384);
 
     P::MeasResult r;
@@ -93,7 +93,7 @@ TEST_CASE ("EQ resolution: default FFT is 16k, sizes are selectable and clamped"
 
 TEST_CASE ("EQ resolution: a narrow 40 Hz bell is resolved at 16k, smeared at the old 4k")
 {
-    const auto bell = Biquad::peak (pnst::kSR, 40.0, 4.0, 6.0);
+    const auto bell = Biquad::peak (scopetest::kSR, 40.0, 4.0, 6.0);
 
     const auto r16 = measure (bell, 16384);
     const auto r4  = measure (bell, 4096);
@@ -116,17 +116,17 @@ TEST_CASE ("EQ resolution: a narrow 40 Hz bell is resolved at 16k, smeared at th
 
 TEST_CASE ("EQ resolution: a 16 kHz air shelf reads correctly up to 20 kHz")
 {
-    const auto shelf = Biquad::highShelf (pnst::kSR, 16000.0, 6.0);
+    const auto shelf = Biquad::highShelf (scopetest::kSR, 16000.0, 6.0);
     const auto r = measure (shelf, 16384);
 
-    const int k20 = pnst::binAt (20000.0, r.fftSize);
+    const int k20 = scopetest::binAt (20000.0, r.fftSize);
     const double err = worstErrDb (r, shelf, 1000.0, 20000.0);
     float cohMin = 1.0f;
-    for (int k = pnst::binAt (1000.0, r.fftSize); k <= k20; ++k)
+    for (int k = scopetest::binAt (1000.0, r.fftSize); k <= k20; ++k)
         cohMin = std::min (cohMin, r.coh[(size_t) k]);
-    INFO ("shelf @16k " << r.magDb[(size_t) pnst::binAt (16000.0, r.fftSize)] << " dB (want "
-          << shelf.magDb (16000.0, pnst::kSR) << "), @20k " << r.magDb[(size_t) k20] << " dB (want "
-          << shelf.magDb (20000.0, pnst::kSR) << "), worst err " << err << " dB, min coh " << cohMin);
+    INFO ("shelf @16k " << r.magDb[(size_t) scopetest::binAt (16000.0, r.fftSize)] << " dB (want "
+          << shelf.magDb (16000.0, scopetest::kSR) << "), @20k " << r.magDb[(size_t) k20] << " dB (want "
+          << shelf.magDb (20000.0, scopetest::kSR) << "), worst err " << err << " dB, min coh " << cohMin);
     CHECK (err < 0.1);
     CHECK (cohMin > 0.99f);
 }
@@ -138,7 +138,7 @@ TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
     // and no audio callback pays for a 64k frame's FFTs.
     constexpr int blk = 128;
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, blk);
+    proc->prepareToPlay (scopetest::kSR, blk);
     proc->setTestPreActive (true);
     proc->setEqFftSize (65536);
     proc->setLinearMeasuring (true);
@@ -165,14 +165,14 @@ TEST_CASE ("EQ resolution: the live path does its FFTs off the audio thread")
         worstMs = std::max (worstMs, 1000.0 * juce::Time::highResolutionTicksToSeconds (t1 - t0));
         // Give the worker time for each frame, as real time would (a 64k
         // frame lands every 0.68 s), so none is dropped here.
-        if ((b + 1) % (32768 / blk) == 0) REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+        if ((b + 1) % (32768 / blk) == 0) REQUIRE (proc->waitForEqWorkerForTest (scopetest::kWorkerWaitMs));
     }
-    REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+    REQUIRE (proc->waitForEqWorkerForTest (scopetest::kWorkerWaitMs));
 
     P::MeasResult m;
     proc->getMeasurement (m);
     REQUIRE (m.frames > 0);
-    const int k = pnst::binAt (1000.0, m.fftSize);
+    const int k = scopetest::binAt (1000.0, m.fftSize);
     CHECK (std::abs (m.magDb[(size_t) k] - (-6.02f)) < 0.2f);
 
     P::StereoMeasResult s;
@@ -215,7 +215,7 @@ void feedLive (P& proc, int frames)
 std::unique_ptr<P> liveEq()
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 128);
+    proc->prepareToPlay (scopetest::kSR, 128);
     proc->setTestPreActive (true);
     proc->setEqFftSize (16384);
     proc->setLinearMeasuring (true);
@@ -226,17 +226,17 @@ std::unique_ptr<P> liveEq()
 
 TEST_CASE ("Wake semaphore: a post never blocks, is kept for the next wait, and wakes a waiter")
 {
-    pns::WakeSemaphore w;
+    scope::WakeSemaphore w;
     CHECK_FALSE (w.wait (0));
     w.post();
     CHECK (w.wait (0));          // kept for the wait that came after it
     for (int i = 0; i < 100000; ++i) w.post();   // nobody waiting: each returns
     CHECK (w.wait (0));
 
-    pns::WakeSemaphore v;
+    scope::WakeSemaphore v;
     std::atomic<bool> inWait { false }, woke { false };
     std::thread waiter ([&] { inWait = true; woke = v.wait (60000); });
-    pnst::waitUntil ([&] { return inWait.load(); });
+    scopetest::waitUntil ([&] { return inWait.load(); });
     v.post();
     waiter.join();               // a post that didn't wake it would hold this for a minute
     CHECK (woke.load());
@@ -249,7 +249,7 @@ TEST_CASE ("EQ worker: the audio thread wakes it by a post for each frame it han
     for (int f = 0; f < 4; ++f)
     {
         feedLive (*proc, 1);
-        REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+        REQUIRE (proc->waitForEqWorkerForTest (scopetest::kWorkerWaitMs));
     }
     CHECK (proc->eqFramesOnWorkerForTest() >= 4);
     CHECK (proc->eqFramesElsewhereForTest() == 0);
@@ -257,7 +257,7 @@ TEST_CASE ("EQ worker: the audio thread wakes it by a post for each frame it han
     P::MeasResult m;
     proc->getMeasurement (m);
     REQUIRE (m.frames > 0);
-    CHECK (std::abs (m.magDb[(size_t) pnst::binAt (1000.0, m.fftSize)] - (-6.02f)) < 0.5f);
+    CHECK (std::abs (m.magDb[(size_t) scopetest::binAt (1000.0, m.fftSize)] - (-6.02f)) < 0.5f);
 }
 
 TEST_CASE ("EQ worker: held at work, it holds up no callback, and takes the waiting frame when let go")
@@ -274,7 +274,7 @@ TEST_CASE ("EQ worker: held at work, it holds up no callback, and takes the wait
         ++held;
         while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1));
     });
-    proc->prepareToPlay (pnst::kSR, 128);
+    proc->prepareToPlay (scopetest::kSR, 128);
     proc->setTestPreActive (true);
     proc->setEqFftSize (16384);
     proc->setLinearMeasuring (true);
@@ -284,14 +284,14 @@ TEST_CASE ("EQ worker: held at work, it holds up no callback, and takes the wait
     // which stays held. Every callback returns; that frame waits in its
     // slot, and the three after it are dropped without a post.
     feedLive (*proc, 4);
-    pnst::waitUntil ([&] { return held.load() > 0; });
+    scopetest::waitUntil ([&] { return held.load() > 0; });
     REQUIRE (held.load() > 0);
     CHECK (proc->eqFramesOnWorkerForTest() == 0);
     CHECK (proc->eqWakePostsForTest() == 1);
     CHECK_FALSE (proc->waitForEqWorkerForTest (20));
 
     hold = false;
-    REQUIRE (proc->waitForEqWorkerForTest (pnst::kWorkerWaitMs));
+    REQUIRE (proc->waitForEqWorkerForTest (scopetest::kWorkerWaitMs));
     CHECK (proc->eqFramesOnWorkerForTest() == 1);
 }
 
@@ -310,8 +310,8 @@ TEST_CASE ("EQ worker: closing waits for the frame in hand, however long it take
         int idle = 0;
         if (state.compare_exchange_strong (idle, 1)) { juce::Thread::sleep (kOutlastMs); state = 2; }
     });
-    proc->prepareToPlay (pnst::kSR, 128);   // it looks every 200 ms, so the hook runs without a frame
-    const auto end = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    proc->prepareToPlay (scopetest::kSR, 128);   // it looks every 200 ms, so the hook runs without a frame
+    const auto end = juce::Time::getMillisecondCounterHiRes() + scopetest::kWorkerWaitMs;
     while (state.load() == 0 && juce::Time::getMillisecondCounterHiRes() < end) juce::Thread::sleep (1);
     REQUIRE (state.load() >= 1);
     proc.reset();                  // the host removes Scope

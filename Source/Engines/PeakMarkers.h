@@ -41,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 template <int Bins>
@@ -326,4 +326,4 @@ private:
     }
 };
 
-} // namespace pns
+} // namespace scope

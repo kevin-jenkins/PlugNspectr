@@ -200,11 +200,11 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     }
 
     // Frequency gridlines; zoomed, round ones for the range shown.
-    std::vector<pns::plot::Tick> gridHz;
+    std::vector<scope::plot::Tick> gridHz;
     for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
         gridHz.push_back ({ f, f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     if (zoomed)
-        gridHz = pns::plot::frequencyTicks (lane.xAxis(), plot.getWidth(), 36.0f);
+        gridHz = scope::plot::frequencyTicks (lane.xAxis(), plot.getWidth(), 36.0f);
     for (const auto& t : gridHz)
     {
         const double f = t.value;
@@ -306,11 +306,11 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     const juce::Rectangle<float> sq =
         juce::Rectangle<float> (d, d).withCentre ({ area.getCentreX(),
                                                     area.getY() + 16.0f + (area.getHeight() - 16.0f) * 0.5f });
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = geo.marginR = geo.marginT = geo.marginB = 0.0f;
 
-    const pns::plot::Plot gonio (m_style, geo, sq, pns::plot::Axis::linear (-1.0, 1.0),
-                                 pns::plot::Axis::linear (-1.0, 1.0));
+    const scope::plot::Plot gonio (m_style, geo, sq, scope::plot::Axis::linear (-1.0, 1.0),
+                                 scope::plot::Axis::linear (-1.0, 1.0));
 
     gonio.drawTitle (g, area.withHeight (13.0f), "STEREO FIELD", "goniometer");
     gonio.drawWell (g);
@@ -549,11 +549,11 @@ void StereoView::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 // A lane's plot; the value range only matters to drawing (the zoom leaves it).
-pns::plot::Plot StereoView::lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const
+scope::plot::Plot StereoView::lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const
 {
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 42.0f; geo.marginR = 10.0f; geo.marginT = 16.0f; geo.marginB = 16.0f;
-    return { m_style, geo, area, m_zoom.x (pns::plot::Axis::frequency()), pns::plot::Axis::linear (vMin, vMax) };
+    return { m_style, geo, area, m_zoom.x (scope::plot::Axis::frequency()), scope::plot::Axis::linear (vMin, vMax) };
 }
 
 int StereoView::laneAt (juce::Point<float> p) const
@@ -593,9 +593,9 @@ ViewTheme::Summary StereoView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table StereoView::exportTable() const
+scope::exporting::Table StereoView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     const double sr = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
     const double binW = sr / PostProcessor::kFftSize;
     t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },

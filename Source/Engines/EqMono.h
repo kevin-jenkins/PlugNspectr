@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     class EqMono
     {

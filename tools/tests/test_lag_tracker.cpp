@@ -20,28 +20,28 @@ namespace
 struct Feed
 {
     std::atomic<bool> hold { false };   // first: outlives the tracker, whose worker reads it
-    pns::LagTracker t;
+    scope::LagTracker t;
     std::vector<float> pre, post;
     uint64_t pos = 0;
 
     Feed (int lag, double seconds = 30.0)
     {
-        pre = pnst::programme ((int) (seconds * pnst::kSR), 154, pnst::kSR);
+        pre = scopetest::programme ((int) (seconds * scopetest::kSR), 154, scopetest::kSR);
         post.assign (pre.size(), 0.0f);
         for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = 0.5f * pre[i - (size_t) lag];
         t.setEstimateHookForTest ([this] { while (hold.load()) std::this_thread::sleep_for (std::chrono::milliseconds (1)); });
     }
     ~Feed() { hold = false; }
     // One editor tick's capture (1/60 s), as PostTabs hands it over.
-    void tick (double sr = pnst::kSR)
+    void tick (double sr = scopetest::kSR)
     {
-        const int n = (int) (pnst::kSR / 60.0);
+        const int n = (int) (scopetest::kSR / 60.0);
         const size_t at = (size_t) (pos % (uint64_t) (pre.size() - (size_t) n));
         pos += (uint64_t) n;
         t.update (pre.data() + at, post.data() + at, n, sr, pos);
     }
     // Ticks until an estimate has been handed to the worker.
-    void tickUntilRunning (double sr = pnst::kSR)
+    void tickUntilRunning (double sr = scopetest::kSR)
     {
         for (int i = 0; i < 60 * 20 && ! t.estimateRunningForTest(); ++i) tick (sr);
         REQUIRE (t.estimateRunningForTest());
@@ -49,7 +49,7 @@ struct Feed
     // Waits (bounded) for the worker to have run `n` estimates in all.
     void waitForEstimates (int n)
     {
-        pnst::waitUntil ([&] { return t.estimatesForTest() >= n; });
+        scopetest::waitUntil ([&] { return t.estimatesForTest() >= n; });
         REQUIRE (t.estimatesForTest() >= n);
     }
     // Ticks, letting each estimate finish, until the lag locks.
@@ -169,10 +169,10 @@ TEST_CASE ("Delay estimate: an answer for the old rate that finished before the 
 namespace
 {
 // Ticks a step through a compressor at `lag` into t for `seconds`.
-void feedStep (pns::LagTracker& t, int lag, double sr, double seconds)
+void feedStep (scope::LagTracker& t, int lag, double sr, double seconds)
 {
-    const auto pre = pnst::levelStep ((int) (seconds * sr), sr);
-    const auto comp = pnst::compressAt (pre, sr);
+    const auto pre = scopetest::levelStep ((int) (seconds * sr), sr);
+    const auto comp = scopetest::compressAt (pre, sr);
     std::vector<float> post (pre.size(), 0.0f);
     for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = comp[i - (size_t) lag];
     const int n = (int) (sr / 60.0);
@@ -186,7 +186,7 @@ TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the pl
     for (int lag : { 0, 64 })
     {
         CAPTURE (lag);
-        pns::LagTracker t;
+        scope::LagTracker t;
         t.setWaitForEstimateForTest (true);
         t.setStepTone (1000.0);
         feedStep (t, lag, 44100.0, 20.0);
@@ -194,7 +194,7 @@ TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the pl
         CHECK (t.lagSamples() == lag);
     }
     // Without being told, the tracker lands half a cycle out: the test is not vacuous.
-    pns::LagTracker blind;
+    scope::LagTracker blind;
     blind.setWaitForEstimateForTest (true);
     feedStep (blind, 0, 44100.0, 20.0);
     CHECK (blind.lagSamples() != 0);
@@ -208,8 +208,8 @@ TEST_CASE ("LagTracker: the step starting drops what was heard before it")
     const int before = f.t.estimatesForTest();
     f.t.setStepTone (1000.0);
     // No estimate until a whole window of audio from after the switch.
-    const int need = pns::analysis::requiredLagSamples (pnst::kSR);
-    const int ticks = need / (int) (pnst::kSR / 60.0) - 1;
+    const int need = scope::analysis::requiredLagSamples (scopetest::kSR);
+    const int ticks = need / (int) (scopetest::kSR / 60.0) - 1;
     for (int i = 0; i < ticks; ++i) f.tick();
     CHECK (f.t.estimatesForTest() == before);
     CHECK (f.t.lagSamples() == 0);   // kept meanwhile
@@ -224,15 +224,15 @@ TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it")
     f.lockOn();
     REQUIRE (f.t.lagSamples() == 64);
     f.t.setStepTone (100.0);
-    const auto pre = pnst::levelSteps ((int) (15.0 * pnst::kSR), pnst::kSR, { -10.0, -40.0 }, 0.5, 100.0);
-    const auto comp = pnst::compressAt (pre, pnst::kSR);
+    const auto pre = scopetest::levelSteps ((int) (15.0 * scopetest::kSR), scopetest::kSR, { -10.0, -40.0 }, 0.5, 100.0);
+    const auto comp = scopetest::compressAt (pre, scopetest::kSR);
     std::vector<float> post (pre.size(), 0.0f);
     for (size_t i = 64; i < pre.size(); ++i) post[i] = comp[i - 64];
-    const int n = (int) (pnst::kSR / 60.0);
+    const int n = (int) (scopetest::kSR / 60.0);
     for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
     {
         f.pos += (uint64_t) n;
-        f.t.update (pre.data() + at, post.data() + at, n, pnst::kSR, f.pos);
+        f.t.update (pre.data() + at, post.data() + at, n, scopetest::kSR, f.pos);
     }
     CHECK (f.t.lagSamples() == 64);
 }

@@ -1,6 +1,6 @@
 // The snapshot menu: Save PNG, Copy image and Export CSV, built once in Scope's
 // frame for every tab. Each tab gives only its view and its table
-// (pns::exporting::Source).
+// (scope::exporting::Source).
 
 #include "doctest.h"
 #include "helpers.h"
@@ -19,8 +19,8 @@
 namespace
 {
 using P  = PostProcessor;
-using T  = pns::exporting::Table;
-namespace ex = pns::exporting;
+using T  = scope::exporting::Table;
+namespace ex = scope::exporting;
 
 // Within the seven significant digits the CSV keeps.
 bool close (double a, double b)
@@ -61,8 +61,8 @@ struct Rig
     std::unique_ptr<PostUi> ui;
     Rig()
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);   // as a host does: the views read it
-        p.prepareToPlay (pnst::kSR, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);   // as a host does: the views read it
+        p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
         ui = openPostUi (p);
     }
 };
@@ -240,13 +240,13 @@ TEST_CASE ("Snapshot: Export CSV is the tab's own table, named for the tab, and 
     f.selectTabForTest (PostTabs::TabTransfer);
     auto& v = f.content().transferView();
     P::TransferResult tr {};
-    tr.sampleRate = pnst::kSR;
-    for (int b = 0; b < pns::TransferEngine::kBins; ++b)
+    tr.sampleRate = scopetest::kSR;
+    for (int b = 0; b < scope::TransferEngine::kBins; ++b)
     {
-        const double in = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
+        const double in = scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW;
         if (in < -60.0 || in > 0.0) continue;
         const float out = (float) (in <= -20.0 ? in : -20.0 + (in + 20.0) / 4.0);
-        for (int c : { (int) pns::TransferEngine::AllWindows, (int) pns::TransferEngine::Rising })
+        for (int c : { (int) scope::TransferEngine::AllWindows, (int) scope::TransferEngine::Rising })
         {
             tr.outDb[c][(size_t) b] = out;
             tr.valid[c][(size_t) b] = true;
@@ -267,10 +267,10 @@ TEST_CASE ("Snapshot: Export CSV is the tab's own table, named for the tab, and 
     int checked = 0;
     for (size_t i = 0; i < t->x.size(); ++i)
     {
-        const int b = (int) std::lround ((t->x[i] - pns::TransferEngine::kMinDb) / pns::TransferEngine::kBinW);
-        if (! tr.valid[pns::TransferEngine::Rising][(size_t) b]) { CHECK (std::isnan (t->columns[0].values[i])); continue; }
-        CHECK (close (t->columns[0].values[i], tr.outDb[pns::TransferEngine::Rising][(size_t) b]));
-        CHECK (close (t->columns[1].values[i], tr.outDb[pns::TransferEngine::Rising][(size_t) b] - t->x[i]));
+        const int b = (int) std::lround ((t->x[i] - scope::TransferEngine::kMinDb) / scope::TransferEngine::kBinW);
+        if (! tr.valid[scope::TransferEngine::Rising][(size_t) b]) { CHECK (std::isnan (t->columns[0].values[i])); continue; }
+        CHECK (close (t->columns[0].values[i], tr.outDb[scope::TransferEngine::Rising][(size_t) b]));
+        CHECK (close (t->columns[1].values[i], tr.outDb[scope::TransferEngine::Rising][(size_t) b] - t->x[i]));
         ++checked;
     }
     CHECK (checked > 50);
@@ -285,7 +285,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
     Rig r;
     auto& f = *r.ui;
     auto& c = f.content();
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     c.spectrumView().fillForTest();
     c.dynamicsView().fillForTest();
     c.stereoView().fillForTest();
@@ -299,9 +299,9 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
     }
     c.oscilloscopeView().setSnapshotForTest (pre, post);
 
-    pns::NullEngine::Result nul;
+    scope::NullEngine::Result nul;
     nul.frames = 10; nul.signalPresent = true; nul.sampleRate = sr;
-    nul.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
+    nul.relativeDb.assign (scope::NullEngine::kFftSize / 2 + 1, -60.0f);
     nul.relativeDb[100] = -42.5f;
 
     P::HarmResult harm;
@@ -315,7 +315,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
     for (int b = 0; b < P::kEnvBins; ++b) { env.grDb[(size_t) b] = b < P::kEnvBins / 2 ? 6.0f : 0.0f; env.valid[(size_t) b] = true; }
     c.envelopeView().setResultForTest (env);
 
-    pns::SweepDistortion d;
+    scope::SweepDistortion d;
     d.valid = true; d.sampleRate = sr;
     for (int i = 0; i < 40; ++i)
     {
@@ -331,11 +331,11 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
 
     P::TransferResult tr {};
     tr.sampleRate = sr;
-    for (int b = 0; b < pns::TransferEngine::kBins; ++b)
-        if (pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW >= -60.0f)
+    for (int b = 0; b < scope::TransferEngine::kBins; ++b)
+        if (scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW >= -60.0f)
         {
-            tr.outDb[pns::TransferEngine::Rising][(size_t) b] = pns::TransferEngine::kMinDb + b * pns::TransferEngine::kBinW;
-            tr.valid[pns::TransferEngine::Rising][(size_t) b] = true;
+            tr.outDb[scope::TransferEngine::Rising][(size_t) b] = scope::TransferEngine::kMinDb + b * scope::TransferEngine::kBinW;
+            tr.valid[scope::TransferEngine::Rising][(size_t) b] = true;
         }
     c.transferView().setTransferForTest (tr);
 
@@ -362,7 +362,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
             return std::numeric_limits<double>::quiet_NaN();
         };
         if (tab == PostTabs::TabNull)
-            CHECK (close (at ("(dB re Pre)", 100.0 * sr / pns::NullEngine::kFftSize), -42.5));
+            CHECK (close (at ("(dB re Pre)", 100.0 * sr / scope::NullEngine::kFftSize), -42.5));
         if (tab == PostTabs::TabHarmonics)
         {
             CHECK (close (at ("Through your plugin (dB re tone)", 2.0), 20.0 * std::log10 (1.0e-3 / 2.0)));
@@ -393,7 +393,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
 
     // An IMD twin tone on the Harmonics tab: the IMD view's spectra, not the harmonics.
     f.selectTabForTest (PostTabs::TabHarmonics);
-    c.setHarmonicsShape (pns::ToneSmpte);
+    c.setHarmonicsShape (scope::ToneSmpte);
     REQUIRE (&c.activeView() == &c.imdView());
     P::ImdResult im;
     im.sampleRate = sr; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
@@ -407,7 +407,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
     CHECK (it.columns[1].name == "Post (dBFS)");
     CHECK (! it.empty());
     roundTrips (it);
-    c.setHarmonicsShape (pns::ToneSine);
+    c.setHarmonicsShape (scope::ToneSine);
 
     // A mono track's Stereo tab draws a note, not curves: nothing to export.
     f.selectTabForTest (PostTabs::TabStereo);

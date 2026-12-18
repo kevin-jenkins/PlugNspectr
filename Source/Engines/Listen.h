@@ -26,7 +26,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
     class ListenDifference
     {

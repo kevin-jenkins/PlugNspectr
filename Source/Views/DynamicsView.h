@@ -20,7 +20,7 @@
 
 //==============================================================================
 class DynamicsView : public juce::Component,
-                     public pns::exporting::Source
+                     public scope::exporting::Source
 {
 public:
     // `clock`: ms, for the auto-restart's timing and the flashes (the real one unless a test gives its own).
@@ -29,7 +29,7 @@ public:
                            Clock clock = [] { return juce::Time::getMillisecondCounterHiRes(); });
     void paint   (juce::Graphics& g) override;
     // Time to now: the level lane's Pre and Post peaks, and how much it turns down.
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  (const CaptureChunk& cap);
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
@@ -38,7 +38,7 @@ public:
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Test seam: a steady picture without audio. A Pre and a Post envelope
     // (Post squashed), a cut history from 0 to -4 dB, and the readouts, at
     // full scale so the clip lines show.
@@ -74,7 +74,7 @@ public:
     // read as cuts.
     void setLagSamples (int lag, bool settled)
     {
-        m_lagSamples = juce::jlimit (0, pns::WaveHistory::kLen / 2, lag);
+        m_lagSamples = juce::jlimit (0, scope::WaveHistory::kLen / 2, lag);
         m_lagSettled = settled;
     }
 
@@ -82,14 +82,14 @@ public:
     std::function<void()> onEdited;   // an option saved with the project changed
     ViewOptions& optionsForTest() { return m_options; }
 private:
-    static constexpr int kWaveCols = pns::WaveEnvelope::kCols;
-    static constexpr int kGrLen = pns::GrStats::kLaneLen;
+    static constexpr int kWaveCols = scope::WaveEnvelope::kCols;
+    static constexpr int kGrLen = scope::GrStats::kLaneLen;
 
     Clock m_clock;
-    pns::WaveHistory  m_history;   // the last 12 s of Pre and Post
-    pns::WaveEnvelope m_env;       // its columns, as last scanned for the tab
-    pns::WaveScale    m_scale;     // the waveform's vertical zoom
-    pns::GrStats      m_grStats;   // the cut readings and the levels
+    scope::WaveHistory  m_history;   // the last 12 s of Pre and Post
+    scope::WaveEnvelope m_env;       // its columns, as last scanned for the tab
+    scope::WaveScale    m_scale;     // the waveform's vertical zoom
+    scope::GrStats      m_grStats;   // the cut readings and the levels
 
     // How far Post lags Pre, in samples (set by the editor's LagTracker). Pre
     // is read back by this much before comparing levels; without it every
@@ -112,7 +112,7 @@ private:
 
     //──────────────────────────────────────────────────────────────────────────
     PostProcessor& m_proc;
-    pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
     bool                      m_preConnected     = false;
 
     void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -122,8 +122,8 @@ private:
     void drawWaveform (juce::Graphics&, juce::Rectangle<float>);
     // drawWaveform's stages, over the plot it lays out.
     struct WaveArea;
-    void drawLevelGuides  (juce::Graphics&, const pns::plot::Plot&, const WaveArea&) const;
-    void drawEnvelope     (juce::Graphics&, const pns::plot::Plot&, const WaveArea&) const;
+    void drawLevelGuides  (juce::Graphics&, const scope::plot::Plot&, const WaveArea&) const;
+    void drawEnvelope     (juce::Graphics&, const scope::plot::Plot&, const WaveArea&) const;
     void drawReadoutChips (juce::Graphics&, const WaveArea&);   // lays out m_chipBounds
     void drawGrMeter  (juce::Graphics&, juce::Rectangle<float>);
 

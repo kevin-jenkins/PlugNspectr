@@ -13,7 +13,7 @@
 // as one curve (the analysis channel) or two (L and R, or Mid and Side).
 //==============================================================================
 LinearView::LinearView (PostProcessor& p)
-    : m_proc (p), m_slots (p.references(), pns::refs::Tab::Eq)
+    : m_proc (p), m_slots (p.references(), scope::refs::Tab::Eq)
 {
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -100,7 +100,7 @@ void LinearView::syncStoreEnabled()
 bool LinearView::storable() const
 {
     if (m_byLevel) return false;   // a slot keeps one or two curves, not a family
-    if (m_frames < pns::coherence::kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
+    if (m_frames < scope::coherence::kMinTrustFrames || m_sampleRate <= 0.0 || m_n <= 0) return false;
     for (int c = 0; c < (m_curves == CurvesOne ? 1 : 2); ++c)
         if (! judged (m_curve[c])) return false;
     return true;
@@ -108,15 +108,15 @@ bool LinearView::storable() const
 
 bool LinearView::judged (const Curve& c) const
 {
-    return pns::coherence::judged (c.magDb, c.coh, judgeBand());
+    return scope::coherence::judged (c.magDb, c.coh, judgeBand());
 }
 
 bool LinearView::trusted (int c, size_t k, size_t kLo, size_t kHi) const
 {
-    return pns::coherence::trusted (m_curve[c].coh, m_frames, k, kLo, kHi);
+    return scope::coherence::trusted (m_curve[c].coh, m_frames, k, kLo, kHi);
 }
 
-pns::coherence::JudgeBand LinearView::judgeBand() const
+scope::coherence::JudgeBand LinearView::judgeBand() const
 {
     return { m_sampleRate, m_n, topHz() };
 }
@@ -202,10 +202,10 @@ juce::Colour LinearView::curveColour (int i) const
 // The curves this mode shows, as a reference curve: each curve's level,
 // phase, delay and coherence (so its untrusted part breaks), with the FFT
 // size, rate and mode they were taken at. None until storable.
-std::optional<pns::refs::Curve> LinearView::captureCurve() const
+std::optional<scope::refs::Curve> LinearView::captureCurve() const
 {
     if (! storable()) return std::nullopt;
-    pns::refs::Curve c;
+    scope::refs::Curve c;
     c.settings.set ("fftSize", m_n);
     c.settings.set ("sampleRate", m_sampleRate);
     c.settings.set ("curves", m_curves);
@@ -223,7 +223,7 @@ std::optional<pns::refs::Curve> LinearView::captureCurve() const
 }
 
 // A slot draws in the mode it was taken in: one curve, or its own two.
-bool LinearView::shown (const pns::refs::Curve& c) const
+bool LinearView::shown (const scope::refs::Curve& c) const
 {
     return (int) c.settings.getWithDefault ("curves", (int) CurvesOne) == m_curves;
 }
@@ -243,9 +243,9 @@ void LinearView::loadState (const juce::ValueTree& v)
     selectCurves (c == "LR" ? CurvesLR : c == "MS" ? CurvesMS : c == "Levels" ? CurvesLevels : CurvesOne);
 
     // A project from before the store kept one frozen curve here: it becomes
-    // the first slot, once (pns::refs::Store::allowLegacy).
+    // the first slot, once (scope::refs::Store::allowLegacy).
     const auto fz = v.getChildWithName ("Frozen");
-    if (fz.isValid() && m_proc.references().takeLegacy (pns::refs::Tab::Eq))
+    if (fz.isValid() && m_proc.references().takeLegacy (scope::refs::Tab::Eq))
     {
         const int  n  = (m_curves == CurvesOne) ? 1 : 2;
         const int  N  = (int) fz.getProperty ("fftSize", 0);
@@ -253,7 +253,7 @@ void LinearView::loadState (const juce::ValueTree& v)
         bool ok = fz.getNumChildren() >= n && sr > 0.0
                && N >= PostProcessor::kEqFftMin && N <= PostProcessor::kEqFftMax;
         const auto bins = (size_t) (N / 2 + 1);
-        pns::refs::Curve ref;
+        scope::refs::Curve ref;
         ref.name = "Frozen";
         ref.settings.set ("fftSize", N);
         ref.settings.set ("sampleRate", sr);
@@ -263,14 +263,14 @@ void LinearView::loadState (const juce::ValueTree& v)
             const auto cv = fz.getChild (i);
             const juce::String k (i);
             std::vector<float> mag, phase, group, coh;
-            ok = pns::state::decodeFloats (cv["mag"].toString(),   mag,   bins)
-              && pns::state::decodeFloats (cv["phase"].toString(), phase, bins)
-              && pns::state::decodeFloats (cv["group"].toString(), group, bins);
+            ok = scope::state::decodeFloats (cv["mag"].toString(),   mag,   bins)
+              && scope::state::decodeFloats (cv["phase"].toString(), phase, bins)
+              && scope::state::decodeFloats (cv["group"].toString(), group, bins);
             ref.series["mag" + k] = std::move (mag); ref.series["phase" + k] = std::move (phase);
             ref.series["group" + k] = std::move (group);
-            if (pns::state::decodeFloats (cv["coh"].toString(), coh, bins)) ref.series["coh" + k] = std::move (coh);
+            if (scope::state::decodeFloats (cv["coh"].toString(), coh, bins)) ref.series["coh" + k] = std::move (coh);
         }
-        if (ok) m_proc.references().add (pns::refs::Tab::Eq, std::move (ref));
+        if (ok) m_proc.references().add (scope::refs::Tab::Eq, std::move (ref));
     }
     syncStoreEnabled();
     syncFromProcessor();
@@ -325,31 +325,31 @@ double LinearView::topHz() const
 }
 
 // One of the two stacked panels: its title over the well, a row of its own.
-pns::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const
+scope::plot::Plot LinearView::panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const
 {
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 46.0f; geo.marginR = 12.0f; geo.marginT = kPanelTitleH; geo.marginB = 14.0f;
     geo.dottedGrid = false;
     geo.xLabelGap = 1.0f; geo.xLabelH = 11.0f;
     geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
     geo.truncateLabelY = true; geo.zeroLabelBright = false;
     const auto& z = m_zoom[(size_t) panel];
-    return { m_style, geo, r, z.x (pns::plot::Axis::frequency()), z.y (pns::plot::Axis::linear (vMin, vMax)) };
+    return { m_style, geo, r, z.x (scope::plot::Axis::frequency()), z.y (scope::plot::Axis::linear (vMin, vMax)) };
 }
 
-pns::plot::Plot LinearView::panelPlotOf (int panel) const
+scope::plot::Plot LinearView::panelPlotOf (int panel) const
 {
     const auto pn = panels();
     return panel == 0 ? panelPlot (pn.mag, kMagLo, kMagHi, 0) : panelPlot (pn.phase, kPhaseLo, kPhaseHi, 1);
 }
 
-pns::plot::Axis LinearView::freqAxisForTest() const { return panelPlotOf (0).xAxis(); }
-pns::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAxis(); }
+scope::plot::Axis LinearView::freqAxisForTest() const { return panelPlotOf (0).xAxis(); }
+scope::plot::Axis LinearView::magAxisForTest() const  { return panelPlotOf (0).yAxis(); }
 
 // Fewer than 3 bins leaves the curve's last phase as it was.
 void LinearView::derivePhase (Curve& c, const std::vector<float>& phaseRad, int latency) const
 {
-    pns::phase::phaseAndGroupDelay (phaseRad, latency, m_n, m_sampleRate, c.phaseDeg, c.groupMs);
+    scope::phase::phaseAndGroupDelay (phaseRad, latency, m_n, m_sampleRate, c.phaseDeg, c.groupMs);
 }
 
 void LinearView::update()
@@ -400,7 +400,7 @@ void LinearView::update()
             m_curve[i].magDb = m_stMeas.magDb[i];
             m_curve[i].coh   = m_stMeas.coh[i];
             phase[i]         = m_stMeas.phase[i];
-            m_xtalkDb[i]     = pns::analysis::medianCrosstalkDb (m_stMeas.xtalkDb[i].data(),
+            m_xtalkDb[i]     = scope::analysis::medianCrosstalkDb (m_stMeas.xtalkDb[i].data(),
                                                                  m_n, m_sampleRate);
         }
     }
@@ -408,7 +408,7 @@ void LinearView::update()
 
     // Coherence from fewer than a few frames means nothing (one frame reads
     // exactly 1 in every bin): trust no bin until there are enough.
-    if (m_frames < pns::coherence::kMinTrustFrames)
+    if (m_frames < scope::coherence::kMinTrustFrames)
         for (auto& c : m_curve) std::fill (c.coh.begin(), c.coh.end(), 0.0f);
 
     // The processor already removed alignSamples by delaying Pre, so `latency`
@@ -494,13 +494,13 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 
     // Level lines on the panel's own round step; the octave-ish frequency set.
     // Zoomed, the plot's own ticks for the range shown.
-    std::vector<pns::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
-                                                           : pns::plot::linearTicks (p.yAxis(), 6), xTicks;
+    std::vector<scope::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
+                                                           : scope::plot::linearTicks (p.yAxis(), 6), xTicks;
     if (p.xAxis().clamp)
         for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
             xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     else
-        xTicks = pns::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
+        xTicks = scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
     p.drawYGrid (g, yTicks);
     p.drawXGrid (g, xTicks);
     if (m_byLevel)
@@ -527,12 +527,12 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         // Bins 1.. up to the top frequency; the plot skips those under 20 Hz.
         int count = 1;
         while (count < (int) v.size() && (double) count * rate / N <= top) ++count;
-        return pns::plot::curvePath (p, count,
+        return scope::plot::curvePath (p, count,
             [&] (int k) { return k == 0 ? 0.0 : (double) k * rate / N; },
             [&] (int k) { return (double) v[(size_t) k]; },
             [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
-            q == QPhase ? pns::plot::Reduce::First : pns::plot::Reduce::Mean,
-            coh != nullptr ? (double) pns::coherence::kTrustCoh : -1.0, width);
+            q == QPhase ? scope::plot::Reduce::First : scope::plot::Reduce::Mean,
+            coh != nullptr ? (double) scope::coherence::kTrustCoh : -1.0, width);
     };
     auto pick = [q] (const Curve& c) -> const std::vector<float>&
     {
@@ -546,7 +546,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     // The stored curves first, dashed, each slot in its own pattern; then the
     // live curves over them.
     auto& cache = m_refPaths[(size_t) q];
-    auto same = [] (const pns::plot::Axis& a, const pns::plot::Axis& b)
+    auto same = [] (const scope::plot::Axis& a, const scope::plot::Axis& b)
     { return a.lo == b.lo && a.hi == b.hi && a.clamp == b.clamp && a.scale == b.scale; };
     if (cache.rev != m_slots.revision() || cache.rect != p.rect() || cache.curves != m_curves
         || ! same (cache.x, p.xAxis()) || ! same (cache.y, p.yAxis()) || cache.top != top)
@@ -596,7 +596,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 
 // The panel's round step, doubled until the labels have room (the phase
 // panel is short at the smallest window).
-std::vector<pns::plot::Tick> LinearView::levelTicks (Quantity q, float vMin, float vMax, float wellH)
+std::vector<scope::plot::Tick> LinearView::levelTicks (Quantity q, float vMin, float vMax, float wellH)
 {
     // Only steps that divide the range, so both ends keep their labels.
     const float base = q == QMag ? kMagStep : kPhaseStep, range = vMax - vMin;
@@ -606,16 +606,16 @@ std::vector<pns::plot::Tick> LinearView::levelTicks (Quantity q, float vMin, flo
         step = base * (float) (m + 1);
         while (step < range && std::fmod (range, step) > 0.01f) step += base;
     }
-    std::vector<pns::plot::Tick> ticks;
+    std::vector<scope::plot::Tick> ticks;
     for (float v = vMax; v >= vMin - 0.01f; v -= step)
         ticks.push_back ({ v, juce::String (juce::roundToInt (v)) });
     return ticks;
 }
 
-std::vector<pns::plot::LegendItem> LinearView::legend() const
+std::vector<scope::plot::LegendItem> LinearView::legend() const
 {
     if (m_byLevel) return levelLegend();
-    std::vector<pns::plot::LegendItem> items;
+    std::vector<scope::plot::LegendItem> items;
     if (m_frames > 0)
     {
         if (m_curves == CurvesOne) items.push_back ({ kPostName, curveColour (0) });
@@ -794,14 +794,14 @@ void LinearView::paint (juce::Graphics& g)
             {
                 const auto plot = panelPlot (pp.r, pp.lo, pp.hi, pp.panel);
                 const auto& ya = plot.yAxis();   // zoomed, the range shown
-                std::vector<pns::plot::Plot::CursorDot> dots;
+                std::vector<scope::plot::Plot::CursorDot> dots;
                 for (int c = 0; c < nCurves; ++c)
                 {
                     const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
                     if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
                     {
                         const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
-                        dots.push_back ({ plot.yInWell (y, pns::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside
+                        dots.push_back ({ plot.yInWell (y, scope::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside
                     }
                 }
                 plot.drawCursorLine (g, cx, dots);
@@ -832,7 +832,7 @@ ViewTheme::Summary LinearView::summary() const
     if (m_frames == 0)
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
 
-    using Ext = pns::coherence::Extremes;   // biggest boost and cut over the band judged
+    using Ext = scope::coherence::Extremes;   // biggest boost and cut over the band judged
     auto describe = [] (const Ext& e)
     {
         juce::StringArray parts;
@@ -848,7 +848,7 @@ ViewTheme::Summary LinearView::summary() const
     int nTrusted = 0;
     for (int i = 0; i < nCurves; ++i)
     {
-        ext[i] = pns::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
+        ext[i] = scope::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
         if (judged (m_curve[i])) ++nTrusted;   // as Store's gate: extremes found a bin
     }
     // Nothing trusted yet: still settling. One curve trusted and the other
@@ -879,16 +879,16 @@ ViewTheme::Summary LinearView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table LinearView::exportTable() const
+scope::exporting::Table LinearView::exportTable() const
 {
     if (m_byLevel) return levelTable();
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     const int nCurves = m_curves == CurvesOne ? 1 : 2;
     t.settings = { { "FFT size", juce::String (m_n) },
                    { "Sample rate (Hz)", juce::String (m_sampleRate, 0) },
                    { "Frames", juce::String (m_frames) },
                    { "Curves", m_curves == CurvesOne ? "One" : m_curves == CurvesLR ? "L / R" : "Mid / Side" },
-                   { "Coherence trusted from", juce::String (pns::coherence::kTrustCoh, 2) } };
+                   { "Coherence trusted from", juce::String (scope::coherence::kTrustCoh, 2) } };
     t.xName = "Frequency (Hz)";
     auto add = [&] (const juce::String& name, double sr, int n,
                     const std::vector<float>* mag, const std::vector<float>* ph, const std::vector<float>* coh)
@@ -955,7 +955,7 @@ int LinearView::levelCount() const { return (int) m_proc.getDriveLevels().size()
 float LinearView::loudestDb() const
 {
     const auto l = m_proc.getDriveLevels();
-    return l.empty() ? pns::drive::defaultLevels().back() : l.back();
+    return l.empty() ? scope::drive::defaultLevels().back() : l.back();
 }
 
 // The mean step: the knob's value for a set it didn't make.
@@ -967,16 +967,16 @@ float LinearView::levelStepDb() const
 
 std::vector<float> LinearView::spreadLevels (int count, float topDb, float stepDb)
 {
-    count  = juce::jlimit (pns::drive::kMinLevels, pns::drive::kMaxLevels, count);
+    count  = juce::jlimit (scope::drive::kMinLevels, scope::drive::kMaxLevels, count);
     topDb  = juce::jlimit (kTopMinDb, kTopMaxDb, topDb);
     // Closed up to fit above the lowest, onto the knob's half-dB grid (so the
     // knob shows what is used); never under kStepMinDb, since the loudest is
     // kTopMinDb at least.
     stepDb = juce::jmin (juce::jlimit (kStepMinDb, kStepMaxDb, stepDb),
-                         std::floor ((topDb - pns::drive::kLowestDb) / (float) (count - 1) / kStepGridDb) * kStepGridDb);
+                         std::floor ((topDb - scope::drive::kLowestDb) / (float) (count - 1) / kStepGridDb) * kStepGridDb);
     std::vector<float> v;
     for (int i = count - 1; i >= 0; --i)
-        v.push_back (juce::jmax (pns::drive::kLowestDb, topDb - (float) i * stepDb));
+        v.push_back (juce::jmax (scope::drive::kLowestDb, topDb - (float) i * stepDb));
     return v;
 }
 
@@ -1019,14 +1019,14 @@ double LinearView::levelTopHz() const
 }
 
 // The area the by-level status is fitted into, bottom left in the level well.
-juce::Rectangle<int> LinearView::levelStatusArea (const pns::plot::Plot& magP)
+juce::Rectangle<int> LinearView::levelStatusArea (const scope::plot::Plot& magP)
 {
     return magP.rect().reduced (10.0f, 8.0f).toNearestInt();
 }
 
 // Where the by-level status is drawn (bottom left in the level well, up to
 // two lines): the zoomed note keeps clear of it.
-juce::Rectangle<float> LinearView::levelStatusBox (const pns::plot::Plot& magP) const
+juce::Rectangle<float> LinearView::levelStatusBox (const scope::plot::Plot& magP) const
 {
     const auto st = levelStatus();
     if (st.isEmpty() || ! magP.isValid()) return {};
@@ -1056,9 +1056,9 @@ juce::String LinearView::levelStatus() const
     return s;
 }
 
-std::vector<pns::plot::LegendItem> LinearView::levelLegend() const
+std::vector<scope::plot::LegendItem> LinearView::levelLegend() const
 {
-    std::vector<pns::plot::LegendItem> items;
+    std::vector<scope::plot::LegendItem> items;
     if (m_family.curves.empty())
     {
         const auto l = m_proc.getDriveLevels();
@@ -1096,7 +1096,7 @@ juce::StringArray LinearView::levelReadout (double hz) const
 
 // Each read level's curve, quietest first so the loudest lies on top; a
 // point the engine couldn't read (under the floor, nothing heard) breaks it.
-void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
+void LinearView::drawFamily (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto& fr = m_family.freqHz;
     const double top = levelTopHz();
@@ -1109,16 +1109,16 @@ void LinearView::drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const
     {
         const auto& c = m_family.curves[(size_t) i];
         if (! c.valid || ! c.heard || c.gainDb.size() != fr.size() || c.ok.size() != fr.size()) continue;
-        const auto path = pns::plot::curvePath (p, count,
+        const auto path = scope::plot::curvePath (p, count,
             [&] (int k) { return fr[(size_t) k]; },
             [&] (int k) { return (double) c.gainDb[(size_t) k]; },
             [&] (int k) { return c.ok[(size_t) k] != 0 ? 1.0 : 0.0; },
-            pns::plot::Reduce::Mean, 0.5, 1.5f);
+            scope::plot::Reduce::Mean, 0.5, 1.5f);
         p.strokeLine (g, path, levelColour (i), 1.5f, false);
     }
 }
 
-void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) const
+void LinearView::drawLevelCursor (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (! p.isValid()) return;
     const float cx = juce::jlimit (p.rect().getX(), p.rect().getRight(), m_cursor.x);
@@ -1127,12 +1127,12 @@ void LinearView::drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) c
     if (rows.isEmpty()) return;
     const auto k = levelPoint (f);
     const auto& ya = p.yAxis();
-    std::vector<pns::plot::Plot::CursorDot> dots;
+    std::vector<scope::plot::Plot::CursorDot> dots;
     for (int i = 0; i < (int) m_family.curves.size(); ++i)
         if (levelRead (i, k))
             dots.push_back ({ p.yInWell (p.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi),
                                                             (double) m_family.curves[(size_t) i].gainDb[k])),
-                                         pns::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside
+                                         scope::plot::Plot::kCursorDot), levelColour (i) });   // whole, inside
     p.drawCursorLine (g, cx, dots);
     float w = 0.0f;
     for (const auto& row : rows) w = juce::jmax (w, ViewTheme::textWidth (m_style.cursorFont, row));
@@ -1163,7 +1163,7 @@ ViewTheme::Summary LinearView::levelSummary() const
     // difference, 30 Hz to the top. The tone's spread is what is left apart
     // at any point two or more read; the level's, how far the line-ups differ.
     const double top = levelTopHz();
-    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= pns::coherence::kJudgeLoHz && f <= top; };
+    auto inBand = [&] (size_t k) { const double f = m_family.freqHz[k]; return f >= scope::coherence::kJudgeLoHz && f <= top; };
     const int ref = heard.front();
     std::vector<float> offset (heard.size(), 0.0f);
     for (size_t h = 1; h < heard.size(); ++h)
@@ -1205,9 +1205,9 @@ ViewTheme::Summary LinearView::levelSummary() const
 }
 
 // Frequency, then each read level's level change (blank where unread).
-pns::exporting::Table LinearView::levelTable() const
+scope::exporting::Table LinearView::levelTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     juce::StringArray levels;
     for (const auto& c : m_family.curves) levels.add (levelName (c.levelDb));
     t.settings = { { "Curves", "By level" },

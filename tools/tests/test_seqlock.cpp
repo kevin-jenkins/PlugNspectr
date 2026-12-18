@@ -16,8 +16,8 @@
 
 TEST_CASE ("Seqlock: concurrent writer/reader never tears")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();   // heap — not OS shared memory
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();   // heap — not OS shared memory
+    scope::Transport tx;
     tx.openForTest (mem.get());
 
     constexpr int N = 256;
@@ -47,12 +47,12 @@ TEST_CASE ("Seqlock: concurrent writer/reader never tears")
         }
     });
 
-    auto outPtr = std::make_unique<pns::AudioPayload>();   // 256 KB: keep it off the stack
+    auto outPtr = std::make_unique<scope::AudioPayload>();   // 256 KB: keep it off the stack
     auto& out = *outPtr;
     // Wait for the writer's first block: reads of the empty header are
     // nearly free, and a late-starting writer thread would otherwise leave
     // every read below with nothing to compare.
-    const double deadline = juce::Time::getMillisecondCounterHiRes() + pnst::kWorkerWaitMs;
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + scopetest::kWorkerWaitMs;
     while (! (tx.readBlock (out) && out.numSamples > 0) && juce::Time::getMillisecondCounterHiRes() < deadline)
         std::this_thread::yield();
     for (int i = 0; i < 300000; ++i)
@@ -90,8 +90,8 @@ static void startTogether (std::atomic<int>& ready)
 // two overlap, and can leave it odd, which locks every reader out for good.
 TEST_CASE ("Seqlock: two command writers never share a write")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport a, b;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport a, b;
     a.openForTest (mem.get());
     b.openForTest (mem.get());
     // On a frozen clock no write is ever old enough to take over as stuck,
@@ -103,10 +103,10 @@ TEST_CASE ("Seqlock: two command writers never share a write")
     constexpr int kWrites = 200000;
     std::atomic<long> written { 0 };
     std::atomic<int> ready { 0 };
-    auto hammer = [&] (pns::Transport& tx)
+    auto hammer = [&] (scope::Transport& tx)
     {
         startTogether (ready);
-        pns::CmdBlock c;
+        scope::CmdBlock c;
         for (int i = 0; i < kWrites; ++i)
         {
             c.testToneActive = (uint32_t) i;
@@ -120,14 +120,14 @@ TEST_CASE ("Seqlock: two command writers never share a write")
     INFO ("written=" << written.load() << " seq=" << seq);
     CHECK (written.load() > 0);
     CHECK (seq == 2u * (uint32_t) written.load());
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     CHECK (a.readCommand (out));
 }
 
 TEST_CASE ("Seqlock: two audio writers never share a write")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport a, b;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport a, b;
     a.openForTest (mem.get());
     b.openForTest (mem.get());
     const uint32_t frozen = 100000;         // never a takeover
@@ -143,7 +143,7 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
     std::atomic<long> written { 0 };
     std::atomic<int> ready { 0 };
     std::atomic<bool> done { false };
-    auto hammer = [&] (pns::Transport& tx, uint32_t base)
+    auto hammer = [&] (scope::Transport& tx, uint32_t base)
     {
         startTogether (ready);
         std::vector<float> chan ((size_t) N);
@@ -152,14 +152,14 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
         {
             const uint32_t v = base + i;
             std::fill (chan.begin(), chan.end(), (float) v);
-            if (tx.writeBlock (chans, 1, N, pnst::kSR, v, 0u))
+            if (tx.writeBlock (chans, 1, N, scopetest::kSR, v, 0u))
                 written.fetch_add (1, std::memory_order_relaxed);
         }
     };
     long reads = 0, torn = 0;
     std::thread reader ([&]
     {
-        auto out = std::make_unique<pns::AudioPayload>();
+        auto out = std::make_unique<scope::AudioPayload>();
         while (! done.load())
         {
             if (! a.readBlock (*out) || out->numSamples != N) continue;
@@ -178,7 +178,7 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
     CHECK (written.load() > 0);
     CHECK (torn == 0);
     CHECK (seq == 2u * (uint32_t) written.load());
-    auto out = std::make_unique<pns::AudioPayload>();
+    auto out = std::make_unique<scope::AudioPayload>();
     CHECK (a.readBlock (*out));
 }
 
@@ -189,8 +189,8 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
 // over as stuck; the cases below take one over.
 TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     const uint32_t now = 100000;            // a write open, but not for long
     tx.setClockForTest (&now);
@@ -199,17 +199,17 @@ TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
 
     const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
     const float* chans[1] = { chan };
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, scopetest::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 7u);
-    CHECK_FALSE (tx.writeCommand (pns::CmdBlock {}));
+    CHECK_FALSE (tx.writeCommand (scope::CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 9u);
 }
 
 namespace
 {
-pns::CmdBlock toneCommand()
+scope::CmdBlock toneCommand()
 {
-    pns::CmdBlock c;
+    scope::CmdBlock c;
     c.testToneActive    = 1u;
     c.testToneFrequency = 997.0;
     return c;
@@ -221,17 +221,17 @@ pns::CmdBlock toneCommand()
 // value for kStuckWriteMs takes the write over.
 TEST_CASE ("Seqlock: a command write left open is taken over once it is stuck")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     uint32_t now = 100000;
     tx.setClockForTest (&now);
     mem->cmdSeq.store (9u);                 // a writer died with its write open
 
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     CHECK_FALSE (tx.readCommand (out));
     CHECK_FALSE (tx.writeCommand (toneCommand()));     // first seen open now
-    now += pns::Transport::kStuckWriteMs - 1;
+    now += scope::Transport::kStuckWriteMs - 1;
     CHECK_FALSE (tx.writeCommand (toneCommand()));
     CHECK (mem->cmdSeq.load() == 9u);
     now += 1;
@@ -240,14 +240,14 @@ TEST_CASE ("Seqlock: a command write left open is taken over once it is stuck")
     REQUIRE (tx.readCommand (out));
     CHECK (out.testToneActive == 1u);
     CHECK (out.testToneFrequency == doctest::Approx (997.0));
-    CHECK (tx.writeCommand (pns::CmdBlock {}));   // and writes go on as before
+    CHECK (tx.writeCommand (scope::CmdBlock {}));   // and writes go on as before
     CHECK (mem->cmdSeq.load() == 14u);
 }
 
 TEST_CASE ("Seqlock: an audio write left open is taken over once it is stuck")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     uint32_t now = 100000;
     tx.setClockForTest (&now);
@@ -255,14 +255,14 @@ TEST_CASE ("Seqlock: an audio write left open is taken over once it is stuck")
 
     const float chan[4] = { 0.25f, 0.25f, 0.25f, 0.25f };
     const float* chans[1] = { chan };
-    pns::AudioPayload out {};
+    scope::AudioPayload out {};
     CHECK_FALSE (tx.readBlock (out));
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
-    now += pns::Transport::kStuckWriteMs - 1;
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, scopetest::kSR, 0u, 0u));
+    now += scope::Transport::kStuckWriteMs - 1;
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, scopetest::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 7u);
     now += 1;
-    CHECK (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
+    CHECK (tx.writeBlock (chans, 1, 4, scopetest::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 10u);
     REQUIRE (tx.readBlock (out));
     CHECK (out.numSamples == 4);
@@ -273,19 +273,19 @@ TEST_CASE ("Seqlock: an audio write left open is taken over once it is stuck")
 // slot stays busy: the watch starts again at each new value.
 TEST_CASE ("Seqlock: a write whose sequence moves is never taken over")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     uint32_t now = 100000;
     tx.setClockForTest (&now);
     mem->cmdSeq.store (9u);
-    CHECK_FALSE (tx.writeCommand (pns::CmdBlock {}));
+    CHECK_FALSE (tx.writeCommand (scope::CmdBlock {}));
     mem->cmdSeq.store (11u);                // another writer closed it and opened the next
-    now += pns::Transport::kStuckWriteMs;
-    CHECK_FALSE (tx.writeCommand (pns::CmdBlock {}));
+    now += scope::Transport::kStuckWriteMs;
+    CHECK_FALSE (tx.writeCommand (scope::CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 11u);
-    now += pns::Transport::kStuckWriteMs;   // 11 now stuck as long
-    CHECK (tx.writeCommand (pns::CmdBlock {}));
+    now += scope::Transport::kStuckWriteMs;   // 11 now stuck as long
+    CHECK (tx.writeCommand (scope::CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 14u);
 }
 
@@ -295,15 +295,15 @@ TEST_CASE ("Seqlock: a write whose sequence moves is never taken over")
 // one command, and never closes the taker's write.
 TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport zombie, taker;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport zombie, taker;
     zombie.openForTest (mem.get());
     taker.openForTest (mem.get());
     uint32_t now = 100000;
     zombie.setClockForTest (&now);
     taker.setClockForTest (&now);
 
-    pns::CmdBlock mine = toneCommand(), theirs;
+    scope::CmdBlock mine = toneCommand(), theirs;
     theirs.testToneActive    = 0u;
     theirs.testToneFrequency = 55.0;
     uint32_t seqWhenTaken = 0;
@@ -311,14 +311,14 @@ TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole")
     {
         CHECK (mem->cmdSeq.load() == 1u);          // the zombie's write, open
         CHECK_FALSE (taker.writeCommand (theirs)); // first seen open
-        now += pns::Transport::kStuckWriteMs;
+        now += scope::Transport::kStuckWriteMs;
         CHECK (taker.writeCommand (theirs));       // taken over at 3, closed at 4
         seqWhenTaken = mem->cmdSeq.load();
     });
     CHECK (zombie.writeCommand (mine));
     CHECK (seqWhenTaken == 4u);
     CHECK (mem->cmdSeq.load() == 6u);   // not closed back to 2: written again at 5, closed at 6
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     REQUIRE (taker.readCommand (out));
     CHECK (out.testToneActive == 1u);
     CHECK (out.testToneFrequency == doctest::Approx (997.0));
@@ -329,21 +329,21 @@ TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole")
 // with a wait of its own, then writes its command again, whole.
 TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot to write again")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport zombie, taker;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport zombie, taker;
     zombie.openForTest (mem.get());
     taker.openForTest (mem.get());
     uint32_t now = 100000;
     zombie.setClockForTest (&now);
     taker.setClockForTest (&now);
 
-    pns::CmdBlock theirs;
+    scope::CmdBlock theirs;
     theirs.testToneFrequency = 55.0;
     std::thread third;
     zombie.setCommandWritePauseForTest ([&]
     {
         CHECK_FALSE (taker.writeCommand (theirs));
-        now += pns::Transport::kStuckWriteMs;
+        now += scope::Transport::kStuckWriteMs;
         CHECK (taker.writeCommand (theirs));       // taken over at 3, closed at 4
         mem->cmdSeq.store (5u);                    // a third writer opens the next
         third = std::thread ([&mem]
@@ -356,7 +356,7 @@ TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot t
     if (third.joinable()) third.join();    // a broken seam fails the CHECKs, not the run
     CHECK (wrote);
     CHECK (mem->cmdSeq.load() == 8u);              // written again at 7, closed at 8
-    pns::CmdBlock out;
+    scope::CmdBlock out;
     REQUIRE (taker.readCommand (out));
     CHECK (out.testToneFrequency == doctest::Approx (997.0));
 }
@@ -364,16 +364,16 @@ TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot t
 // One writer alone never drops a write: every block and command lands.
 TEST_CASE ("Seqlock: a single writer never drops a write")
 {
-    auto mem = std::make_unique<pns::SharedHeader>();
-    pns::Transport tx;
+    auto mem = std::make_unique<scope::SharedHeader>();
+    scope::Transport tx;
     tx.openForTest (mem.get());
     const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
     const float* chans[1] = { chan };
     int dropped = 0;
     for (int i = 0; i < 1000; ++i)
     {
-        if (! tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u)) ++dropped;
-        if (! tx.writeCommand (pns::CmdBlock {})) ++dropped;
+        if (! tx.writeBlock (chans, 1, 4, scopetest::kSR, 0u, 0u)) ++dropped;
+        if (! tx.writeCommand (scope::CmdBlock {})) ++dropped;
     }
     CHECK (dropped == 0);
     CHECK (mem->audioSeq.load() == 2000u);

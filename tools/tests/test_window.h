@@ -7,7 +7,7 @@
 
 #include <JuceHeader.h>
 
-namespace pnst
+namespace scopetest
 {
 class TestWindow : public juce::Component
 {
@@ -67,4 +67,4 @@ private:
 
     juce::Component& m_content;
 };
-} // namespace pnst
+} // namespace scopetest

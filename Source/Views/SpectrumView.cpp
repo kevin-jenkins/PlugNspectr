@@ -12,7 +12,7 @@ static juce::String markerHz (float f)
 
 // A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
 // its width inside the well; past a zoomed edge the well clips it.
-static float keepInWell (const pns::plot::Plot& plot, float db, float width)
+static float keepInWell (const scope::plot::Plot& plot, float db, float width)
 {
     const auto& ya = plot.yAxis();
     const float y = plot.y (db);
@@ -189,7 +189,7 @@ void SpectrumView::update()
 
     m_curves.add (m_rawPre, m_rawPost, m_rawPreRef, m_hasPreRef);
 
-    const auto step = m_activity.step (pns::ToneActivity::loudest (m_rawPost.data(), PostProcessor::kNumSpecBins));
+    const auto step = m_activity.step (scope::ToneActivity::loudest (m_rawPost.data(), PostProcessor::kNumSpecBins));
     if (step.silenceReset) m_markers.clear();
     if (step.markersDue)   pickMarkers();
     if (m_activity.warmedUp()) m_markers.glide();
@@ -244,27 +244,27 @@ void SpectrumView::paint (juce::Graphics& g)
 }
 
 // The grid: zoomed, round ticks for the range shown.
-void SpectrumView::drawGrid (juce::Graphics& g, const pns::plot::Plot& plot) const
+void SpectrumView::drawGrid (juce::Graphics& g, const scope::plot::Plot& plot) const
 {
     const float pw = plot.rect().getWidth();
     if (plot.xAxis().clamp)
-        plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
+        plot.drawXGrid (g, scope::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
     else
-        plot.drawXGrid (g, pns::plot::frequencyTicks (plot.xAxis(), pw, 36.0f));
+        plot.drawXGrid (g, scope::plot::frequencyTicks (plot.xAxis(), pw, 36.0f));
     if (plot.yAxis().clamp)
     {
-        std::vector<pns::plot::Tick> dbTicks;
+        std::vector<scope::plot::Tick> dbTicks;
         for (double db : { +12.0, +6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0, -72.0, -90.0 })
-            dbTicks.push_back ({ db, pns::plot::valueLabel (db, 6.0, true) });
+            dbTicks.push_back ({ db, scope::plot::valueLabel (db, 6.0, true) });
         plot.drawYGrid (g, dbTicks);
     }
     else
-        plot.drawYGrid (g, pns::plot::linearTicks (plot.yAxis(), 8));
+        plot.drawYGrid (g, scope::plot::linearTicks (plot.yAxis(), 8));
 }
 
 // Pre and Post as they are now: Post a subtle fill then its line, Pre a
 // fainter fill and a thin ghosted line.
-void SpectrumView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const
+void SpectrumView::drawSpectra (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const
 {
     auto freqToX = [&] (float f) -> float { return plot.x (f); };
     auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
@@ -309,7 +309,7 @@ void SpectrumView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& plot, 
 
 // The long-term averages (5-bin smoothed rolling average), with the gap
 // between them filled.
-void SpectrumView::drawAverages (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const
+void SpectrumView::drawAverages (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const
 {
     auto freqToX = [&] (float f) -> float { return plot.x (f); };
     auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
@@ -370,7 +370,7 @@ void SpectrumView::drawAverages (juce::Graphics& g, const pns::plot::Plot& plot,
 
 // The fluctuation peak markers, once warmed up; each one's pill, stem and
 // dot go in m_markerBoxes, which the zoomed note keeps clear of.
-void SpectrumView::drawMarkers (juce::Graphics& g, const pns::plot::Plot& plot, float binW)
+void SpectrumView::drawMarkers (juce::Graphics& g, const scope::plot::Plot& plot, float binW)
 {
     auto freqToX = [&] (float f) -> float { return plot.x (f); };
     auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
@@ -459,7 +459,7 @@ void SpectrumView::drawMarkers (juce::Graphics& g, const pns::plot::Plot& plot, 
 }
 
 // The legend, top right; drawn before the hairline so its tooltip is on top.
-juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const pns::plot::Plot& plot) const
+juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const scope::plot::Plot& plot) const
 {
     g.setFont (m_style.legendFont);
     constexpr float sw = 8.0f, sh = 8.0f, rowH = 13.0f;
@@ -498,7 +498,7 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const pns::p
 }
 
 // The frequency hairline and its tooltip, drawn last so they're on top.
-void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect)
+void SpectrumView::drawHover (juce::Graphics& g, const scope::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect)
 {
     const float px = plot.rect().getX(), py = plot.rect().getY();
     const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
@@ -654,7 +654,7 @@ void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, fl
 ViewTheme::Summary SpectrumView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
-        return { pns::channelSilentText (m_proc.getChannelMode()) };
+        return { scope::channelSilentText (m_proc.getChannelMode()) };
 
     if (! m_activity.warmedUp())
         return { "Play some audio  -  this compares the tone going in with the tone coming out." };
@@ -663,7 +663,7 @@ ViewTheme::Summary SpectrumView::summary() const
     if (sr <= 0.0) return {};
     const double binW = sr / PostProcessor::kFftSize;
 
-    const auto bands = pns::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
+    const auto bands = scope::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
                                                  m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
                                                  PostProcessor::kNumSpecBins, binW, &m_toneEdge);
     juce::StringArray parts, added, quiet;
@@ -713,9 +713,9 @@ ViewTheme::Summary SpectrumView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table SpectrumView::exportTable() const
+scope::exporting::Table SpectrumView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     const double sr = m_proc.getSampleRate();
     if (sr <= 0.0) return t;
     const double binW = sr / PostProcessor::kFftSize;

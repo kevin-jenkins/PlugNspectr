@@ -38,7 +38,7 @@
 #include <limits>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 struct TransferFit
@@ -457,4 +457,4 @@ inline TransferFit fitRamp (const TransferEngine::Curves& c, double startDb, dou
     return fitTransfer (c, startDb - kSineRmsUnderPeakDb, endDb - kSineRmsUnderPeakDb);
 }
 
-} // namespace pns
+} // namespace scope

@@ -17,8 +17,8 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
-using pnst::countExact;
-using pnst::countHue;
+using scopetest::countExact;
+using scopetest::countHue;
 
 #include <cmath>
 #include <cstring>
@@ -31,12 +31,12 @@ namespace tk = biltroy::theme;
 
 // A sweep's result as the processor hands it over: THD worstPct at 30 Hz,
 // falling to 0.05 % by 1 kHz, mostly H2, over a floor of 0.002 %.
-pns::SweepDistortion sweepResult (float worstPct = 2.0f)
+scope::SweepDistortion sweepResult (float worstPct = 2.0f)
 {
-    pns::SweepDistortion d;
+    scope::SweepDistortion d;
     d.valid = true;
-    d.status = pns::SweepStatus::Read;
-    d.sampleRate = pnst::kSR;
+    d.status = scope::SweepStatus::Read;
+    d.sampleRate = scopetest::kSR;
     constexpr int n = 200;
     for (auto& v : d.harmonicPct) v.assign (n, 0.0f);
     for (auto& v : d.harmonicOk)  v.assign (n, 0);
@@ -50,7 +50,7 @@ pns::SweepDistortion sweepResult (float worstPct = 2.0f)
         d.thdOk.push_back (1);
         d.thdFl.push_back (0);
         d.thdFloorPct.push_back (0.002f);
-        d.thdTop.push_back ((uint8_t) pns::sweepdist::kMaxHarmonic);
+        d.thdTop.push_back ((uint8_t) scope::sweepdist::kMaxHarmonic);
         d.harmonicPct[0][(size_t) i] = 0.9f * thd; d.harmonicOk[0][(size_t) i] = 1;
         d.harmonicPct[1][(size_t) i] = 0.3f * thd; d.harmonicOk[1][(size_t) i] = 1;
     }
@@ -63,8 +63,8 @@ struct DistRig
     std::unique_ptr<ThdSweepView> v;
     DistRig()
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<ThdSweepView> (p);
         v->setSize (1000, 500);
         v->setResultForTest (sweepResult());
@@ -108,7 +108,7 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
 TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in Scope's controls look")
 {
     using Look = scope::ControlsLookAndFeel;
-    pnst::PostRig r;
+    scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabThd).onClick();
     auto& v = f.contentForTest().thdView();
@@ -142,7 +142,7 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
     CHECK (seg.getHeight() == biltroy::theme::size::segmentHeight);
     CHECK (freeze.getHeight() == biltroy::theme::size::controlHeight);
     CHECK (seg.getBounds().getCentreY() == inView (freeze).getCentreY());
-    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
     {
         auto& b = v.lengthButtonForTest (i);
         CAPTURE (b.getButtonText());
@@ -167,7 +167,7 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
 
 TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab")
 {
-    pnst::PostRig r;
+    scopetest::PostRig r;
     r.e->setSize (1280, 800);
     auto& c = r.frame().contentForTest();
     r.frame().tabForTest (PostTabIds::TabThd).onClick();
@@ -193,7 +193,7 @@ TEST_CASE ("Distortion: in 1.x its controls keep the window's look, none of thei
 {
     DistRig r;
     r.v->setPlotStyle (scope::theme::plotStyle());
-    for (int i = 0; i < pns::sweep::kNumLengths; ++i)
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
         CHECK (&r.v->lengthButtonForTest (i).getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
     CHECK (&r.v->freezeButtonForTest().getLookAndFeel() == &juce::LookAndFeel::getDefaultLookAndFeel());
 }
@@ -225,7 +225,7 @@ TEST_CASE ("Distortion: the level axis is in dB below the tone, 80 dB tall, topp
         CAPTURE (c.worstPct);
         r.v->setResultForTest (sweepResult (c.worstPct));
         const auto a = r.v->levelAxisForTest();
-        CHECK (a.scale == pns::plot::Scale::Linear);
+        CHECK (a.scale == scope::plot::Scale::Linear);
         CHECK (a.lo == doctest::Approx (c.lo));
         CHECK (a.hi == doctest::Approx (c.hi));
     }
@@ -268,7 +268,7 @@ TEST_CASE ("Distortion: nothing measured says what Measure does, in the well")
 
 TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in the Biltroy theme")
 {
-    pnst::PostRig r;
+    scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabThd).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));
@@ -318,7 +318,7 @@ int marksInColumn (const ThdSweepView& v, const juce::Image& img, int x, juce::C
 }
 
 // A style where only THD (and its fill) or only the floor shows on the well.
-pns::plot::PlotStyle onlyOne (bool thd, juce::Colour well, juce::Colour mark)
+scope::plot::PlotStyle onlyOne (bool thd, juce::Colour well, juce::Colour mark)
 {
     auto s = scope::theme::plotStyle();
     s.well = s.wellBorder = s.grid = s.zeroLine = well;

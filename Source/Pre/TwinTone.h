@@ -13,7 +13,7 @@
 #include <JuceHeader.h>
 #include "Engines/Imd.h"   // the plan Post reads with, by path: one for both
 
-namespace pns
+namespace scope
 {
 
 class TwinToneGenerator
@@ -49,4 +49,4 @@ private:
     std::array<double, 2> m_phase { 0.0, 0.0 };
 };
 
-} // namespace pns
+} // namespace scope

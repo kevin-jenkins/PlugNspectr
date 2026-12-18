@@ -22,7 +22,7 @@
 #pragma once
 #include <JuceHeader.h>
 
-namespace pns
+namespace scope
 {
 
 class WaveScale
@@ -84,4 +84,4 @@ private:
     }
 };
 
-} // namespace pns
+} // namespace scope

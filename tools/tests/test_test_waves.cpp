@@ -17,9 +17,9 @@
 
 namespace
 {
-using Wave = pns::TestWaveGenerator;
-constexpr uint32_t kWaves[] = { pns::ToneSquare, pns::ToneSaw, pns::ToneTriangle };
-const char* waveName (uint32_t s) { return s == pns::ToneSquare ? "square" : s == pns::ToneSaw ? "saw" : "triangle"; }
+using Wave = scope::TestWaveGenerator;
+constexpr uint32_t kWaves[] = { scope::ToneSquare, scope::ToneSaw, scope::ToneTriangle };
+const char* waveName (uint32_t s) { return s == scope::ToneSquare ? "square" : s == scope::ToneSaw ? "saw" : "triangle"; }
 
 constexpr int kN = 1 << 17;   // the analysis frame
 
@@ -38,7 +38,7 @@ double onBin (double hz, double sr)
 double worstStrayDb (const std::vector<float>& x, double hz, double sr, double peak)
 {
     std::vector<double> re (x.begin(), x.end()), im (x.size(), 0.0);
-    pns::analysis::fftInPlace (re, im);
+    scope::analysis::fftInPlace (re, im);
     const int bin = (int) std::lround (hz * kN / sr);
     double worst = 0.0;
     for (int k = 1; k < kN / 2; ++k)
@@ -92,13 +92,13 @@ TEST_CASE ("Test waves: the series has every harmonic its table holds, and none 
     for (uint32_t shape : kWaves)
     {
         CAPTURE (waveName (shape));
-        const double sr = pnst::kSR, hz = 1000.0;
+        const double sr = scopetest::kSR, hz = 1000.0;
         CHECK (Wave::harmonicsBelowNyquist (hz, sr) == 23);   // 23 kHz is the last under 24
         CHECK (Wave::harmonicsBelowNyquist (12000.0, sr) == 1);
         CHECK (Wave::harmonicsBelowNyquist (24000.0, sr) == 0);
         const auto x = render (shape, onBin (hz, sr), sr, 1.0, kN);
         std::vector<double> re (x.begin(), x.end()), im (x.size(), 0.0);
-        pns::analysis::fftInPlace (re, im);
+        scope::analysis::fftInPlace (re, im);
         const int bin = (int) std::lround (onBin (hz, sr) * kN / sr);
         const double h1 = std::hypot (re[(size_t) bin], im[(size_t) bin]);
         const int held = Wave::tableHarmonics (23);   // 20: the ladder step under 23
@@ -141,7 +141,7 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
             PreProcessor pre;
             pre.setRateAndBufferSizeDetails (sr, 512);
             pre.prepareToPlay (sr, 512);
-            pns::CmdBlock cmd {};
+            scope::CmdBlock cmd {};
             cmd.testToneActive = 1; cmd.toneShape = shape;
             cmd.testToneFrequency = onBin (440.0, sr); cmd.testToneLevelDb = -6.0;
             pre.setTestCommand (cmd);
@@ -150,9 +150,9 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
             juce::MidiBuffer midi;
             // Its worker makes the table off the audio thread: silence until
             // it's in, then the whole wave from the next block.
-            pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; },
+            scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; },
                              [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
-            using G = pns::TestWaveGenerator;
+            using G = scope::TestWaveGenerator;
             REQUIRE (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (cmd.testToneFrequency, sr)));
             while ((int) x.size() < kN)
             {
@@ -171,18 +171,18 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
 TEST_CASE ("Test waves: a shape Pre doesn't know plays the sine, and a stop starts the next wave at phase 0")
 {
     PreProcessor pre;
-    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
-    pre.prepareToPlay (pnst::kSR, 512);
-    pns::CmdBlock cmd {};
+    pre.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    pre.prepareToPlay (scopetest::kSR, 512);
+    scope::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.toneShape = 99; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);
     juce::MidiBuffer midi;
     pre.processBlock (buf, midi);
-    CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / pnst::kSR)).epsilon (1.0e-4));
-    cmd.toneShape = pns::ToneSquare;
+    CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / scopetest::kSR)).epsilon (1.0e-4));
+    cmd.toneShape = scope::ToneSquare;
     pre.setTestCommand (cmd);
-    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
+    scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
     REQUIRE (pre.testWaveHarmonicsForTest() > 0);
     cmd.testToneActive = 0;
     pre.setTestCommand (cmd);
@@ -198,7 +198,7 @@ TEST_CASE ("Test waves: a shape Pre doesn't know plays the sine, and a stop star
 
 TEST_CASE ("Test waves: the tables' harmonics: a ladder one step under what fits")
 {
-    using G = pns::TestWaveGenerator;
+    using G = scope::TestWaveGenerator;
     CHECK (G::tableHarmonics (0) == 0);
     CHECK (G::tableHarmonics (1) == 1);
     for (int top = 1; top <= G::kMaxSize / 2; ++top)
@@ -215,26 +215,26 @@ TEST_CASE ("Test waves: the tables' harmonics: a ladder one step under what fits
 
 TEST_CASE ("Test waves: while a new table is made, what plays is still band-limited")
 {
-    const double sr = pnst::kSR;
+    const double sr = scopetest::kSR;
     Wave w;
     std::vector<float> x (512);
     // Nothing made yet: silent, so the wave starts at phase 0 when it is.
-    w.render (x.data(), 512, pns::ToneSaw, 1000.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 1000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == -1);
     CHECK (peakOf (x) == 0.0f);
     REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSaw, 1000.0, sr, 0.5);   // 23 fit: the table has 20
+    w.render (x.data(), 512, scope::ToneSaw, 1000.0, sr, 0.5);   // 23 fit: the table has 20
     CHECK (w.playingHarmonics() == 20);
     CHECK (std::abs (x[0]) < 1.0e-6f);                           // from phase 0
     // Down a little: the same step. Played on, nothing to make.
-    w.render (x.data(), 512, pns::ToneSaw, 990.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 990.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 20);
     CHECK_FALSE (w.build());
     // Up a step: 21 fit, the 20 playing still do. Played on while the next is made.
-    w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 1100.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 20);
     REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSaw, 1100.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 1100.0, sr, 0.5);
     CHECK (w.playingHarmonics() >= 1);    // rising: perhaps fewer, as the tone may go on up
     CHECK (w.playingHarmonics() <= 21);
     // Held still, it settles on the ladder's table for the tone.
@@ -243,40 +243,40 @@ TEST_CASE ("Test waves: while a new table is made, what plays is still band-limi
         for (int i = 0; i < 12; ++i) { w.render (x.data(), 512, shape, hz, sr, 0.5); w.build(); }
         w.render (x.data(), 512, shape, hz, sr, 0.5);
     };
-    settle (pns::ToneSaw, 1100.0);
+    settle (scope::ToneSaw, 1100.0);
     CHECK (w.playingHarmonics() == 19);
     // A leap up: 11 fit. The fundamental until the new one is in, at the level.
-    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 0);
     CHECK (peakOf (x) <= 0.5f);
     CHECK (peakOf (x) > 0.49f);   // 24 samples a cycle: the nearest lands just under the peak
-    settle (pns::ToneSaw, 2000.0);
-    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    settle (scope::ToneSaw, 2000.0);
+    CHECK (w.playingHarmonics() == scope::TestWaveGenerator::tableHarmonics (11));
     // Another wave while playing: never the last one's table; its
     // fundamental bridges, never a gap.
-    w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSquare, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 0);
     CHECK (peakOf (x) > 0.49f);
     REQUIRE (w.build());
-    w.render (x.data(), 512, pns::ToneSquare, 2000.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    w.render (x.data(), 512, scope::ToneSquare, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == scope::TestWaveGenerator::tableHarmonics (11));
     // And the same table never made twice.
     CHECK_FALSE (w.build());
     // Back to the saw: its table is the other one, handed over as it is.
     const int made = w.tablesMade();
-    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneSaw, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == 0);
     REQUIRE (w.build());
     CHECK (w.tablesMade() == made);
-    w.render (x.data(), 512, pns::ToneSaw, 2000.0, sr, 0.5);
-    CHECK (w.playingHarmonics() == pns::TestWaveGenerator::tableHarmonics (11));
+    w.render (x.data(), 512, scope::ToneSaw, 2000.0, sr, 0.5);
+    CHECK (w.playingHarmonics() == scope::TestWaveGenerator::tableHarmonics (11));
     // A stop, then a start: silent until a table of the wave is in, then from phase 0.
     w.reset();
-    w.render (x.data(), 512, pns::ToneTriangle, 2000.0, sr, 0.5);
+    w.render (x.data(), 512, scope::ToneTriangle, 2000.0, sr, 0.5);
     CHECK (w.playingHarmonics() == -1);
     CHECK (peakOf (x) == 0.0f);
     // A tone over Nyquist (a low rate): silent, nothing asked for.
-    w.render (x.data(), 512, pns::ToneSquare, 20000.0, 32000.0, 0.5);
+    w.render (x.data(), 512, scope::ToneSquare, 20000.0, 32000.0, 0.5);
     CHECK (peakOf (x) == 0.0f);
     CHECK_FALSE (w.build());
 }
@@ -288,10 +288,10 @@ struct DragResult { int bridged = 0, over = 0; double meanShare = 0.0, minShare 
 
 DragResult drag (double sr, int n, double step, double from, double to, bool zeroBlocks, double step2 = 0.0)
 {
-    using G = pns::TestWaveGenerator;
+    using G = scope::TestWaveGenerator;
     Wave w;
     std::vector<float> x ((size_t) n);
-    w.render (x.data(), n, pns::ToneSaw, from, sr, 0.5);
+    w.render (x.data(), n, scope::ToneSaw, from, sr, 0.5);
     w.build();
     const long stepEvery = (long) (0.016 * sr), lookEvery = (long) (0.005 * sr);
     DragResult r;
@@ -303,9 +303,9 @@ DragResult drag (double sr, int n, double step, double from, double to, bool zer
         if (t >= nextStep)
         {
             hz *= (step2 > 0.0 && steps % 2 == 1) ? step2 : step; ++steps; nextStep += stepEvery;
-            if (zeroBlocks) w.render (x.data(), 0, pns::ToneSaw, hz, sr, 0.5);   // a host's empty block brings it
+            if (zeroBlocks) w.render (x.data(), 0, scope::ToneSaw, hz, sr, 0.5);   // a host's empty block brings it
         }
-        w.render (x.data(), n, pns::ToneSaw, hz, sr, 0.5);
+        w.render (x.data(), n, scope::ToneSaw, hz, sr, 0.5);
         if (t >= nextLook) { w.build(); nextLook += lookEvery; }
         r.over += peakOf (x) > 0.5f * 1.0001f;
         if (steps < (step2 > 0.0 ? 3 : 2)) continue;   // the first step of each size can't be foreseen
@@ -351,21 +351,21 @@ TEST_CASE ("Test waves: one leap of TONE keeps at least half what fits, never a 
 {
     // 100 to 200 Hz at once: the leap itself bridges until its table is in,
     // then the wave, holding at least half the harmonics while the hold lasts.
-    using G = pns::TestWaveGenerator;
+    using G = scope::TestWaveGenerator;
     for (int n : { 32, 512 })
     {
         CAPTURE (n);
         Wave w;
         std::vector<float> x ((size_t) n);
-        w.render (x.data(), n, pns::ToneSquare, 100.0, pnst::kSR, 0.5);
+        w.render (x.data(), n, scope::ToneSquare, 100.0, scopetest::kSR, 0.5);
         w.build();
-        w.render (x.data(), n, pns::ToneSquare, 100.0, pnst::kSR, 0.5);
-        w.render (x.data(), n, pns::ToneSquare, 200.0, pnst::kSR, 0.5);
+        w.render (x.data(), n, scope::ToneSquare, 100.0, scopetest::kSR, 0.5);
+        w.render (x.data(), n, scope::ToneSquare, 200.0, scopetest::kSR, 0.5);
         w.build();
-        const int fit = G::harmonicsBelowNyquist (200.0, pnst::kSR);
-        for (int i = 0; i < (int) (0.08 * pnst::kSR) / n; ++i)
+        const int fit = G::harmonicsBelowNyquist (200.0, scopetest::kSR);
+        for (int i = 0; i < (int) (0.08 * scopetest::kSR) / n; ++i)
         {
-            w.render (x.data(), n, pns::ToneSquare, 200.0, pnst::kSR, 0.5);
+            w.render (x.data(), n, scope::ToneSquare, 200.0, scopetest::kSR, 0.5);
             w.build();
             CHECK (w.playingHarmonics() >= 0.4 * fit);
         }
@@ -382,12 +382,12 @@ TEST_CASE ("Test waves: a turn of TONE plays the wave all the way, never a sine"
         CAPTURE (waveName (shape));
         Wave w;
         std::vector<float> x (512);
-        w.render (x.data(), 512, shape, 100.0, pnst::kSR, 0.5);
+        w.render (x.data(), 512, shape, 100.0, scopetest::kSR, 0.5);
         w.build();
         int sine = 0, over = 0;
         auto step = [&] (double hz)
         {
-            w.render (x.data(), 512, shape, hz, pnst::kSR, 0.5);
+            w.render (x.data(), 512, shape, hz, scopetest::kSR, 0.5);
             sine += w.playingHarmonics() <= 0;
             over += peakOf (x) > 0.5f * 1.0001f;
             w.build();
@@ -408,14 +408,14 @@ TEST_CASE ("Test waves: the worker never writes the table playing, and the peak 
     std::atomic<bool> stop { false };
     std::thread worker ([&] { while (! stop.load()) w.build(); });
     std::vector<float> x (64);
-    const uint32_t shapes[] = { pns::ToneSaw, pns::ToneSquare, pns::ToneTriangle };
+    const uint32_t shapes[] = { scope::ToneSaw, scope::ToneSquare, scope::ToneTriangle };
     float worst = 0.0f;
     long blocks = 0;
     const auto until = juce::Time::getMillisecondCounterHiRes() + 1500.0;
     while (juce::Time::getMillisecondCounterHiRes() < until)
         for (int i = 0; i < 4000; ++i, ++blocks)
         {
-            w.render (x.data(), 64, shapes[(blocks / 7) % 3], 50.0 + (double) ((blocks * 37) % 3000), pnst::kSR, 0.5);
+            w.render (x.data(), 64, shapes[(blocks / 7) % 3], 50.0 + (double) ((blocks * 37) % 3000), scopetest::kSR, 0.5);
             worst = std::max (worst, peakOf (x));
         }
     stop = true;
@@ -429,27 +429,27 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
     // A saw at 100 Hz, the sine at 1 kHz, then a square at 1 kHz: the square
     // is the square at 1 kHz, not a step down from the saw's 100 Hz, and it
     // goes on from the sine without a gap.
-    using G = pns::TestWaveGenerator;
+    using G = scope::TestWaveGenerator;
     PreProcessor pre;
-    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
-    pre.prepareToPlay (pnst::kSR, 512);
-    pns::CmdBlock cmd {};
-    cmd.testToneActive = 1; cmd.toneShape = pns::ToneSaw; cmd.testToneFrequency = 100.0; cmd.testToneLevelDb = -6.0;
+    pre.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    pre.prepareToPlay (scopetest::kSR, 512);
+    scope::CmdBlock cmd {};
+    cmd.testToneActive = 1; cmd.toneShape = scope::ToneSaw; cmd.testToneFrequency = 100.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);
     juce::MidiBuffer midi;
-    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
+    scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
     REQUIRE (pre.testWaveHarmonicsForTest() > 0);
-    cmd.toneShape = pns::ToneSine; cmd.testToneFrequency = 1000.0;
+    cmd.toneShape = scope::ToneSine; cmd.testToneFrequency = 1000.0;
     pre.setTestCommand (cmd);
     for (int i = 0; i < 5; ++i) pre.processBlock (buf, midi);
-    cmd.toneShape = pns::ToneSquare;
+    cmd.toneShape = scope::ToneSquare;
     pre.setTestCommand (cmd);
     pre.processBlock (buf, midi);
     CHECK (pre.testWaveHarmonicsForTest() == 0);    // from the sine: its fundamental bridges, no gap
     CHECK (std::abs (buf.getSample (0, 300)) > 0.0f);
-    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
-    CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, pnst::kSR)));
+    scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
+    CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, scopetest::kSR)));
     pre.releaseResources();
 }
 
@@ -458,18 +458,18 @@ TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the n
 // for a hard clipper, rounder peaks for a soft one.
 TEST_CASE ("Test waves: the Waveform tab's shape verdict reads each wave as it reads a sine")
 {
-    using pns::analysis::ShapeChange;
-    const double sr = pnst::kSR;
+    using scope::analysis::ShapeChange;
+    const double sr = scopetest::kSR;
     const int n = (int) (0.05 * sr);   // the tab's 50 ms
     const std::function<double (double)> clean = [] (double x) { return 0.7 * x; };
     const std::function<double (double)> hard  = [] (double x) { return std::max (-0.3, std::min (0.3, x)); };
     const std::function<double (double)> soft  = [] (double x) { return std::tanh (2.0 * x) / 2.0; };
-    for (uint32_t shape : { (uint32_t) pns::ToneSine, (uint32_t) pns::ToneSquare, (uint32_t) pns::ToneSaw, (uint32_t) pns::ToneTriangle })
+    for (uint32_t shape : { (uint32_t) scope::ToneSine, (uint32_t) scope::ToneSquare, (uint32_t) scope::ToneSaw, (uint32_t) scope::ToneTriangle })
         for (double hz : { 100.0, 1000.0 })
         {
             CAPTURE (shape); CAPTURE (hz);
             std::vector<float> pre;
-            if (shape == pns::ToneSine)
+            if (shape == scope::ToneSine)
                 for (int i = 0; i < n; ++i) pre.push_back ((float) (0.5 * std::sin (2.0 * 3.14159265358979 * hz * i / sr)));
             else
                 pre = render (shape, hz, sr, 0.5, n, 4096);
@@ -479,11 +479,11 @@ TEST_CASE ("Test waves: the Waveform tab's shape verdict reads each wave as it r
                 for (size_t i = 0; i < pre.size(); ++i) y[i] = (float) f (pre[i]);
                 return y;
             };
-            const auto sPre = pns::analysis::measureShape (pre.data(), n);
+            const auto sPre = scope::analysis::measureShape (pre.data(), n);
             const auto verdict = [&] (const std::function<double (double)>& f)
             {
                 const auto y = through (f);
-                return pns::analysis::classifyShape (sPre, pns::analysis::measureShape (y.data(), n));
+                return scope::analysis::classifyShape (sPre, scope::analysis::measureShape (y.data(), n));
             };
             CHECK (verdict (clean) == ShapeChange::Unchanged);
             CHECK (verdict (hard)  == ShapeChange::HardClip);

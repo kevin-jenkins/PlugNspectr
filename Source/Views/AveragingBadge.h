@@ -7,7 +7,7 @@
 // The Harmonics and IMD views' badge: where the tone's average stands. Both
 // read the same averager, so they say it in the same words.
 //==============================================================================
-namespace pns::view
+namespace scope::view
 {
     inline juce::String averagingBadge (bool paused, int frames)
     {

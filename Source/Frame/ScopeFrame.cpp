@@ -366,7 +366,7 @@ juce::Image ScopeFrame::snapshotImage()
     return snapshot::capture (m_content.activeView(), colour (tk::colour::surface::window));
 }
 
-pns::exporting::Table ScopeFrame::exportTable()
+scope::exporting::Table ScopeFrame::exportTable()
 {
     const auto* src = m_content.activeExport();
     if (src == nullptr) return {};
@@ -386,7 +386,7 @@ bool ScopeFrame::savePng (const juce::File& f)
 bool ScopeFrame::exportCsv (const juce::File& f)
 {
     const auto t = exportTable();
-    return ! t.empty() && f.replaceWithText (pns::exporting::toCsv (t), false, false, "\r\n");
+    return ! t.empty() && f.replaceWithText (scope::exporting::toCsv (t), false, false, "\r\n");
 }
 
 bool ScopeFrame::copyImage()

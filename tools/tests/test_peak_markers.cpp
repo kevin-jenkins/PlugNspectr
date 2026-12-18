@@ -12,7 +12,7 @@ namespace
 // 512 bins 40 Hz apart; placed 1 unit per bin so spacing is in bins.
 constexpr int   kBins = 512;
 constexpr float kBinHz = 40.0f;
-using P = pns::PeakMarkers<kBins>;
+using P = scope::PeakMarkers<kBins>;
 auto place = [] (int k) { return (float) k; };
 
 float dbToMag (float db) { return std::pow (10.0f, db / 20.0f); }

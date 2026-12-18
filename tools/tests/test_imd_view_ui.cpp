@@ -9,7 +9,7 @@
 #include "Views/ImdView.h"
 #include "Pre/TwinTone.h"
 #include "view_rig.h"
-using pnst::countHue;
+using scopetest::countHue;
 
 #include <memory>
 #include <vector>
@@ -33,10 +33,10 @@ struct ImdRig
 {
     P p;
     std::unique_ptr<E> e;
-    ImdRig (double sr = pnst::kSR)
+    ImdRig (double sr = scopetest::kSR)
     {
-        p.setRateAndBufferSizeDetails (sr, pnst::kBlk);
-        p.prepareToPlay (sr, pnst::kBlk);
+        p.setRateAndBufferSizeDetails (sr, scopetest::kBlk);
+        p.prepareToPlay (sr, scopetest::kBlk);
         e = openPostUi (p);
         e->selectTabForTest (E::TabHarmonics);
     }
@@ -46,15 +46,15 @@ struct ImdRig
     // `frames` averaged frames of the twin tone the tab asked for, through the plugin.
     void play (int frames, const std::function<float (float)>& plugin)
     {
-        const auto& s = *pns::imd::standardFor (tabs().harmonicsShape());
+        const auto& s = *scope::imd::standardFor (tabs().harmonicsShape());
         const double sr = p.getSampleRate();
-        const int N = pns::imd::twinTone (s, sr).fftSize;
-        pns::TwinToneGenerator gen;
-        std::vector<float> pre ((size_t) pnst::kBlk), post ((size_t) pnst::kBlk);
+        const int N = scope::imd::twinTone (s, sr).fftSize;
+        scope::TwinToneGenerator gen;
+        std::vector<float> pre ((size_t) scopetest::kBlk), post ((size_t) scopetest::kBlk);
         const long total = (long) N * (frames + P::kHarmWarmup);
-        for (long done = 0; done < total; done += pnst::kBlk)
+        for (long done = 0; done < total; done += scopetest::kBlk)
         {
-            const int n = (int) std::min<long> (pnst::kBlk, total - done);
+            const int n = (int) std::min<long> (scopetest::kBlk, total - done);
             gen.render (pre.data(), n, s, sr, std::pow (10.0, tabs().toneLevel() / 20.0));
             for (int i = 0; i < n; ++i) post[(size_t) i] = plugin (pre[(size_t) i]);
             p.injectHarmonicsBlock (pre.data(), post.data(), n);
@@ -72,11 +72,11 @@ TEST_CASE ("IMD: the Harmonics tab's signal segments swap in the IMD view, and P
     CHECK (harm.shapeSegments().isVisible());
     CHECK_FALSE (r.imd().isVisible());
 
-    clickShape (harm.shapeSegments(), pns::ToneSmpte);
-    CHECK (r.tabs().harmonicsShape() == pns::ToneSmpte);
+    clickShape (harm.shapeSegments(), scope::ToneSmpte);
+    CHECK (r.tabs().harmonicsShape() == scope::ToneSmpte);
     CHECK (r.imd().isVisible());
     CHECK_FALSE (harm.isVisible());
-    CHECK (r.imd().shapeSegments().shape() == pns::ToneSmpte);   // the shown view's segments agree
+    CHECK (r.imd().shapeSegments().shape() == scope::ToneSmpte);   // the shown view's segments agree
 
     // The dock: the standard's signal under Measure, LEVEL alone (no TONE).
     CHECK (r.e->testPanelForTest().signal == "60 Hz + 7 kHz");
@@ -86,18 +86,18 @@ TEST_CASE ("IMD: the Harmonics tab's signal segments swap in the IMD view, and P
     r.tabs().setMeasureActive (true);
     const auto& c = r.p.lastCommandForTest();
     CHECK (c.testToneActive == 1u);
-    CHECK (c.toneShape == pns::ToneSmpte);
-    CHECK (r.p.harmonicsShape() == pns::ToneSmpte);
+    CHECK (c.toneShape == scope::ToneSmpte);
+    CHECK (r.p.harmonicsShape() == scope::ToneSmpte);
 
     // CCIF while it plays: Pre is told at once, and the reading starts over.
-    clickShape (r.imd().shapeSegments(), pns::ToneCcif);
-    CHECK (r.p.lastCommandForTest().toneShape == pns::ToneCcif);
+    clickShape (r.imd().shapeSegments(), scope::ToneCcif);
+    CHECK (r.p.lastCommandForTest().toneShape == scope::ToneCcif);
     CHECK (r.p.lastCommandForTest().testToneActive == 1u);
     CHECK (r.e->testPanelForTest().signal == "19 + 20 kHz");
 
     // Back to harmonics: the pure tone, TONE and LEVEL, the Harmonics view.
-    clickShape (r.imd().shapeSegments(), pns::ToneSine);
-    CHECK (r.p.lastCommandForTest().toneShape == pns::ToneSine);
+    clickShape (r.imd().shapeSegments(), scope::ToneSine);
+    CHECK (r.p.lastCommandForTest().toneShape == scope::ToneSine);
     CHECK (harm.isVisible());
     CHECK_FALSE (r.imd().isVisible());
     CHECK (r.e->knobForTest (1).isVisible());
@@ -107,9 +107,9 @@ TEST_CASE ("IMD: the Harmonics tab's signal segments swap in the IMD view, and P
 TEST_CASE ("IMD: the twin tone plays on the Harmonics tab only")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
-    CHECK (r.p.lastCommandForTest().toneShape == pns::ToneSmpte);
+    CHECK (r.p.lastCommandForTest().toneShape == scope::ToneSmpte);
     for (int tab : { (int) E::TabSpectrum, (int) E::TabThd })
     {
         r.e->selectTabForTest (E::TabHarmonics);
@@ -123,7 +123,7 @@ TEST_CASE ("IMD: the twin tone plays on the Harmonics tab only")
 TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
     const double a = 0.01;   // SMPTE: 2·a·A1, A1 = 0.8 of the peak
     r.play (2, [a] (float x) { return (float) (x + a * x * x); });
@@ -141,7 +141,7 @@ TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero
 
     // The products' rows: the first pair read, the fourth under the floor.
     const auto rows = r.imd().productRowsForTest();
-    REQUIRE (rows.size() == pns::imd::kMaxProducts);
+    REQUIRE (rows.size() == scope::imd::kMaxProducts);
     CHECK (rows[0].startsWith ("f2-60|"));
     CHECK (rows[0].endsWith (" dB"));
     CHECK (rows[7] == "f2+240|<fl");
@@ -150,7 +150,7 @@ TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero
 TEST_CASE ("IMD: a clean plugin reads at the floor, and says so")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneCcif);
+    r.tabs().setHarmonicsShape (scope::ToneCcif);
     r.tabs().setMeasureActive (true);
     r.play (2, [] (float x) { return x; });
     CHECK (r.imd().imdTextForTest (true).startsWith ("< "));
@@ -162,7 +162,7 @@ TEST_CASE ("IMD: a clean plugin reads at the floor, and says so")
 TEST_CASE ("IMD: the view draws the spectrum around the products in the plot style's colours")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
     r.play (2, [] (float x) { return x + 0.05f * x * x; });
     auto style = scope::theme::plotStyle();
@@ -175,12 +175,12 @@ TEST_CASE ("IMD: the view draws the spectrum around the products in the plot sty
 
     // SMPTE: the high tone in the middle, five low-tone steps either side.
     const auto ax = r.imd().freqAxisForTest();
-    const auto t = pns::imd::twinTone (pns::imd::kSmpte, pnst::kSR);
+    const auto t = scope::imd::twinTone (scope::imd::kSmpte, scopetest::kSR);
     CHECK (0.5 * (ax.lo + ax.hi) == doctest::Approx (t.highHz));
     CHECK (ax.hi - ax.lo == doctest::Approx (10.0 * t.lowHz));
 
     // CCIF: from 0 Hz to past its 21 kHz product.
-    r.tabs().setHarmonicsShape (pns::ToneCcif);
+    r.tabs().setHarmonicsShape (scope::ToneCcif);
     const auto bx = r.imd().freqAxisForTest();
     CHECK (bx.lo == 0.0);
     CHECK (bx.hi > 21000.0);
@@ -190,12 +190,12 @@ TEST_CASE ("IMD: nothing measured says what to do; CCIF under 44.1 kHz says why 
 {
     {
         ImdRig r;
-        r.tabs().setHarmonicsShape (pns::ToneSmpte);
+        r.tabs().setHarmonicsShape (scope::ToneSmpte);
         CHECK (r.imd().wellMessageForTest().contains ("Pre plays two tones (60 Hz + 7 kHz)"));
     }
     {
         ImdRig r (32000.0);
-        r.tabs().setHarmonicsShape (pns::ToneCcif);
+        r.tabs().setHarmonicsShape (scope::ToneCcif);
         CHECK (r.imd().wellMessageForTest().contains ("44.1 kHz"));
         CHECK (r.e->summaryForTest().text.startsWith ("Can't measure"));
     }
@@ -204,7 +204,7 @@ TEST_CASE ("IMD: nothing measured says what to do; CCIF under 44.1 kHz says why 
 TEST_CASE ("IMD: a muted twin tone has nothing to measure against")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
     r.play (1, [] (float) { return 0.0f; });
     CHECK (r.imd().imdTextForTest (true) == "---");
@@ -232,7 +232,7 @@ TEST_CASE ("IMD: the signal segments sit left of the title, clear of the THD+N b
 TEST_CASE ("IMD: closing the window holds the reading, as the pure tone's is held")
 {
     ImdRig r;
-    r.tabs().setHarmonicsShape (pns::ToneSmpte);
+    r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
     r.play (2, [] (float x) { return x + 0.05f * x * x; });
     P::ImdResult before;
@@ -246,7 +246,7 @@ TEST_CASE ("IMD: closing the window holds the reading, as the pure tone's is hel
     CHECK (held.post.ratio == doctest::Approx (before.post.ratio));
 
     r.e = openPostUi (r.p);            // and it is still there when the window opens again
-    CHECK (r.tabs().harmonicsShape() == pns::ToneSmpte);
+    CHECK (r.tabs().harmonicsShape() == scope::ToneSmpte);
     P::ImdResult reopened;
     r.p.getImd (reopened);
     CHECK (reopened.frames == before.frames);
@@ -258,7 +258,7 @@ TEST_CASE ("IMD: leaving the tab holds the reading, as the pure tone's is held")
     {
         CAPTURE (tab);
         ImdRig r;
-        r.tabs().setHarmonicsShape (pns::ToneSmpte);
+        r.tabs().setHarmonicsShape (scope::ToneSmpte);
         r.tabs().setMeasureActive (true);
         r.play (2, [] (float x) { return x + 0.05f * x * x; });
         P::ImdResult before;
@@ -277,24 +277,24 @@ TEST_CASE ("IMD: leaving the tab holds the reading, as the pure tone's is held")
 TEST_CASE ("IMD: the signal survives save and reopen, and a load never starts it")
 {
     auto a = std::make_unique<P>();
-    a->prepareToPlay (pnst::kSR, pnst::kBlk);
+    a->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     juce::MemoryBlock blob;
     {
         auto e = openPostUi (*a);
         e->selectTabForTest (E::TabHarmonics);
-        e->content().setHarmonicsShape (pns::ToneCcif);
+        e->content().setHarmonicsShape (scope::ToneCcif);
         e->content().setMeasureActive (true);
     }
     blob = stateOf (*a);
 
     auto b = std::make_unique<P>();
-    b->prepareToPlay (pnst::kSR, pnst::kBlk);
+    b->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     b->setStateInformation (blob.getData(), (int) blob.getSize());
     auto e2 = openPostUi (*b);
     CHECK (e2->activeTabForTest() == E::TabHarmonics);
-    CHECK (e2->content().harmonicsShape() == pns::ToneCcif);
+    CHECK (e2->content().harmonicsShape() == scope::ToneCcif);
     CHECK (e2->content().imdView().isVisible());
-    CHECK (e2->content().imdView().shapeSegments().shape() == pns::ToneCcif);
+    CHECK (e2->content().imdView().shapeSegments().shape() == scope::ToneCcif);
     CHECK_FALSE (e2->isStimulusActiveForTest());
     CHECK (b->lastCommandForTest().testToneActive == 0u);
 
@@ -303,8 +303,8 @@ TEST_CASE ("IMD: the signal survives save and reopen, and a load never starts it
     ui.setProperty ("tab", "harmonics", nullptr);
     e2.reset();
     auto c = std::make_unique<P>();
-    c->prepareToPlay (pnst::kSR, pnst::kBlk);
+    c->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     c->setUiStateFromEditor (ui, c->stateGeneration());
     auto e3 = openPostUi (*c);
-    CHECK (e3->content().harmonicsShape() == pns::ToneSine);
+    CHECK (e3->content().harmonicsShape() == scope::ToneSine);
 }

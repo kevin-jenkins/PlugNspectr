@@ -56,8 +56,8 @@ void silenceFor (P& proc, SpectrumView& view, double seconds)
 std::unique_ptr<P> preparedProc()
 {
     auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     return proc;
 }
@@ -120,8 +120,8 @@ TEST_CASE ("Tone view: the export names the smoothing preset it was taken with")
 TEST_CASE ("Tone view: Side of a mono signal says so, instead of asking for audio")
 {
     auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     SpectrumView view (*proc);
 
@@ -134,8 +134,8 @@ TEST_CASE ("Tone view: Side of a mono signal says so, instead of asking for audi
 TEST_CASE ("Tone view: a panned mono source in Side reads as Side content created")
 {
     auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     SpectrumView view (*proc);
 
@@ -148,8 +148,8 @@ TEST_CASE ("Tone view: a panned mono source in Side reads as Side content create
 TEST_CASE ("Tone view: L+R with the same signal in and out reads as no change")
 {
     auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     SpectrumView view (*proc);
 
@@ -161,8 +161,8 @@ TEST_CASE ("Tone view: L+R with the same signal in and out reads as no change")
 TEST_CASE ("Tone view: a faint, bursty trace on Side still reads as no Side content")
 {
     auto proc = std::make_unique<P>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 4800);
-    proc->prepareToPlay (pnst::kSR, 4800);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 4800);
+    proc->prepareToPlay (scopetest::kSR, 4800);
     proc->setTestPreActive (true);
     SpectrumView view (*proc);
 
@@ -332,8 +332,8 @@ struct ToneRig
     std::unique_ptr<PostUi> e;
     ToneRig()
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         e = openPostUi (p);
         e->selectTabForTest (PostUi::TabSpectrum);
     }

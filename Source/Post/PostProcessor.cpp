@@ -220,7 +220,7 @@ void PostProcessor::getTransfer (TransferResult& out) const
 
 // The ramp Post asks Pre for. New settings get a new stimulus id (which Pre
 // echoes) and empty the curves: Post averages again once Pre plays them.
-void PostProcessor::setRamp (const pns::CmdBlock& c)
+void PostProcessor::setRamp (const scope::CmdBlock& c)
 {
     if (m_asked.askRamp (c)) resetDynamics();
 }
@@ -248,14 +248,14 @@ void PostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
     m_envelope.read (out);
 }
 
-pns::EnvelopeFit PostProcessor::getEnvelopeFit() const
+scope::EnvelopeFit PostProcessor::getEnvelopeFit() const
 {
     const double sr = measSampleRate();
     auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
     m_envelope.read (*curve);
     const auto& step = m_asked.stepAsked();
-    const auto shape = pns::StepShape::of (step.stepLevelDb, step.stepSeconds, step.stepToneHz, sr);
-    return pns::fitEnvelope (*curve, shape, sr);
+    const auto shape = scope::StepShape::of (step.stepLevelDb, step.stepSeconds, step.stepToneHz, sr);
+    return scope::fitEnvelope (*curve, shape, sr);
 }
 
 void PostProcessor::resetEnvelope()
@@ -265,7 +265,7 @@ void PostProcessor::resetEnvelope()
 
 // The step Post asks Pre for. New settings get a new stimulus id (which Pre
 // echoes) and empty the bins: Post averages again once Pre plays them.
-void PostProcessor::setStep (const pns::CmdBlock& c)
+void PostProcessor::setStep (const scope::CmdBlock& c)
 {
     // As Pre will play them.
     const double sr = (measSampleRate() > 0.0 ? measSampleRate() : 48000.0);
@@ -277,7 +277,7 @@ void PostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
 {
     const double sr = measSampleRate();
     m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
-                     pns::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
+                     scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
 }
 
 //==============================================================================
@@ -313,7 +313,7 @@ void PostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Analyse in pieces so a large host block is covered end to end. A block
     // beyond the payload's capacity reaches Post with less Pre than Post audio.
     const int n = buffer.getNumSamples();
-    m_hostBlockTooLarge.store (n > pns::kMaxSamples);
+    m_hostBlockTooLarge.store (n > scope::kMaxSamples);
     for (int start = 0; start < n; start += kAnaBlock)
     {
         const int len = juce::jmin (kAnaBlock, n - start);
@@ -335,7 +335,7 @@ void PostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preRead
     m_tone.setChannel (in.mode);   // a new channel drops the old one's spectra
     deriveAnalysisChannel (buffer, in);
     writeCaptureBlock (buffer, in);
-    m_tone.push (pns::ToneSpectrum::Post, m_anaPost.data(), in.numSmp, m_invalidOut.holding());
+    m_tone.push (scope::ToneSpectrum::Post, m_anaPost.data(), in.numSmp, m_invalidOut.holding());
     pushHarmonicsBlock (in);
     alignPreBlock (in);
     runNullBlock (in);
@@ -356,11 +356,11 @@ PostProcessor::AnaBlock PostProcessor::anaBlockInputs (const juce::AudioBuffer<f
                                                                              bool preReady, int preOffset)
 {
     AnaBlock in;
-    in.numCh     = juce::jmin (buffer.getNumChannels(), pns::kMaxChannels);
+    in.numCh     = juce::jmin (buffer.getNumChannels(), scope::kMaxChannels);
     in.numSmp    = juce::jmin (buffer.getNumSamples(),  kAnaBlock);
     in.preReady  = preReady && preOffset < m_preIn.numSamples;
     in.preOffset = preOffset;
-    in.preCh     = in.preReady ? juce::jmin (m_preIn.numChannels, pns::kMaxChannels) : 0;
+    in.preCh     = in.preReady ? juce::jmin (m_preIn.numChannels, scope::kMaxChannels) : 0;
     in.preSmp    = in.preReady ? juce::jlimit (0, kAnaBlock, m_preIn.numSamples - preOffset) : 0;
     in.preRaw0   = in.preReady ? m_preIn.preData[0] + preOffset : nullptr;
     in.preRaw1   = (in.preReady && in.preCh > 1) ? m_preIn.preData[1] + preOffset : in.preRaw0;
@@ -414,9 +414,9 @@ void PostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<float>& buffe
     if (m_stereoActive.load())
     {
         if (post0 != nullptr)
-            m_stereo.push (pns::StereoImage::Post, post0, post1, in.numSmp);
+            m_stereo.push (scope::StereoImage::Post, post0, post1, in.numSmp);
         if (pre0 != nullptr)
-            m_stereo.push (pns::StereoImage::Pre, pre0, pre1, in.preSmp);
+            m_stereo.push (scope::StereoImage::Pre, pre0, pre1, in.preSmp);
     }
 }
 
@@ -441,7 +441,7 @@ void PostProcessor::getImd (ImdResult& out) const
 {
     HarmResult h;
     m_harm.read (h, measSampleRate());
-    pns::imd::readAverages (out, pns::imd::standardFor (m_harmShape.load()), h.sampleRate, h.fftSize,
+    scope::imd::readAverages (out, scope::imd::standardFor (m_harmShape.load()), h.sampleRate, h.fftSize,
                             h.specPreDb, h.preFrames, h.specPostDb, h.frames);
 }
 
@@ -490,9 +490,9 @@ void PostProcessor::runNullBlock (const AnaBlock& in)
 // With a Pre block: Pre's spectra, then the Pre -> Post measurements.
 void PostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    m_tone.push (pns::ToneSpectrum::Pre, m_anaPre.data(), in.preSmp, m_invalidOut.holding());
+    m_tone.push (scope::ToneSpectrum::Pre, m_anaPre.data(), in.preSmp, m_invalidOut.holding());
     if (in.mode != ChanLR)
-        m_tone.push (pns::ToneSpectrum::PreRef, m_anaPreRef.data(), in.preSmp, m_invalidOut.holding());
+        m_tone.push (scope::ToneSpectrum::PreRef, m_anaPreRef.data(), in.preSmp, m_invalidOut.holding());
 
     // Linear transfer function: only while the noise stimulus is armed, so
     // pausing Measure holds the last curve instead of drifting onto program.
@@ -508,7 +508,7 @@ void PostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer,
     }
     const double playing = m_preIn.noiseLevelDb;
     const uint32_t levelGen = m_asked.noiseLevelGen();
-    const bool atLevel = m_noiseMatch.accept (playing != pns::kNoNoiseDb, playing, m_asked.noiseLevelDb(),
+    const bool atLevel = m_noiseMatch.accept (playing != scope::kNoNoiseDb, playing, m_asked.noiseLevelDb(),
                                               in.alignLag + frame, measN, levelGen != m_noiseLevelSeen);
     m_noiseLevelSeen = levelGen;
     if (m_linearMeasuring.load() && atLevel)
@@ -539,7 +539,7 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     const uint32_t dynMode = m_preIn.dynModeActive;
     // Pre reports the mode asked for; with the tone on it plays the tone,
     // and reports no ramp cycle.
-    const bool rampPlays = dynMode == pns::StimLevelRamp && m_preIn.cycleLength > 0;
+    const bool rampPlays = dynMode == scope::StimLevelRamp && m_preIn.cycleLength > 0;
     if (! rampPlays) m_rampPlaying = m_rampWaiting = false;   // a wait cut off is not carried to the next start
     if (rampPlays)
     {
@@ -576,7 +576,7 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         if (again)
         {
             const double preRate = m_preIn.sampleRate > 0.0 ? m_preIn.sampleRate : measSampleRate();
-            const int    settle  = m_asked.rampBack() || broke ? (int) std::lround (pns::kRampSettleSeconds * preRate) : 0;
+            const int    settle  = m_asked.rampBack() || broke ? (int) std::lround (scope::kRampSettleSeconds * preRate) : 0;
             m_rampSettle = juce::jmax (settle, m_rampWaiting ? m_rampSettle : 0);
         }
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
@@ -598,7 +598,7 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     // The step, as the ramp: only blocks Pre played with the step asked
     // for, a window after the aligned Pre has caught up with them (on new
     // settings, and whenever the step starts), and no stale Pre.
-    const bool stepPlays = dynMode == pns::StimLevelStep && m_preIn.cycleLength > 0;
+    const bool stepPlays = dynMode == scope::StimLevelStep && m_preIn.cycleLength > 0;
     if (! stepPlays) m_stepPlaying = false;
     if (stepPlays)
     {
@@ -606,7 +606,7 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const uint32_t id = m_asked.stimulusId();
         if (! m_stepPlaying) m_envelope.restartCycle();   // the plugin comes to it from whatever it did
         const bool asked = m_stepMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
-                                               in.alignLag + pns::EnvelopeEngine::kMaxWin, measN,
+                                               in.alignLag + scope::EnvelopeEngine::kMaxWin, measN,
                                                id != m_stepSeen || ! m_stepPlaying);
         m_stepSeen    = id;
         m_stepPlaying = true;
@@ -616,7 +616,7 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
         m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
-                         asked && real, pns::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
+                         asked && real, scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
     }
 }
 
@@ -631,7 +631,7 @@ void PostProcessor::pushSweepBlock (const AnaBlock& in)
     const int measN = juce::jmin (in.preSmp, in.numSmp);
     const int cycle = m_sweep.cycleSamples();
     const bool running = in.preReady && measN > 0 && cycle > 0
-                      && m_preIn.dynModeActive == pns::StimSweep
+                      && m_preIn.dynModeActive == scope::StimSweep
                       && (int) m_preIn.sweepLength == m_sweep.length()
                       && std::abs (m_preIn.sampleRate - m_measSampleRate.load()) <= 0.5;
     m_sweepRunning.store (running);
@@ -642,18 +642,18 @@ void PostProcessor::pushSweepBlock (const AnaBlock& in)
     m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
 }
 
-pns::CmdBlock PostProcessor::withSweepCommand (pns::CmdBlock c) const
+scope::CmdBlock PostProcessor::withSweepCommand (scope::CmdBlock c) const
 {
-    const bool other = c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != pns::StimOff;
+    const bool other = c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != scope::StimOff;
     if (! m_sweepMeasuring.load() || other) return c;
-    c.dynMeasureMode  = pns::StimSweep;
+    c.dynMeasureMode  = scope::StimSweep;
     c.sweepLength     = (uint32_t) m_sweep.length();
     c.testToneLevelDb = m_sweepAnalyser.driveFamilyOn() ? m_sweepAnalyser.nextDriveLevelDb() : m_sweepLevelDb.load();
     return c;
 }
 
 // RMS for the dynamics display, on the derived analysis channel.
-// The mean square of x's valid samples (pns::InvalidOutputWatch), or -1 when
+// The mean square of x's valid samples (scope::InvalidOutputWatch), or -1 when
 // none is or the sum overflows: such a block is left out, so a level read
 // from it holds rather than turning NaN for good in a view's smoothing.
 static double validMeanSquare (const float* x, int n)
@@ -661,7 +661,7 @@ static double validMeanSquare (const float* x, int n)
     double sumSq = 0.0;
     int    k = 0;
     for (int i = 0; i < n; ++i)
-        if (! pns::InvalidOutputWatch::invalid (x[i])) { sumSq += (double) x[i] * x[i]; ++k; }
+        if (! scope::InvalidOutputWatch::invalid (x[i])) { sumSq += (double) x[i] * x[i]; ++k; }
     return k > 0 && std::isfinite (sumSq) ? sumSq / k : -1.0;
 }
 
@@ -712,10 +712,10 @@ void PostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer
 // before playDifference or Before/After replace Post's output.
 void PostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    const pns::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
+    const scope::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
                                              validMeanSquare (m_anaPost.data(), in.numSmp) };
     if (post.inputMs < 0.0 || post.channelMs < 0.0) return;   // held: nothing valid from the plugin
-    pns::ChannelSilence::Levels pre;
+    scope::ChannelSilence::Levels pre;
     const bool hasPre = in.preSmp > 0 && preLevels (in, pre);
     m_channelSilence.push (post, hasPre ? &pre : nullptr, in.numSmp, getSampleRate(), in.mode);
     m_silentChannel.store (m_channelSilence.silent() ? m_channelSilence.mode() : kNoSilentChannel);
@@ -723,7 +723,7 @@ void PostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer
 
 // Pre's levels for the silent-channel check: its loudest raw channel and its
 // derived channel. False where Pre's block holds nothing valid.
-bool PostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilence::Levels& out) const
+bool PostProcessor::preLevels (const AnaBlock& in, scope::ChannelSilence::Levels& out) const
 {
     out.inputMs = juce::jmax (validMeanSquare (in.preRaw0, in.preSmp), validMeanSquare (in.preRaw1, in.preSmp));
     out.channelMs = validMeanSquare (m_anaPre.data(), in.preSmp);
@@ -779,7 +779,7 @@ void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const Ana
     // the monitor into it.
     if (isNonRealtime()) { m_ba.reset(); return; }
     const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
-    m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), pns::kMaxChannels),
+    m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), scope::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
                   in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listen.held());
 }
@@ -802,8 +802,8 @@ void PostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
 void PostProcessor::injectPreBlockForTest (const juce::AudioBuffer<float>& pre,
                                                       juce::AudioBuffer<float>& post, const PreStimulus& stim)
 {
-    jassert (pre.getNumSamples() <= pns::kMaxSamples && post.getNumSamples() <= kAnaBlock);
-    m_preIn.numChannels   = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
+    jassert (pre.getNumSamples() <= scope::kMaxSamples && post.getNumSamples() <= kAnaBlock);
+    m_preIn.numChannels   = juce::jmin (pre.getNumChannels(), scope::kMaxChannels);
     m_preIn.numSamples    = pre.getNumSamples();
     m_preIn.sampleRate    = getSampleRate();
     m_preIn.dynModeActive = stim.mode;
@@ -834,11 +834,11 @@ void PostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
     // As processBlock: one Pre block per host block (at most a payload's
     // worth), analysed in kAnaBlock pieces at their offset into it.
     const int n  = juce::jmin (pre.getNumSamples(), post.getNumSamples());
-    const int ch = juce::jmin (pre.getNumChannels(), pns::kMaxChannels);
+    const int ch = juce::jmin (pre.getNumChannels(), scope::kMaxChannels);
     watchPluginOutput (post);
-    for (int block = 0; block < n; block += pns::kMaxSamples)
+    for (int block = 0; block < n; block += scope::kMaxSamples)
     {
-        const int len = juce::jmin (pns::kMaxSamples, n - block);
+        const int len = juce::jmin (scope::kMaxSamples, n - block);
         m_preIn.numChannels   = ch;
         m_preIn.numSamples    = len;
         m_preIn.sampleRate    = getSampleRate();
@@ -920,8 +920,8 @@ void PostProcessor::injectStereoBlock (const float* preL, const float* preR,
     // The caller is explicitly supplying an L/R pair, so this counts as a stereo
     // source — real mono detection stays in processBlock (numCh/preCh).
     m_stereoSource.store (true);
-    m_stereo.push (pns::StereoImage::Pre,  preL,  preR,  n);
-    m_stereo.push (pns::StereoImage::Post, postL, postR, n);
+    m_stereo.push (scope::StereoImage::Pre,  preL,  preR,  n);
+    m_stereo.push (scope::StereoImage::Post, postL, postR, n);
 }
 
 void PostProcessor::getStereo (StereoResult& out) const
@@ -945,9 +945,9 @@ void PostProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setProperty ("version",     kStateVersion,     nullptr);
     root.setProperty ("channelMode", getChannelMode(),  nullptr);
     root.setProperty ("eqFftSize",   getEqFftSize(),    nullptr);
-    root.setProperty ("thdnBand",    pns::analysis::kThdnBands[thdnBand()].key, nullptr);
-    root.setProperty ("sweepLength", pns::sweep::kLengths[getSweepLength()].key, nullptr);
-    root.setProperty ("driveLevels", pns::state::encodeFloats (getDriveLevels()), nullptr);
+    root.setProperty ("thdnBand",    scope::analysis::kThdnBands[thdnBand()].key, nullptr);
+    root.setProperty ("sweepLength", scope::sweep::kLengths[getSweepLength()].key, nullptr);
+    root.setProperty ("driveLevels", scope::state::encodeFloats (getDriveLevels()), nullptr);
     root.setProperty ("loudnessMatch", isLoudnessMatchOn(), nullptr);
     root.appendChild (getUiState(), nullptr);
     root.appendChild (m_refs.toTree(), nullptr);
@@ -965,14 +965,14 @@ void PostProcessor::setStateInformation (const void* data, int size)
 
     if (root.hasProperty ("channelMode")) setChannelMode ((int) root["channelMode"]);
     if (root.hasProperty ("eqFftSize"))   setEqFftSize   ((int) root["eqFftSize"]);
-    setThdnBand    (pns::postState::thdnBand    (root["thdnBand"]));
-    setSweepLength (pns::postState::sweepLength (root["sweepLength"]));
+    setThdnBand    (scope::postState::thdnBand    (root["thdnBand"]));
+    setSweepLength (scope::postState::sweepLength (root["sweepLength"]));
     {
         // The drive levels: the project's, or the defaults for one
         // saved before them or holding a set DriveFamily refuses.
         std::vector<float> levels;
-        if (! (pns::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))
-            setDriveLevels (pns::drive::defaultLevels());
+        if (! (scope::state::decodeFloats (root["driveLevels"].toString(), levels) && setDriveLevels (levels)))
+            setDriveLevels (scope::drive::defaultLevels());
         // The family is a run, not a setting: a project loads with it off,
         // whatever an older build saved, so no sweep starts with no view
         // asking for it.

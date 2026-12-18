@@ -7,7 +7,7 @@
 #include "Plot.h"
 #include "ViewTheme.h"
 
-namespace pns::plot
+namespace scope::plot
 {
 //==============================================================================
 Plot::Plot (const PlotStyle& s, const PlotGeometry& geo, juce::Rectangle<float> area, Axis xAxis, Axis yAxis)
@@ -453,4 +453,4 @@ juce::Rectangle<float> Plot::drawCursorBox (juce::Graphics& g, float cx, float t
     }
     return b;
 }
-} // namespace pns::plot
+} // namespace scope::plot

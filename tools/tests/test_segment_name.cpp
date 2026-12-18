@@ -4,7 +4,7 @@
 // POSIX segment outlives the host, so if a new build used the same name it
 // would open that leftover, reject its magic and never connect until a
 // reboot. Versioning the name sidesteps it. Both the name and kMagic
-// derive from pns::kLayoutVersion; these tests leave
+// derive from scope::kLayoutVersion; these tests leave
 // old-format segments in place, as an update would.
 //
 // Each test writes only to segments it created itself, under names a current
@@ -28,15 +28,15 @@ namespace
 // real older version's segment is never unlinked or impersonated.
 juce::String otherVersionName()
 {
-    return pns::segmentNameFor (pns::kLayoutVersion + pns::kNewerVersionsProbed);
+    return scope::segmentNameFor (scope::kLayoutVersion + scope::kNewerVersionsProbed);
 }
 
 // An older version's name, for staging: version 1. Releases went from the
 // unversioned 1.x name straight to versioned layout 6, so 1 never shipped.
-static_assert (pns::kLayoutVersion > 1, "version 1 must be older than this build");
+static_assert (scope::kLayoutVersion > 1, "version 1 must be older than this build");
 juce::String olderVersionName()
 {
-    return pns::segmentNameFor (1);
+    return scope::segmentNameFor (1);
 }
 
 // A magic no build uses: every real one ends in '0' + version, which is at
@@ -50,10 +50,10 @@ struct OtherVersionSegment
 {
     OtherVersionSegment (const juce::String& n, uint32_t magic, uint32_t heartbeatMs) : name (n)
     {
-        if (! region.open (sizeof (pns::SharedHeader), name.toRawUTF8()) || ! region.created())
+        if (! region.open (sizeof (scope::SharedHeader), name.toRawUTF8()) || ! region.created())
             return;
-        auto* h = static_cast<pns::SharedHeader*> (region.data());
-        std::memset (static_cast<void*> (h), 0, sizeof (pns::SharedHeader));
+        auto* h = static_cast<scope::SharedHeader*> (region.data());
+        std::memset (static_cast<void*> (h), 0, sizeof (scope::SharedHeader));
         h->preHeartbeat .store (heartbeatMs);
         h->postHeartbeat.store (heartbeatMs);
         h->magic.store (magic, std::memory_order_release);
@@ -63,12 +63,12 @@ struct OtherVersionSegment
     {
         region.close();   // close() keeps the name, so unlink it here
        #if ! JUCE_WINDOWS
-        if (planted) ::shm_unlink (("/" + pns::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());
+        if (planted) ::shm_unlink (("/" + scope::SharedRegion::processName (name.toRawUTF8())).toRawUTF8());
        #endif
     }
 
     juce::String      name;
-    pns::SharedRegion region;
+    scope::SharedRegion region;
     bool              planted = false;
 };
 
@@ -80,14 +80,14 @@ constexpr uint32_t kOldMagic = 0x504E5334u;   // 'PNS4'
 
 TEST_CASE ("Segment name: the name and the magic both come from the layout version")
 {
-    CHECK (juce::String (pns::kSegmentName) == juce::String (pns::kSegmentBase) + juce::String (pns::kLayoutVersion));
-    CHECK (pns::segmentNameFor (pns::kLayoutVersion) == juce::String (pns::kSegmentName));
-    CHECK (pns::segmentNameFor (0) == juce::String (pns::kSegmentBase));
-    CHECK ((pns::kMagic >> 8) == 0x504E53u);
-    CHECK ((pns::kMagic & 0xffu) == '0' + pns::kLayoutVersion);
+    CHECK (juce::String (scope::kSegmentName) == juce::String (scope::kSegmentBase) + juce::String (scope::kLayoutVersion));
+    CHECK (scope::segmentNameFor (scope::kLayoutVersion) == juce::String (scope::kSegmentName));
+    CHECK (scope::segmentNameFor (0) == juce::String (scope::kSegmentBase));
+    CHECK ((scope::kMagic >> 8) == 0x504E53u);
+    CHECK ((scope::kMagic & 0xffu) == '0' + scope::kLayoutVersion);
     // Past 9 the names stay distinct: no single-digit cap.
-    CHECK (pns::segmentNameFor (12) == juce::String (pns::kSegmentBase) + "12");
-    CHECK (pns::segmentNameFor (12) != pns::segmentNameFor (1));
+    CHECK (scope::segmentNameFor (12) == juce::String (scope::kSegmentBase) + "12");
+    CHECK (scope::segmentNameFor (12) != scope::segmentNameFor (1));
 }
 
 // macOS caps shared memory names at 31 bytes, the '/' and the NUL included
@@ -96,12 +96,12 @@ TEST_CASE ("Segment name: test builds' names stay inside macOS's limit")
 {
     constexpr juce::uint64 kMacMaxPid = 99999;   // kern.maxproc's pid range
     constexpr uint32_t kCases = 36u * 36u * 36u - 1u;   // three base-36 digits
-    for (const auto* base : { pns::kSegmentName, scope::kRoleSegmentName, "PlugNspectrIPC" })
-        CHECK (("/" + juce::String (base) + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
-    CHECK (("/" + otherVersionName() + pns::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
+    for (const auto* base : { scope::kSegmentName, scope::kRoleSegmentName, "PlugNspectrIPC" })
+        CHECK (("/" + juce::String (base) + scope::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
+    CHECK (("/" + otherVersionName() + scope::SharedRegion::testSuffix (kMacMaxPid, kCases)).length() + 1 <= 31);
     // Distinct for distinct runs and cases.
-    CHECK (pns::SharedRegion::testSuffix (12, 3) != pns::SharedRegion::testSuffix (123, 0));
-    CHECK (pns::SharedRegion::testSuffix (1, 23) != pns::SharedRegion::testSuffix (12, 3));
+    CHECK (scope::SharedRegion::testSuffix (12, 3) != scope::SharedRegion::testSuffix (123, 0));
+    CHECK (scope::SharedRegion::testSuffix (1, 23) != scope::SharedRegion::testSuffix (12, 3));
 }
 
 TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
@@ -110,7 +110,7 @@ TEST_CASE ("Segment name: Pre and Post open with the 1.x segment left in place")
     REQUIRE (old.planted);
 
     // Opening writes nothing a live pair of this version would notice.
-    pns::Transport pre, post;
+    scope::Transport pre, post;
     CHECK (pre.open());
     CHECK (post.open());
     pre.close();
@@ -121,7 +121,7 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
 {
     // The test's clock: a beat at kNow is live, one kHeartbeatTimeoutMs old is not.
     const uint32_t kNow = 1000000u;
-    auto alive = [&] { return pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, &kNow); };
+    auto alive = [&] { return scope::isOtherVersionAlive (scope::kHeartbeatTimeoutMs, &kNow); };
     REQUIRE_FALSE (alive());
 
     SUBCASE ("a live heartbeat under another (newer) version's name is a clash")
@@ -142,17 +142,17 @@ TEST_CASE ("Segment name: another version's plugin is seen only while it runs")
         // 1.x's unversioned name is not one of Scope's versions.
         OtherVersionSegment old ("PlugNspectrIPC", kOldMagic, kNow - 1u);
         REQUIRE (old.planted);
-        REQUIRE (juce::String (pns::kSegmentName).startsWith ("BiltroyScope"));
+        REQUIRE (juce::String (scope::kSegmentName).startsWith ("BiltroyScope"));
         CHECK_FALSE (alive());
     }
     SUBCASE ("a leftover whose heartbeats stopped is not")
     {
-        OtherVersionSegment stale (otherVersionName(), kStagedMagic, kNow - pns::kHeartbeatTimeoutMs);
+        OtherVersionSegment stale (otherVersionName(), kStagedMagic, kNow - scope::kHeartbeatTimeoutMs);
         REQUIRE (stale.planted);
         CHECK_FALSE (alive());
         // The same leftover, read a timeout earlier, was live: the age decides.
-        const uint32_t earlier = kNow - pns::kHeartbeatTimeoutMs + 1u;
-        CHECK (pns::isOtherVersionAlive (pns::kHeartbeatTimeoutMs, &earlier));
+        const uint32_t earlier = kNow - scope::kHeartbeatTimeoutMs + 1u;
+        CHECK (scope::isOtherVersionAlive (scope::kHeartbeatTimeoutMs, &earlier));
     }
 }
 
@@ -161,7 +161,7 @@ TEST_CASE ("Segment name: Post reports a version clash only while another versio
     uint32_t now = 1000000u;
     PostProcessor post;
     post.setIpcClockForTest (&now);
-    post.prepareToPlay (pnst::kSR, 512);
+    post.prepareToPlay (scopetest::kSR, 512);
     REQUIRE_FALSE (post.isPreActive());
     REQUIRE_FALSE (post.isVersionClash());
     {
@@ -173,7 +173,7 @@ TEST_CASE ("Segment name: Post reports a version clash only while another versio
         CHECK_FALSE (post.isVersionClash());
         post.setTestPreActive (false);
 
-        now += pns::kHeartbeatTimeoutMs;   // its heartbeats stopped
+        now += scope::kHeartbeatTimeoutMs;   // its heartbeats stopped
         CHECK_FALSE (post.isVersionClash());
     }
     CHECK_FALSE (post.isVersionClash());

@@ -3,7 +3,7 @@
     EnvelopeFit.h
     How fast the plugin under test reacts to each of the step's level
     changes, from the averaged gain reduction against time
-    (pns::EnvelopeEngine) and the step Pre plays (pns::StepShape).
+    (scope::EnvelopeEngine) and the step Pre plays (scope::StepShape).
 
     Parts at the same level as the one before are one part (a long quiet
     stretch made of two). Each level change is timed from the step to where
@@ -34,7 +34,7 @@
 #include "Envelope.h"
 #include "StepShape.h"
 
-namespace pns
+namespace scope
 {
 
 struct EnvelopeStep
@@ -252,4 +252,4 @@ inline EnvelopeFit fitEnvelope (const EnvelopeEngine::Curve& c, const StepShape&
     return fit;
 }
 
-} // namespace pns
+} // namespace scope

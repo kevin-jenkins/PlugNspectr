@@ -31,7 +31,7 @@
 #include <array>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 
 // Per-column waveform envelope, in amplitude. Newest column on the right.
@@ -223,4 +223,4 @@ private:
     mutable juce::int64 m_scanned = 0;
 };
 
-} // namespace pns
+} // namespace scope

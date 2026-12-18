@@ -2,7 +2,7 @@
   ==============================================================================
     LevelStep.h
     Pre's level step for the Attack/Release tab: a sine stepping between two
-    or three levels (pns::StepShape), over and over. Pre publishes where each
+    or three levels (scope::StepShape), over and over. Pre publishes where each
     block starts in the cycle and the cycle's length, so Post can average the
     gain reduction cycle by cycle.
 
@@ -19,7 +19,7 @@
 #include <cstdint>
 #include "Engines/StepShape.h"   // one copy for both roles
 
-namespace pns
+namespace scope
 {
 
 class LevelStep
@@ -72,4 +72,4 @@ private:
     StepShape m_playing;
 };
 
-} // namespace pns
+} // namespace scope

@@ -113,7 +113,7 @@ flowchart TB
 
 | Detail | Value |
 |---|---|
-| Shared segment | `BiltroyScopeIPC` + `pns::kLayoutVersion` (PlugNspectr used `PlugNspectrIPC`, so 1.x and Scope pairs share a project) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
+| Shared segment | `BiltroyScopeIPC` + `scope::kLayoutVersion` (PlugNspectr used `PlugNspectrIPC`, so 1.x and Scope pairs share a project) — one segment carrying audio (Pre→Post) + commands (Post→Pre) |
 | IPC sync | Lock-free seqlocks + atomic heartbeats (wait-free audio thread); Win32 file mapping / POSIX `shm` |
 | Plugin ID | `BScp` (manufacturer `Bilt`); PlugNspectr 1.x Pre / Post were `BNSP` / `BNSQ` |
 | Spectrum FFT | 2048-point, Hann window (order 11) |

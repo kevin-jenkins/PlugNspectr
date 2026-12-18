@@ -23,7 +23,7 @@
 
 namespace
 {
-namespace refs = pns::refs;
+namespace refs = scope::refs;
 using Look = scope::ControlsLookAndFeel;
 
 refs::Curve someCurve (float v)
@@ -44,7 +44,7 @@ struct Rig
     {
         std::memset ((void*) &shared, 0, sizeof (shared));
         p->attachRoleForTest (&shared);
-        p->prepareToPlay (pnst::kSR, 512);
+        p->prepareToPlay (scopetest::kSR, 512);
         p->setRoleSetting (BiltroyScopeProcessor::RoleSetting::Post);
         open();
     }
@@ -196,8 +196,8 @@ TEST_CASE ("References: a host load with the editor open shows the project's cur
     auto& s = r.tabs().linearView().slotsForTest();
     CHECK (s.slots().empty());
     r.p->setStateInformation (blob.getData(), (int) blob.getSize());
-    pnst::waitUntil ([&] { return ! s.slots().empty(); },   // the editor's timer picks it up
-                     [] { pnst::pumpMessages (50); });
+    scopetest::waitUntil ([&] { return ! s.slots().empty(); },   // the editor's timer picks it up
+                     [] { scopetest::pumpMessages (50); });
     CHECK (s.slots().size() == 1u);
 }
 

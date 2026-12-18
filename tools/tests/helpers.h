@@ -4,7 +4,7 @@
 #include <complex>
 #include <vector>
 
-namespace pnst
+namespace scopetest
 {
 constexpr double kSR  = 48000.0;   // sample rate used across the suite
 constexpr int    kBlk = 4800;      // 0.1 s injection block (matches the harness)
@@ -134,4 +134,4 @@ inline std::vector<float> compressAt (const std::vector<float>& x, double sr, do
 {
     return dynamicsAt (x, sr, -30.0, 4.0, attackMs, 100.0, false);
 }
-} // namespace pnst
+} // namespace scopetest

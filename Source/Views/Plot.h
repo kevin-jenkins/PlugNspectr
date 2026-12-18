@@ -16,7 +16,7 @@
 #include <array>
 #include "PlotAxis.h"
 
-namespace pns::plot
+namespace scope::plot
 {
 //==============================================================================
 // The look: colours, strokes and fonts. Scope builds it from the Biltroy
@@ -218,4 +218,4 @@ juce::Path curvePath (const Plot& p, int count, XOf&& xValueOf, VOf&& valueOf, W
     r.flush (mode, emit);
     return path;
 }
-} // namespace pns::plot
+} // namespace scope::plot

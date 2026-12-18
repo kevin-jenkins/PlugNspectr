@@ -2,7 +2,7 @@
 //
 // The twin tone is made by Pre's own generator (TwinTone.h), run through a
 // known "plugin" (a polynomial, a hard clip, silence) and fed to Post's
-// Harmonics averager, then read by pns::imd. The expected IMD of a polynomial
+// Harmonics averager, then read by scope::imd. The expected IMD of a polynomial
 // comes from its closed form: for x = A1·sin(w1 t) + A2·sin(w2 t),
 //   a·x²  puts a·A1·A2 at f2 ± f1,
 //   b·x³  puts ¾·b·A1²·A2 at f2 ± 2f1 and at 2f1 - f2, ¾·b·A1·A2² at 2f2 - f1,
@@ -17,8 +17,8 @@
 #include <vector>
 
 using P = PostProcessor;
-namespace imd = pns::imd;
-namespace an  = pns::analysis;
+namespace imd = scope::imd;
+namespace an  = scope::analysis;
 
 namespace
 {
@@ -29,8 +29,8 @@ double dbOf (double r) { return 20.0 * std::log10 (std::max (r, 1.0e-15)); }
 
 struct ImdRun
 {
-    double sr = pnst::kSR;
-    uint32_t shape = pns::ToneSmpte;
+    double sr = scopetest::kSR;
+    uint32_t shape = scope::ToneSmpte;
     double levelDb = -6.0;
     int frames = 3;
     int block = 4800;
@@ -47,7 +47,7 @@ P::ImdResult run (const ImdRun& r)
     const auto* s = imd::standardFor (r.shape);
     REQUIRE (s != nullptr);
     const int N = imd::twinTone (*s, r.sr).fftSize;
-    pns::TwinToneGenerator gen;
+    scope::TwinToneGenerator gen;
     const double amp = std::pow (10.0, r.levelDb / 20.0);
     std::vector<float> pre ((size_t) r.block), post ((size_t) r.block);
     const long total = (long) N * (r.frames + P::kHarmWarmup);
@@ -90,7 +90,7 @@ TEST_CASE ("IMD: both twin tones sit on odd bins of the Harmonics frame, at thei
             CHECK (t.lowAmp + t.highAmp == doctest::Approx (1.0));
             CHECK (t.lowAmp / t.highAmp == doctest::Approx (s == &imd::kSmpte ? 4.0 : 1.0));
             // The engine snaps the high tone the same way, so Pre and Post agree.
-            CHECK (pns::HarmonicsEngine::toneHz (s->highHz, sr) == t.highHz);
+            CHECK (scope::HarmonicsEngine::toneHz (s->highHz, sr) == t.highHz);
         }
 }
 
@@ -99,7 +99,7 @@ TEST_CASE ("IMD: CCIF can't play below 44.1 kHz (21 kHz is past Nyquist); SMPTE 
     CHECK_FALSE (imd::twinTone (imd::kCcif, 32000.0).valid);
     CHECK (imd::twinTone (imd::kSmpte, 32000.0).valid);
     CHECK_FALSE (imd::twinTone (imd::kSmpte, 0.0).valid);
-    CHECK (imd::standardFor (pns::ToneSine) == nullptr);
+    CHECK (imd::standardFor (scope::ToneSine) == nullptr);
     CHECK (imd::standardFor (99u) == nullptr);
 }
 
@@ -142,7 +142,7 @@ TEST_CASE ("IMD: CCIF d2 of a second-order nonlinearity is a·A/2, within 0.5 dB
     {
         CAPTURE (a);
         ImdRun r;
-        r.shape = pns::ToneCcif;
+        r.shape = scope::ToneCcif;
         r.plugin = [a] (float x) { return (float) (x + a * x * x); };
         const auto out = run (r);
         REQUIRE (out.post.valid);
@@ -156,7 +156,7 @@ TEST_CASE ("IMD: CCIF d3 of a third-order nonlinearity, within 0.5 dB")
 {
     const double b = 0.05;
     ImdRun r;
-    r.shape = pns::ToneCcif;
+    r.shape = scope::ToneCcif;
     r.plugin = [b] (float x) { return (float) (x + b * x * x * x); };
     const auto out = run (r);
     REQUIRE (out.post.valid);
@@ -169,7 +169,7 @@ TEST_CASE ("IMD: CCIF d3 of a third-order nonlinearity, within 0.5 dB")
 
 TEST_CASE ("IMD: a clean plugin reads at the floor, as the twin tone alone does")
 {
-    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+    for (uint32_t shape : { (uint32_t) scope::ToneSmpte, (uint32_t) scope::ToneCcif })
     {
         CAPTURE (shape);
         ImdRun r;
@@ -188,7 +188,7 @@ TEST_CASE ("IMD: a clean gain reads at the floor, though it rounds the samples a
 {
     // A gain re-rounds every float sample, which puts its own spurs on other
     // bins than the tones alone have: no intermodulation, but over Pre's.
-    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+    for (uint32_t shape : { (uint32_t) scope::ToneSmpte, (uint32_t) scope::ToneCcif })
         for (double gainDb : { -1.0, -3.0, 0.5, 2.0, 4.5, -9.7 })
         {
             CAPTURE (shape);
@@ -248,7 +248,7 @@ TEST_CASE ("IMD: a plugin that mutes the twin tone has nothing to measure")
 
 TEST_CASE ("IMD: a hard clip reads a large, finite IMD")
 {
-    for (uint32_t shape : { (uint32_t) pns::ToneSmpte, (uint32_t) pns::ToneCcif })
+    for (uint32_t shape : { (uint32_t) scope::ToneSmpte, (uint32_t) scope::ToneCcif })
     {
         CAPTURE (shape);
         ImdRun r;
@@ -267,7 +267,7 @@ TEST_CASE ("IMD: a new shape restarts the average, and the sine gives no IMD")
     ImdRun r;
     auto proc = std::make_unique<P>();
     proc->prepareToPlay (r.sr, r.block);
-    proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSmpte);
+    proc->setHarmonicsTone (1000.0, -6.0, true, scope::ToneSmpte);
     const int N = imd::twinTone (imd::kSmpte, r.sr).fftSize;
     std::vector<float> x ((size_t) N * (P::kHarmWarmup + 1), 0.25f);
     proc->injectHarmonicsBlock (x.data(), x.data(), (int) x.size());
@@ -276,27 +276,27 @@ TEST_CASE ("IMD: a new shape restarts the average, and the sine gives no IMD")
     CHECK (out.frames == 1);
 
     // Same level, same measuring: only the shape changes.
-    proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneCcif);
+    proc->setHarmonicsTone (1000.0, -6.0, true, scope::ToneCcif);
     proc->getImd (out);
     CHECK (out.standard == &imd::kCcif);
     CHECK (out.frames == 0);
-    CHECK (proc->harmonicsShape() == pns::ToneCcif);
+    CHECK (proc->harmonicsShape() == scope::ToneCcif);
 
-    proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSine);
+    proc->setHarmonicsTone (1000.0, -6.0, true, scope::ToneSine);
     proc->getImd (out);
     CHECK (out.standard == nullptr);
     CHECK_FALSE (out.post.valid);
 
     // A shape it doesn't know is the sine, and asking for it again restarts nothing.
     proc->setHarmonicsTone (1000.0, -6.0, true, 7u);
-    CHECK (proc->harmonicsShape() == pns::ToneSine);
+    CHECK (proc->harmonicsShape() == scope::ToneSine);
 }
 
 TEST_CASE ("IMD: with a twin tone the averager runs at the standard's high tone")
 {
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 512);
-    const double hz = proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSmpte);
-    CHECK (hz == imd::twinTone (imd::kSmpte, pnst::kSR).highHz);
-    CHECK (proc->setHarmonicsTone (1000.0, -6.0, true, pns::ToneSine) == proc->harmonicsToneHz (1000.0));
+    proc->prepareToPlay (scopetest::kSR, 512);
+    const double hz = proc->setHarmonicsTone (1000.0, -6.0, true, scope::ToneSmpte);
+    CHECK (hz == imd::twinTone (imd::kSmpte, scopetest::kSR).highHz);
+    CHECK (proc->setHarmonicsTone (1000.0, -6.0, true, scope::ToneSine) == proc->harmonicsToneHz (1000.0));
 }

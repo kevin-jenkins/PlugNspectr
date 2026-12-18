@@ -27,7 +27,7 @@
 #include <atomic>
 #include <memory>
 
-namespace pns
+namespace scope
 {
 class SweepAnalyser
 {
@@ -189,4 +189,4 @@ private:
     std::unique_ptr<Worker>       m_worker;
     mutable juce::CriticalSection m_workerLock;
 };
-} // namespace pns
+} // namespace scope

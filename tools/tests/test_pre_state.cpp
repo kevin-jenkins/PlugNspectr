@@ -42,18 +42,18 @@ TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 TEST_CASE ("Pre: releaseResources keeps the IPC segment mapped")
 {
     PreProcessor p;
-    p.prepareToPlay (pnst::kSR, 256);
+    p.prepareToPlay (scopetest::kSR, 256);
     REQUIRE (p.ipcOpenForTest());
     p.releaseResources();
     CHECK (p.ipcOpenForTest());
-    p.prepareToPlay (pnst::kSR, 256);
+    p.prepareToPlay (scopetest::kSR, 256);
     CHECK (p.ipcOpenForTest());
 }
 
 TEST_CASE ("Pre: the editor's link reads stay valid while the host releases and re-prepares")
 {
     PreProcessor p;
-    p.prepareToPlay (pnst::kSR, 256);
+    p.prepareToPlay (scopetest::kSR, 256);
     std::atomic<bool> stop { false };
     std::atomic<int> reads { 0 };
     std::thread ui ([&] { while (! stop.load()) { (void) p.isPostConnected(); ++reads; } });
@@ -61,7 +61,7 @@ TEST_CASE ("Pre: the editor's link reads stay valid while the host releases and 
     for (int i = 0; i < 200; ++i)
     {
         p.releaseResources();
-        p.prepareToPlay (pnst::kSR, 256);
+        p.prepareToPlay (scopetest::kSR, 256);
     }
     stop = true;
     ui.join();
@@ -91,13 +91,13 @@ TEST_CASE ("Pre: closing or releasing waits for the test-wave worker, however lo
 
     auto pre = std::make_unique<PreProcessor>();
     pre->setWaveBuilderHookForTest (hold);
-    pre->prepareToPlay (pnst::kSR, 512);
+    pre->prepareToPlay (scopetest::kSR, 512);
     REQUIRE (waitHeld());
     pre->releaseResources();       // the host stops playing
     CHECK (state.load() == 2);     // waited for, not killed
 
     state = 0;
-    pre->prepareToPlay (pnst::kSR, 512);
+    pre->prepareToPlay (scopetest::kSR, 512);
     REQUIRE (waitHeld());
     pre.reset();                   // the host removes Scope
     CHECK (state.load() == 2);

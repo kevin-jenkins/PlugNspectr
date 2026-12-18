@@ -80,7 +80,7 @@ int64_t advanceToWrapBoundary (P& proc, uint64_t& pos, int step,
 TEST_CASE ("Capture ring: round-trip preserves samples, order and channels")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
 
     writeChunk (proc, 0, 512, 512);
 
@@ -106,7 +106,7 @@ TEST_CASE ("Capture ring: round-trip preserves samples, order and channels")
 TEST_CASE ("Capture ring: data stays contiguous across the wrap boundary")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
 
     uint64_t pos = 0;
     juce::AudioBuffer<float> outPre, outPost;
@@ -154,7 +154,7 @@ TEST_CASE ("Capture ring: a short Pre straddling the wrap zero-fills past its en
     // case that expression can be wrong and still ship green (verified: weakening
     // it to `i < valid` passed the whole suite).
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
 
     constexpr int kStep = 4096;
     uint64_t pos = 0;
@@ -192,7 +192,7 @@ TEST_CASE ("Capture ring: a short Pre straddling the wrap zero-fills past its en
 TEST_CASE ("Capture ring: falling behind keeps the newest and reveals the loss")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
 
     constexpr int kStep = 8192;
     uint64_t pos = 0;
@@ -241,7 +241,7 @@ TEST_CASE ("Capture ring: falling behind keeps the newest and reveals the loss")
 TEST_CASE ("Capture ring: a short Pre is zero-filled, not skewed against Post")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
 
     // Post 500 samples, Pre only 100 — as happens when Pre is absent or lagging.
     writeChunk (proc, 0, 500, 100);
@@ -267,7 +267,7 @@ TEST_CASE ("Capture ring: a short Pre is zero-filled, not skewed against Post")
 TEST_CASE ("Capture ring: a stale cursor past the write position is clamped")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     writeChunk (proc, 0, 512, 512);
 
     // prepareToPlay resets the ring, so a view's saved cursor can outrun it.
@@ -283,7 +283,7 @@ TEST_CASE ("Capture ring: a host block larger than the analysis piece arrives wh
 {
     // 8192 samples in one processBlock used to be cut to the first 4096.
     auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, 8192);
+    proc->prepareToPlay (scopetest::kSR, 8192);
 
     constexpr int N = 8192;
     juce::AudioBuffer<float> buf (2, N);
@@ -307,7 +307,7 @@ TEST_CASE ("Capture ring: a host block larger than the analysis piece arrives wh
 TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without waiting for it")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     constexpr int kStep = 4096;
     int64_t wrote = 0;
     for (; wrote < 3 * kStep; wrote += kStep) writeChunk (proc, wrote, kStep, kStep);
@@ -333,7 +333,7 @@ TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without wait
     });
     // Blocked on the held lock it would never finish, so the guard is only a
     // guard: on a busy machine the thread may take seconds to be scheduled.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (pnst::kWorkerWaitMs);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (scopetest::kWorkerWaitMs);
     while (! writerDone && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     CHECK (writerDone.load());   // it lapped the ring while the reader held its read
     release = true;
@@ -354,7 +354,7 @@ TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without wait
 TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or overrun sample")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     static constexpr int64_t kWrap = 1 << 22;   // positions written mod this, exact in a float
     auto value = [] (int ch, int64_t idx) { return expected (ch, idx % kWrap); };
     auto writeAt = [&] (int64_t from, int n)
@@ -391,7 +391,7 @@ TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or ove
     // Three seconds of racing, and on until the writer has overtaken a read,
     // however a busy machine schedules the two.
     const auto start = std::chrono::steady_clock::now();
-    const auto end = start + std::chrono::seconds (3), cap = start + std::chrono::milliseconds (pnst::kWorkerWaitMs);
+    const auto end = start + std::chrono::seconds (3), cap = start + std::chrono::milliseconds (scopetest::kWorkerWaitMs);
     while (std::chrono::steady_clock::now() < cap
            && (std::chrono::steady_clock::now() < end || reads <= 20 || lostReads == 0))
     {
@@ -423,7 +423,7 @@ TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or ove
 TEST_CASE ("Capture ring: a read overtaken on every try keeps its cursor")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     constexpr int kStep = 4096;
     int64_t wrote = 0;
     for (; wrote < 2 * kStep; wrote += kStep) writeChunk (proc, wrote, kStep, kStep);
@@ -447,11 +447,11 @@ TEST_CASE ("Capture ring: a read overtaken on every try keeps its cursor")
 TEST_CASE ("Capture ring: a reset during a read returns nothing from before it")
 {
     P proc;
-    proc.prepareToPlay (pnst::kSR, 512);
+    proc.prepareToPlay (scopetest::kSR, 512);
     writeChunk (proc, 0, 4096, 4096);
     proc.setCaptureReadPauseForTest ([&]
     {
-        proc.prepareToPlay (pnst::kSR, 512);
+        proc.prepareToPlay (scopetest::kSR, 512);
         writeChunk (proc, 100000, 8192, 8192);   // the new period writes past where the old one stood
     });
     uint64_t pos = 0;

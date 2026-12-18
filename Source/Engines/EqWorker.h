@@ -21,7 +21,7 @@
 #include <functional>
 #include <memory>
 
-namespace pns
+namespace scope
 {
     class EqWorker
     {

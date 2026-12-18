@@ -22,9 +22,9 @@
 
 namespace
 {
-using pns::plot::Axis;
-using pns::plot::Plot;
-using pns::plot::Zoom;
+using scope::plot::Axis;
+using scope::plot::Plot;
+using scope::plot::Zoom;
 
 juce::MouseEvent mouseAt (juce::Component& c, float x, float y, int clicks = 1)
 {
@@ -46,8 +46,8 @@ juce::MouseWheelDetails notches (float n)
 // A bare plot, 400 x 200 in the well, at the given axes.
 struct Bare
 {
-    pns::plot::PlotStyle style = scope::theme::plotStyle();
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotStyle style = scope::theme::plotStyle();
+    scope::plot::PlotGeometry geo;
     Bare() { geo.marginL = 40.0f; geo.marginR = 0.0f; geo.marginT = 0.0f; geo.marginB = 20.0f; }
     Plot plot (const Zoom& z, Axis x = Axis::log (20.0, 20000.0), Axis y = Axis::linear (-60.0, 0.0)) const
     {
@@ -56,12 +56,12 @@ struct Bare
 };
 
 // A sweep result: THD falling from 2 % at 30 Hz to 0.05 % by 1 kHz.
-pns::SweepDistortion sweep()
+scope::SweepDistortion sweep()
 {
-    pns::SweepDistortion d;
+    scope::SweepDistortion d;
     d.valid = true;
-    d.status = pns::SweepStatus::Read;
-    d.sampleRate = pnst::kSR;
+    d.status = scope::SweepStatus::Read;
+    d.sampleRate = scopetest::kSR;
     constexpr int n = 200;
     for (auto& v : d.harmonicPct) v.assign (n, 0.0f);
     for (auto& v : d.harmonicOk)  v.assign (n, 0);
@@ -75,7 +75,7 @@ pns::SweepDistortion sweep()
         d.thdOk.push_back (1);
         d.thdFl.push_back (0);
         d.thdFloorPct.push_back (0.002f);
-        d.thdTop.push_back ((uint8_t) pns::sweepdist::kMaxHarmonic);
+        d.thdTop.push_back ((uint8_t) scope::sweepdist::kMaxHarmonic);
         d.harmonicPct[0][(size_t) i] = 0.9f * thd; d.harmonicOk[0][(size_t) i] = 1;
     }
     return d;
@@ -87,8 +87,8 @@ struct DistRig
     std::unique_ptr<ThdSweepView> v;
     DistRig()
     {
-        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p.prepareToPlay (scopetest::kSR, 512);
         v = std::make_unique<ThdSweepView> (p);
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1000, 500);
@@ -206,9 +206,9 @@ TEST_CASE ("Zoom: a curve on a zoomed axis runs on to both edges of the well")
     const auto p = b.plot (z);
     std::vector<double> hz;
     for (double f = 20.0; f <= 20000.0; f *= 1.5) hz.push_back (f);
-    const auto path = pns::plot::curvePath (p, (int) hz.size(), [&] (int i) { return hz[(size_t) i]; },
+    const auto path = scope::plot::curvePath (p, (int) hz.size(), [&] (int i) { return hz[(size_t) i]; },
                                             [] (int) { return -30.0; }, [] (int) { return 1.0; },
-                                            pns::plot::Reduce::None);
+                                            scope::plot::Reduce::None);
     const auto bounds = path.getBounds();
     CHECK (bounds.getX() < p.rect().getX());
     CHECK (bounds.getRight() > p.rect().getRight());
@@ -257,10 +257,10 @@ TEST_CASE ("Zoom: on Distortion a drag zooms without locking the cursor, a locke
 TEST_CASE ("Zoom: on EQ the panels share the frequency zoom; each keeps its own level; double-click restores both")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<LinearView> (p);
     v->setSize (1000, 600);
-    v->fillForTest (pnst::kSR, 32768);
+    v->fillForTest (scopetest::kSR, 32768);
     const auto mag = v->magPlotRectForTest(), phase = v->phasePlotRectForTest();
     const auto at = mag.getCentre();
     CHECK_FALSE (v->magAxisForTest().clamp == false);
@@ -292,7 +292,7 @@ TEST_CASE ("Zoom: on EQ the panels share the frequency zoom; each keeps its own 
 TEST_CASE ("Zoom: Harmonics zooms the level only; its harmonics stay put")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<HarmonicsView> (p);
     v->setSize (1000, 500);
     const auto well = v->plotRectForTest();
@@ -309,7 +309,7 @@ TEST_CASE ("Zoom: Harmonics zooms the level only; its harmonics stay put")
 TEST_CASE ("Zoom: Attack/Rel zooms time and gain, and double-click restores them")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<EnvelopeView> (p);
     v->setSize (1000, 500);
     const auto well = v->plotRectForTest();
@@ -323,7 +323,7 @@ TEST_CASE ("Zoom: Attack/Rel zooms time and gain, and double-click restores them
 TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on a double-click; a drag leaves the cursor as it was")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto check = [] (juce::Component& v, juce::Rectangle<float> well, std::function<bool()> zoomed)
     {
         CHECK_FALSE (zoomed());
@@ -357,9 +357,9 @@ TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on
         auto v = std::make_unique<NullView> (p);
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1000, 500);
-        pns::NullEngine::Result res {};
-        res.sampleRate = pnst::kSR;
-        res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
+        scope::NullEngine::Result res {};
+        res.sampleRate = scopetest::kSR;
+        res.relativeDb.assign (scope::NullEngine::kFftSize / 2 + 1, -60.0f);
         v->setResultForTest (res);
         check (*v, v->plotRectForTest(), [&] { return v->zoomForTest().zoomed(); });
         // A locked cursor, zoomed: it reads the zoomed axis's frequency.
@@ -376,7 +376,7 @@ TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on
 TEST_CASE ("Zoom: Stereo's lanes zoom in frequency together, their value scales fixed")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<StereoView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1100, 600);
@@ -441,13 +441,13 @@ TEST_CASE ("Zoom: a zoomed frequency axis always has labels, each different")
         CAPTURE (hi);
         Axis a = Axis::log (lo, hi);
         a.clamp = false;
-        const auto t = pns::plot::frequencyTicks (a, 800.0f, 36.0f);
+        const auto t = scope::plot::frequencyTicks (a, 800.0f, 36.0f);
         CHECK (t.size() >= 2);
         for (size_t i = 1; i < t.size(); ++i) CHECK (t[i].label != t[i - 1].label);
     }
     // The full range is the 1-2-5 ticks it always had.
-    const auto full = pns::plot::frequencyTicks (Axis::frequency(), 800.0f, 36.0f);
-    const auto old  = pns::plot::logTicks (Axis::frequency(), 800.0f, 36.0f);
+    const auto full = scope::plot::frequencyTicks (Axis::frequency(), 800.0f, 36.0f);
+    const auto old  = scope::plot::logTicks (Axis::frequency(), 800.0f, 36.0f);
     REQUIRE (full.size() == old.size());
     for (size_t i = 0; i < full.size(); ++i) CHECK (full[i].label == old[i].label);
 }
@@ -481,7 +481,7 @@ TEST_CASE ("Zoom: a reversed wheel (natural scrolling) zooms the other way")
 TEST_CASE ("Zoom: a Stereo drag that starts in the lower lane zooms wherever it ends")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<StereoView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1100, 600);
@@ -521,7 +521,7 @@ TEST_CASE ("Zoom: a lock zoomed out of view waits at the edge and comes back to 
 TEST_CASE ("Zoom: Spectrum's double-click resets the zoom and leaves the lock as it was")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<SpectrumView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -550,11 +550,11 @@ TEST_CASE ("Zoom: Spectrum's double-click resets the zoom and leaves the lock as
 TEST_CASE ("Zoom: a wheel spun mid-well zooms IMD's level no narrower than 10 dB")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<ImdView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
-    v->setShape (pns::ToneSmpte);
+    v->setShape (scope::ToneSmpte);
     const auto well = v->plotRectForTest();
     for (int i = 0; i < 60; ++i)   // on its y labels: the level alone
         v->mouseWheelMove (mouseAt (*v, well.getX() - 10.0f, well.getCentreY()), notches (1.0f));
@@ -566,17 +566,17 @@ TEST_CASE ("Zoom: a wheel spun mid-well zooms IMD's level no narrower than 10 dB
 TEST_CASE ("Zoom: the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
 {
     PostProcessor p;
-    p.prepareToPlay (pnst::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<ImdView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
-    v->setShape (pns::ToneSmpte);
+    v->setShape (scope::ToneSmpte);
     const auto well = v->plotRectForTest();
     v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
     CHECK (v->zoomForTest().zoomed());
     CHECK_FALSE (v->freqAxisForTest().clamp);
     (void) v->createComponentSnapshot (v->getLocalBounds());
-    v->setShape (pns::ToneCcif);
+    v->setShape (scope::ToneCcif);
     CHECK_FALSE (v->zoomForTest().zoomed());
     v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
     v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
@@ -597,7 +597,7 @@ bool notePanelDrawn (const juce::Image& img, juce::Rectangle<float> box)
 }
 
 // Wheel in at `at`, draw: the note inside `inside`, drawn. Double-click: gone.
-void checkZoomNote (juce::Component& v, const pns::plot::Zoom& zoom, juce::Point<float> at,
+void checkZoomNote (juce::Component& v, const scope::plot::Zoom& zoom, juce::Point<float> at,
                     juce::Rectangle<float> inside)
 {
     REQUIRE_FALSE (zoom.zoomed());
@@ -648,8 +648,8 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
 {
     auto proc = std::make_unique<PostProcessor>();
     auto& p = *proc;
-    p.setRateAndBufferSizeDetails (pnst::kSR, 512);
-    p.prepareToPlay (pnst::kSR, 512);
+    p.setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    p.prepareToPlay (scopetest::kSR, 512);
     const auto style = scope::theme::plotStyle();
     SUBCASE ("Distortion")
     {
@@ -662,7 +662,7 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
         auto owned = std::make_unique<LinearView> (p);
         auto& v = *owned;
         v.setSize (1000, 600);
-        v.fillForTest (pnst::kSR, 32768);
+        v.fillForTest (scopetest::kSR, 32768);
         const auto mag = v.magPlotRectForTest(), phase = v.phasePlotRectForTest();
         checkZoomNote (v, v.zoomForTest (0), mag.getCentre(), mag);
         v.mouseWheelMove (mouseAt (v, mag.getCentreX(), mag.getCentreY()), notches (3.0f));
@@ -710,9 +710,9 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
         auto& v = *owned;
         v.setPlotStyle (style);
         v.setSize (1000, 500);
-        pns::NullEngine::Result res {};
-        res.sampleRate = pnst::kSR;
-        res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
+        scope::NullEngine::Result res {};
+        res.sampleRate = scopetest::kSR;
+        res.relativeDb.assign (scope::NullEngine::kFftSize / 2 + 1, -60.0f);
         v.setResultForTest (res);
         const auto well = v.plotRectForTest();
         checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
@@ -739,7 +739,7 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
         auto& v = *owned;
         v.setPlotStyle (style);
         v.setSize (1000, 500);
-        v.setShape (pns::ToneSmpte);
+        v.setShape (scope::ToneSmpte);
         const auto well = v.plotRectForTest();
         checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
     }
@@ -767,7 +767,7 @@ juce::Rectangle<float> noteStart (juce::Rectangle<float> well, juce::Rectangle<f
 
 // Zoomed so that `what` sits where the note starts: the note moved off it.
 // Returns whether the case came up at all, so a test can't pass vacuously.
-bool noteClearsWhenOver (juce::Component& v, const pns::plot::Zoom& zoom, juce::Rectangle<float> well,
+bool noteClearsWhenOver (juce::Component& v, const scope::plot::Zoom& zoom, juce::Rectangle<float> well,
                          std::function<juce::Rectangle<float>()> what)
 {
     (void) v.createComponentSnapshot (v.getLocalBounds());
@@ -784,7 +784,7 @@ bool noteClearsWhenOver (juce::Component& v, const pns::plot::Zoom& zoom, juce::
 TEST_CASE ("Zoom note: EQ by level - the note keeps clear of the sweep's status")
 {
     auto proc = std::make_unique<PostProcessor>();
-    proc->prepareToPlay (pnst::kSR, 512);
+    proc->prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<LinearView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 600);
@@ -800,12 +800,12 @@ TEST_CASE ("Zoom note: EQ by level - the note keeps clear of the sweep's status"
 TEST_CASE ("Zoom note: Attack/Rel - the note keeps clear of the attack's label")
 {
     auto proc = std::make_unique<PostProcessor>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 512);
-    proc->prepareToPlay (pnst::kSR, 512);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    proc->prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<EnvelopeView> (*proc);
     v->setSize (1000, 500);
     PostProcessor::EnvResult e;
-    e.sampleRate = pnst::kSR;
+    e.sampleRate = scopetest::kSR;
     const int bins = (int) e.grDb.size();
     for (int b = 0; b < bins; ++b)   // 8 dB of cut, an 8 ms attack, held to 500 ms
     {
@@ -830,8 +830,8 @@ TEST_CASE ("Zoom note: Attack/Rel - the note keeps clear of the attack's label")
 TEST_CASE ("Zoom note: Tone - the note keeps clear of the peak markers; with no sample rate it still shows")
 {
     auto proc = std::make_unique<PostProcessor>();
-    proc->setRateAndBufferSizeDetails (pnst::kSR, 512);
-    proc->prepareToPlay (pnst::kSR, 512);
+    proc->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+    proc->prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<SpectrumView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -870,13 +870,13 @@ TEST_CASE ("Zoom note: Tone - the note keeps clear of the peak markers; with no 
 TEST_CASE ("Zoom note: IMD with a reading shows the note too")
 {
     auto proc = std::make_unique<PostProcessor>();
-    proc->prepareToPlay (pnst::kSR, 512);
+    proc->prepareToPlay (scopetest::kSR, 512);
     auto v = std::make_unique<ImdView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
-    v->setShape (pns::ToneSmpte);
+    v->setShape (scope::ToneSmpte);
     PostProcessor::ImdResult im;
-    im.sampleRate = pnst::kSR; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
+    im.sampleRate = scopetest::kSR; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
     im.specPreDb.assign ((size_t) im.fftSize / 2 + 1, -120.0f);
     im.specPostDb.assign ((size_t) im.fftSize / 2 + 1, -100.0f);
     im.post.valid = true;

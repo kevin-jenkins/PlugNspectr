@@ -35,7 +35,7 @@
 #include <array>
 #include <cmath>
 
-namespace pns
+namespace scope
 {
 
 class GrStats
@@ -208,4 +208,4 @@ private:
     }
 };
 
-} // namespace pns
+} // namespace scope

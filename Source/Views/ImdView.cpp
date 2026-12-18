@@ -11,7 +11,7 @@ const char* const kPreName  = "Tones alone";
 const char* const kPostName = "Through your plugin";
 
 constexpr float kAxisFloorDb = -200.0f, kAxisTopFloorDb = -100.0f, kAxisDefaultDb = -160.0f;
-constexpr int   kSmpteSpan = pns::imd::kSmpteOrders + 1;   // the plot's half-width, in low-tone steps
+constexpr int   kSmpteSpan = scope::imd::kSmpteOrders + 1;   // the plot's half-width, in low-tone steps
 
 // IMD as a percentage while it reads that way, in dB once it is tiny.
 juce::String fmtRatio (double ratio)
@@ -32,15 +32,15 @@ ImdView::ImdView (PostProcessor& p) : m_proc (p)
     m_shapeSeg.setShape (m_shape);
 }
 
-const pns::imd::Standard& ImdView::standard() const
+const scope::imd::Standard& ImdView::standard() const
 {
-    const auto* s = pns::imd::standardFor (m_shape);
-    return s != nullptr ? *s : pns::imd::kSmpte;
+    const auto* s = scope::imd::standardFor (m_shape);
+    return s != nullptr ? *s : scope::imd::kSmpte;
 }
 
 void ImdView::setShape (uint32_t shape)
 {
-    if (pns::imd::standardFor (shape) == nullptr) return;   // the sine is the Harmonics view's
+    if (scope::imd::standardFor (shape) == nullptr) return;   // the sine is the Harmonics view's
     m_shapeSeg.setShape (shape);
     if (shape == m_shape) return;
     m_shape  = shape;
@@ -79,7 +79,7 @@ juce::Rectangle<float> ImdView::titleRow() const
 juce::Rectangle<int> ImdView::panelBounds() const
 {
     const int top = juce::roundToInt (TitleRow::kContentTop);
-    const int rows = 6 + pns::imd::kMaxProducts;
+    const int rows = 6 + scope::imd::kMaxProducts;
     return { getWidth() - kReadoutW, top, kReadoutW - kPanelPad, juce::jmin (rows * kRowStep + 24, getHeight() - top) };
 }
 
@@ -88,17 +88,17 @@ void ImdView::resized()
     m_shapeSeg.setBounds (titleRow().toNearestInt().withWidth (m_shapeSeg.preferredWidth()));
 }
 
-pns::plot::Axis ImdView::freqAxis() const
+scope::plot::Axis ImdView::freqAxis() const
 {
     const auto& s = standard();
     const double f1 = m_res.tone.valid ? m_res.tone.lowHz  : s.lowHz;
     const double f2 = m_res.tone.valid ? m_res.tone.highHz : s.highHz;
-    if (s.method == pns::imd::Method::Difference)
-        return pns::plot::Axis::linear (0.0, pns::imd::topProductHz (s, f1, f2) + (f2 - f1));
-    return pns::plot::Axis::linear (f2 - kSmpteSpan * f1, f2 + kSmpteSpan * f1);
+    if (s.method == scope::imd::Method::Difference)
+        return scope::plot::Axis::linear (0.0, scope::imd::topProductHz (s, f1, f2) + (f2 - f1));
+    return scope::plot::Axis::linear (f2 - kSmpteSpan * f1, f2 + kSmpteSpan * f1);
 }
 
-pns::plot::Axis ImdView::levelAxis() const
+scope::plot::Axis ImdView::levelAxis() const
 {
     float lowest = 0.0f;
     bool any = false;
@@ -106,35 +106,35 @@ pns::plot::Axis ImdView::levelAxis() const
         if (r->valid) { lowest = juce::jmin (lowest, (float) r->floorDb); any = true; }
     const float lo = any ? juce::jlimit (kAxisFloorDb, kAxisTopFloorDb, std::floor ((lowest - 10.0f) / 20.0f) * 20.0f)
                          : kAxisDefaultDb;
-    return pns::plot::Axis::linear (lo, 0.0);
+    return scope::plot::Axis::linear (lo, 0.0);
 }
 
-pns::plot::Plot ImdView::plot() const
+scope::plot::Plot ImdView::plot() const
 {
     auto area = TitleRow::below (getLocalBounds());
     area.removeFromRight ((float) kReadoutW - 8.0f);
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;
     return { m_style, geo, area, m_zoom.x (freqAxis()), m_zoom.y (levelAxis()) };
 }
 
 // SMPTE: the high tone and its offsets in steps of the low tone. CCIF: kHz.
-std::vector<pns::plot::Tick> ImdView::freqTicks (const pns::plot::Axis& a) const
+std::vector<scope::plot::Tick> ImdView::freqTicks (const scope::plot::Axis& a) const
 {
-    std::vector<pns::plot::Tick> ticks;
+    std::vector<scope::plot::Tick> ticks;
     const auto& s = standard();
     if (! a.clamp)   // zoomed: round ones for the range shown, labelled to their step
-        return pns::plot::frequencyTicks (a, plot().rect().getWidth(), 36.0f);
-    if (s.method == pns::imd::Method::Difference)
+        return scope::plot::frequencyTicks (a, plot().rect().getWidth(), 36.0f);
+    if (s.method == scope::imd::Method::Difference)
     {
-        for (const auto& t : pns::plot::linearTicks (a, 8))
-            ticks.push_back ({ t.value, pns::plot::frequencyLabel (t.value) });
+        for (const auto& t : scope::plot::linearTicks (a, 8))
+            ticks.push_back ({ t.value, scope::plot::frequencyLabel (t.value) });
         return ticks;
     }
     const double f2 = 0.5 * (a.lo + a.hi), f1 = (a.hi - a.lo) / (2.0 * kSmpteSpan);
     for (int k = -kSmpteSpan + 1; k < kSmpteSpan; ++k)
-        ticks.push_back ({ f2 + k * f1, k == 0 ? pns::plot::frequencyLabel (f2)
+        ticks.push_back ({ f2 + k * f1, k == 0 ? scope::plot::frequencyLabel (f2)
                                                : (k > 0 ? "+" : "") + juce::String (juce::roundToInt (k * f1)) });
     return ticks;
 }
@@ -142,7 +142,7 @@ std::vector<pns::plot::Tick> ImdView::freqTicks (const pns::plot::Axis& a) const
 //──────────────────────────────────────────────────────────────────────────────
 // The spectrum across the plot, one point per pixel column: the loudest bin
 // in it, so a product a column wide is never skipped.
-juce::Path ImdView::spectrumPath (const pns::plot::Plot& p, const std::vector<float>& db) const
+juce::Path ImdView::spectrumPath (const scope::plot::Plot& p, const std::vector<float>& db) const
 {
     juce::Path path;
     if (db.empty() || m_res.fftSize <= 0 || m_res.sampleRate <= 0.0) return path;
@@ -171,7 +171,7 @@ juce::Path ImdView::spectrumPath (const pns::plot::Plot& p, const std::vector<fl
     return path;
 }
 
-void ImdView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& p) const
+void ImdView::drawSpectra (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -180,7 +180,7 @@ void ImdView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& p) const
 }
 
 // A dot on each product the plugin made that stands over the floor.
-void ImdView::drawProducts (juce::Graphics& g, const pns::plot::Plot& p) const
+void ImdView::drawProducts (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     if (! postRead()) return;
     g.setColour (m_style.warn);
@@ -196,7 +196,7 @@ void ImdView::drawProducts (juce::Graphics& g, const pns::plot::Plot& p) const
 void ImdView::drawBadge (juce::Graphics& g) const
 {
     if (! hasResult()) return;
-    const juce::String badge = pns::view::averagingBadge (m_paused, m_res.frames);
+    const juce::String badge = scope::view::averagingBadge (m_paused, m_res.frames);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
     const auto row = titleRow();
@@ -220,9 +220,9 @@ juce::String ImdView::preText() const
 }
 
 // "f2-60", "f2+120" (SMPTE); "d2 1k", "d3 18k" (CCIF).
-juce::String ImdView::productName (const pns::imd::Standard& s, int index)
+juce::String ImdView::productName (const scope::imd::Standard& s, int index)
 {
-    if (s.method == pns::imd::Method::Difference)
+    if (s.method == scope::imd::Method::Difference)
         return index == 0 ? "d2" : "d3";
     const int k = index / 2 + 1;
     return juce::String ("f2") + (index % 2 == 0 ? "-" : "+") + juce::String (juce::roundToInt (k * s.lowHz));
@@ -234,7 +234,7 @@ juce::StringArray ImdView::productRowsForTest() const
     juce::StringArray rows;
     const auto& s = standard();
     const auto& r = m_res.post;
-    const double ref = s.method == pns::imd::Method::Difference ? r.lowAmp + r.highAmp : r.highAmp;
+    const double ref = s.method == scope::imd::Method::Difference ? r.lowAmp + r.highAmp : r.highAmp;
     for (int i = 0; i < r.numProducts; ++i)
     {
         const auto& pr = r.products[(size_t) i];
@@ -257,7 +257,7 @@ void ImdView::drawRow (juce::Graphics& g, int lx, int rx, int y, const juce::Str
     g.drawText (value, lx, y - 1, rx - lx, 14, juce::Justification::centredRight);
 }
 
-void ImdView::drawReadouts (juce::Graphics& g, const pns::plot::Plot& p) const
+void ImdView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
 {
     const auto panel = panelBounds();
     p.drawFrostedPanel (g, panel.toFloat());
@@ -287,7 +287,7 @@ void ImdView::drawReadouts (juce::Graphics& g, const pns::plot::Plot& p) const
 bool ImdView::toneFits() const
 {
     const double sr = m_res.sampleRate > 0.0 ? m_res.sampleRate : m_proc.getSampleRate();
-    return sr <= 0.0 || pns::imd::twinTone (standard(), sr).valid;
+    return sr <= 0.0 || scope::imd::twinTone (standard(), sr).valid;
 }
 
 juce::String ImdView::wellMessage() const
@@ -331,7 +331,7 @@ void ImdView::paint (juce::Graphics& g)
     title.removeFromLeft ((float) (m_shapeSeg.preferredWidth() + ToneShapeSegments::kGapAfter));
     p.drawTitle (g, title, kPlotTitle, juce::String (standard().name) + "  " + standard().signal + ", dBFS");
     p.drawWell (g);
-    p.drawYGrid (g, pns::plot::linearTicks (p.yAxis(), 8));
+    p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
     p.drawXGrid (g, freqTicks (p.xAxis()));
     if (const auto msg = wellMessage(); msg.isNotEmpty())
     {
@@ -347,7 +347,7 @@ void ImdView::paint (juce::Graphics& g)
     }
     drawSpectra (g, p);
     drawProducts (g, p);
-    const std::vector<pns::plot::LegendItem> legend { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    const std::vector<scope::plot::LegendItem> legend { { kPreName, m_style.pre }, { kPostName, m_style.post } };
     p.drawLegend (g, legend);
     m_zoom.drawNote (g, p, { p.legendBounds (legend) });
     drawBadge (g);
@@ -355,9 +355,9 @@ void ImdView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-pns::exporting::Table ImdView::exportTable() const
+scope::exporting::Table ImdView::exportTable() const
 {
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     t.settings = { { "Standard", juce::String (standard().name) + " (" + standard().signal + ")" },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
                    { "FFT size", juce::String (m_res.fftSize) },

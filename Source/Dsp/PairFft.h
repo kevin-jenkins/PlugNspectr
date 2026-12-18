@@ -24,7 +24,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns
+namespace scope
 {
     using Cf = juce::dsp::Complex<float>;
 

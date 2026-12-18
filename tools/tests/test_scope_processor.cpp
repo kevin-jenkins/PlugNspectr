@@ -28,7 +28,7 @@ std::unique_ptr<BiltroyScopeProcessor> scopeOn (Shared& sh)
 {
     auto p = std::make_unique<BiltroyScopeProcessor>();
     p->attachRoleForTest (&sh.s);
-    p->prepareToPlay (pnst::kSR, kBlk);
+    p->prepareToPlay (scopetest::kSR, kBlk);
     return p;
 }
 
@@ -38,7 +38,7 @@ juce::AudioBuffer<float> sineBlock (int block, float amp = 0.5f)
     for (int c = 0; c < 2; ++c)
         for (int i = 0; i < kBlk; ++i)
             b.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0
-                                                       * (double) (block * kBlk + i) / pnst::kSR));
+                                                       * (double) (block * kBlk + i) / scopetest::kSR));
     return b;
 }
 
@@ -271,14 +271,14 @@ TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
     a->setRoleSetting (Setting::Pre);
     const auto in  = sineBlock (k);
     const auto out = run();
-    const int fade = juce::roundToInt (0.010 * pnst::kSR);
+    const int fade = juce::roundToInt (0.010 * scopetest::kSR);
     REQUIRE (fade < kBlk);
     // Starts from where Post was (silence) and ramps up, never jumping.
     CHECK (std::abs (out.getSample (0, 0)) < 0.01f);
     float maxStep = 0.0f;
     for (int i = 1; i < kBlk; ++i)
         maxStep = juce::jmax (maxStep, std::abs (out.getSample (0, i) - out.getSample (0, i - 1)));
-    const float sineStep = 0.5f * (float) (2.0 * juce::MathConstants<double>::pi * 1000.0 / pnst::kSR);
+    const float sineStep = 0.5f * (float) (2.0 * juce::MathConstants<double>::pi * 1000.0 / scopetest::kSR);
     CHECK (maxStep < sineStep * 1.2f);
     // And after the fade, the new role's audio, exactly.
     for (int i = fade; i < kBlk; ++i)
@@ -301,11 +301,11 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     auto& post = b->postProcessor();
     post.setSweepLength (0);
     post.setSweepMeasuring (true);
-    post.postCommand (post.withSweepCommand (pns::CmdBlock {}));   // as the editor sends it
+    post.postCommand (post.withSweepCommand (scope::CmdBlock {}));   // as the editor sends it
 
-    const auto bell = pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
-    pnst::Biquad eq[2] = { bell, bell };
-    const auto plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[0].seconds);
+    const auto bell = scopetest::Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0);
+    scopetest::Biquad eq[2] = { bell, bell };
+    const auto plan = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[0].seconds);
     juce::MidiBuffer midi;
     float progressSeen = 0.0f;
     for (int k = 0; k < 3 * plan.cycleSamples / kBlk && post.sweepCaptures() == 0u; ++k)
@@ -324,11 +324,11 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     }
     REQUIRE (post.sweepCaptures() >= 1u);
     CHECK (progressSeen > 0.9f);
-    pns::SweepResult r;
+    scope::SweepResult r;
     REQUIRE (post.analyseSweep (r));
     double worst = 0.0;
     for (size_t i = 0; i < r.freqHz.size(); ++i)
-        worst = std::max (worst, std::abs (r.linearDb ((int) i) - bell.magDb (r.freqHz[i], pnst::kSR)));
+        worst = std::max (worst, std::abs (r.linearDb ((int) i) - bell.magDb (r.freqHz[i], scopetest::kSR)));
     INFO ("worst " << worst << " dB");
     CHECK (worst < 0.2);
 }
@@ -339,7 +339,7 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
 TEST_CASE ("Scope: releaseResources keeps both roles' IPC segments mapped")
 {
     BiltroyScopeProcessor s;
-    s.prepareToPlay (pnst::kSR, 256);
+    s.prepareToPlay (scopetest::kSR, 256);
     REQUIRE (s.preProcessor().ipcOpenForTest());
     REQUIRE (s.postProcessor().ipcOpenForTest());
     s.releaseResources();
@@ -358,30 +358,30 @@ TEST_CASE ("Test isolation: a test case never meets the IPC state another left")
     static juce::String firstName;
     SUBCASE ("one case leaves a Pre claimed, beating, and a tone commanded")
     {
-        pns::Transport t;
+        scope::Transport t;
         REQUIRE (t.open());
-        REQUIRE (t.claimPre (7u, pns::kHeartbeatTimeoutMs));
+        REQUIRE (t.claimPre (7u, scope::kHeartbeatTimeoutMs));
         t.preHeartbeat();
-        pns::CmdBlock c {};
+        scope::CmdBlock c {};
         c.testToneActive = 1u;
         REQUIRE (t.writeCommand (c));
-        firstName = pns::SharedRegion::processName (pns::kSegmentName);
+        firstName = scope::SharedRegion::processName (scope::kSegmentName);
         // Kept open past the case, as a processor a test leaks would be.
-        static pns::Transport leaked;
+        static scope::Transport leaked;
         REQUIRE (leaked.open());
     }
     SUBCASE ("the next finds a segment of its own, as a host's first plugin would")
     {
         REQUIRE (firstName.isNotEmpty());
-        CHECK (pns::SharedRegion::processName (pns::kSegmentName) != firstName);
-        pns::Transport t;
+        CHECK (scope::SharedRegion::processName (scope::kSegmentName) != firstName);
+        scope::Transport t;
         REQUIRE (t.open());
         CHECK (t.header()->preOwner.load() == 0u);
-        CHECK_FALSE (t.isPreAlive (pns::kHeartbeatTimeoutMs));
-        pns::CmdBlock c {};
+        CHECK_FALSE (t.isPreAlive (scope::kHeartbeatTimeoutMs));
+        scope::CmdBlock c {};
         REQUIRE (t.readCommand (c));
         CHECK (c.testToneActive == 0u);
-        CHECK (t.claimPre (8u, pns::kHeartbeatTimeoutMs));
+        CHECK (t.claimPre (8u, scope::kHeartbeatTimeoutMs));
     }
 }
 
@@ -392,15 +392,15 @@ TEST_CASE ("Test isolation: a new test case gets new segment names")
 {
     const auto* opts = doctest::getContextOptions();
     REQUIRE (opts->currentTest != nullptr);
-    pnst::CaseSegments listener (*opts);
-    using Event = void (pnst::CaseSegments::*) (const doctest::TestCaseData&);
-    for (Event event : { &pnst::CaseSegments::test_case_start, &pnst::CaseSegments::test_case_reenter })
+    scopetest::CaseSegments listener (*opts);
+    using Event = void (scopetest::CaseSegments::*) (const doctest::TestCaseData&);
+    for (Event event : { &scopetest::CaseSegments::test_case_start, &scopetest::CaseSegments::test_case_reenter })
     {
-        const auto before = pns::SharedRegion::processName (pns::kSegmentName);
-        pns::Transport t;
+        const auto before = scope::SharedRegion::processName (scope::kSegmentName);
+        scope::Transport t;
         REQUIRE (t.open());
         (listener.*event) (*opts->currentTest);
-        CHECK (pns::SharedRegion::processName (pns::kSegmentName) != before);
+        CHECK (scope::SharedRegion::processName (scope::kSegmentName) != before);
        #if ! JUCE_WINDOWS
         const int fd = ::shm_open (("/" + before).toRawUTF8(), O_RDONLY, 0);
         CHECK (fd < 0);
@@ -432,13 +432,13 @@ TEST_CASE ("Test isolation: the Pre link lives on the test's block clock, not th
     CHECK (b->postProcessor().isPreActive());
 
     // Pre goes quiet; Post's blocks run on to just inside the timeout...
-    block (*b, t0 + pns::kHeartbeatTimeoutMs - 1u);
+    block (*b, t0 + scope::kHeartbeatTimeoutMs - 1u);
     CHECK (b->postProcessor().isPreActive());
     // ...and past it: the link is lost, whatever the wall clock did.
-    block (*b, t0 + pns::kHeartbeatTimeoutMs);
+    block (*b, t0 + scope::kHeartbeatTimeoutMs);
     CHECK_FALSE (b->postProcessor().isPreActive());
     // Pre beats again: back.
-    block (*a, t0 + pns::kHeartbeatTimeoutMs);
+    block (*a, t0 + scope::kHeartbeatTimeoutMs);
     CHECK (b->postProcessor().isPreActive());
 }
 
@@ -459,13 +459,13 @@ bool holdsSlot (BiltroyScopeProcessor& p, const scope::RoleShared& shared)
 TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the next instance")
 {
     // Another instance made the role segment and died before stamping it.
-    pns::SharedRegion planted;
+    scope::SharedRegion planted;
     REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
     REQUIRE (planted.created());
     auto* shared = static_cast<scope::RoleShared*> (planted.data());
 
     BiltroyScopeProcessor p;
-    p.prepareToPlay (pnst::kSR, kBlk);
+    p.prepareToPlay (scopetest::kSR, kBlk);
     CHECK (p.roleSegmentOpenForTest());
     CHECK (shared->magic.load() == scope::kRoleMagic);
     CHECK (holdsSlot (p, *shared));
@@ -473,19 +473,19 @@ TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the ne
 
 TEST_CASE ("Scope: a role segment with another magic is closed and tried again on the next prepareToPlay")
 {
-    pns::SharedRegion planted;
+    scope::SharedRegion planted;
     REQUIRE (planted.open (sizeof (scope::RoleShared), scope::kRoleSegmentName));
     REQUIRE (planted.created());
     auto* shared = static_cast<scope::RoleShared*> (planted.data());
     shared->magic.store (0xdeadbeefu);
 
     BiltroyScopeProcessor p;
-    p.prepareToPlay (pnst::kSR, kBlk);
+    p.prepareToPlay (scopetest::kSR, kBlk);
     CHECK_FALSE (p.roleSegmentOpenForTest());
     CHECK (shared->magic.load() == 0xdeadbeefu);
 
     shared->magic.store (scope::kRoleMagic);
-    p.prepareToPlay (pnst::kSR, kBlk);
+    p.prepareToPlay (scopetest::kSR, kBlk);
     CHECK (p.roleSegmentOpenForTest());
     CHECK (holdsSlot (p, *shared));
 }
@@ -497,12 +497,12 @@ namespace
 {
 // Moves on by `step` ticks at every reading, so a stamp taken at the wrong
 // point in a block reads differently from one taken at the right point.
-struct FakeCpuClock final : pns::cpu::Clock
+struct FakeCpuClock final : scope::cpu::Clock
 {
     mutable int64_t ticks = 0;
     int64_t step = 0;
-    pns::cpu::ThreadKey thread { 1, 10 };
-    pns::cpu::Moment now() const override { const auto t = ticks; ticks += step; return { t, thread }; }
+    scope::cpu::ThreadKey thread { 1, 10 };
+    scope::cpu::Moment now() const override { const auto t = ticks; ticks += step; return { t, thread }; }
     double ticksPerSecond() const override { return 1.0e6; }
 };
 
@@ -512,7 +512,7 @@ struct TimedChain
     BiltroyScopeProcessor* pre = nullptr;        // whose thread is preThread
     FakeCpuClock clock;
     int64_t pluginTicks = 2000;                  // after each Scope set to Pre
-    pns::cpu::ThreadKey preThread { 1, 10 }, postThread { 1, 10 };
+    scope::cpu::ThreadKey preThread { 1, 10 }, postThread { 1, 10 };
     bool stamps = true;                          // the host gives a timeline position
 
     void run (int cycles)
@@ -544,7 +544,7 @@ std::unique_ptr<BiltroyScopeProcessor> scopeAs (Shared& sh, Setting s)
     return p;
 }
 
-pns::cpu::Meter::Reading postReading (BiltroyScopeProcessor& post) { return post.postProcessor().cpuMeter().read(); }
+scope::cpu::Meter::Reading postReading (BiltroyScopeProcessor& post) { return post.postProcessor().cpuMeter().read(); }
 } // namespace
 
 TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as a share of the buffer")
@@ -556,11 +556,11 @@ TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as 
     c.clock.step = 500;   // each reading of the clock is 500 ticks later
     c.run (40);
     const auto r = postReading (*post);
-    REQUIRE (r.state == pns::cpu::Meter::State::Measuring);
+    REQUIRE (r.state == scope::cpu::Meter::State::Measuring);
     // Pre reads the clock at its start and its end: its stamp is the end,
     // 500 ticks after the start, so the gap is the plugin's 2000 plus the
     // 500 the end reading moved the clock on by.
-    const double budgetTicks = 1.0e6 * kBlk / pnst::kSR;   // 10667 ticks
+    const double budgetTicks = 1.0e6 * kBlk / scopetest::kSR;   // 10667 ticks
     CHECK (r.typical == doctest::Approx (2500.0 / budgetTicks));
     CHECK (r.peak    == doctest::Approx (2500.0 / budgetTicks));
 }
@@ -574,7 +574,7 @@ TEST_CASE ("Scope: Pre and Post on different threads read as can't measure, with
     c.preThread = { 1, 11 };
     c.run (40);
     const auto r = postReading (*post);
-    CHECK (r.state == pns::cpu::Meter::State::Parallel);
+    CHECK (r.state == scope::cpu::Meter::State::Parallel);
     CHECK (r.blocks == 0);
 }
 
@@ -588,7 +588,7 @@ TEST_CASE ("Scope: roles set the wrong way round read as can't confirm, not the 
     c.order = { post.get(), pre.get() };
     c.run (40);
     const auto r = postReading (*post);
-    CHECK (r.state == pns::cpu::Meter::State::Unconfirmed);
+    CHECK (r.state == scope::cpu::Meter::State::Unconfirmed);
     CHECK (r.blocks == 0);
 }
 
@@ -601,7 +601,7 @@ TEST_CASE ("Scope: a host with no timeline or host time can't be measured, not g
     c.stamps = false;
     c.run (40);
     const auto r = postReading (*post);
-    CHECK (r.state == pns::cpu::Meter::State::Unconfirmed);
+    CHECK (r.state == scope::cpu::Meter::State::Unconfirmed);
     CHECK (r.blocks == 0);
 }
 
@@ -618,8 +618,8 @@ TEST_CASE ("Scope: a second Pre, turned away, stamps nothing")
     c.run (40);
     REQUIRE (second->preProcessor().isIdle());
     const auto r = postReading (*post);
-    REQUIRE (r.state == pns::cpu::Meter::State::Measuring);
-    const double budgetTicks = 1.0e6 * kBlk / pnst::kSR;
+    REQUIRE (r.state == scope::cpu::Meter::State::Measuring);
+    const double budgetTicks = 1.0e6 * kBlk / scopetest::kSR;
     CHECK (r.typical == doctest::Approx (2000.0 / budgetTicks));
 }
 
@@ -635,14 +635,14 @@ TEST_CASE ("Scope: Pre and Post on tracks the host names differently read as can
     TimedChain c;
     c.order = { pre.get(), post.get() };
     c.run (40);
-    CHECK (postReading (*post).state == pns::cpu::Meter::State::OtherTracks);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::OtherTracks);
     CHECK (postReading (*post).blocks == 0);
 
     // The same name: one track, measured.
     post->updateTrackProperties (vocal);
     post->postProcessor().cpuMeter().reset();
     c.run (40);
-    CHECK (postReading (*post).state == pns::cpu::Meter::State::Measuring);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
 }
 
 //==============================================================================
@@ -703,9 +703,9 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
         c.run (scope::RoleDetector::kLockBlocks + 10);
         CHECK (a->activeRole() == Role::Pre);
         CHECK (b->activeRole() == Role::Post);
-        c.run (2 * pns::cpu::Meter::kMinBlocks);
+        c.run (2 * scope::cpu::Meter::kMinBlocks);
         const auto r = postReading (*b);
-        CHECK (r.state == pns::cpu::Meter::State::Measuring);
+        CHECK (r.state == scope::cpu::Meter::State::Measuring);
         CHECK (r.blocks > 0);
     }
     // Any other host: as before, nothing pairs the shifted timelines.
@@ -713,7 +713,7 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
     auto a = scopeOn (sh), b = scopeOn (sh);
     CubaseChain c;
     c.first = a.get(); c.second = b.get(); c.shiftedHost = false;
-    c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * pns::cpu::Meter::kMinBlocks);
+    c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * scope::cpu::Meter::kMinBlocks);
     CHECK (a->activeRole() == Role::Unknown);
     CHECK (b->activeRole() == Role::Unknown);
 }

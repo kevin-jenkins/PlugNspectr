@@ -30,12 +30,12 @@ namespace
 std::unique_ptr<P> prepared()
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
-    p->prepareToPlay (pnst::kSR, pnst::kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+    p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p->setSweepLength (0);   // the 1 s sweep: the quickest to play
     return p;
 }
-void runTimer (int ms) { pnst::pumpMessages (ms); }
+void runTimer (int ms) { scopetest::pumpMessages (ms); }
 // Lets what was posted run, then ticks the editor's timer: a fixed wait can
 // see no tick at all on a busy machine.
 void settle (E& e) { runTimer (50); for (int i = 0; i < 3; ++i) e.tickForTest(); }
@@ -68,9 +68,9 @@ using Device = std::function<double (int at, double x, double amp)>;
 
 // A filter that starts afresh at each cycle's start, its output mixed with
 // Pre's by `mix` (as test_drive_family.cpp).
-Device filtered (std::function<pnst::Biquad()> make, std::function<double (double y, double x, double amp)> mix)
+Device filtered (std::function<scopetest::Biquad()> make, std::function<double (double y, double x, double amp)> mix)
 {
-    auto f = std::make_shared<pnst::Biquad>();
+    auto f = std::make_shared<scopetest::Biquad>();
     return [f, make, mix] (int at, double x, double amp)
     {
         if (at == 0) *f = make();
@@ -80,14 +80,14 @@ Device filtered (std::function<pnst::Biquad()> make, std::function<double (doubl
 // A linear EQ: a 6 dB bell at 1 kHz.
 Device bell()
 {
-    return filtered ([] { return pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0); },
+    return filtered ([] { return scopetest::Biquad::peak (scopetest::kSR, 1000.0, 1.0, 6.0); },
                      [] (double y, double, double) { return y; });
 }
 // A dynamic EQ: a low-pass band mixed in by how hard it is driven, so the
 // lows rise with level and the highs stay put.
 Device dynamicLows()
 {
-    return filtered ([] { return pnst::Biquad::lowPass (pnst::kSR, 200.0, 0.7071); },
+    return filtered ([] { return scopetest::Biquad::lowPass (scopetest::kSR, 200.0, 0.7071); },
                      [] (double y, double x, double amp) { return x + 4.0 * amp * y; });
 }
 
@@ -99,13 +99,13 @@ Device dynamicLows()
 float playNext (P& p, E& e, const Device& device)
 {
     const auto c = p.lastCommandForTest();
-    REQUIRE (c.dynMeasureMode == pns::StimSweep);
-    auto feed = pnst::feedFor (0);
+    REQUIRE (c.dynMeasureMode == scope::StimSweep);
+    auto feed = scopetest::feedFor (0);
     feed.amp = std::pow (10.0, c.testToneLevelDb / 20.0);
     feed.device = [&device, &feed] (int at, double x) { return device (at, x, feed.amp); };
     const auto before = p.driveFamilyGeneration();
-    feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
-    pnst::waitUntil ([&] { return ! (p.driveFamilyGeneration() == before); }, [] { runTimer (50); });
+    feed.run (p, feed.plan.cycleSamples + scopetest::kBlk);
+    scopetest::waitUntil ([&] { return ! (p.driveFamilyGeneration() == before); }, [] { runTimer (50); });
     REQUIRE (p.driveFamilyGeneration() != before);
     // Two ticks: the first sends Pre the next level, and the views update on
     // every other tick (PostTabs::tick), so one of the two reads the family.
@@ -161,9 +161,9 @@ TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, wi
     CHECK (p->isSweepMeasuring());
     CHECK (e->isStimulusActiveForTest());
     const auto& c = p->lastCommandForTest();
-    CHECK (c.dynMeasureMode == pns::StimSweep);
+    CHECK (c.dynMeasureMode == scope::StimSweep);
     CHECK (c.measureActive == 0u);                    // no noise with it
-    CHECK (c.stimRouting == pns::StimInPhase);        // the analysis channel's routing, as the Distortion tab
+    CHECK (c.stimRouting == scope::StimInPhase);        // the analysis channel's routing, as the Distortion tab
     CHECK (c.testToneLevelDb == doctest::Approx (-30.0));   // the quietest first
 
     // Each capture filed, Pre is sent the next level, and round again.
@@ -178,7 +178,7 @@ TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, wi
     pressMeasure (*e);
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     settle (*e);
     CHECK (eq (*e).legendForTest().size() == 3);
     CHECK (e->summaryForTest().text.startsWith ("The same curve at every level"));
@@ -190,10 +190,10 @@ TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, wi
     e->selectTabForTest (E::TabSpectrum);
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     e->selectTabForTest (E::TabLinear);
     CHECK_FALSE (p->isSweepMeasuring());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 
     // Back to one curve while measuring: the noise takes over from the sweep.
     pressMeasure (*e);
@@ -202,7 +202,7 @@ TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, wi
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
     CHECK (p->lastCommandForTest().measureActive == 1u);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK (e->testPanelForTest().signal == "White noise");
     CHECK (e->testPanelForTest().knobs.empty());
     CHECK_FALSE (e->knobForTest (1).isVisible());
@@ -345,7 +345,7 @@ TEST_CASE ("EQ curve by level: the dock's TOP and STEP and the view's count set 
     CHECK (e->knobForTest (2).getValue() == doctest::Approx (20.0));
     CHECK_FALSE (q->isSweepMeasuring());
     CHECK_FALSE (q->isDriveFamilyOn());
-    CHECK (q->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (q->lastCommandForTest().dynMeasureMode == scope::StimOff);
 }
 
 TEST_CASE ("EQ curve by level: the Distortion tab's Measure takes the sweep back; the EQ curve's Measure follows the sweep stopping")
@@ -378,11 +378,11 @@ TEST_CASE ("EQ curve by level: the Distortion tab's Measure takes the sweep back
     pressMeasure (*e);
     REQUIRE (eq (*e).isMeasureActive());
     p->setSweepMeasuring (false);
-    pnst::waitUntil ([&] { return ! (eq (*e).isMeasureActive()); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! (eq (*e).isMeasureActive()); }, [] { runTimer (50); });
     CHECK_FALSE (eq (*e).isMeasureActive());
     CHECK_FALSE (e->measureButtonForTest().getToggleState());
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 }
 
 TEST_CASE ("EQ curve by level: closing the editor stops the sweep and turns the family off")
@@ -396,7 +396,7 @@ TEST_CASE ("EQ curve by level: closing the editor stops the sweep and turns the 
     }
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 }
 
 TEST_CASE ("EQ curve by level: nothing heard at a level says so, and the levels read are still drawn")
@@ -513,19 +513,19 @@ TEST_CASE ("EQ curve by level: a project saved mid-measurement, loaded while the
     // The host loads it (an undo, a preset): the family comes back on with
     // the sweep running, and no view owns them.
     p->setStateInformation (saved.getData(), (int) saved.getSize());
-    pnst::waitUntil ([&] { return ! ((p->isSweepMeasuring() || p->isDriveFamilyOn())); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! ((p->isSweepMeasuring() || p->isDriveFamilyOn())); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     CHECK_FALSE (e->isStimulusActiveForTest());
     byLevel (*e);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
     // Nor does an editor opened on such a project start the sweep.
     e.reset();
     p->setStateInformation (saved.getData(), (int) saved.getSize());
     auto reopened = openPostUi (*p);
     CHECK_FALSE (p->isDriveFamilyOn());
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimOff);
 }
 
 TEST_CASE ("EQ curve by level: another analysis channel starts the curves over")
@@ -545,7 +545,7 @@ TEST_CASE ("EQ curve by level: another analysis channel starts the curves over")
     e->tickForTest();
     e->tickForTest();
     e->tickForTest();
-    pns::DriveFamilyResult r;
+    scope::DriveFamilyResult r;
     p->getDriveFamily (r);
     CHECK (r.validCount() == 0);
     CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-30.0));   // from the quietest again
@@ -562,7 +562,7 @@ TEST_CASE ("EQ curve by level: a project's levels are its own: the step asked fo
     byLevel (*e);
     e->knobForTest (2).setValue (20.0, juce::sendNotificationSync);   // closes up to 20 at -6: {-46, -26, -6}
     p->setStateInformation (project.getData(), (int) project.getSize());
-    pnst::waitUntil ([&] { return ! (p->getDriveLevels().front() != -24.0f); }, [] { runTimer (50); });
+    scopetest::waitUntil ([&] { return ! (p->getDriveLevels().front() != -24.0f); }, [] { runTimer (50); });
     settle (*e);
     REQUIRE (p->getDriveLevels() == std::vector<float> { -24.0f, -18.0f, -12.0f });
     byLevel (*e);   // the project was saved showing one curve
@@ -581,7 +581,7 @@ TEST_CASE ("EQ curve by level: picking By level while the noise measures hands M
     CHECK (p->isDriveFamilyOn());
     CHECK (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().measureActive == 0u);
-    CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
+    CHECK (p->lastCommandForTest().dynMeasureMode == scope::StimSweep);
     settle (*e);   // the view's tick doesn't take it for a sweep stopped elsewhere
     CHECK (eq (*e).isMeasureActive());
     CHECK (p->isSweepMeasuring());
@@ -600,13 +600,13 @@ TEST_CASE ("EQ curve by level: a level's curve on the level axis's top or floor 
         const double gain = top ? 8.0 : 3.0e-5;
         for (int k = 0; k < 3; ++k)
         {
-            auto feed = pnst::feedFor (0);
+            auto feed = scopetest::feedFor (0);
             feed.amp = std::pow (10.0, p->withSweepCommand ({}).testToneLevelDb / 20.0);
             feed.plugin = [gain] (double x) { return gain * x; };
-            feed.run (*p, feed.plan.cycleSamples + pnst::kBlk);
+            feed.run (*p, feed.plan.cycleSamples + scopetest::kBlk);
             p->analyseSweepPendingForTest();
         }
-        pns::DriveFamilyResult r;
+        scope::DriveFamilyResult r;
         p->getDriveFamily (r);
         REQUIRE (r.validCount() == 3);
 

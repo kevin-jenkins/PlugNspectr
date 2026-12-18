@@ -63,7 +63,7 @@ inline juce::String setupWarning (const SetupFacts& f)
     if (f.prepared && f.versionClash) return Names::kVersionClash;
     if (f.secondPre)                  return Names::kTwoPres;
     if (f.hostBlockTooLarge)
-        return "The host buffer is over " + juce::String (pns::kMaxSamples)
+        return "The host buffer is over " + juce::String (scope::kMaxSamples)
              + " samples, so part of each block isn't analyzed. Use a smaller buffer.";
     if (f.pluginOutputInvalid)        return Names::kPluginOutputInvalid;
     return {};

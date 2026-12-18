@@ -24,18 +24,18 @@
 // segmented control above it. The view draws and forwards input only.
 //==============================================================================
 class HarmonicsView : public juce::Component,
-                      public pns::exporting::Source
+                      public scope::exporting::Source
 {
 public:
     explicit HarmonicsView (PostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
     // Harmonic number, its frequency, then each curve's level below the tone.
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
-    void setPlotStyle (const pns::plot::PlotStyle& s);
+    void setPlotStyle (const scope::plot::PlotStyle& s);
 
     // Called by the editor when the user changes the dock's tone controls
     void setToneFreq   (double freq);
@@ -50,7 +50,7 @@ public:
     void   setScanMode (bool on);
     bool   scanRunning() const { return m_scan.running(); }
     double scanHz() const      { return m_scan.wantHz(); }   // the step's tone, while running
-    const std::vector<pns::aliasscan::Step>& scanSteps() const { return m_scan.steps(); }
+    const std::vector<scope::aliasscan::Step>& scanSteps() const { return m_scan.steps(); }
     juce::String scanVerdict() const;   // the panel's verdict: where it starts, or none found
     juce::String scanStatus() const;    // and under it: the step being read, or how far it got
     std::function<void()> onScanModeChanged;   // the user turned Scan on or off
@@ -80,8 +80,8 @@ public:
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::Rectangle<float> titleAreaForTest() const { return titleArea(); }
     juce::Rectangle<int>   panelForTest() const { return panelBounds(); }
-    pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
-    std::vector<pns::plot::LegendItem> legendForTest() const { return legend(); }
+    scope::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
+    std::vector<scope::plot::LegendItem> legendForTest() const { return legend(); }
     juce::String barLabelForTest (int h) const { return barLabel (h); }
     juce::String floorLabelForTest() const { return floorLabel(); }
     // Where each label over a bar goes (h, text, box): over its bar, or under
@@ -101,19 +101,19 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     // While the level is zoomed, the well says so and how to go back:
     // a zoom the wheel made by chance otherwise reads as every bar at the top.
     juce::String zoomNoteForTest() const { return plot().zoomed() ? juce::String (kZoomNote) : juce::String(); }
     juce::Rectangle<float> zoomNoteBoxForTest() const { const auto p = plot(); return p.zoomNoteBox (zoomNoteKeepClear (p)); }
-    static constexpr const char* kZoomNote = pns::plot::Plot::kZoomNote;
+    static constexpr const char* kZoomNote = scope::plot::Plot::kZoomNote;
     static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom: ten 1 dB steps
     ReferenceSlots& slotsForTest() { return m_slots; }
     void storeForTest() { m_slots.storeForTest(); repaint(); }
     bool hasStored() const { return m_slots.any(); }
     juce::Path storedPathForTest (int slot) const { return storedPath (plot(), m_slots.slots()[(size_t) slot]); }
 
-    static constexpr int kNumH = pns::analysis::Harmonics::kNum;   // H1 .. H8
+    static constexpr int kNumH = scope::analysis::Harmonics::kNum;   // H1 .. H8
     // A last column after H8: the aliasing, every peak folded back from
     // over Nyquist, summed, in its own colour; hovered, the loudest of them.
     static constexpr int kAliasCol = kNumH, kCols = kNumH + 1;
@@ -126,7 +126,7 @@ public:
     static constexpr int kMarkedValueX = kMarkX + kMarkW;
     static constexpr int kPanelPad = 8;   // the panel's gap to the view's edge, and its rows' inset
     static constexpr int kMarkedValueW = kReadoutW - 3 * kPanelPad - kMarkedValueX;   // what is left for that value
-    static juce::Font readoutValueFont (const pns::plot::PlotStyle& s) { return s.legendFont.boldened(); }
+    static juce::Font readoutValueFont (const scope::plot::PlotStyle& s) { return s.legendFont.boldened(); }
     static constexpr const char* kPlotTitle = "Harmonics";
     static constexpr const char* kPlotTech  = "dB below the tone";
 
@@ -145,7 +145,7 @@ private:
     float thdPost() const { return (float) m_res.post.thdPct; }
     bool  hasResult() const { return m_toneActive || m_harmonicsPaused; }
 
-    pns::plot::Zoom m_zoom;   // the level only
+    scope::plot::Zoom m_zoom;   // the level only
     int m_hovered = -1;   // the harmonic under the mouse (0: the tone), -1 none
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.
@@ -159,18 +159,18 @@ private:
     juce::Rectangle<int>   panelBounds() const;
     // The bars: one column per harmonic, the tone first; the level in dB below
     // the tone, down past the lower of the two floors.
-    pns::plot::Plot plot() const;
+    scope::plot::Plot plot() const;
     int shownBand() const;
-    std::vector<juce::Rectangle<float>> zoomNoteKeepClear (const pns::plot::Plot&) const;
-    void drawZoomNote (juce::Graphics&, const pns::plot::Plot&) const;
+    std::vector<juce::Rectangle<float>> zoomNoteKeepClear (const scope::plot::Plot&) const;
+    void drawZoomNote (juce::Graphics&, const scope::plot::Plot&) const;
 
     // ── Levels, as drawn: dB below each side's own tone.
-    static float relDb (const pns::analysis::Harmonics& h, int k);
-    float floorRelDb (const pns::analysis::Harmonics& h) const;
+    static float relDb (const scope::analysis::Harmonics& h, int k);
+    float floorRelDb (const scope::analysis::Harmonics& h) const;
     // A side is drawn against its tone only where the tone stands clear of its
     // floor (kToneClearDb): a plugin that mutes or buries it has nothing to
     // measure the harmonics against, and the view says so.
-    static bool toneClear (const pns::analysis::Harmonics& h);
+    static bool toneClear (const scope::analysis::Harmonics& h);
     bool  preRead()  const { return m_res.preFrames > 0 && toneClear (m_res.pre); }
     bool  postRead() const { return m_res.frames > 0 && toneClear (m_res.post); }
     juce::String wellMessage() const;   // over the well: what to do, or why there are no bars
@@ -179,37 +179,37 @@ private:
     void mouseExit (const juce::MouseEvent&) override;
 
     // ── Drawing helpers ───────────────────────────────────────────────────
-    std::vector<pns::plot::LegendItem> legend() const;
+    std::vector<scope::plot::LegendItem> legend() const;
     // The stored curves: series "db", each harmonic's level below the
     // tone, and "valid", 1 where it was read; drawn as a dashed line over
     // the plugin's bars, H2 to H8.
-    std::optional<pns::refs::Curve> captureCurve() const;
+    std::optional<scope::refs::Curve> captureCurve() const;
     bool storable() const;
-    juce::Path storedPath (const pns::plot::Plot&, const pns::refs::Curve&) const;
-    static bool drawable (const pns::refs::Curve& c)   // this tab's shape: a level and a flag per harmonic
+    juce::Path storedPath (const scope::plot::Plot&, const scope::refs::Curve&) const;
+    static bool drawable (const scope::refs::Curve& c)   // this tab's shape: a level and a flag per harmonic
     {
         const auto* db = c.get ("db");
         const auto* valid = c.get ("valid");
         return db != nullptr && valid != nullptr && db->size() == (size_t) kNumH && valid->size() == (size_t) kNumH;
     }
-    void drawStored    (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawBars      (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawBarLabels (juce::Graphics&, const pns::plot::Plot&) const;
-    std::vector<BarLabel>  barLabels (const pns::plot::Plot&) const;
+    void drawStored    (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawBars      (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawBarLabels (juce::Graphics&, const scope::plot::Plot&) const;
+    std::vector<BarLabel>  barLabels (const scope::plot::Plot&) const;
     // The floor's label, under its line; empty when the line sits too near
     // the well's bottom for it (the panel's Floor row reads it then).
-    juce::Rectangle<float> floorLabelBox (const pns::plot::Plot&) const;
-    void drawFloor     (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawBadge     (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawHover     (juce::Graphics&, const pns::plot::Plot&) const;
+    juce::Rectangle<float> floorLabelBox (const scope::plot::Plot&) const;
+    void drawFloor     (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawBadge     (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawHover     (juce::Graphics&, const scope::plot::Plot&) const;
     void drawBandCaption (juce::Graphics&) const;
-    void drawTitle       (juce::Graphics&, const pns::plot::Plot&) const;   // right of the signal segments
+    void drawTitle       (juce::Graphics&, const scope::plot::Plot&) const;   // right of the signal segments
     float badgeLeft() const;
     float badgeWidth() const;
     static constexpr float kCaptionGap = 6.0f, kBadgeGap = 8.0f;   // caption to band, badge to caption
     juce::String      barLabel (int h) const;      // over Post's bar: "-38", "<fl", "n/a"
     juce::String      aliasLabel() const;          // over the aliasing column: "-62", "none", "n/a"
-    static juce::String aliasText (const pns::analysis::Harmonics& s, bool read);   // "-62 dB", "none", "<fl", "n/a", "---"
+    static juce::String aliasText (const scope::analysis::Harmonics& s, bool read);   // "-62 dB", "none", "<fl", "n/a", "---"
     bool              aliases() const;
     juce::String      blindAdvice() const;
     // A floor over this (dB re tone) can hide folds too faint to count one
@@ -219,8 +219,8 @@ private:
     static constexpr double kBlindBassHz = 300.0;             // the plugin's folds are read, 3 dB over the tone's own
     juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout
-    juce::Rectangle<float> barRect (const pns::plot::Plot&, int h, bool post, float db) const;
-    void drawReadouts     (juce::Graphics&, const pns::plot::Plot&) const;
+    juce::Rectangle<float> barRect (const scope::plot::Plot&, int h, bool post, float db) const;
+    void drawReadouts     (juce::Graphics&, const scope::plot::Plot&) const;
     // The readout sections, top to bottom; each takes the row it starts on
     // and returns the next.
     struct Column { int lx, rx; };
@@ -237,29 +237,29 @@ private:
 
     // ── The aliasing scan.
     bool m_scanMode = false;
-    pns::aliasscan::Scan m_scan;
+    scope::aliasscan::Scan m_scan;
     double m_toneLevelDb = -6.0;
     std::function<double()> m_clock = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };   // seconds
-    pns::exporting::Table scanTable() const;
+    scope::exporting::Table scanTable() const;
     // A small toggle in the readout panel's own look: its font, its border,
     // lit in Post's colour when on.
     struct ScanToggle : juce::Button
     {
-        explicit ScanToggle (const pns::plot::PlotStyle& s) : juce::Button ("Scan"), style (s) {}
+        explicit ScanToggle (const scope::plot::PlotStyle& s) : juce::Button ("Scan"), style (s) {}
         void paintButton (juce::Graphics&, bool over, bool down) override;
-        const pns::plot::PlotStyle& style;
+        const scope::plot::PlotStyle& style;
     };
     bool showsScan() const { return m_scanMode && ! m_scan.steps().empty(); }
-    pns::plot::Plot scanPlot() const;
-    void paintScan (juce::Graphics&, const pns::plot::Plot&) const;
-    void drawScanPanel (juce::Graphics&, const pns::plot::Plot&) const;
+    scope::plot::Plot scanPlot() const;
+    void paintScan (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawScanPanel (juce::Graphics&, const scope::plot::Plot&) const;
     void layoutScanButton();
     ViewTheme::Summary scanSummary() const;
 
     PostProcessor& m_proc;
-    pns::plot::PlotStyle   m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle   m_style = scope::theme::plotStyle();
     // THD+N band: the noise and distortion counted are those inside it.
-    std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;
+    std::array<juce::TextButton, scope::analysis::kNumThdnBands> m_bandBtn;
     ScanToggle m_scanBtn { m_style };   // after m_style: it draws in it
     ReferenceSlots m_slots;   // the stored curves
     ToneShapeSegments m_shapeSeg;   // the tab's signal; PostTabs acts on a click

@@ -43,9 +43,9 @@ void setUp (PostProcessor& p)
     ui.setProperty ("tab", "harmonics", nullptr);
     ui.setProperty ("toneHz", 440.0, nullptr);
     p.setUiState (ui);
-    pns::refs::Curve c;
+    scope::refs::Curve c;
     c.series["mag"] = { 1.0f, 2.0f, 3.0f };
-    REQUIRE (p.references().add (pns::refs::Tab::Eq, c));
+    REQUIRE (p.references().add (scope::refs::Tab::Eq, c));
 }
 
 juce::MemoryBlock stateOf (juce::AudioProcessor& p)
@@ -88,7 +88,7 @@ TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored cur
     CHECK (post.getEqFftSize() == PostProcessor::kEqFftDefault * 2);
     CHECK (tabOf (post) == "harmonics");
     CHECK ((double) post.getUiState()["toneHz"] == doctest::Approx (440.0));
-    CHECK (post.references().count (pns::refs::Tab::Eq) == 0);
+    CHECK (post.references().count (scope::refs::Tab::Eq) == 0);
     // And Scope's own setting, the role, is never a default.
     CHECK (s.roleSetting() == BiltroyScopeProcessor::RoleSetting::Auto);
 }

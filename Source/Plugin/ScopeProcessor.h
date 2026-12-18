@@ -106,7 +106,7 @@ public:
     void setBlockPositionForTest (uint32_t nowMs, const juce::AudioPlayHead::PositionInfo& pos);
     // The clock and thread the plugin's processing time is read on.
     // The clock must outlive this processor.
-    void setCpuClockForTest (const pns::cpu::Clock& c) { m_cpuClock = &c; }
+    void setCpuClockForTest (const scope::cpu::Clock& c) { m_cpuClock = &c; }
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
@@ -119,7 +119,7 @@ private:
     std::unique_ptr<PostProcessor> m_post;
 
 
-    pns::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
+    scope::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
     scope::RoleDetector m_detect;
     std::atomic<int>    m_setting { (int) RoleSetting::Auto };
     std::atomic<bool>   m_bypassed { false };
@@ -143,10 +143,10 @@ private:
     // Post reads it at the start of its own, both on this clock, with the
     // host cycle onBlock() found. Under setBlockClockForTest the test's
     // stamp is the cycle's position witness.
-    const pns::cpu::Clock* m_cpuClock = &pns::cpu::realClock();
-    pns::cpu::Cycle m_cycle;   // audio thread: this block's, from onBlock()
+    const scope::cpu::Clock* m_cpuClock = &scope::cpu::realClock();
+    scope::cpu::Cycle m_cycle;   // audio thread: this block's, from onBlock()
     std::atomic<uint64_t> m_trackKey { 0 };   // cpu::trackKey of the host's name for this track
-    void stampCpuTime (scope::Role, const pns::cpu::Moment& start, int numSamples);
+    void stampCpuTime (scope::Role, const scope::cpu::Moment& start, int numSamples);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BiltroyScopeProcessor)
 };

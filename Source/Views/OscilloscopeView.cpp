@@ -7,9 +7,9 @@
 #include <limits>
 
 // Where the plot sits under the toolbar, as on the TEST tabs.
-pns::plot::PlotGeometry OscilloscopeView::geometry()
+scope::plot::PlotGeometry OscilloscopeView::geometry()
 {
-    pns::plot::PlotGeometry geo;
+    scope::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 8.0f; geo.marginT = 22.0f; geo.marginB = 22.0f;
     geo.dottedGrid = false;
     geo.xLabelGap = 4.0f; geo.xLabelH = 14.0f; geo.xLabelW = 44.0f;
@@ -182,11 +182,11 @@ juce::Rectangle<float> OscilloscopeView::plotArea() const
     return a;
 }
 
-pns::plot::Plot OscilloscopeView::plot() const
+scope::plot::Plot OscilloscopeView::plot() const
 {
     const float r = shownRange();
     return { m_style, geometry(), plotArea(),
-             m_zoom.x (pns::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (pns::plot::Axis::linear (-r, r)) };
+             m_zoom.x (scope::plot::Axis::linear (0.0, (double) windowMs())), m_zoom.y (scope::plot::Axis::linear (-r, r)) };
 }
 
 
@@ -297,20 +297,20 @@ void OscilloscopeView::paint (juce::Graphics& g)
 // line there would square off the well's rounded corners). Zoomed,
 // round steps for the range shown, none on an edge, labelled to the step
 // (3 decimals would repeat at the narrowest zoom) in amplitudeText's style.
-OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot& p, float range)
+OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const scope::plot::Plot& p, float range)
 {
     Ticks t;
     if (p.yAxis().clamp)
     {
         for (const float v : { range, range * 0.5f, 0.0f, -range * 0.5f, -range })
-            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, pns::waveshaper::amplitudeLabel (v) });
+            (std::abs (v) == range ? t.edges : t.lines).push_back ({ (double) v, scope::waveshaper::amplitudeLabel (v) });
         return t;
     }
-    const auto k = pns::plot::linearTicks (p.yAxis(), 6);
+    const auto k = scope::plot::linearTicks (p.yAxis(), 6);
     const double step = k.size() >= 2 ? k[1].value - k[0].value : 1.0;
     for (const auto& tick : k)
     {
-        auto s = pns::plot::valueLabel (std::abs (tick.value), step);
+        auto s = scope::plot::valueLabel (std::abs (tick.value), step);
         if (s.containsChar ('.')) s = s.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
         t.lines.push_back ({ tick.value, (tick.value < 0.0 && s != "0" ? kMinus : juce::String()) + s });
     }
@@ -318,12 +318,12 @@ OscilloscopeView::Ticks OscilloscopeView::amplitudeTicks (const pns::plot::Plot&
 }
 
 // Time ticks: fifths of the window, the ends unlined; zoomed, round steps.
-OscilloscopeView::Ticks OscilloscopeView::timeTicks (const pns::plot::Plot& p) const
+OscilloscopeView::Ticks OscilloscopeView::timeTicks (const scope::plot::Plot& p) const
 {
     Ticks t;
     if (! p.xAxis().clamp)
     {
-        for (const auto& tick : pns::plot::linearTicks (p.xAxis(), 6)) t.lines.push_back ({ tick.value, tick.label + " ms" });
+        for (const auto& tick : scope::plot::linearTicks (p.xAxis(), 6)) t.lines.push_back ({ tick.value, tick.label + " ms" });
         return t;
     }
     const int ms = windowMs();
@@ -335,20 +335,20 @@ OscilloscopeView::Ticks OscilloscopeView::timeTicks (const pns::plot::Plot& p) c
     return t;
 }
 
-void OscilloscopeView::drawGrid (juce::Graphics& g, const pns::plot::Plot& p, float range) const
+void OscilloscopeView::drawGrid (juce::Graphics& g, const scope::plot::Plot& p, float range) const
 {
     const auto y = amplitudeTicks (p, range), x = timeTicks (p);
     p.drawYGrid (g, y.lines);
     p.drawXGrid (g, x.lines);
     auto labelsOnly = m_style;
     labelsOnly.grid = juce::Colours::transparentBlack;
-    const pns::plot::Plot edges (labelsOnly, geometry(), p.area(), p.xAxis(), p.yAxis());
+    const scope::plot::Plot edges (labelsOnly, geometry(), p.area(), p.xAxis(), p.yAxis());
     edges.drawYGrid (g, y.edges);
     edges.drawXGrid (g, x.edges);
 }
 
 // In the well: the output's peak lines, then Pre's trace and Post's.
-void OscilloscopeView::drawTraces (juce::Graphics& g, const pns::plot::Plot& p, float range) const
+void OscilloscopeView::drawTraces (juce::Graphics& g, const scope::plot::Plot& p, float range) const
 {
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
@@ -361,7 +361,7 @@ void OscilloscopeView::drawTraces (juce::Graphics& g, const pns::plot::Plot& p, 
 // The output's peak, at its height as drawn: the ceiling it reached. One path
 // per line (a dashed stroke joins a path's sub-paths), each on a pixel row's
 // centre so it draws crisp.
-void OscilloscopeView::drawCeiling (juce::Graphics& g, const pns::plot::Plot& p, float ceilY) const
+void OscilloscopeView::drawCeiling (juce::Graphics& g, const scope::plot::Plot& p, float ceilY) const
 {
     const auto pr = p.rect();
     for (const float s : { 1.0f, -1.0f })
@@ -381,7 +381,7 @@ void OscilloscopeView::drawCeiling (juce::Graphics& g, const pns::plot::Plot& p,
 // bottom (full scale, or a zoom's edge) a trace keeps half its stroke inside;
 // past a zoomed edge it runs on and the well clips it. Never past
 // ±range: not an Inf sample either.
-juce::Path OscilloscopeView::tracePath (const pns::plot::Plot& p, const std::vector<float>& held, float k, float range) const
+juce::Path OscilloscopeView::tracePath (const scope::plot::Plot& p, const std::vector<float>& held, float k, float range) const
 {
     const int n = shownCount();
     const float* buf = held.data() + shownFirst();
@@ -427,7 +427,7 @@ juce::Path OscilloscopeView::tracePath (const pns::plot::Plot& p, const std::vec
 }
 
 // Level-matched, the peak line is drawn where Post is (scaled), so it says so.
-std::vector<pns::plot::LegendItem> OscilloscopeView::legendItems() const
+std::vector<scope::plot::LegendItem> OscilloscopeView::legendItems() const
 {
     const float gain = postGain();
     const float peakDb = juce::Decibels::gainToDecibels (m_moment.shapePost().peak, -90.0f);
@@ -440,8 +440,8 @@ std::vector<pns::plot::LegendItem> OscilloscopeView::legendItems() const
 
 // In the title's row when it fits right of the title (drawTitle's layout:
 // 2 px in, the plain name, 8 px, the technical term), else where the plot puts it.
-void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plot& p,
-                                         const std::vector<pns::plot::LegendItem>& legend,
+void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const scope::plot::Plot& p,
+                                         const std::vector<scope::plot::LegendItem>& legend,
                                          const juce::String& title, const juce::String& tech) const
 {
     const auto textW = ViewTheme::textWidthExact;
@@ -455,7 +455,7 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
 
 juce::String OscilloscopeView::idleMessage() const
 {
-    return m_proc.isChannelSilent() ? pns::channelSilentText (m_proc.getChannelMode())
+    return m_proc.isChannelSilent() ? scope::channelSilentText (m_proc.getChannelMode())
                                     : juce::String (Names::kOscIdle);
 }
 
@@ -474,7 +474,7 @@ ViewTheme::Summary OscilloscopeView::summary() const
         : juce::String (Names::kOscToneTip);
 
     if (outputSilent())
-        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (pns::LoudestMoment::kSilentPeak)))
+        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (scope::LoudestMoment::kSilentPeak)))
                      + " dBFS while the input peaks at "
                      + juce::String (juce::Decibels::gainToDecibels (m_moment.shapePre().peak), 1) + " dBFS" + advice,
                  false, "Output peak", outPk, "dBFS" };
@@ -483,11 +483,11 @@ ViewTheme::Summary OscilloscopeView::summary() const
         return { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
                  "Output peak", outPk, "dBFS" };
 
-    using pns::analysis::ShapeChange;
+    using scope::analysis::ShapeChange;
     const float levelDb = (m_moment.shapePre().rms > 1.0e-6f && m_moment.shapePost().rms > 1.0e-6f)
                         ? 20.0f * std::log10 (m_moment.shapePost().rms / m_moment.shapePre().rms) : 0.0f;
     juce::String head;
-    switch (pns::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))
+    switch (scope::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))
     {
         case ShapeChange::HardClip: head = "Flat tops  -  hard clipping squares off the peaks"; break;
         case ShapeChange::Rounded:  head = "Rounds off the peaks  -  soft clipping or saturation"; break;
@@ -504,10 +504,10 @@ ViewTheme::Summary OscilloscopeView::summary() const
 }
 
 //==============================================================================
-pns::exporting::Table OscilloscopeView::exportTable() const
+scope::exporting::Table OscilloscopeView::exportTable() const
 {
     if (m_display == Display::Curve) return curveTable();
-    pns::exporting::Table t;
+    scope::exporting::Table t;
     const int n = shownCount(), first = shownFirst();
     t.settings = { { "Window (ms)", juce::String (windowMs()) },
                    { "Sample rate (Hz)", juce::String (m_moment.sampleRate(), 0) },

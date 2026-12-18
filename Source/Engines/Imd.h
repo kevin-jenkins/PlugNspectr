@@ -34,7 +34,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns::imd
+namespace scope::imd
 {
     // A twin-tone standard: its two tones and the low tone's share of the peak.
     enum class Method { Modulation, Difference };   // SMPTE's sidebands, CCIF's difference products

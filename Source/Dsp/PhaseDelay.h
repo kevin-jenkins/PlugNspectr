@@ -20,7 +20,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns::phase
+namespace scope::phase
 {
 
 inline constexpr double kPi = juce::MathConstants<double>::pi;
@@ -90,4 +90,4 @@ inline bool phaseAndGroupDelay (const std::vector<float>& phaseRad, int latency,
     return true;
 }
 
-} // namespace pns::phase
+} // namespace scope::phase

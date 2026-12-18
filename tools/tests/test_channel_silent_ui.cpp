@@ -34,8 +34,8 @@ void feedNoise (P& p, double seconds, float left, float right)
 juce::String headlineOn (int tab, int mode, float left, float right)
 {
     P p;
-    p.setRateAndBufferSizeDetails (pnst::kSR, kBlk);
-    p.prepareToPlay (pnst::kSR, kBlk);
+    p.setRateAndBufferSizeDetails (scopetest::kSR, kBlk);
+    p.prepareToPlay (scopetest::kSR, kBlk);
     p.setTestPreActive (true);
     auto e = openPostUi (p);
     e->selectTabForTest (tab);
@@ -76,8 +76,8 @@ TEST_CASE ("Channel silent UI: with real silence the tabs still ask for audio")
 TEST_CASE ("Channel silent UI: Waveform's plot and its curve say Side is silent too, not 'Play some audio'")
 {
     P p;
-    p.setRateAndBufferSizeDetails (pnst::kSR, kBlk);
-    p.prepareToPlay (pnst::kSR, kBlk);
+    p.setRateAndBufferSizeDetails (scopetest::kSR, kBlk);
+    p.prepareToPlay (scopetest::kSR, kBlk);
     p.setTestPreActive (true);
     auto e = openPostUi (p);
     e->selectTabForTest (E::TabOscilloscope);

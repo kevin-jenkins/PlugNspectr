@@ -25,7 +25,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace pns
+namespace scope
 {
 class InvalidOutputWatch
 {
@@ -111,4 +111,4 @@ inline bool allFinite (const float* v, size_t n) noexcept
 {
     return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
 }
-} // namespace pns
+} // namespace scope

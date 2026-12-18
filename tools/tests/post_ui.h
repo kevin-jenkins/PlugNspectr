@@ -44,7 +44,7 @@ public:
     // A plain 1:1 curve, -60..0 dB, stored: Store keeps only a measurement.
     void   freezeTransferForTest()
     {
-        using E = pns::TransferEngine;
+        using E = scope::TransferEngine;
         PostProcessor::TransferResult t {};
         for (int b = 0; b < E::kBins; ++b)
             if (const float in = E::kMinDb + (float) b * E::kBinW; in >= -60.0f)
@@ -64,7 +64,7 @@ public:
 
     void   setNullListenForTest (bool on)  { content().nullView().setListenForTest (on); }
     void   setNullLagLockedForTest (bool l) { content().setNullLagLockedForTest (l); }
-    void   setNullResultForTest (const pns::NullEngine::Result& r) { content().nullView().setResultForTest (r); }
+    void   setNullResultForTest (const scope::NullEngine::Result& r) { content().nullView().setResultForTest (r); }
 
     ViewTheme::Summary summaryForTest() const { return content().currentSummary(); }
     juce::String delayNoteForTest() const    { return content().delayNote(); }

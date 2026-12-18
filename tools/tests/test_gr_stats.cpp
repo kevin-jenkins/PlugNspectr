@@ -8,17 +8,17 @@
 
 #include <cmath>
 
-using G = pns::GrStats;
+using G = scope::GrStats;
 
 namespace
 {
-constexpr int    kPoint = (int) pnst::kSR / G::kLaneRateHz;   // samples per lane point
+constexpr int    kPoint = (int) scopetest::kSR / G::kLaneRateHz;   // samples per lane point
 
 G::Tick tick (float cutDb, int samples = kPoint, bool audible = true)
 {
     G::Tick t;
     t.samples = samples;
-    t.sampleRate = pnst::kSR;
+    t.sampleRate = scopetest::kSR;
     t.preValid = true;
     t.audible = audible;
     t.meanDb = cutDb;
@@ -44,7 +44,7 @@ TEST_CASE ("gr stats: the average is weighted by the audio each tick covers, sil
 TEST_CASE ("gr stats: the average reaches back kAverageSeconds of audio and no further")
 {
     G g;
-    const int second = (int) pnst::kSR;
+    const int second = (int) scopetest::kSR;
     g.add (tick (-10.0f, second), 0.0);
     for (int i = 0; i < (int) G::kAverageSeconds; ++i) g.add (tick (-1.0f, second), 0.0);
     CHECK (g.readings().average == doctest::Approx (-1.0f));
@@ -206,22 +206,22 @@ TEST_CASE ("gr stats: no restart before 2 s of audio in the average")
     // there for over kShiftHoldMs, but the average has heard only 1.9 s.
     G g;
     double now = 0.0;
-    g.add (tick (0.0f, (int) pnst::kSR), now);
+    g.add (tick (0.0f, (int) scopetest::kSR), now);
     constexpr int kTicks = 5 * G::kLaneRateHz;
     for (int i = 0; i < kTicks; ++i)
     {
         now += 1000.0 / G::kLaneRateHz;
-        g.add (tick (-20.0f, (int) (0.9 * pnst::kSR) / kTicks), now);
+        g.add (tick (-20.0f, (int) (0.9 * scopetest::kSR) / kTicks), now);
     }
     CHECK (g.restartNoteEnd() == 0.0);
     // The same after 3 s with no cut, past the 2 s from the start: it restarts.
     G heard;
     now = 0.0;
-    heard.add (tick (0.0f, (int) (3.0 * pnst::kSR)), now);
+    heard.add (tick (0.0f, (int) (3.0 * scopetest::kSR)), now);
     for (int i = 0; i < kTicks; ++i)
     {
         now += 1000.0 / G::kLaneRateHz;
-        heard.add (tick (-20.0f, (int) (0.9 * pnst::kSR) / kTicks), now);
+        heard.add (tick (-20.0f, (int) (0.9 * scopetest::kSR) / kTicks), now);
     }
     CHECK (heard.restartNoteEnd() > 0.0);
 }

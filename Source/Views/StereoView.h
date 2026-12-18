@@ -21,13 +21,13 @@
 // trick that collapses in mono.
 //==============================================================================
 class StereoView : public juce::Component,
-                   public pns::exporting::Source
+                   public scope::exporting::Source
 {
 public:
     explicit StereoView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then width and correlation, Pre and Post.
-    pns::exporting::Table exportTable() const override;
+    scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     void consumeCapture (const CaptureChunk& cap);   // every tick; update() runs less often
@@ -35,7 +35,7 @@ public:
     void reset   ();   // clear the averages and the goniometer trail
 
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
-    void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Test seam: a stereo track without audio. Post wider than Pre above
     // 1 kHz, its correlation dipping below zero there; readouts to match
     // (Post's phase and mono loss past their warning points); a goniometer
@@ -74,7 +74,7 @@ public:
     void mouseUp   (const juce::MouseEvent&) override;
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
-    pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     juce::Rectangle<float> laneAreaForTest (int i) const { return m_laneArea[(size_t) i]; }
     // What update() made of the processor and the capture, as drawn.
     const auto& gonioForTest() const noexcept { return m_gonio; }
@@ -89,7 +89,7 @@ private:
     // Lissajous, and a long trail turns dense material into a solid scribble.
     // Classic goniometers show a comparable window.
     static constexpr int kGonioPoints = 1024;
-    pns::GonioTrail<kGonioPoints> m_gonio;
+    scope::GonioTrail<kGonioPoints> m_gonio;
     // Raw L/R queued by consumeCapture() since the last update(): post L, post R,
     // pre L, pre R. update() processes it as one chunk, so the decimation and
     // the auto-gain behave as when update() drained the ring itself.
@@ -99,10 +99,10 @@ private:
     HoverCursor m_cursor;
     // the lanes zoom in frequency, together; their value scales are
     // fixed (each end means something). The lanes' areas as last drawn.
-    pns::plot::Zoom m_zoom;
-    pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
+    scope::plot::Zoom m_zoom;
+    scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     mutable std::array<juce::Rectangle<float>, 2> m_laneArea;
-    pns::plot::Plot lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const;
+    scope::plot::Plot lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const;
     int laneAt (juce::Point<float>) const;
     int m_pressLane = -1;   // the lane a press started in
 
@@ -113,7 +113,7 @@ private:
     static constexpr double kSmoothOctaves = 1.0 / 6.0;
     std::array<float, kBins> m_dWidthPre {}, m_dWidthPost {};
     std::array<float, kBins> m_dCorrPre  {}, m_dCorrPost  {};
-    pns::OctaveSmoother<kBins> m_smooth { kSmoothOctaves };
+    scope::OctaveSmoother<kBins> m_smooth { kSmoothOctaves };
 
     float freqToX (double hz, juce::Rectangle<float> plot) const;
     // Everything that differs between the two lanes, so drawLane stays one
@@ -140,7 +140,7 @@ private:
 
     PostProcessor& m_proc;
     PostProcessor::StereoResult m_st;
-    pns::plot::PlotStyle m_style = scope::theme::plotStyle();
+    scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     ViewOptions m_options;   // start over
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StereoView)

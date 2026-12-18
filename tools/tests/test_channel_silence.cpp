@@ -9,7 +9,7 @@
 #include <memory>
 
 using P = PostProcessor;
-using pns::ChannelSilence;
+using scope::ChannelSilence;
 
 namespace
 {
@@ -19,7 +19,7 @@ constexpr double kLoudMs = 0.01;   // -20 dBFS
 // `blocks` blocks of 0.1 s with the given mean squares for Post, and no Pre.
 void feed (ChannelSilence& s, int blocks, double inputMs, double channelMs, int mode)
 {
-    for (int b = 0; b < blocks; ++b) s.push ({ inputMs, channelMs }, nullptr, kBlk, pnst::kSR, mode);
+    for (int b = 0; b < blocks; ++b) s.push ({ inputMs, channelMs }, nullptr, kBlk, scopetest::kSR, mode);
 }
 
 // Noise through the processor: `left` and `right` scale L and R of both Pre
@@ -45,8 +45,8 @@ void feedNoise (P& p, double seconds, float left, float right, unsigned seed, bo
 std::unique_ptr<P> prepared (int mode)
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (pnst::kSR, kBlk);
-    p->prepareToPlay (pnst::kSR, kBlk);
+    p->setRateAndBufferSizeDetails (scopetest::kSR, kBlk);
+    p->prepareToPlay (scopetest::kSR, kBlk);
     p->setTestPreActive (true);
     p->setChannelMode (mode);
     return p;
@@ -100,7 +100,7 @@ TEST_CASE ("Channel silence: a faint bursty trace on the channel still reads sil
 {
     // A plugin in the chain leaving about -60 dB on Side one block in five.
     ChannelSilence s;
-    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, (b % 5 == 0) ? kLoudMs * 1.0e-6 : 0.0 }, nullptr, kBlk, pnst::kSR, P::ChanSide);
+    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, (b % 5 == 0) ? kLoudMs * 1.0e-6 : 0.0 }, nullptr, kBlk, scopetest::kSR, P::ChanSide);
     CHECK (s.silent());
 }
 
@@ -108,11 +108,11 @@ TEST_CASE ("Channel silence: where Pre has the channel and Post doesn't, the plu
 {
     ChannelSilence s;
     const ChannelSilence::Levels pre { kLoudMs, kLoudMs * 0.1 };   // the track has Side
-    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, 0.0 }, &pre, kBlk, pnst::kSR, P::ChanSide);
+    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, 0.0 }, &pre, kBlk, scopetest::kSR, P::ChanSide);
     CHECK_FALSE (s.silent());
 
     const ChannelSilence::Levels preMono { kLoudMs, 0.0 };         // the track is mono: once the smoothed Side has decayed
-    for (int b = 0; b < 45; ++b) s.push ({ kLoudMs, 0.0 }, &preMono, kBlk, pnst::kSR, P::ChanSide);
+    for (int b = 0; b < 45; ++b) s.push ({ kLoudMs, 0.0 }, &preMono, kBlk, scopetest::kSR, P::ChanSide);
     CHECK (s.silent());
 }
 

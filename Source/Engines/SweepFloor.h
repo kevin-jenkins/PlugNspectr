@@ -49,7 +49,7 @@
 #include <cmath>
 #include <vector>
 
-namespace pns
+namespace scope
 {
 namespace sweepfloor
 {
@@ -312,4 +312,4 @@ namespace sweepfloor
         return nf;
     }
 }
-} // namespace pns
+} // namespace scope
