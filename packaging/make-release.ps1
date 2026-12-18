@@ -23,7 +23,7 @@
     can be checked only where wraptool is installed (sign-aax.ps1 did).
     -RequireAax (a release) refuses to package without -Aax.
 
-    The licence wording lives in that tracked template - never inline here and
+    The license wording lives in that tracked template - never inline here and
     never hand-typed at release time - so it cannot silently drift out of sync
     with LICENSE (which is exactly how the zips shipped a stale "GPLv3" line).
 

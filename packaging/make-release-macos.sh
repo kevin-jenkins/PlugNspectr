@@ -186,17 +186,17 @@ check_aax() {
   echo "$product AAX: version $VERSION, universal, macOS $MIN_MACOS+, team $team, CDHash $AAX_CDHASH (as given, not re-signed)"
 }
 
-# INSTALL.txt comes from the tracked macOS template. Its licence paragraph
+# INSTALL.txt comes from the tracked macOS template. Its license paragraph
 # must match the Windows template's word for word, so the two can't drift.
 render_install() {
   local mac="$REPO_ROOT/packaging/INSTALL-macOS.txt" win="$REPO_ROOT/packaging/INSTALL.txt"
-  local licence_win licence_mac
+  local license_win license_mac
   [ -f "$mac" ] || die "missing template $mac"
   [ -f "$win" ] || die "missing template $win"
-  licence_win="$(sed -n '/^Licensed under/,$p' "$win" | tr -d '\r')"
-  licence_mac="$(sed -n '/^Licensed under/,$p' "$mac" | tr -d '\r')"
-  [ -n "$licence_win" ] || die "no licence paragraph in INSTALL.txt"
-  [ "$licence_win" = "$licence_mac" ] || die "the licence text in INSTALL-macOS.txt differs from INSTALL.txt"
+  license_win="$(sed -n '/^Licensed under/,$p' "$win" | tr -d '\r')"
+  license_mac="$(sed -n '/^Licensed under/,$p' "$mac" | tr -d '\r')"
+  [ -n "$license_win" ] || die "no license paragraph in INSTALL.txt"
+  [ "$license_win" = "$license_mac" ] || die "the license text in INSTALL-macOS.txt differs from INSTALL.txt"
   # Lines marked {AAX} are kept (unmarked) only when the AAX is in the package.
   local formats="VST3 and Audio Unit" aax_lines='/^{AAX}/d'
   if [ -n "$AAX_BUNDLE" ]; then formats="VST3, Audio Unit and AAX"; aax_lines='s/^{AAX}//'; fi

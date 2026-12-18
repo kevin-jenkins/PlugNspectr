@@ -23,9 +23,9 @@ inside the zip, on macOS its CDHash inside the `.pkg`.
 | `packaging/make-release.ps1 -Aax <bundle> -RequireAax` | Puts the signed AAX in the Windows zip |
 | `AAX_BUNDLE=<bundle> REQUIRE_AAX=1 packaging/make-release-macos.sh` | Puts the signed AAX in the macOS zip and `.pkg`. The team ID is `SIGN_PLUGIN`'s, or `EXPECTED_TEAM_ID` |
 
-The signing scripts have no defaults for the signing accounts. Each setting is a parameter or
-an environment variable, and a missing one stops the script before it builds or signs
-anything:
+The signing scripts have no defaults for the signing accounts. Each account setting is a
+parameter or an environment variable, and a missing one stops the script before it builds or
+signs anything:
 
 | Setting | Windows (`sign-aax.ps1`) | macOS (`sign_aax.sh`) |
 |---|---|---|
@@ -33,6 +33,17 @@ anything:
 | Artifact Signing endpoint, account and certificate profile | `-SigningEndpoint`, `-SigningAccount`, `-SigningProfile`, or `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` | |
 | The certificate's subject, as Windows shows the signer | `-WindowsSigner` or `SIGNING_SUBJECT` | |
 | Developer ID and notary key | | `--p12`, `--notary-key`, `--key-id`, `--issuer` |
+
+Two settings have defaults, which a fork signing under its own PACE account overrides:
+
+| Setting | Windows (`sign-aax.ps1`) | macOS (`sign_aax.sh`) | Default |
+|---|---|---|---|
+| PACE wrap configuration (a GUID, not a secret: signing needs the iLok and the account) | `-WrapConfig` | `WRAP_CONFIG` | Biltroy Scope's |
+| The signer `wraptool verify` must show | `-Publisher` | `PUBLISHER` | `Biltroy Audio LLC` |
+
+Each script's header comment describes its other options: signing another build, a trial run
+from an uncommitted tree (which the packaging scripts refuse), and running without anyone at
+the Mac.
 
 The AAX installs in the standard AAX folders; Pro Tools looks nowhere else.
 
