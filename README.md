@@ -552,7 +552,7 @@ powershell -File packaging/make-release.ps1 -Version 2.0.0
 
 `build-release.ps1` builds Biltroy Scope (VST3, x64, Release) into `build-release/`, and with `-Aax` the AAX too. `make-release.ps1` checks the bundle's version and VST3 class ID and makes `BiltroyScope-<version>-Windows-x64.zip`. The batch check on `main` runs both scripts, so a source file the plugin target misses fails it. The **Windows release** workflow (`.github/workflows/windows.yml`) runs on the same version tag as the macOS one, or by hand (`gh workflow run "Windows release"`): dispatch it on main before tagging. It also runs pluginval at strictness 7 on the VST3, and its artifact is the zip.
 
-The **AAX** builds unsigned, which only Pro Tools Developer loads. Retail Pro Tools needs it signed with PACE's wraptool and the platform's signature in one run; [docs/aax-signing.md](docs/aax-signing.md) has the scripts and steps, and how a signed AAX goes into the zip and the `.pkg`.
+The **AAX** builds unsigned, which only Pro Tools Developer loads. Retail Pro Tools needs it signed with PACE's wraptool and the platform's signature in one run; [docs/aax-signing.md](docs/aax-signing.md) explains how release builds are signed and lists the scripts and their settings.
 
 ### Tests
 

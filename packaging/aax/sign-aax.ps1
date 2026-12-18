@@ -16,7 +16,7 @@
 # which is why the build itself needs none of this). The signature is "Signing Only": nobody
 # needs an iLok or a license to RUN the plug-in; only signing needs one.
 #
-# NEEDS, ON THIS MACHINE (docs/aax-signing.md has the one-time setup):
+# NEEDS, ON THIS MACHINE (docs/aax-signing.md lists the signing settings):
 #   - Scope's wrap configuration synced to wraptool (`wraptool sync`);
 #   - the iLok USB with the PACE Tools / Eden Tools / PACE Central Access licenses and the
 #     signing certificate (iLok License Manager > the iLok > Synchronize puts it there);
@@ -75,7 +75,7 @@ function Fail([string]$why) { Write-Host "sign-aax: $why" -ForegroundColor Red; 
 if ($WrapConfig -cnotmatch '^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$') {
     Fail "-WrapConfig '$WrapConfig' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)."
 }
-# Another Biltroy product's wrap configuration (the one most likely to be synced here too),
+# A wrap configuration known not to be Scope's (one that may be synced on the same machine),
 # compared by its SHA-256 (an identifier, not a secret: signing needs the PACE account).
 $wcHash = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($WrapConfig.ToUpperInvariant())) | ForEach-Object { $_.ToString("x2") })
 if ($wcHash -eq "7fa2217bc4bb1d0969a55945a407000918ee5bc97b0c85c6966c482b51a7347d") { Fail "-WrapConfig is another product's, not Biltroy Scope's." }
@@ -219,7 +219,7 @@ try {
         --in $bundle
     if ($LASTEXITCODE -ne 0) {
         Fail ("wraptool sign failed (exit $LASTEXITCODE); nothing was replaced. Is the iLok plugged in? Is az " +
-              "still signed in (az login)? A missing certificate or password: docs/aax-signing.md, one-time setup.")
+              "still signed in (az login)? Is the signing certificate on the iLok, and wraptool's password stored?")
     }
 
     # --- check both signatures -------------------------------------------------------------
