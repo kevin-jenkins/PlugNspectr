@@ -127,8 +127,8 @@ public:
         // Post; bandValid false where Post has nothing in the band.
         std::array<double, 3> bandDepthDb { 0.0, 0.0, 0.0 };
         std::array<bool, 3>   bandValid   { false, false, false };
-        // How far each frame's Post level departs from what the plugin's
-        // average response predicts (mean size, dB), over rideFrames frames.
+        // How far each reading's Post level departs from what the plugin's
+        // average response predicts (mean size, dB), over rideFrames readings.
         double movingLevelDb = 0.0;
         int    rideFrames    = 0;
         Depth  depth       = Depth::Deep;   // what the difference holds (depthOf)
