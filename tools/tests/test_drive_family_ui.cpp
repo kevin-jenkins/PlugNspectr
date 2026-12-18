@@ -477,7 +477,13 @@ TEST_CASE ("EQ curve by level (#62): another analysis channel starts the curves 
     playNext (*p, *e, bell());
     REQUIRE (eq (*e).statusForTest().contains ("2 of 3"));
     p->setChannelMode (P::ChanL);
-    runTimer (150);
+    // The editor's ticks, driven here rather than timed (a slow machine may
+    // tick only once in a fixed wait): the first sees the new channel, clears
+    // the family and sends Pre the quietest level; the views update on every
+    // other tick (PostTabs::tick), so one of the next two shows it.
+    e->tickForTest();
+    e->tickForTest();
+    e->tickForTest();
     pns::DriveFamilyResult r;
     p->getDriveFamily (r);
     CHECK (r.validCount() == 0);
