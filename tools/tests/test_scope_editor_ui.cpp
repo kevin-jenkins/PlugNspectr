@@ -6,8 +6,8 @@
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
-#include "Post/Names.h"
-#include "Post/ProjectChanged.h"   // Post's names, Scope's build
+#include "Post/Names.h"   // Post's names, Scope's build
+#include "Post/ProjectChanged.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 #include "waits.h"
@@ -275,5 +275,8 @@ TEST_CASE ("Scope UI: loaded as an AU, choosing a role tells the host with a pro
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationSync);   // Pre
     CHECK (watch.changes == 1);
     CHECK (watch.programs == 1);
+    // The AU wrapper then makes the current program the host's preset, saved
+    // with the project: it has a name, the one the preset menu shows.
+    CHECK (r->p.getProgramName (r->p.getCurrentProgram()) == "Untitled");
     r->p.removeListener (&watch);
 }
