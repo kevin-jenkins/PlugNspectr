@@ -14,7 +14,8 @@ gh workflow run "Unit tests" --ref main          # Windows suites and the releas
 gh workflow run "macOS unit tests" --ref main    # Apple Silicon
 ```
 
-A failure is fixed on `main` before the next batch. Releases are tagged only from a `main` commit
+A failure is fixed on `main` before the next batch. Rebase a pull request on `main` and let the
+pre-push hook run before merging it, so what merges is what was tested. Releases are tagged only from a `main` commit
 whose batch check passed: the release workflows fail on a tag unless both `Unit tests` and
 `macOS unit tests` succeeded on `main` at that exact commit (`packaging/require-batch-pass.sh`).
 
@@ -34,7 +35,7 @@ ID and its AU codes, and makes `BiltroyScope-<version>-macOS.zip` and `.pkg`. Th
 installs the `.pkg` on the runner, checks that the plugin landed in
 `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates the installed AU with `auval -v` and
 the VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip
-and `.pkg` are the run's artifact, kept 90 days.
+and `.pkg` are the run's artifact, kept 90 days. They hold no AAX (see below).
 
 Signing needs six Actions secrets: `MACOS_CERT_APP_P12`, `MACOS_CERT_INSTALLER_P12`,
 `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER` (see
@@ -63,8 +64,12 @@ file the plugin target misses fails it.
 
 ## AAX
 
-The AAX builds unsigned in both workflows. Release builds are signed with PACE's wraptool and the
-platform's signature in one run; [aax-signing.md](aax-signing.md) explains how
+Neither release workflow's artifact holds the AAX: the Windows workflow doesn't build it, and the
+macOS one compiles it unsigned (so a source file the AAX target misses fails there) but packages
+without it. The packages that are published, with a signed AAX, are made with the signing scripts
+(`make-release.ps1 -Aax <signed bundle> -RequireAax`, and `make-release-macos.sh` with
+`AAX_BUNDLE` and `REQUIRE_AAX=1`) and attached to the GitHub release draft. The AAX is signed with
+PACE's wraptool and the platform's signature in one run; [aax-signing.md](aax-signing.md) explains how
 release builds are signed and lists the scripts and their settings.
 
 ## Downloads

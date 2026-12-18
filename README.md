@@ -48,9 +48,11 @@ mirrors it.
 - **Windows 10 or later, x64:** VST3 and AAX, in `BiltroyScope-<version>-Windows-x64.zip`.
 - **macOS 11 or later, Apple Silicon and Intel:** VST3, AU and AAX, as a signed and notarized
   `.pkg` or `.zip`.
-- **Hosts:** any VST3 host, any AU host on macOS (such as Logic Pro), and Pro Tools through AAX.
-  The macOS build passes [pluginval](https://github.com/Tracktion/pluginval) and Apple's `auval`.
-- **Sample rates:** 44.1, 48, 88.2 and 96 kHz.
+- **Hosts:** any VST3 host (developed and tested on Cubase 15 Pro), any AU host on macOS (such as
+  Logic Pro), and Pro Tools through AAX. The macOS build passes
+  [pluginval](https://github.com/Tracktion/pluginval) and Apple's `auval`, but hasn't yet been
+  checked in every Mac DAW.
+- **Sample rates:** 44.1 kHz to 192 kHz.
 
 The [manual](https://www.biltroyaudio.com/scope/manual) covers installing, setting up the pair in
 your host, and reading every tab. Scope replaces the PlugNspectr Pre and Post plugins; PlugNspectr
@@ -69,6 +71,11 @@ Both Scopes must be on the same track or bus.
   to the sample, and lines Pre up with Post before it compares them.
 - **One pair at a time.** Only one Scope pair runs in a project; any further Scope passes audio
   through untouched and says it isn't in use.
+- **Setup guidance.** If Post hears no heartbeat from Pre within 500 ms, it shows what to check
+  instead of a graph.
+- **Update check.** Once a day, while a Scope window is open, Scope fetches a small version file
+  from download.biltroyaudio.com to see whether a newer release is out. It sends nothing else, and
+  **Don't check** in the About box turns it off.
 
 [docs/measurements.md](docs/measurements.md) describes each tab's measurement in detail: the
 stimulus, the FFT sizes and windows, the thresholds and what each readout means.

@@ -8,6 +8,15 @@ number means, and for anyone working on the measurement code.
 In this page, **Pre** is the Scope before the plugin you're measuring and **Post** the Scope after
 it.
 
+## Contents
+
+- [The window](#the-window)
+- [Live Analysis Tabs](#live-analysis-tabs): [Tone](#tone-tab) · [Dynamics](#dynamics-tab) · [Waveform](#waveform-tab) · [Stereo](#stereo-tab) · [Null](#null-tab)
+- [Measurement Tabs](#measurement-tabs): [Harmonics](#harmonics-tab) · [EQ Curve](#eq-curve-tab) · [Compression](#compression-tab) · [Attack / Release](#attack--release-tab) · [Plugin Delay](#plugin-delay) · [Distortion](#distortion-tab)
+- [Test Signal Controls](#test-signal-controls)
+- [Tips and Best Practices](#tips-and-best-practices)
+- [Known Limits](#known-limits)
+
 ---
 
 ## The window
@@ -59,7 +68,7 @@ The measurement tabs replace your audio with a test signal — dangerous on a ma
 
 - An **amber border** frames the whole window and the question line above the headline turns **amber** ("Test signal playing · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference. [Before / After](#before--after) is a comparison you chose, not a hazard, so it has its own calmer frame.
 - The dock's **Measure** button turns solid amber while a test signal plays.
-- The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
+- The stimulus **auto-stops** when you **stop DAW playback**, and when you **leave for a tab that doesn't use it**, so a tone can't keep blasting after you stop the transport. The Harmonics sine (and its aliasing scan) is the one exception: it keeps playing on Tone and Dynamics, so you can watch the tone there. The two-tone IMD test and Waveform's test waves stop when you leave their tab.
 
 Throughout, the color language is consistent: **gray = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal or the difference replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
@@ -227,6 +236,7 @@ What the plugin changed, as Post minus Pre, with Pre matched to Post in delay an
 
 - **The headline** gives how deep the two null: *Nulls to −90 dB* means Post is identical to Pre, below −60 dB is practically no change, and *Nulls only to −12 dB* means the plugin clearly changes the sound. It names the level match or polarity flip it applied, and the band that changed most (lows below 250 Hz, mids, or highs above 4 kHz).
 - **Solo difference** (the headphones) turns Post's output into the difference, so you hear only what the plugin adds or takes away. While it plays, the button turns amber and reads *Soloing difference*; press it again or leave the tab to stop. It works once the plugin's delay is known, and turns itself off if the delay is lost.
+- **When the difference holds most of the song**, a line above the graph says so. A null shallower than −20 dB leaves most of the music in the difference. If the plugin also keeps changing the level, as a compressor or a gate does, the line says that's why: a single level match can't follow a level that moves. A fixed EQ, trim or make-up gain doesn't count as changing the level.
 - **Start over** restarts the average, for example after changing the plugin's settings.
 
 ---
@@ -246,7 +256,7 @@ Harmonic-distortion analysis using a pure sine test tone. Identifies the charact
 - **Readouts:** THD Pre and Post (in %, or in dB once it is below 0.001 %), THD+N, individual H2–H8 levels in dBFS (Pre/Post), and the noise **Floor**. A harmonic less than 10 dB above the floor shows as `<fl`; one above Nyquist as `n/a`. The floor is also drawn as a dashed line.
 - **THD+N** counts everything that isn't the tone, noise included, over the band chosen above the graph: **20-20k**, **22-22k** or **20-Nyq**. Pre's reading is the measurement's own floor, so a Post close to it is marked *at floor*.
 - **Aliasing:** the last column, after H8, sums the harmonics a plugin makes above half the sample rate, which fold back into the audio band where they are no longer harmonics of the tone. Each one lands on a known frequency, and the reading looks there and nowhere else, so hiss, shaped dither, hum and modulation sidebands are never counted. A fold counts when it stands 15 dB over the noise around it. The column reads in dB below the tone, `none`, or `<fl` when nothing stood out but the noise floor is high enough to hide faint folds. At some tones (4, 8 or 12 kHz at 48 kHz, and near a quarter or a third of the sample rate) the folds land on the tone's own harmonics and can't be told apart. The column then reads `n/a`, with no number anywhere, and moving the tone a few percent fixes it. Bass tones (below about 300 Hz) are often blind over a wide range; read aliasing at 1 kHz or above. Hover over the column to see the loudest folds, each with its frequency, the harmonic it came from and its level. The headline names the aliasing when the plugin adds it; the CSV export carries both totals. A plugin that oversamples its distortion reads much lower here than one that doesn't.
-- **Where aliasing starts:** press **Scan**, at the top of the readouts beside the Aliasing column, then **Measure**. Pre plays the tone in 1/3-octave steps from 500 Hz to 20 kHz, at the LEVEL you set, and each step is read exactly as the Aliasing column reads it. A step is read once two frames of its own tone are averaged, so the scan takes under a minute at 48 kHz. The plot shows the aliasing at each step. The headline says where it starts: the first step whose aliasing reaches 60 dB below the tone and is louder than what the tone carried in. A step whose folds land on harmonics shows `n/a`, as the column does. When one comes just before the onset, the headline says aliasing starts *between* the last clean step and the first that aliases. With none found, it says how far up the scan could read. A step with no clean reading within ten frames is skipped and marked, so a plugin that puts out NaN can't stall the scan. All steps are played at one LEVEL: moving it starts the scan over, and the headline says the level. The scan stops the tone when it's done, stops if you leave the tab, and is saved with the project. **Export** gives each step's aliasing, the input's own, and whether it counts. Turn **Scan** off to measure a single tone again.
+- **Where aliasing starts:** press **Scan**, at the top of the readouts beside the Aliasing column, then **Measure**. Pre plays the tone in 1/3-octave steps from 500 Hz to 20 kHz, at the LEVEL you set, and each step is read exactly as the Aliasing column reads it. A step is read once two frames of its own tone are averaged, so the scan takes under a minute at 48 kHz. The plot shows the aliasing at each step. The headline says where it starts: the first step whose aliasing reaches 60 dB below the tone and is louder than what the tone carried in. A step whose folds land on harmonics shows `n/a`, as the column does. When one comes just before the onset, the headline says aliasing starts *between* the last clean step and the first that aliases. With none found, it says how far up the scan could read. A step with no clean reading within ten frames is skipped and marked, so a plugin that puts out NaN can't stall the scan. All steps are played at one LEVEL: moving it starts the scan over, and the headline says the level. The scan stops the tone when it's done, stops if you leave for a tab other than Tone or Dynamics, and is saved with the project. **Export** gives each step's aliasing, the input's own, and whether it counts. Turn **Scan** off to measure a single tone again.
 - **Even harmonics** (H2/H4/H6/H8) → warm, tube/tape character; **odd** (H3/H5/H7) → harsher, transistor/digital character. THD Post near 0% = clean; 1–5% = subtle coloration; >10% = significant saturation.
 
 #### IMD (two-tone intermodulation)
@@ -342,9 +352,9 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 ### General
 - Insert one Scope **before** the plugin and one **after** — both on the **same track/bus**.
 - Use **one Scope pair** in the project. If the Scope after your plugin says **● CHECK YOUR SETUP**, read the message: it's either another Scope or a buffer bigger than 32,768 samples.
-- **Live** tabs need audio playing. **Measurement** tabs generate their own stimulus, but the transport must be running (audio has to flow through the chain) — and they auto-stop when you leave the tab or stop playback.
+- **Live** tabs need audio playing. **Measurement** tabs generate their own stimulus, but the transport must be running (audio has to flow through the chain) — and they auto-stop when you stop playback or leave for a tab that doesn't use the signal (the Harmonics sine plays on through Tone and Dynamics).
 - Use the analysis-channel selector (**L+R · L · R · Side**) to check the whole signal, one side, or the stereo difference (works on every tab but Stereo).
-- Save the Scope pair as an **FX Chain Preset** to add both inserts at once.
+- Save the Scope pair as an insert chain preset to add both inserts at once. A plugin can't insert a second copy of itself, so the preset is how you get both in one step. In Cubase: set up **Scope** → plugin → **Scope** once, open the preset menu in the **Inserts** rack header, choose **Save FX Chain Preset…**, and load it on any other track. A version with only **Scope → Scope** gives you the empty pair, ready for a plugin in the slot between them.
 
 ### Live tabs
 - **Tone:** use **Slow** smoothing for subtle EQ coloration; let audio run 10+ seconds before reading the averages and variance markers.
