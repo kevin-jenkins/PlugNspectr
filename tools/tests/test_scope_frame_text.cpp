@@ -124,6 +124,26 @@ TEST_CASE ("Scope frame text: what changes what you hear")
         CHECK (beforeAfterHeard (b));
         CHECK_FALSE (replacingAudio (b));
     }
+    SUBCASE ("the frame: amber for a test signal or the difference only; Compare while before/after changes what you hear (#178)")
+    {
+        CHECK (frameFor (beforeAfter (true, 1.0f, 1.0f)) == Frame::compare);       // Before
+        CHECK (frameFor (beforeAfter (false, 2.0f, 2.0f)) == Frame::compare);      // After turned down
+        CHECK (frameFor (beforeAfter (false, -2.0f, -2.0f)) == Frame::none);       // After the quieter: plain
+        auto plain = beforeAfter (false, 2.0f, 2.0f);
+        plain.matchOn = false;
+        CHECK (frameFor (plain) == Frame::none);                                   // After, Match off: plain
+        CHECK_FALSE (replacingAudio (beforeAfter (true, 1.0f, 1.0f)));             // never amber
+        auto bypassed = beforeAfter (true, 1.0f, 1.0f);
+        bypassed.bypassed = true;
+        CHECK (frameFor (bypassed) == Frame::none);
+        auto signal = beforeAfter (true, 1.0f, 1.0f);
+        signal.stimulusActive = true;
+        CHECK (frameFor (signal) == Frame::warning);                               // amber wins
+        Monitor diff;
+        diff.nullListening = diff.nullActive = true;
+        CHECK (frameFor (diff) == Frame::warning);
+        CHECK (frameFor (Monitor{}) == Frame::none);
+    }
 }
 
 TEST_CASE ("Scope frame text: the question line")
@@ -157,20 +177,50 @@ TEST_CASE ("Scope frame text: the question line")
         d.nullListening = d.nullActive = true;
         CHECK (question (d) == bullet() + "Listening to the difference" + dot + "your audio is replaced until you stop or leave this tab");
     }
-    SUBCASE ("before/after says which side, and at what level")
+    SUBCASE ("before/after says it compares, which side, what it spans, and at what level (#177)")
     {
-        CHECK (question (beforeAfter (false, 2.04f, 2.04f)) == bullet() + "Hearing after, turned down 2.0 dB" + dot + "to the same loudness as before");
-        CHECK (question (beforeAfter (false, kNone, 2.0f)) == bullet() + "Hearing after, turned down 2.0 dB" + dot + "your plugin's level changed: measuring again");
-        CHECK (question (beforeAfter (true, -1.5f, -1.5f)) == bullet() + "Hearing before: your plugin bypassed" + dot + "turned down 1.5 dB to after's loudness");
-        CHECK (question (beforeAfter (true, 1.5f, 1.5f)) == bullet() + "Hearing before: your plugin bypassed" + dot + "at the same loudness as after");
-        CHECK (question (beforeAfter (true, kNone, kNone)) == bullet() + "Hearing before: silent" + dot + "until the loudness is measured");
-        CHECK (question (beforeAfter (true, kNone, 1.0f)) == bullet() + "Hearing before: silent" + dot + "your plugin's level changed: measuring again");
+        const auto head = bullet() + "Comparing" + dot;
+        const auto before = head + "Hearing before: everything between the Scopes bypassed" + dot;
+        const auto after  = head + "Hearing after: through everything between the Scopes" + dot;
+        const juce::String again ("the level between the Scopes changed: measuring again");
+        CHECK (question (beforeAfter (false, 2.04f, 2.04f)) == after + "turned down 2.0 dB to before's loudness");
+        CHECK (question (beforeAfter (false, kNone, 2.0f)) == after + "turned down 2.0 dB while " + again);
+        CHECK (question (beforeAfter (false, -2.0f, -2.0f)) == after + "at its own level, the quieter side");
+        CHECK (question (beforeAfter (false, 0.04f, 0.04f)) == after + "at the same loudness as before");
+        CHECK (question (beforeAfter (false, kNone, kNone)) == after + "at its own level until the loudness is measured");
+        auto afterUnmatched = beforeAfter (false, 2.0f, 2.0f);
+        afterUnmatched.matchOn = false;
+        CHECK (question (afterUnmatched) == after + "at its own level, not matched");
+        CHECK (question (beforeAfter (true, -1.5f, -1.5f)) == before + "turned down 1.5 dB to after's loudness");
+        CHECK (question (beforeAfter (true, 1.5f, 1.5f)) == before + "at the same loudness as after");
+        CHECK (question (beforeAfter (true, kNone, kNone)) == head + "Hearing before: silent" + dot + "until the loudness is measured");
+        CHECK (question (beforeAfter (true, kNone, 1.0f)) == head + "Hearing before: silent" + dot + again);
         auto noPre = beforeAfter (true, 1.0f, 1.0f);
         noPre.preActive = false;
-        CHECK (question (noPre) == bullet() + "Hearing before: silent" + dot + "no Scope before your plugin is sending");
+        CHECK (question (noPre) == head + "Hearing before: silent" + dot + "no Scope before the plugins is sending");
         auto unmatched = beforeAfter (true, 1.0f, 1.0f);
         unmatched.matchOn = false;
-        CHECK (question (unmatched) == bullet() + "Hearing before: your plugin bypassed" + dot + "at its own level, not matched");
+        CHECK (question (unmatched) == before + "at its own level, not matched");
+        // Comparing, never the warning.
+        for (const bool b : { true, false })
+        {
+            const auto t = headline (facts (beforeAfter (b, 1.0f, 1.0f)));
+            CHECK (t.compare);
+            CHECK_FALSE (t.warn);
+        }
+    }
+    SUBCASE ("not comparing offline, under the difference, or with Scope bypassed: the tab's own line")
+    {
+        auto m = beforeAfter (true, 1.0f, 1.0f);
+        m.nonRealtime = true;
+        CHECK_FALSE (headline (facts (m)).compare);
+        CHECK (question (m) == "LISTEN" + dot + "How hard it compresses");
+        auto b = beforeAfter (true, 1.0f, 1.0f);
+        b.bypassed = true;
+        CHECK_FALSE (headline (facts (b)).compare);
+        auto off = beforeAfter (true, 1.0f, 1.0f);
+        off.beforeAfterOn = false;
+        CHECK_FALSE (headline (facts (off)).compare);
     }
     SUBCASE ("a test signal outranks before/after in the line")
     {

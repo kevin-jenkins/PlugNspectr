@@ -93,12 +93,34 @@ inline bool beforeAfterHeard (const Monitor& m)
 
 // What is heard, not only what was asked for: a test signal plays only while
 // a Pre is there to play it, and the difference only while the null runs, in
-// real time, with the host not bypassing Scope.
+// real time, with the host not bypassing Scope. These replace your audio:
+// amber (#178). Before/after is a choice to listen, not a hazard: it has its
+// own calmer frame (frameFor).
 inline bool replacingAudio (const Monitor& m)
 {
     const bool signal = m.stimulusActive && m.preActive;
     const bool diff   = m.nullListening && m.nullActive && ! m.nonRealtime && ! m.bypassed;
-    return signal || diff || (beforeAfterHeard (m) && ! m.bypassed);
+    return signal || diff;
+}
+
+// Before/after is on and plays (#177): in real time, the difference not
+// taking over, the host not bypassing Scope. The question line then says
+// which side you hear, whether or not it differs from the plain output.
+inline bool comparing (const Monitor& m)
+{
+    return m.beforeAfterOn && ! m.nonRealtime && ! (m.nullListening && m.nullActive) && ! m.bypassed;
+}
+
+// The window's frame (#178). Amber while a test signal or the difference
+// replaces your audio. The calmer Compare while before/after changes what
+// you hear (Before, or After turned down to match), so it can't be left on
+// by accident. After at its own level is the plain output: no frame.
+enum class Frame { none, compare, warning };
+inline Frame frameFor (const Monitor& m)
+{
+    if (replacingAudio (m)) return Frame::warning;
+    if (beforeAfterHeard (m) && ! m.bypassed) return Frame::compare;
+    return Frame::none;
 }
 
 // The showing tab's verdict: a sentence (its clauses split by "  -  ") and
@@ -118,12 +140,13 @@ struct HeadlineFacts
     juce::String delayNote;        // the plugin's delay, once a Pre is found
 };
 
-// What the headline says. warn: Scope is changing what you hear (amber).
-// setup: a setup problem to fix.
+// What the headline says. warn: a test signal or the difference replaces
+// what you hear (amber). compare: before/after is on (#177). setup: a setup
+// problem to fix.
 struct Headline
 {
     juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status;
-    bool warn = false, setup = false;
+    bool warn = false, compare = false, setup = false;
 };
 
 inline const juce::String& bullet()
@@ -132,35 +155,44 @@ inline const juce::String& bullet()
     return b;
 }
 
-// Before/after's own line: which side plays, and at what level.
+// Before/after's own line (#177): that it compares, which side you hear,
+// what that side is (it spans everything between the two Scopes, one plugin
+// or a whole chain), and at what level.
 inline juce::String beforeAfterLine (const Monitor& h)
 {
     const auto& dot = theme::separatorDot();
     const auto& m = h.match;
-    const juce::String again ("your plugin's level changed: measuring again");
+    const auto head = bullet() + "Comparing" + dot;
+    const juce::String again ("the level between the Scopes changed: measuring again");
+    const juce::String unmatched ("at its own level, not matched");
     if (! h.hearingBefore)
-        return bullet() + "Hearing after, turned down " + juce::String (m.inForceDb, 1) + " dB" + dot
-             + (m.drop() ? again : juce::String ("to the same loudness as before"));
+    {
+        const auto after = head + "Hearing after: through everything between the Scopes" + dot;
+        if (! h.matchOn) return after + unmatched;
+        if (beforeAfterHeard (h))
+            return after + "turned down " + juce::String (m.inForceDb, 1) + " dB "
+                 + (m.drop() ? "while " + again : juce::String ("to before's loudness"));
+        if (! m.valid) return after + "at its own level until the loudness is measured";
+        // Matched, not turned down: as loud as before to 0.1 dB, or the quieter.
+        return after + (m.validDb == 0.0f ? juce::String ("at the same loudness as before")
+                                          : juce::String ("at its own level, the quieter side"));
+    }
+    const auto before = head + "Hearing before: ";
     if (! h.preActive)
-        return bullet() + "Hearing before: silent" + dot + "no Scope before your plugin is sending";
+        return before + "silent" + dot + "no Scope before the plugins is sending";
+    const auto bypassed = before + "everything between the Scopes bypassed" + dot;
     if (! h.matchOn)
-        return bullet() + "Hearing before: your plugin bypassed" + dot + "at its own level, not matched";
+        return bypassed + unmatched;
     if (! m.valid)
-        return bullet() + "Hearing before: silent" + dot
-             + (m.drop() ? again : juce::String ("until the loudness is measured"));
+        return before + "silent" + dot + (m.drop() ? again : juce::String ("until the loudness is measured"));
     const auto dB = juce::String (std::abs (m.validDb), 1) + " dB";
-    return bullet() + "Hearing before: your plugin bypassed" + dot
-         + (m.validDb < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
+    return bypassed + (m.validDb < 0.0f ? "turned down " + dB + " to after's loudness" : juce::String ("at the same loudness as after"));
 }
 
-// The line while Scope replaces what you hear.
+// The line while a test signal or the difference replaces what you hear.
 inline juce::String replacingLine (const Monitor& h)
 {
-    const bool signal = h.stimulusActive && h.preActive;
-    const bool diff   = h.nullListening && h.nullActive;
-    if (! signal && ! diff && beforeAfterHeard (h))
-        return beforeAfterLine (h);
-    return bullet() + (h.stimulusActive ? "Test signal playing" : "Listening to the difference")
+    return bullet() + (h.stimulusActive && h.preActive ? "Test signal playing" : "Listening to the difference")
          + theme::separatorDot() + "your audio is replaced until you stop or leave this tab";
 }
 
@@ -180,6 +212,11 @@ inline void putQuestion (Headline& t, const HeadlineFacts& f)
     {
         t.question = replacingLine (f.monitor);
         t.warn = true;
+    }
+    else if (comparing (f.monitor))
+    {
+        t.question = beforeAfterLine (f.monitor);
+        t.compare = true;
     }
     else
         t.question = juce::String (f.isTest ? "TEST" : "LISTEN") + dot + f.tabQuestion;
