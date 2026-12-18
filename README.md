@@ -8,6 +8,8 @@
 
 > A signal-chain analyzer that runs as one plugin, for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
 > Put one Scope before any plugin — or a whole chain — and one after it, to see exactly what it's doing to your audio.
+>
+> **[Download Biltroy Scope](https://biltroyaudio.com/scope)** for Windows and macOS.
 
 > **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
@@ -89,7 +91,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** Biltroy Scope is on the [**Releases**](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page. (Or [build from source](#building-from-source).)
+> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
 
 **Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy `Biltroy Scope.aaxplugin` from the zip to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
