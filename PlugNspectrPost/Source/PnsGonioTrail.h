@@ -37,6 +37,10 @@ public:
     static constexpr float kScaleFollow = 0.20f;     // per chunk
     static constexpr float kSilence = 1.0e-4f;       // a chunk this quiet leaves the gain alone
     static constexpr float kInitialScale = 2.0f;
+    // The envelope's ceiling: any peak above it gives kMinScale anyway, so a
+    // runaway sample (a broken plugin's 1e30) recovers like any transient
+    // rather than pinning the gain for minutes (#159).
+    static constexpr float kMaxPeak = kFillTarget / kMinScale;
 
     const Ring& xPost() const noexcept { return m_xPost; }
     const Ring& yPost() const noexcept { return m_yPost; }
@@ -57,6 +61,9 @@ public:
     }
 
     // n samples each of Post L/R and Pre L/R. The gain follows Post alone.
+    // A sample that isn't a number (an Inf or NaN from a broken plugin) is
+    // held as silence, as the other views hold one (#138): an Inf would pin
+    // the envelope, and so the gain, for good (#159).
     void push (const float* postL, const float* postR, const float* preL, const float* preR, int n)
     {
         if (n <= 0) return;
@@ -64,8 +71,8 @@ public:
         const int step = juce::jmax (1, n / kMaxPointsPerChunk);
         for (int i = 0; i < n; i += step)
         {
-            const float l = postL[i], r = postR[i];
-            setPoint (m_pos, l, r, preL[i], preR[i]);
+            const float l = held (postL[i]), r = held (postR[i]);
+            setPoint (m_pos, l, r, held (preL[i]), held (preR[i]));
             chunkPeak = juce::jmax (chunkPeak, std::abs (l), std::abs (r));
             m_pos  = (m_pos + 1) % Points;
             m_fill = juce::jmin (m_fill + 1, Points);
@@ -86,6 +93,8 @@ public:
 private:
     static constexpr float kRot = 0.70710678f;   // 1/sqrt2
 
+    static float held (float v) { return std::isfinite (v) ? v : 0.0f; }
+
     void setPoint (int at, float l, float r, float preL, float preR)
     {
         m_xPost[(size_t) at] = (l - r) * kRot;
@@ -94,11 +103,11 @@ private:
         m_yPre [(size_t) at] = (preL + preR) * kRot;
     }
 
-    // jmax above has already dropped a NaN sample, so chunkPeak is a number.
+    // push holds a non-finite sample as silence, so chunkPeak is a number.
     void followGain (float chunkPeak)
     {
         if (chunkPeak <= kSilence) return;
-        m_peak = juce::jmax (chunkPeak, m_peak * kPeakDecay);
+        m_peak = juce::jmin (kMaxPeak, juce::jmax (chunkPeak, m_peak * kPeakDecay));
         const float target = juce::jlimit (kMinScale, kMaxScale, kFillTarget / juce::jmax (m_peak, kSilence));
         m_scale += (target - m_scale) * kScaleFollow;
     }

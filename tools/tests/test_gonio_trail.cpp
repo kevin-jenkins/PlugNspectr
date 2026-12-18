@@ -5,6 +5,8 @@
 #include "PnsGonioTrail.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 namespace
@@ -112,6 +114,48 @@ TEST_CASE ("goniometer trail: the gain eases towards filling the square and hold
         CHECK (t.scale() == s);
         CHECK (t.peak() == 0.9f);
     }
+}
+
+TEST_CASE ("goniometer trail: a sample that isn't a number is held as silence, so the gain never freezes (#159)")
+{
+    const float inf = std::numeric_limits<float>::infinity(), nan = std::numeric_limits<float>::quiet_NaN();
+    for (float bad : { inf, -inf, nan })
+    {
+        CAPTURE (bad);
+        Trail t, clean;
+        const float quiet[] = { 0.45f }, loud[] = { 0.9f }, z[] = { 0.0f };
+        pushPost (t, quiet, z, 1);
+        pushPost (clean, quiet, z, 1);
+        const float badL[] = { bad, 0.2f }, badR[] = { 0.1f, bad }, silenceL[] = { 0.0f, 0.2f }, silenceR[] = { 0.1f, 0.0f };
+        t.push (badL, badR, badL, badR, 2);   // Pre too
+        clean.push (silenceL, silenceR, silenceL, silenceR, 2);
+        CHECK (std::isfinite (t.peak()));
+        CHECK (t.peak() == clean.peak());
+        CHECK (t.scale() == clean.scale());
+        for (int i = 0; i < kPoints; ++i)
+        {
+            CHECK (t.xPost()[(size_t) i] == clean.xPost()[(size_t) i]);
+            CHECK (t.yPost()[(size_t) i] == clean.yPost()[(size_t) i]);
+            CHECK (t.xPre()[(size_t) i] == clean.xPre()[(size_t) i]);
+            CHECK (t.yPre()[(size_t) i] == clean.yPre()[(size_t) i]);
+        }
+        // The gain still follows the music after it.
+        for (int i = 0; i < 20; ++i) { pushPost (t, loud, z, 1); pushPost (clean, loud, z, 1); }
+        CHECK (t.scale() == doctest::Approx (clean.scale()));
+        CHECK (t.scale() < 1.5f);
+    }
+}
+
+TEST_CASE ("goniometer trail: a runaway finite sample recovers like any transient (#159)")
+{
+    Trail t;
+    const float runaway[] = { std::numeric_limits<float>::max() }, quiet[] = { 0.45f }, z[] = { 0.0f };
+    pushPost (t, runaway, z, 1);
+    CHECK (t.peak() == Trail::kMaxPeak);
+    // Back to filling the square once the envelope decays below the music:
+    // kMaxPeak to 0.45 at kPeakDecay a chunk is under 300 chunks (a few seconds).
+    for (int i = 0; i < 400; ++i) pushPost (t, quiet, z, 1);
+    CHECK (t.scale() == doctest::Approx (Trail::kFillTarget / 0.45f).epsilon (0.01));
 }
 
 TEST_CASE ("goniometer trail: the envelope decays slowly after a transient")
