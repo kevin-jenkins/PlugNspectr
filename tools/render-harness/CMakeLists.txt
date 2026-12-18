@@ -134,7 +134,7 @@ target_sources(PnsTestsScope PRIVATE
     "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
     "${SRC_DIR}/Pre/PluginProcessor.cpp"
     "${SRC_DIR}/Post/PluginProcessor.cpp")
-# Post's folder first: the Post tests include "PluginProcessor.h" by name.
+# Source/ is the one include directory: a test includes "Post/PluginProcessor.h" by its path.
 target_include_directories(PnsTestsScope PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1 PNS_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScope)

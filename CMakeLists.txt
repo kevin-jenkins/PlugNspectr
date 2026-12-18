@@ -41,7 +41,8 @@ endif()
 # Biltroy Scope: one plugin that takes the Pre or Post role from
 # its place in the chain. It compiles the Pre and Post processors, the
 # engines and the tabs and views (all under Source/), plus a thin wrapper
-# (Source/Plugin) that picks the role and Scope's own window. Plugin code BScp: its VST3 class ID never changes.
+# (Source/Plugin) that picks the role and Scope's own window. Plugin code
+# BScp: its VST3 class ID never changes.
 # ---------------------------------------------------------------------------
 juce_add_plugin(BiltroyScope
     PRODUCT_NAME           "Biltroy Scope"
