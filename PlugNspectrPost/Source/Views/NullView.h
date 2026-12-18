@@ -9,6 +9,7 @@
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "PlotZoom.h"
+#include "../../../BiltroyScope/Source/Frame/SoloButton.h"
 
 //==============================================================================
 // Null view (kevin-jenkins/biltroy-bench-backlog#53): what the plugin changed,
@@ -43,10 +44,13 @@ public:
         if (! locked) m_listenBtn.setToggleState (false, juce::dontSendNotification);
         m_listenBtn.setEnabled (locked);
     }
-    // The Listen button's state: the editor gates it on the lag and the tab.
+    // The Solo button's state: the editor gates it on the lag and the tab.
     bool listenRequested() const { return m_listenBtn.getToggleState(); }
     void stopListening()  { m_listenBtn.setToggleState (false, juce::dontSendNotification); }
     std::function<void()> onListenChanged;
+    // From the frame, every tick: the difference is heard (amber), #166.
+    void setListenHeard (bool heard) { m_listenBtn.setHeard (heard); }
+    scope::SoloButton& soloButtonForTest() noexcept { return m_listenBtn; }
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -79,7 +83,7 @@ private:
     pns::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
     pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
-    juce::TextButton m_listenBtn { "Listen to difference" };
+    scope::SoloButton m_listenBtn;   // "Solo difference" (#166)
     juce::TextButton m_resetBtn  { "Start over" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NullView)

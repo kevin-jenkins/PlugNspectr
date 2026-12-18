@@ -1163,6 +1163,91 @@ TEST_CASE ("Scope UI: Null's Listen to difference shows the amber warning, and o
     CHECK (edgeOf (e) != tk::colour::accent::warning);
 }
 
+TEST_CASE ("Scope UI: Null's Solo difference: its label and icon, amber while heard, off when the tab is left (#166)")
+{
+    namespace tk = biltroy::theme;
+    using Icon = scope::SoloButton::Icon;
+    Rig r;
+    r.p.setRoleSetting (Setting::Post);
+    auto& e = r.open();
+    REQUIRE (e.frameForTest() != nullptr);
+    auto& f = *e.frameForTest();
+    auto& c = f.contentForTest();
+    auto& post = r.p.postProcessor();
+    auto& solo = c.nullView().soloButtonForTest();
+    auto fillOf = [&solo] { return solo.createComponentSnapshot (solo.getLocalBounds()).getPixelAt (solo.getWidth() / 2, 3).getARGB(); };
+
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    c.setNullLagLockedForTest (true);
+    f.tickForTest();
+    CHECK ((solo.isVisible() && c.nullView().isVisible()));
+    CHECK (solo.label() == "Solo difference");
+    CHECK (solo.icon() == Icon::Headphones);
+    CHECK (solo.getTooltip() == "Hear only what the plugin changes: Post minus Pre, matched in delay and level.");
+    CHECK_FALSE (solo.isAmber());
+    CHECK (fillOf() != tk::colour::accent::warning);
+    CHECK (countShownButtons (e, "Listen to difference") == 0);
+
+    c.nullView().setListenForTest (true);
+    f.tickForTest();
+    REQUIRE (post.isNullListening());
+    CHECK (solo.label() == "Soloing difference");
+    CHECK (solo.icon() == Icon::Stop);
+    CHECK (solo.isAmber());
+    CHECK (fillOf() == tk::colour::accent::warning);
+
+    // Hovered while amber: the outline still shows it.
+    {
+        auto edgeWhen = [&solo] (bool over)
+        {
+            juce::Image img (juce::Image::ARGB, solo.getWidth(), solo.getHeight(), true);
+            {
+                juce::Graphics g (img);   // drawn once the context closes
+                solo.paintButton (g, over, false);
+            }
+            return img.getPixelAt (solo.getWidth() / 2, 0).getARGB();   // the top edge: the ends are round
+        };
+        CHECK (edgeWhen (true) != edgeWhen (false));
+    }
+
+    // The host bypassing Scope: still on, but nothing is soloed, so neither
+    // amber nor "Soloing".
+    juce::AudioBuffer<float> b (2, 512);
+    juce::MidiBuffer midi;
+    b.clear();
+    r.p.processBlockBypassed (b, midi);
+    f.tickForTest();
+    CHECK (solo.getToggleState());
+    CHECK (solo.label() == "Solo difference");
+    CHECK (solo.icon() == Icon::Headphones);
+    CHECK_FALSE (solo.isAmber());
+    CHECK (fillOf() != tk::colour::accent::warning);
+    r.p.processBlock (b, midi);
+    f.tickForTest();
+    CHECK (solo.isAmber());
+    CHECK (solo.label() == "Soloing difference");
+
+    // An offline render plays the track, not the difference.
+    post.setNonRealtime (true);
+    f.tickForTest();
+    CHECK (solo.label() == "Solo difference");
+    CHECK_FALSE (solo.isAmber());
+    post.setNonRealtime (false);
+    f.tickForTest();
+    CHECK (solo.isAmber());
+
+    // Leaving the tab turns it off and puts the label back.
+    f.tabForTest (PostTabIds::TabSpectrum).onClick();
+    f.tickForTest();
+    CHECK_FALSE (post.isNullListening());
+    CHECK (solo.label() == "Solo difference");
+    CHECK (solo.icon() == Icon::Headphones);
+    CHECK_FALSE (solo.isAmber());
+    f.tabForTest (PostTabIds::TabNull).onClick();
+    f.tickForTest();
+    CHECK (fillOf() != tk::colour::accent::warning);
+}
+
 TEST_CASE ("Scope UI: the tick finds the warning changed and repaints, whatever changed it (#95)")
 {
     // A stop that goes round the views (the processor directly, Pre going

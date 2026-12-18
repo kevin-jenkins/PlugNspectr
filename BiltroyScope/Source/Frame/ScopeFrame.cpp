@@ -458,6 +458,7 @@ void ScopeFrame::timerCallback()
     if (m_measureBtn.getToggleState() != m_content.measureActive())
         m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
     m_measureBtn.setHeard (m_proc.isPreActive());
+    m_content.nullView().setListenHeard (text::differenceHeard (monitor()));   // Solo's amber
     ++m_tick;
 }
 

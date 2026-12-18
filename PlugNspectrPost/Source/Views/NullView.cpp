@@ -23,11 +23,6 @@ double xToFreq (float x, juce::Rectangle<float> r)
 
 NullView::NullView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
-    // Same safety styling as the stimulus buttons: it changes what the
-    // track plays.
-    m_listenBtn.setClickingTogglesState (true);
-    m_listenBtn.getProperties().set ("armed", true);
-    m_listenBtn.setTooltip ("Post's output becomes the difference: what the plugin changed, matched in delay and level");
     m_listenBtn.onClick = [this] { if (onListenChanged) onListenChanged(); repaint(); };
     addAndMakeVisible (m_listenBtn);
 

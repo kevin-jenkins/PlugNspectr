@@ -107,7 +107,7 @@ set(PNS_UI_TESTS
 # ---------------------------------------------------------------------------
 set(SCOPE_DIR "${REPO_ROOT}/BiltroyScope/Source")
 # Scope's window frame and the controls it is built from.
-set(SCOPE_FRAME_SOURCES "${SCOPE_DIR}/Frame/ScopeFrame.cpp" "${SCOPE_DIR}/Frame/FrameTab.cpp" "${SCOPE_DIR}/Frame/MeasureButton.cpp")
+set(SCOPE_FRAME_SOURCES "${SCOPE_DIR}/Frame/ScopeFrame.cpp" "${SCOPE_DIR}/Frame/FrameTab.cpp" "${SCOPE_DIR}/Frame/MeasureButton.cpp" "${SCOPE_DIR}/Frame/SoloButton.cpp")
 # The image clipboard on macOS (NSPasteboard), beside ScopeSnapshot.cpp where it is built.
 set(SCOPE_SNAPSHOT_SOURCES "${SCOPE_DIR}/Frame/ScopeSnapshot.cpp")
 if(APPLE)
