@@ -25,6 +25,13 @@
 #include "PnsNull.h"
 #include "PnsBeforeAfter.h"
 #include "PnsInvalidOutput.h"
+#include "PnsCaptureRing.h"
+#include "PnsToneSpectrum.h"
+#include "PnsAlignRing.h"
+#include "PnsPostState.h"
+#include "PnsStereoImage.h"
+#include "PnsListen.h"
+#include "PnsStimulusRequests.h"
 #include "PnsWakeSemaphore.h"
 #include "PnsCpuMeter.h"
 
@@ -43,6 +50,7 @@ public:
     static constexpr int kFftOrder    = 11;
     static constexpr int kFftSize     = 1 << kFftOrder;   // 2048
     static constexpr int kNumSpecBins = kFftSize / 2 + 1; // 1025
+    static_assert (kFftSize == pns::ToneSpectrum::kSize, "the Tone spectra are kNumSpecBins wide");
 
     // EQ Curve FFT (transfer function H = Post/Pre): selectable, 16k by default
     // (2.9 Hz bins at 48 kHz). Frames overlap by half. Sizes from 4096 are
@@ -66,14 +74,8 @@ public:
     static constexpr int   kEnvBins  = pns::EnvelopeEngine::kBins;
 
     //==========================================================================
-    // Thread-safe snapshot of the most recent pre + post audio block.
-    // Capture ring. This used to be a single latest-block snapshot that the UI
-    // polled, which silently dropped every block arriving between polls — at a
-    // 512-sample buffer that is ~68% of the audio, so any view deriving time from
-    // it ran its timebase ~3x fast, and peak readings missed transients entirely.
-    // It is now a ring the consumers drain, so no audio is lost and the timebase
-    // is exact at any buffer size.
-    static constexpr int kCaptureRingLen = 1 << 16;   // 65536 samples ≈ 1.4 s @48k
+    // The capture ring the views drain (PnsCaptureRing.h).
+    static constexpr int kCaptureRingLen = pns::CaptureRing::kLen;
 
     // Per-block RMS levels, published for the dynamics display.
     struct RmsPair
@@ -132,7 +134,7 @@ public:
     void setStateInformation (const void*, int)      override;
     juce::ValueTree getUiState() const;
     void setUiState (const juce::ValueTree& ui);
-    int  stateGeneration() const { return m_stateGen.load(); }
+    int  stateGeneration() const { return m_uiState.generation(); }
     // The editor's push: refused (false) if a host load came in since the
     // editor last applied state (generation `gen`), so a stale editor never
     // overwrites it; also false when nothing changed. On a change the host is
@@ -160,13 +162,16 @@ public:
     // can't have reached, as if it had fallen behind.
     int readCaptureSince (uint64_t& readPos,
                           juce::AudioBuffer<float>& outPre,
-                          juce::AudioBuffer<float>& outPost) const;
+                          juce::AudioBuffer<float>& outPost) const
+    {
+        return m_capture.read (readPos, outPre, outPost);
+    }
     // The ring position just past the last NaN, Inf or runaway sample written
     // (#138), 0 for none: a reader skips a reading whose samples reach past
     // it, whatever pluginOutputInvalid() says by the time it reads.
-    uint64_t captureInvalidEnd() const { return m_capInvalidEnd.load (std::memory_order_acquire); }
+    uint64_t captureInvalidEnd() const { return m_capture.invalidEnd(); }
     // Test seam: run between a read's copy and its check for being overtaken.
-    void setCaptureReadPauseForTest (std::function<void()> f) { m_capReadPauseForTest = std::move (f); }
+    void setCaptureReadPauseForTest (std::function<void()> f) { m_capture.setReadPauseForTest (std::move (f)); }
 
     // The Tone view's read: Pre, Post and - while the channel isn't L+R - Pre's
     // L+R spectrum, the reference that tells "Pre had nothing in this channel"
@@ -179,51 +184,32 @@ public:
     // Returns the most recent per-block RMS levels for the dynamics display.
     RmsPair getRms() const;
     // The spectra's lock, so a test can hold it as the editor does (#139).
-    const juce::CriticalSection& spectraLockForTest() const { return m_specLock; }
+    const juce::CriticalSection& spectraLockForTest() const { return m_tone.lockForTest(); }
     // Test seam: a channel change finds the spectra's lock busy, as if the
     // editor held it, while frames still publish (#139).
-    void setSpectraBusyForTest (bool b) { m_spectraBusyForTest = b; }
+    void setSpectraBusyForTest (bool b) { m_tone.setBusyForTest (b); }
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
 
     //==========================================================================
-    // Stereo image analysis — what the plugin does to the stereo field.
-    //
-    // Per bin we FFT L and R (not Mid/Side) and average three Welch-style terms:
-    //     Sll = E|L|²,  Srr = E|R|²,  SlrRe = Re{L·conj(R)}
-    // Both displayed curves fall out of those exactly, with no assumption that
-    // L and R are level-matched:
-    //     correlation = SlrRe / sqrt(Sll·Srr)              (bounded -1..+1)
-    //     |M|² = (Sll + Srr + 2·SlrRe)/4                   (mid power)
-    //     |S|² = (Sll + Srr - 2·SlrRe)/4                   (side power)
-    //     width(dB) = 10·log10(|S|²/|M|²)                  (floored for display)
-    // Width says how much side energy there is; correlation says whether it is
-    // genuine decorrelation or a phase trick that will collapse in mono. A plain
-    // side-level boost moves width but not correlation.
-    struct StereoResult
-    {
-        std::array<float, kNumSpecBins> widthPre {}, widthPost {};   // dB, floored
-        std::array<float, kNumSpecBins> corrPre  {}, corrPost  {};   // -1..+1
-        std::array<bool,  kNumSpecBins> valid    {};                 // enough energy to trust
-        float bbWidthPre = kStereoFloorDb, bbWidthPost = kStereoFloorDb;   // broadband dB
-        float bbCorrPre  = 1.0f,           bbCorrPost  = 1.0f;
-        float monoLossPre = 0.0f,          monoLossPost = 0.0f;      // dB lost summing to mono
-        bool  stereoSource = false;        // false => mono track, curves meaningless
-    };
-    static constexpr float kStereoFloorDb = -40.0f;   // display floor for width
+    // Stereo image analysis — what the plugin does to the stereo field
+    // (PnsStereoImage.h).
+    using StereoResult = pns::StereoImage::Result;
+    static constexpr float kStereoFloorDb = pns::StereoImage::kFloorDb;   // display floor for width
+    static_assert (kFftSize == pns::StereoImage::kSize, "the Stereo tab's bins are the Tone tab's");
     // Capture layout: 0 = derived analysis signal, 1 = raw L, 2 = raw R.
-    static constexpr int   kCaptureChannels = 3;
-    static constexpr int   kCapL = 1, kCapR = 2;
+    static constexpr int   kCaptureChannels = pns::CaptureRing::kChannels;
+    static constexpr int   kCapL = pns::CaptureRing::kL, kCapR = pns::CaptureRing::kR;
 
     void getStereo (StereoResult& out) const;
     void resetStereo ();
     // Test seams: the lock a reader takes; a hook the audio thread runs just
     // before it publishes a frame (set it only while no audio runs); the
     // frames published so far.
-    const juce::CriticalSection& stereoLockForTest() const { return m_stereoLock; }
-    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereoBeforePublishForTest = std::move (f); }
-    int  stereoFramesPublishedForTest() const { const juce::ScopedLock sl (m_stereoLock); return m_stPostAccPub.frames; }
+    const juce::CriticalSection& stereoLockForTest() const { return m_stereo.lockForTest(); }
+    void setStereoBeforePublishForTest (std::function<void()> f) { m_stereo.setBeforePublishForTest (std::move (f)); }
+    int  stereoFramesPublishedForTest() const { return m_stereo.framesPublishedForTest(); }
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
     void setStereoActive (bool b) { m_stereoActive.store (b); }
 
@@ -303,8 +289,7 @@ public:
     // active; the editor also holds it off until the plugin's delay is known.
     void setNullListen (bool b) { m_nullListen.store (b); }
     bool isNullListening () const { return m_nullListen.load(); }
-    static constexpr double kListenFadeMs = 10.0;
-    static constexpr double kListenCapReleaseMs = 50.0;   // the "never louder than Post" cap
+    static constexpr double kListenFadeMs = pns::ListenDifference::kFadeMs;   // PnsListen.h
 
     // Before/after (backlog #54): while on, Post's output is the aligned Pre
     // ("before": the plugin bypassed) or Post ("after"), switched click-free.
@@ -457,7 +442,7 @@ public:
     // The ramp the curves average: the last one Measure sent (peak dBFS).
     // New settings empty the curves only once Measure sends them, so a view
     // reads the curves over this, not over the settings it shows. Message thread.
-    std::pair<double, double> rampMeasuredDb() const { return { m_rampAsked.rampStartDb, m_rampAsked.rampEndDb }; }
+    std::pair<double, double> rampMeasuredDb() const { return { m_asked.rampAsked().rampStartDb, m_asked.rampAsked().rampEndDb }; }
     void resetDynamics ();
     void injectDynamicsBlock (const float* pre, const float* post, int n);
 
@@ -614,7 +599,7 @@ public:
         if (c.measureActive != 0) setNoiseLevelDb (c.noiseLevelDb);   // a stop (window closed) keeps it
         if (c.dynMeasureMode == pns::StimLevelRamp) setRamp (c);
         if (c.dynMeasureMode == pns::StimLevelStep) setStep (c);
-        c.stimulusId = m_stimulusId.load();
+        c.stimulusId = m_asked.stimulusId();
         m_lastCommand = c;
         m_ipc.writeCommand (c);
     }
@@ -696,7 +681,6 @@ private:
     // analyseBlock's stages, in order (audio thread).
     AnaBlock anaBlockInputs (const juce::AudioBuffer<float>&, bool preReady, int preOffset);
     void holdModeWhileListening (AnaBlock&);
-    void dropSpectraOnChannelChange (int mode);
     void deriveAnalysisChannel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void writeCaptureBlock (const juce::AudioBuffer<float>&, const AnaBlock&);
     void pushHarmonicsBlock (const AnaBlock&);
@@ -710,8 +694,6 @@ private:
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
-    float listenSample (const juce::AudioBuffer<float>&, int i, float mixTo, float gateTo,
-                        float step, float rel, float rise);
 
     //==========================================================================
     pns::Transport     m_ipc;      // single cross-platform IPC segment
@@ -720,32 +702,7 @@ private:
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
     bool               m_preSeqValid = false;
 
-    // A single-producer ring (#139): the audio thread writes, readers copy
-    // without a lock. A write first raises m_capReserve to where it will end,
-    // then writes, then publishes m_capWritePos; a reader that finds
-    // m_capReserve moved past what it copied knows which samples may have
-    // been overwritten under it, and drops them.
-    // kCaptureChannels x kCaptureRingLen, sized once at construction (a
-    // reader may run any time): 0 = derived analysis signal, 1 = L, 2 = R.
-    juce::AudioBuffer<float>      m_capRingPre, m_capRingPost;
-    std::atomic<uint64_t>         m_capInvalidEnd { 0 };   // see captureInvalidEnd()
-    std::atomic<uint64_t>         m_capWritePos { 0 };   // monotonic, never wraps: written up to
-    std::atomic<uint64_t>         m_capReserve  { 0 };   // being written up to
-    std::atomic<uint32_t>         m_capEpoch    { 0 };   // moved by each reset (prepareToPlay)
-    static constexpr int          kCaptureReadTries = 4; // a read overtaken whole tries again this often
-    std::function<void()>         m_capReadPauseForTest;
-
-    // Append one block to the ring (wraps internally). Pre is zero-filled beyond
-    // preN so Pre and Post stay time-aligned when Pre is absent or short.
-    void writeCaptureRing (const float* postDerived, const float* postL, const float* postR,
-                           const float* preDerived,  const float* preL,  const float* preR,
-                           int n, int preN);
-    void copyCapture (uint64_t from, int n, juce::AudioBuffer<float>& outPre,
-                      juce::AudioBuffer<float>& outPost) const;
-    // One attempt at a read: -1 if the writer overtook all of it (readPos
-    // untouched), else what readCaptureSince returns.
-    int tryReadCapture (uint64_t& readPos, juce::AudioBuffer<float>& outPre,
-                        juce::AudioBuffer<float>& outPost) const;
+    pns::CaptureRing              m_capture;   // the raw audio the views drain (PnsCaptureRing.h)
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
@@ -768,19 +725,15 @@ private:
     std::atomic<int>                       m_channelMode { 0 };
 
     // Saved state: the editor's part (see setUiState) and a count of loads.
-    mutable juce::CriticalSection          m_stateLock;
-    juce::ValueTree                        m_uiState { "UI" };
-    std::atomic<int>                       m_stateGen { 0 };
+    pns::PostUiState                       m_uiState;
     std::array<float, kAnaBlock>           m_anaPre  {};
     std::array<float, kAnaBlock>           m_anaPreRef {};   // Pre's L+R, while the channel isn't L+R
     std::array<float, kAnaBlock>           m_anaPost {};
 
-    // Pre delayed by m_alignLag, for the measurement engines. The ring runs
-    // on Post's clock (Pre is zero-filled when absent) so the delay holds.
-    static constexpr int kAlignRingLen = 1 << 16;   // 341 ms at 192 kHz
-    static constexpr int kMaxAlignLag  = kAlignRingLen - kAnaBlock - 1;
-    std::vector<float>                     m_alignRing = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    uint64_t                               m_alignWrite = 0;
+    // Pre delayed by m_alignLag, for the measurement engines (PnsAlignRing.h).
+    static_assert (kAnaBlock == pns::AlignRing::kMaxBlock, "the align ring takes one analysis block at a time");
+    static constexpr int kMaxAlignLag  = pns::AlignRing::kMaxLag;
+    pns::AlignRing                         m_align;   // audio thread
     std::array<float, kAnaBlock>           m_anaPreAligned {};
     std::atomic<int>                       m_alignLag { 0 };
     pns::LagTracker                        m_lagTracker;   // used from the message thread only (lagTracker()); its estimates run on its own worker
@@ -799,11 +752,9 @@ private:
     std::atomic<bool>                      m_sweepRunning { false };
     pns::SweepAnalyser                     m_sweepAnalyser { m_sweep };   // after m_sweep: stops first
     pns::PNS_CmdBlock                      m_lastCommand;              // message thread
-    std::atomic<double>                    m_noiseLevelDb { pns::kNoiseLevelDefaultDb };   // asked for
-    std::atomic<uint32_t>                  m_noiseLevelGen { 0 };      // bumped on a new level
+    pns::StimulusRequests                  m_asked;                    // what Pre is asked to play (PnsStimulusRequests.h)
     uint32_t                               m_noiseLevelSeen = 0;       // audio thread
     pns::NoiseLevelMatch                   m_noiseMatch;               // audio thread
-    int                                    m_nullMode = -1;           // audio thread
     std::atomic<bool>                      m_nullListen { false };
     pns::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
@@ -812,114 +763,25 @@ private:
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
-    float                                  m_listenMix  = 0.0f;       // audio thread: 0 Post .. 1 difference
-    float                                  m_listenGate = 0.0f;       // audio thread: difference real (NullEngine::push)
-    float                                  m_listenCap  = 1.0f;       // audio thread: the level cap's gain
-    float                                  m_listenEnvPost = 0.0f, m_listenEnvDiff = 0.0f;
+    pns::ListenDifference                  m_listen;                  // audio thread (PnsListen.h)
     bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
-    int                                    m_appliedMode = -1;        // audio thread: channel mode in use
-    int                                    m_appliedLag  = 0;         // audio thread: alignment lag in use
-    bool                                   m_listenHold  = false;     // audio thread: a mode/lag change waits for the fade
-    // Ranges of align-ring positions (m_alignWrite timeline) that are not
-    // real, current Pre: zero-filled for a missed Pre block, or written
-    // under another channel mode. Positions below 0 (before the first write
-    // since prepare) are never real. Kept as ranges, not a high-water mark,
-    // so the real Pre still in the ring ahead of a gap stays real, and the
-    // listen gate can see a gap coming `alignLag` samples before it plays.
-    // Few at once (a range is dropped once no allowed lag can read it, about
-    // 1.3 s at 48 kHz, since a lag increase reads back); when full, the last
-    // one grows to cover the new one, which only marks more as stale. Audio
-    // thread.
-    struct StaleRange { int64_t from, until; };
-    static constexpr int kMaxStaleRanges = 8;
-    std::array<StaleRange, kMaxStaleRanges> m_stale {};
-    int                                    m_staleCount = 0;
-    void markStale (int64_t from, int64_t until) noexcept;
-    void dropStaleBefore (int64_t pos) noexcept;
-    bool isStale (int64_t pos) const noexcept;
-    bool staleWithin (int64_t from, int64_t until) const noexcept;
     bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real
     std::array<uint8_t, kAnaBlock>         m_anaGateOk {};   // per sample: no stale Pre within a fade ahead
     bool                                   m_preSeqGap = false;   // audio thread: set in processBlock, taken in analyseBlock
 
     //==========================================================================
-    // FFT
-    juce::dsp::FFT                       m_fft    { kFftOrder };
-    juce::dsp::WindowingFunction<float>  m_window { (size_t) kFftSize,
-                                         juce::dsp::WindowingFunction<float>::hann };
-
-    std::array<float, kFftSize>          m_postAccum {};
-    std::array<float, kFftSize>          m_preAccum  {};
-    int                                  m_postAccumPos = 0;
-    int                                  m_preAccumPos  = 0;
-    std::array<float, kFftSize>          m_preRefAccum {};
-    int                                  m_preRefAccumPos = 0;
-    std::array<float, 2 * kFftSize>      m_fftWorkBuf {};
-
-    std::array<float, kNumSpecBins>      m_postSpectrum {};
-    std::array<float, kNumSpecBins>      m_preSpectrum  {};
-    std::array<float, kNumSpecBins>      m_preRefSpectrum {};
+    pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (PnsToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
-    int                                  m_specMode = ChanLR;   // channel the spectra hold; written under m_specLock
-    bool                                 m_specChangePending = false;   // audio thread only: a channel change waits for the lock
-    bool                                 m_spectraBusyForTest = false;
-    mutable juce::CriticalSection        m_specLock;
 
     //==========================================================================
-    // Stereo engine — L/R frames → averaged power + cross terms (see StereoResult).
-    // Reuses m_fft/m_window (same 2048 frame as the spectrum) so the Stereo tab's
-    // X axis and update rate match the Spectrum tab. Gated by m_stereoActive.
+    // Stereo engine (PnsStereoImage.h). Gated by m_stereoActive: it costs
+    // four extra FFTs per frame.
+    pns::StereoImage                     m_stereo;
     std::atomic<bool>                    m_stereoActive { false };
     // False when the track is mono (L == R by construction) — the view says so
     // rather than drawing a floored width curve and a flat +1 correlation.
     std::atomic<bool>                    m_stereoSource { false };
-
-    // Pre and Post arrive in separate blocks of differing length, so each pair
-    // needs its own frame position (mirrors m_pre/m_postAccumPos above).
-    std::array<float, kFftSize>          m_stPreL {},  m_stPreR {};
-    std::array<float, kFftSize>          m_stPostL {}, m_stPostR {};
-    int                                  m_stPrePos = 0, m_stPostPos = 0;
-    // Two work buffers: L and R of one signal must be transformed and held
-    // together to form the cross term.
-    std::array<float, 2 * kFftSize>      m_stWorkA {}, m_stWorkB {};
-
-    struct StereoAccum
-    {
-        std::array<double, kNumSpecBins> sll {}, srr {}, slrRe {};
-        int frames = 0;
-    };
-    StereoAccum                          m_stPreAcc, m_stPostAcc;         // audio thread only
-    StereoAccum                          m_stPreAccPub, m_stPostAccPub;   // m_stereoLock: as last published
-
-    // Broadband (time-domain) sums for the correlation / mono-loss readouts.
-    struct StereoBroadband { double ll = 0.0, rr = 0.0, lr = 0.0; };
-    // Accumulated on the audio thread (private), then published as a consistent
-    // triple under m_stereoLock when a frame completes. Correlation needs all
-    // three to come from the same moment, so they cannot be separate atomics.
-    StereoBroadband                      m_stBbPreLive,  m_stBbPostLive;   // audio thread only
-    StereoBroadband                      m_stBbPre,      m_stBbPost;       // m_stereoLock
-    // The audio thread only try-locks it to publish (#139): a frame finished
-    // while a reader holds it is published with the next one instead.
-    mutable juce::CriticalSection        m_stereoLock;
-    // Moved by resetStereo (under the lock). The audio thread clears what it
-    // has accumulated when it sees a new one, and never publishes sums begun
-    // before the generation now current.
-    std::atomic<uint32_t>                m_stGen { 0 };
-    uint32_t                             m_stGenSeen = 0;   // audio thread only
-    std::function<void()>                m_stereoBeforePublishForTest;
-
-    // Transforms one L/R pair into the accumulator (called when a frame fills).
-    void accumulateStereoFrame (const std::array<float, kFftSize>& l,
-                                const std::array<float, kFftSize>& r,
-                                StereoAccum& acc, StereoAccum& accPub,
-                                const StereoBroadband& bbLive, StereoBroadband& bbPub);
-    void pushStereoSamples (const float* l, const float* r, int n,
-                            std::array<float, kFftSize>& accumL,
-                            std::array<float, kFftSize>& accumR,
-                            int& pos, StereoAccum& acc, StereoAccum& accPub,
-                            StereoBroadband& bbLive, StereoBroadband& bbPub);
-    void restartStereoIfReset();   // audio thread
 
     //==========================================================================
     // (The EQ engine itself, m_eqFft and friends, is sized by setEqFftSize.)
@@ -1002,11 +864,9 @@ private:
     // Two-curve (2x2) measurement engine — see StereoMeasResult.
     std::atomic<bool>                    m_stereoMeasuring { false };
     std::atomic<bool>                    m_stereoMeasBlocked { false };
-    // Raw Pre L/R delayed by m_alignLag, like m_alignRing for the derived signal.
-    std::vector<float>                   m_alignRingL = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    std::vector<float>                   m_alignRingR = std::vector<float> ((size_t) kAlignRingLen, 0.0f);
-    // On the heap like the rings: the processor is already large, and tests
-    // and the harness hold one on the stack.
+    // Raw Pre L/R delayed by m_alignLag, like m_anaPreAligned for the derived
+    // signal. On the heap: the processor is already large, and tests and the
+    // harness hold one on the stack.
     std::vector<float>                   m_anaPreAlignedL = std::vector<float> ((size_t) kAnaBlock, 0.0f);
     std::vector<float>                   m_anaPreAlignedR = std::vector<float> ((size_t) kAnaBlock, 0.0f);
 
@@ -1036,8 +896,6 @@ private:
     //==========================================================================
     // Dynamics transfer-curve engine (PnsTransfer.h).
     pns::TransferEngine                  m_transfer;
-    pns::PNS_CmdBlock                    m_rampAsked;                // message thread
-    std::atomic<uint32_t>                m_stimulusId { 0 };         // bumped on new ramp or step settings
     uint32_t                             m_stimulusSeen = 0;         // audio thread
     bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
@@ -1045,8 +903,6 @@ private:
     //==========================================================================
     // Attack/release envelope engine (PnsEnvelope.h).
     pns::EnvelopeEngine                  m_envelope;
-    pns::PNS_CmdBlock                    m_stepAsked;                // message thread
-    std::atomic<double>                  m_stepToneHz { pns::StepShape {}.toneHz };   // its tone, for the audio thread
     uint32_t                             m_stepSeen = 0;             // audio thread
     bool                                 m_stepPlaying = false;      // audio thread
     pns::NoiseLevelMatch                 m_stepMatch;                // the same wait, for the step's settings
@@ -1057,10 +913,6 @@ private:
     // The rate the engines measure at: prepareToPlay's, else the host's.
     double measSampleRate() const { const double r = m_measSampleRate.load(); return r > 0.0 ? r : getSampleRate(); }
 
-    void pushSamplesToAccum (const float* src, int count,
-                             std::array<float, kFftSize>& accum,
-                             int& pos,
-                             std::array<float, kNumSpecBins>& outSpectrum);
 
     //==========================================================================
     // RMS (dynamics display). Both levels in one word, so the audio thread
