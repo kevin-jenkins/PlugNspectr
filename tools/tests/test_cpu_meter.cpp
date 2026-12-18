@@ -16,7 +16,7 @@ namespace
 {
 constexpr double kTicksPerSecond = 1.0e6;   // a microsecond clock
 constexpr int    kBlk = 480;
-constexpr int64_t kBudgetTicks = 10000;
+constexpr int64_t kBudgetTicks = 10000;   // kBlk at kSR: a 10 ms budget, in microsecond ticks
 
 const ThreadKey kAudio  { 7, 100 };
 const ThreadKey kWorker { 7, 101 };

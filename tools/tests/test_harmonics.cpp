@@ -20,7 +20,7 @@ namespace an = pns::analysis;
 namespace
 {
 // A harmonic's level, measured against the one generated, dB.
-constexpr double kLevelTolDb = 0.01;
+constexpr double kToneLevelTolDb = 0.01;
 
 const double kPi = 3.14159265358979323846;
 
@@ -196,7 +196,7 @@ TEST_CASE ("Harmonics: pure gain reads a floor at -140 dB or lower and no audibl
                     << "  THD " << h.thdPct << " %");
         REQUIRE (run.r.frames == 4);
         CHECK (h.floorDb <= -140.0);
-        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kLevelTolDb);   // -6 dBFS tone, gain 0.5
+        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kToneLevelTolDb);   // -6 dBFS tone, gain 0.5
         // What is left is the float rounding of the generator itself, far down.
         for (int k = 1; k < an::Harmonics::kNum; ++k)
             CHECK (db (h.amp[k]) < -160.0);
@@ -223,7 +223,7 @@ TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the avera
         const auto& h = run.r.post;
         CHECK (run.r.frames == 4);
         REQUIRE (std::isfinite (h.amp[0]));
-        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kLevelTolDb);
+        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kToneLevelTolDb);
         CHECK (h.floorDb <= -140.0);
         CHECK (std::isfinite (h.thdPct));
     }
@@ -242,9 +242,9 @@ TEST_CASE ("Harmonics: polynomial reads its closed-form harmonics")
         const double h1 = A + 0.15 * A * A * A, h2 = 0.05 * A * A, h3 = 0.05 * A * A * A;
         INFO ("f " << f << "  H1 " << db (h.amp[0]) << "  H2 " << db (h.amp[1])
                    << "  H3 " << db (h.amp[2]) << "  floor " << h.floorDb);
-        CHECK (std::abs (db (h.amp[0]) - db (h1)) < kLevelTolDb);
-        CHECK (std::abs (db (h.amp[1]) - db (h2)) < kLevelTolDb);
-        CHECK (std::abs (db (h.amp[2]) - db (h3)) < kLevelTolDb);
+        CHECK (std::abs (db (h.amp[0]) - db (h1)) < kToneLevelTolDb);
+        CHECK (std::abs (db (h.amp[1]) - db (h2)) < kToneLevelTolDb);
+        CHECK (std::abs (db (h.amp[2]) - db (h3)) < kToneLevelTolDb);
         CHECK (h.floorDb <= -140.0);
         for (int k = 3; k < an::Harmonics::kNum; ++k)
             if (h.inBand[k]) CHECK (db (h.amp[k]) < -130.0);   // float rounding only
@@ -283,5 +283,5 @@ TEST_CASE ("Harmonics: coherent averaging lowers the noise floor")
     const auto sixteen = runTone (pnst::kSR, 1000.0, -6.0, 16, [] (float x) { return x; }, noise);
     INFO ("floor 1 frame " << one.r.post.floorDb << "  16 frames " << sixteen.r.post.floorDb);
     CHECK (one.r.post.floorDb - sixteen.r.post.floorDb > 9.0);
-    CHECK (std::abs (db (sixteen.r.post.amp[0]) - (-6.0)) < kLevelTolDb);
+    CHECK (std::abs (db (sixteen.r.post.amp[0]) - (-6.0)) < kToneLevelTolDb);
 }

@@ -430,7 +430,7 @@ TEST_CASE ("Sweep distortion: the closed form at the ends of the new range, 30 H
             // so ln (f2 / f1), is larger): 30 Hz is the first point it reads,
             // at its resolution edge, where it holds 0.1 dB; one step up,
             // 0.01 dB. Everywhere else 30 Hz is well inside.
-            const bool edge = sr > pnst::kSR && len == sw::kDefaultLength;
+            const bool edge = sr > 48000.0 && len == sw::kDefaultLength;
             CHECK (std::abs (db (d.thdPct[(size_t) lo]) - db (closed (d.freqHz[(size_t) lo]))) < (edge ? 0.1 : 0.05));
             // The top: the highest point THD is read at, within a grid step
             // of half the harmonic top (just under fs/4), or of the grid's

@@ -126,6 +126,9 @@ TEST_CASE ("State UI: a host load never starts a test signal")
                      [] { pnst::pumpMessages (50); });
     CHECK (e->activeTabForTest() == E::TabThd);
     CHECK_FALSE (e->isStimulusActiveForTest());
+    // And EQ's own Measure, armed before the load, is off: going back to EQ
+    // must not start its noise either.
+    CHECK_FALSE (e->content().linearView().isMeasureActive());
 }
 
 TEST_CASE ("State UI: closing the editor right after a host load keeps the load")
