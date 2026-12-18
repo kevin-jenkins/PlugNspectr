@@ -16,7 +16,7 @@ namespace
 // (download.biltroyaudio.com/scope/latest.json, packaging/scope_feed.py).
 const char* const kRealFeed = R"({
   "version": "2.0.0",
-  "notes": "https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v2.0.0",
+  "notes": "https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v2.0.0",
   "page": "https://biltroyaudio.com/scope",
   "files": [
     {

@@ -1,7 +1,7 @@
 # Biltroy Scope
 ### by Biltroy Audio
 
-[![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/biltroy-scope?sort=semver)](https://github.com/kevin-jenkins/biltroy-scope/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
 ![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
@@ -11,7 +11,7 @@
 >
 > **[Download Biltroy Scope](https://biltroyaudio.com/scope)** for Windows and macOS.
 
-> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
 <img src="docs/screenshots/hero.png" width="900" alt="Biltroy Scope — the Stereo tab showing a widener on a mix: stereo width and mono safety by frequency, and the goniometer" />
 
@@ -91,7 +91,7 @@ Two complementary kinds of analysis:
 
 ## Installation
 
-> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/PlugNspectr/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
+> **Download:** get Biltroy Scope from [**biltroyaudio.com/scope**](https://biltroyaudio.com/scope). The same files are on this repository's [Releases](https://github.com/kevin-jenkins/biltroy-scope/releases/latest) page, which mirrors them. (Or [build from source](#building-from-source).)
 
 **Windows (VST3 and AAX, x64):** download `BiltroyScope-<version>-Windows-x64.zip`, unzip it, and copy the `Biltroy Scope.vst3` folder to `C:\Program Files\Common Files\VST3\`. For Pro Tools, copy `Biltroy Scope.aaxplugin` from the zip to `C:\Program Files\Common Files\Avid\Audio\Plug-Ins\`.
 
@@ -99,7 +99,7 @@ Two complementary kinds of analysis:
 
 Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy Audio** as **Biltroy Scope**. Use whichever format your DAW prefers: AU for Logic, VST3 for Cubase, Reaper or Live, AAX for Pro Tools (it lists Scope with no category; restart Pro Tools to find it).
 
-> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0)); the two run side by side.
+> **Coming from PlugNspectr?** Scope is a new plugin, not an update: it doesn't take the place of Pre and Post in an old project. Keep PlugNspectr 1.3.0 installed for projects that use it ([releases page](https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v1.3.0)); the two run side by side.
 
 > **Both copies of Scope must be on the same track or bus** to talk to each other (see below).
 
