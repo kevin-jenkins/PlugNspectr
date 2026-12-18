@@ -11,6 +11,8 @@
 #include "Theme/ScopeTheme.h"
 #include "Views/OscilloscopeView.h"
 #include "PnsNames.h"
+#include "view_rig.h"
+using pnst::countNear;
 
 #include <algorithm>
 #include <cmath>
@@ -24,31 +26,17 @@ using P = PlugNspectrPostProcessor;
 using V = OscilloscopeView;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 namespace tk = biltroy::theme;
-constexpr double kSr = 48000.0;
+// A trace's drawn pixels sit within this of its colour, each channel.
+constexpr int kTraceTol = 2;
 
-struct ScopeRig
+// The Oscilloscope tab of a Post window.
+V& openScope (pnst::ScopeRig& r)
 {
-    scope::RoleShared shared;
-    BiltroyScopeProcessor p;
-    std::unique_ptr<BiltroyScopeEditor> e;
+    auto& tabs = r.openPost().contentForTest();
+    tabs.switchTab (PostTabs::TabOscilloscope);
+    return tabs.oscilloscopeView();
+}
 
-    ScopeRig()
-    {
-        std::memset ((void*) &shared, 0, sizeof (shared));
-        p.attachRoleForTest (&shared);
-        p.prepareToPlay (kSr, 512);
-        p.setRoleSetting (Setting::Post);
-    }
-    V& open()
-    {
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
-        REQUIRE (e != nullptr);
-        REQUIRE (e->frameForTest() != nullptr);
-        auto& tabs = e->frameForTest()->contentForTest();
-        tabs.switchTab (PostTabs::TabOscilloscope);
-        return tabs.oscilloscopeView();
-    }
-};
 
 // A view on its own, fed audio as the editor's drain would.
 struct ViewRig
@@ -57,8 +45,8 @@ struct ViewRig
     std::unique_ptr<V> v;
     ViewRig()
     {
-        p.setRateAndBufferSizeDetails (kSr, 512);
-        p.prepareToPlay (kSr, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<V> (p);
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1264, 520);
@@ -90,7 +78,7 @@ Audio tone (int samples, int lag, std::initializer_list<std::pair<int, float>> b
 {
     Audio a { std::vector<float> ((size_t) samples, 0.0f), std::vector<float> ((size_t) samples, 0.0f) };
     for (int i = 0; i < samples; ++i)
-        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / kSr);
+        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / pnst::kSR);
     for (const auto& [at, peak] : bursts)
         a.pre[(size_t) at] = peak;
     for (int i = lag; i < samples; ++i)
@@ -113,12 +101,6 @@ int argMaxAbs (const std::vector<float>& v)
     return at;
 }
 
-bool closeTo (juce::Colour a, juce::Colour b, int tol = 2)
-{
-    return std::abs (a.getRed() - b.getRed()) <= tol && std::abs (a.getGreen() - b.getGreen()) <= tol
-        && std::abs (a.getBlue() - b.getBlue()) <= tol;
-}
-
 // Nearer `to` than `from`, channel by channel: a line drawn over a background.
 bool towards (juce::Colour c, juce::Colour to, juce::Colour from)
 {
@@ -127,19 +109,10 @@ bool towards (juce::Colour c, juce::Colour to, juce::Colour from)
     return d (c, to) < d (c, from);
 }
 
-int countNear (const juce::Image& img, juce::Colour c, juce::Rectangle<int> in, int tol = 2)
-{
-    int n = 0;
-    for (int y = in.getY(); y < in.getBottom(); ++y)
-        for (int x = in.getX(); x < in.getRight(); ++x)
-            n += closeTo (img.getPixelAt (x, y), c, tol) ? 1 : 0;
-    return n;
-}
-
 // One period of a sine, hard-clipped at `ceiling` in Post.
 void clippedSnapshot (V& v, float ceiling)
 {
-    const int n = (int) (kSr * v.windowMs() / 1000.0);
+    const int n = (int) (pnst::kSR * v.windowMs() / 1000.0);
     std::vector<float> pre ((size_t) n), post ((size_t) n);
     for (int i = 0; i < n; ++i)
     {
@@ -155,16 +128,16 @@ TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the la
     ViewRig r;
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag, true);
-    const int total = (int) (kSr * 3.0);
+    const int total = (int) (pnst::kSR * 3.0);
     // A louder burst 2.5 s back is out of reach; the loudest within 2 s wins.
-    const int old = (int) (kSr * 0.4), loud = (int) (kSr * 2.2), soft = (int) (kSr * 2.6);
+    const int old = (int) (pnst::kSR * 0.4), loud = (int) (pnst::kSR * 2.2), soft = (int) (pnst::kSR * 2.6);
     const auto a = tone (total, kLag, { { old, 0.95f }, { loud, 0.6f }, { soft, 0.4f } });
     r.feed (a.pre, a.post);
     r.v->update();
     REQUIRE (r.v->hasSnapshot());
 
     const auto pre = r.v->shownForTest (false), post = r.v->shownForTest (true);
-    const int n = (int) (kSr * r.v->windowMs() / 1000.0);
+    const int n = (int) (pnst::kSR * r.v->windowMs() / 1000.0);
     REQUIRE ((int) post.size() == n);
     // Post's burst sits in the middle, and Pre's, read kLag earlier, with it.
     CHECK (argMaxAbs (post) == n / 2);
@@ -180,7 +153,7 @@ TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the la
 TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it until let go")
 {
     ViewRig r;
-    const int second = (int) kSr;
+    const int second = (int) pnst::kSR;
     auto a = tone (second, 0, { { second / 2, 0.5f } });
     r.feed (a.pre, a.post);
     r.v->update();
@@ -217,22 +190,22 @@ TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own cloc
 {
     double nowMs = 1000.0;
     P p;
-    p.setRateAndBufferSizeDetails (kSr, 512);
-    p.prepareToPlay (kSr, 512);
+    p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     V v (p, [&] { return nowMs; });
     v.setSize (1264, 520);
     v.setVisible (true);
     v.setLagSamples (0, true);
     auto feed = [&] (float peak)
     {
-        const auto a = tone ((int) kSr, 0, { { (int) kSr / 2, peak } });
+        const auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, peak } });
         CaptureChunk c;
-        c.pre .setSize (1, (int) kSr);
-        c.post.setSize (1, (int) kSr);
-        c.pre .copyFrom (0, 0, a.pre.data(),  (int) kSr);
-        c.post.copyFrom (0, 0, a.post.data(), (int) kSr);
-        c.n = (int) kSr;
-        c.elapsed = (uint64_t) kSr;
+        c.pre .setSize (1, (int) pnst::kSR);
+        c.post.setSize (1, (int) pnst::kSR);
+        c.pre .copyFrom (0, 0, a.pre.data(),  (int) pnst::kSR);
+        c.post.copyFrom (0, 0, a.post.data(), (int) pnst::kSR);
+        c.n = (int) pnst::kSR;
+        c.elapsed = (uint64_t) pnst::kSR;
         v.consumeCapture (c);
     };
     auto shownPeak = [&] { const auto s = v.shownForTest (true); return s.empty() ? 0.0f : s[(size_t) argMaxAbs (s)]; };
@@ -253,20 +226,20 @@ TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own cloc
 TEST_CASE ("Waveform (#103): given no clock, the view runs on the real one instead of failing in its timer")
 {
     P p;
-    p.setRateAndBufferSizeDetails (kSr, 512);
-    p.prepareToPlay (kSr, 512);
+    p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     V v (p, V::Clock {});
     v.setSize (1264, 520);
     v.setVisible (true);
     v.setLagSamples (0, true);
-    const auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    const auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, 0.5f } });
     CaptureChunk c;
-    c.pre .setSize (1, (int) kSr);
-    c.post.setSize (1, (int) kSr);
-    c.pre .copyFrom (0, 0, a.pre.data(),  (int) kSr);
-    c.post.copyFrom (0, 0, a.post.data(), (int) kSr);
-    c.n = (int) kSr;
-    c.elapsed = (uint64_t) kSr;
+    c.pre .setSize (1, (int) pnst::kSR);
+    c.post.setSize (1, (int) pnst::kSR);
+    c.pre .copyFrom (0, 0, a.pre.data(),  (int) pnst::kSR);
+    c.post.copyFrom (0, 0, a.post.data(), (int) pnst::kSR);
+    c.n = (int) pnst::kSR;
+    c.elapsed = (uint64_t) pnst::kSR;
     v.consumeCapture (c);
     CHECK_NOTHROW (v.update());
     CHECK (v.hasSnapshot());
@@ -280,12 +253,12 @@ TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen o
     {
         CAPTURE (frozen);
         ViewRig r;
-        auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+        auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, 0.5f } });
         r.feed (a.pre, a.post);
         r.v->update();
         REQUIRE (r.v->hasSnapshot());
         if (frozen) click (r.v->freezeButtonForTest());
-        std::vector<float> quiet ((size_t) (3 * kSr), 0.0f);   // 3 s: past the look-back, and the ring
+        std::vector<float> quiet ((size_t) (3 * pnst::kSR), 0.0f);   // 3 s: past the look-back, and the ring
         r.feed (quiet, quiet);
         r.v->update();
         for (const int w : { 2, 0, 1 })
@@ -295,7 +268,7 @@ TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen o
             r.v->update();
             REQUIRE (r.v->hasSnapshot());
             const auto post = r.v->shownForTest (true);
-            CHECK ((int) post.size() == (int) std::lround (kSr * V::kWindowsMs[w] / 1000.0));
+            CHECK ((int) post.size() == (int) std::lround (pnst::kSR * V::kWindowsMs[w] / 1000.0));
             CHECK (post[(size_t) argMaxAbs (post)] == doctest::Approx (0.5f));
             CHECK (argMaxAbs (post) == (int) post.size() / 2);
             CHECK (r.v->summary().heroValue == juce::String (juce::Decibels::gainToDecibels (0.5f), 1));
@@ -309,7 +282,7 @@ TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and n
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
-    auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, 0.5f } });
     r.feed (a.pre, a.post);
     r.v->update();
     CHECK_FALSE (r.v->hasSnapshot());
@@ -326,11 +299,11 @@ TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and n
 TEST_CASE ("Waveform (#103): a new sample rate starts again: no moment cut at the wrong rate")
 {
     ViewRig r;
-    auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, 0.5f } });
     r.feed (a.pre, a.post);
     r.v->update();
     REQUIRE (r.v->hasSnapshot());
-    r.p.setRateAndBufferSizeDetails (2 * kSr, 512);
+    r.p.setRateAndBufferSizeDetails (2 * pnst::kSR, 512);
     r.feed ({ 0.0f }, { 0.0f });
     CHECK_FALSE (r.v->hasSnapshot());
 }
@@ -340,7 +313,7 @@ TEST_CASE ("Waveform (#103): audio lost to a stall goes in as silence, so Pre st
     ViewRig r;
     constexpr int kLag = 400, kBurst = 24000;
     r.v->setLagSamples (kLag, true);
-    auto a = tone (2 * (int) kSr, kLag, { { kBurst, 0.6f } });   // Pre's burst at kBurst, Post's kLag later
+    auto a = tone (2 * (int) pnst::kSR, kLag, { { kBurst, 0.6f } });   // Pre's burst at kBurst, Post's kLag later
     // A stall loses 200 samples between the two: they must still count.
     const size_t cut = kBurst + 100, resume = kBurst + 300;
     r.feed ({ a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) cut }, { a.post.begin(), a.post.begin() + (std::ptrdiff_t) cut });
@@ -363,7 +336,7 @@ TEST_CASE ("Waveform (#103): a one-sample click is drawn, at 100 ms in the small
 {
     ViewRig r;
     r.v->setSize (944, 400);
-    const int n = (int) (kSr * 0.1);
+    const int n = (int) (pnst::kSR * 0.1);
     std::vector<float> pre ((size_t) n, 0.0f), post ((size_t) n, 0.0f);
     // A few samples apart, so at least one falls inside a column, not on its edge.
     for (const int at : { n / 2 + 2, n / 2 + 103, n / 2 + 251 })
@@ -398,8 +371,8 @@ TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the outp
     const auto img = r.v->createComponentSnapshot (r.v->getLocalBounds());
     const auto pr = r.v->plotRectForTest().toNearestInt();
 
-    CHECK (countNear (img, st.post, pr) > 200);
-    CHECK (countNear (img, st.pre,  pr) > 50);
+    CHECK (countNear (img, st.post, kTraceTol, pr) > 200);
+    CHECK (countNear (img, st.pre,  kTraceTol, pr) > 50);
     // The dashed ceiling lines, at +-0.5, cross the whole well.
     for (const float s : { 1.0f, -1.0f })
     {
@@ -411,10 +384,10 @@ TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the outp
         CHECK (dashes > pr.getWidth() / 5);
     }
     // Nothing of the old 1.x look.
-    CHECK (countNear (img, PnsTheme::kBgDark, img.getBounds(), 0) == 0);
+    CHECK (countNear (img, PnsTheme::kBgDark, 0) == 0);
     // No stray stroke between the two lines (a dashed path's sub-paths are not joined).
     // Traces held at +0.5, so nothing but a stray stroke could cross +-0.25.
-    const int n = (int) (kSr * r.v->windowMs() / 1000.0);
+    const int n = (int) (pnst::kSR * r.v->windowMs() / 1000.0);
     r.v->setSnapshotForTest (std::vector<float> ((size_t) n, 0.5f), std::vector<float> ((size_t) n, 0.5f));
     // (JUCE joins them for some dash phases only, so at several widths.)
     for (const int w : { 944, 1000, 1100, 1264, 1600, 2544 })
@@ -486,8 +459,8 @@ TEST_CASE ("Waveform (#103): the verdicts keep today's wording")
 
 TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's look")
 {
-    ScopeRig r;
-    auto& v = r.open();
+    pnst::ScopeRig r;
+    auto& v = openScope (r);
     auto& laf = r.e->frameForTest()->controlsLookForTest();
     CHECK (V::kSegmentH == tk::size::segmentHeight);
     CHECK (V::kControlH == tk::size::controlHeight);
@@ -532,8 +505,8 @@ TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's l
 
 TEST_CASE ("Waveform (#103): the plot and toolbar fit the window at its smallest and largest")
 {
-    ScopeRig r;
-    auto& v = r.open();
+    pnst::ScopeRig r;
+    auto& v = openScope (r);
     clippedSnapshot (v, 0.5f);
     for (auto size : { juce::Point<int> (960, 600), juce::Point<int> (1280, 800), juce::Point<int> (2560, 1600) })
     {
@@ -553,8 +526,8 @@ TEST_CASE ("Waveform (#103): the window and level matching survive save and reop
 {
     juce::MemoryBlock blob;
     {
-        ScopeRig a;
-        auto& v = a.open();
+        pnst::ScopeRig a;
+        auto& v = openScope (a);
         click (v.windowButtonForTest (0));
         click (v.levelButtonForTest (1));
         click (v.freezeButtonForTest());
@@ -563,9 +536,9 @@ TEST_CASE ("Waveform (#103): the window and level matching survive save and reop
         a.e.reset();   // closing the editor hands its state to the processor
         a.p.getStateInformation (blob);
     }
-    ScopeRig b;
+    pnst::ScopeRig b;
     b.p.setStateInformation (blob.getData(), (int) blob.getSize());
-    auto& v = b.open();
+    auto& v = openScope (b);
     CHECK (v.windowMs() == 5);
     CHECK_FALSE (v.matchesLevels());
     CHECK_FALSE (v.isFrozen());
@@ -596,8 +569,8 @@ TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
     if (dir.isEmpty()) return;
-    ScopeRig r;
-    auto& v = r.open();
+    pnst::ScopeRig r;
+    auto& v = openScope (r);
     r.e->setSize (1280, 800);
     clippedSnapshot (v, 0.5f);
     const auto img = r.e->createComponentSnapshot (r.e->getLocalBounds());
@@ -609,7 +582,7 @@ TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
 // A closed gate: Pre a 0.3 tone with its loudest burst (0.8) 1 s back, Post at zero.
 Audio closedGate (int lag)
 {
-    auto a = tone ((int) (kSr * 3.0), lag, { { (int) (kSr * 2.0), 0.8f } }, 0.3f);
+    auto a = tone ((int) (pnst::kSR * 3.0), lag, { { (int) (pnst::kSR * 2.0), 0.8f } }, 0.3f);
     std::fill (a.post.begin(), a.post.end(), 0.0f);
     return a;
 }
@@ -617,7 +590,7 @@ Audio closedGate (int lag)
 void checkInputMoment (V& v)
 {
     const auto pre = v.shownForTest (false), post = v.shownForTest (true);
-    const int n = (int) (kSr * v.windowMs() / 1000.0);
+    const int n = (int) (pnst::kSR * v.windowMs() / 1000.0);
     REQUIRE ((int) pre.size() == n);
     // Pre's burst in the middle, as Post's would be; Post flat at zero.
     CHECK (argMaxAbs (pre) == n / 2);
@@ -664,7 +637,7 @@ TEST_CASE ("Waveform (#135): with audio out and the delay unknown, it still wait
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
-    const auto b = tone ((int) (kSr * 3.0), 0, { { (int) (kSr * 2.0), 0.8f } });
+    const auto b = tone ((int) (pnst::kSR * 3.0), 0, { { (int) (pnst::kSR * 2.0), 0.8f } });
     r.feed (b.pre, b.post);
     r.v->update();
     CHECK_FALSE (r.v->hasSnapshot());
@@ -674,7 +647,7 @@ TEST_CASE ("Waveform (#135): with audio out and the delay unknown, it still wait
 TEST_CASE ("Waveform (#135): the gate closing replaces a loud picture; a quiet input turned down a little keeps it")
 {
     ViewRig r;
-    const int second = (int) kSr;
+    const int second = (int) pnst::kSR;
     const auto a = tone (second, 0, { { second / 2, 0.5f } });
     r.feed (a.pre, a.post);
     r.v->update();
@@ -737,7 +710,7 @@ TEST_CASE ("Waveform (#135): unmuted before the delay is found, the silent momen
     r.v->update();
     REQUIRE (r.v->hasSnapshot());
     // The plugin plays again; the delay isn't known yet.
-    const auto b = tone ((int) (kSr * 3.0), 0, { { (int) (kSr * 2.0), 0.8f } });
+    const auto b = tone ((int) (pnst::kSR * 3.0), 0, { { (int) (pnst::kSR * 2.0), 0.8f } });
     r.feed (b.pre, b.post);
     nextTick (*r.v);
     r.v->update();
@@ -761,9 +734,9 @@ TEST_CASE ("Waveform (#135): a silenced output's residue is drawn as played, not
 TEST_CASE ("Waveform (#138): a runaway level from the plugin is not the peak, and diagnoses no clipping")
 {
     ViewRig r;
-    const int total = (int) (kSr * 3.0);
-    auto a = tone (total, 0, { { (int) (kSr * 2.2), 0.6f } });
-    a.post[(size_t) (kSr * 2.5)] = 1.0e6f;   // the plugin runs away for a sample
+    const int total = (int) (pnst::kSR * 3.0);
+    auto a = tone (total, 0, { { (int) (pnst::kSR * 2.2), 0.6f } });
+    a.post[(size_t) (pnst::kSR * 2.5)] = 1.0e6f;   // the plugin runs away for a sample
     r.feed (a.pre, a.post);
     r.v->update();
     REQUIRE (r.v->hasSnapshot());
@@ -783,7 +756,7 @@ Audio shaped (int samples, int lag, float level, float (*f) (float))
 {
     Audio a { std::vector<float> ((size_t) samples, 0.0f), std::vector<float> ((size_t) samples, 0.0f) };
     for (int i = 0; i < samples; ++i)
-        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / kSr);
+        a.pre[(size_t) i] = level * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 200.0 * i / pnst::kSR);
     for (int i = lag; i < samples; ++i)
         a.post[(size_t) i] = f (a.pre[(size_t) (i - lag)]);
     return a;
@@ -803,7 +776,7 @@ void showCurve (V& v) { click (v.displayButtonForTest (1)); }
 // A gate closed on a loud input: the output silent throughout.
 Audio closedGateCurve()
 {
-    auto a = shaped ((int) (kSr * 1.0), 0, 0.5f, unity);
+    auto a = shaped ((int) (pnst::kSR * 1.0), 0, 0.5f, unity);
     std::fill (a.post.begin(), a.post.end(), 0.0f);
     return a;
 }
@@ -814,7 +787,7 @@ TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired
     ViewRig r;
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag, true);   // as the LagTracker reports it
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, saturate);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);
@@ -837,7 +810,7 @@ long hiddenByNote (const OscilloscopeView& v)
 TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on the moment itself")
 {
     constexpr int kLag = 300;
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, saturate);
     SUBCASE ("found 10 samples off (the plugin's delay changed since): paired as found, and it says where it pairs thinner")
     {
         ViewRig r;
@@ -896,7 +869,7 @@ TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, with nothi
 {
     ViewRig r;
     constexpr int kLag = 64;
-    Audio b { std::vector<float> ((size_t) kSr), std::vector<float> ((size_t) kSr, 0.0f) };
+    Audio b { std::vector<float> ((size_t) pnst::kSR), std::vector<float> ((size_t) pnst::kSR, 0.0f) };
     unsigned seed = 9u;
     for (auto& x : b.pre) { seed = seed * 1664525u + 1013904223u; x = 0.6f * ((float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f); }
     float y = 0.0f;
@@ -916,7 +889,7 @@ TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight
     ViewRig r;
     constexpr int kLag = 64;
     r.v->setLagSamples (kLag, true);
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, unity);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, unity);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);
@@ -949,9 +922,9 @@ TEST_CASE ("Waveform curve (#68): until the plugin's delay is confirmed it says 
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
-    const auto a = shaped ((int) (kSr * 2.0), 300, 0.8f, saturate);
-    const std::vector<float> pre1 (a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) kSr), post1 (a.post.begin(), a.post.begin() + (std::ptrdiff_t) kSr);
-    const std::vector<float> pre2 (a.pre.begin() + (std::ptrdiff_t) kSr, a.pre.end()), post2 (a.post.begin() + (std::ptrdiff_t) kSr, a.post.end());
+    const auto a = shaped ((int) (pnst::kSR * 2.0), 300, 0.8f, saturate);
+    const std::vector<float> pre1 (a.pre.begin(), a.pre.begin() + (std::ptrdiff_t) pnst::kSR), post1 (a.post.begin(), a.post.begin() + (std::ptrdiff_t) pnst::kSR);
+    const std::vector<float> pre2 (a.pre.begin() + (std::ptrdiff_t) pnst::kSR, a.pre.end()), post2 (a.post.begin() + (std::ptrdiff_t) pnst::kSR, a.post.end());
     r.feed (pre1, post1);
     r.v->update();
     showCurve (*r.v);
@@ -992,7 +965,7 @@ TEST_CASE ("Waveform curve (#68): output past full scale widens the axes instead
 {
     ViewRig r;
     constexpr int kLag = 64;
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.7f, [] (float x) { return 2.0f * x; });   // +6 dB, clean
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.7f, [] (float x) { return 2.0f * x; });   // +6 dB, clean
     r.v->setLagSamples (kLag, true);
     r.feed (a.pre, a.post);
     r.v->update();
@@ -1011,7 +984,7 @@ TEST_CASE ("Waveform curve (#68): nothing is paired across audio lost to a stall
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag, true);
     showCurve (*r.v);
-    auto a = shaped ((int) (kSr * 1.0), kLag, 0.5f, saturate);
+    auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.5f, saturate);
     // The loudest moment right before the stall: its window would reach the silence put in.
     a.pre[(size_t) (a.pre.size() - 1 - kLag)] = 0.9f;
     a.post[a.post.size() - 1] = saturate (0.9f);
@@ -1024,7 +997,7 @@ TEST_CASE ("Waveform curve (#68): nothing is paired across audio lost to a stall
     gap.n = 512;
     gap.elapsed = 512 + 4800;
     r.v->consumeCapture (gap);
-    const auto b = shaped ((int) (kSr * 0.5), kLag, 0.5f, saturate);
+    const auto b = shaped ((int) (pnst::kSR * 0.5), kLag, 0.5f, saturate);
     r.feed (b.pre, b.post);
     r.v->rescanNowForTest();
     r.v->update();
@@ -1044,7 +1017,7 @@ TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window cho
     ViewRig r;
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag - 3, true);   // a delay found 3 samples short
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, unity);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, unity);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);
@@ -1061,8 +1034,8 @@ TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window cho
 
 TEST_CASE ("Waveform curve (#68): the toolbar swaps the levels for the trim, in the same row and look")
 {
-    ScopeRig r;
-    auto& v = r.open();
+    pnst::ScopeRig r;
+    auto& v = openScope (r);
     auto& laf = r.e->frameForTest()->controlsLookForTest();
     for (auto size : { juce::Point<int> (960, 600), juce::Point<int> (1280, 800) })
     {
@@ -1101,17 +1074,17 @@ TEST_CASE ("Waveform curve (#68): the display survives save and reopen; the trim
 {
     juce::MemoryBlock blob;
     {
-        ScopeRig a;
-        auto& v = a.open();
+        pnst::ScopeRig a;
+        auto& v = openScope (a);
         showCurve (v);
         v.trimSliderForTest().setValue (-5.0, juce::sendNotificationSync);
         REQUIRE (v.trim() == -5);
         a.e.reset();
         a.p.getStateInformation (blob);
     }
-    ScopeRig b;
+    pnst::ScopeRig b;
     b.p.setStateInformation (blob.getData(), (int) blob.getSize());
-    auto& v = b.open();
+    auto& v = openScope (b);
     CHECK (v.display() == V::Display::Curve);
     CHECK (v.displayButtonForTest (1).getToggleState());
     CHECK (v.trim() == 0);
@@ -1138,7 +1111,7 @@ TEST_CASE ("Waveform curve (#68): a moment held over time, then shown as the cur
     ViewRig r;
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag, true);
-    auto a = shaped ((int) (kSr * 1.0), kLag, 0.5f, saturate);
+    auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.5f, saturate);
     a.pre[(size_t) (a.pre.size() - 1 - kLag)] = 0.9f;   // the loudest moment right before the stall
     a.post[a.post.size() - 1] = saturate (0.9f);
     r.feed (a.pre, a.post);
@@ -1150,7 +1123,7 @@ TEST_CASE ("Waveform curve (#68): a moment held over time, then shown as the cur
     gap.n = 512;
     gap.elapsed = 512 + 4800;
     r.v->consumeCapture (gap);
-    const auto b = shaped ((int) (kSr * 0.5), kLag, 0.5f, saturate);
+    const auto b = shaped ((int) (pnst::kSR * 0.5), kLag, 0.5f, saturate);
     r.feed (b.pre, b.post);
     r.v->update();                                  // over time: the loudest moment, across the stall
     click (r.v->freezeButtonForTest());             // held as it is
@@ -1163,13 +1136,13 @@ TEST_CASE ("Waveform curve (#68): the title says when the moment is held from ea
 {
     ViewRig r;
     r.v->setLagSamples (300, true);
-    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), 300, 0.8f, saturate);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);
     REQUIRE (r.v->curveReady());
     CHECK (r.v->curveTitleTechForTest().startsWith (r.v->titleTechForTest()));
-    const std::vector<float> quiet ((size_t) (kSr * 2.5), 0.0f);
+    const std::vector<float> quiet ((size_t) (pnst::kSR * 2.5), 0.0f);
     r.feed (quiet, quiet);
     REQUIRE (r.v->isHeldFromEarlier());
     CHECK (r.v->curveTitleTechForTest().contains ("held: quiet since"));
@@ -1179,8 +1152,8 @@ TEST_CASE ("Waveform curve (#68): no input to pair says so")
 {
     ViewRig r;
     r.v->setLagSamples (0, true);
-    const std::vector<float> none ((size_t) kSr, 0.0f);
-    const auto a = shaped ((int) kSr, 0, 0.5f, unity);
+    const std::vector<float> none ((size_t) pnst::kSR, 0.0f);
+    const auto a = shaped ((int) pnst::kSR, 0, 0.5f, unity);
     r.feed (none, a.post);   // Pre's blocks never came: zeros
     r.v->update();
     showCurve (*r.v);
@@ -1192,8 +1165,8 @@ TEST_CASE ("Waveform curve (#68): a delay found with nothing heard since says so
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
-    const auto a = shaped ((int) kSr, 0, 0.5f, unity);
-    const std::vector<float> quietPre ((size_t) kSr, 0.0f);
+    const auto a = shaped ((int) pnst::kSR, 0, 0.5f, unity);
+    const std::vector<float> quietPre ((size_t) pnst::kSR, 0.0f);
     r.feed (a.pre, a.post);
     r.v->update();   // the delay unknown, the output playing: nothing held yet
     showCurve (*r.v);
@@ -1212,7 +1185,7 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
     ViewRig r;
     constexpr int kLag = 300;
     r.v->setLagSamples (kLag, true);
-    const auto a = shaped ((int) (kSr * 1.0), kLag, 0.8f, saturate);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, saturate);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);
@@ -1245,7 +1218,7 @@ TEST_CASE ("Waveform curve (#68): render a saturator's curve for a look (PNS_REN
     if (dir.isEmpty()) return;
     ViewRig r;
     r.v->setLagSamples (300, true);
-    const auto a = shaped ((int) (kSr * 1.0), 300, 0.8f, saturate);
+    const auto a = shaped ((int) (pnst::kSR * 1.0), 300, 0.8f, saturate);
     r.feed (a.pre, a.post);
     r.v->update();
     showCurve (*r.v);

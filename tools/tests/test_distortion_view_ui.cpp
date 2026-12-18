@@ -16,6 +16,9 @@
 #include "Frame/ScopeControls.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
+#include "view_rig.h"
+using pnst::countExact;
+using pnst::countHue;
 
 #include <cmath>
 #include <cstring>
@@ -69,51 +72,6 @@ struct DistRig
     juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
 };
 
-int countExact (const juce::Image& img, juce::Colour want)
-{
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-            n += img.getPixelAt (x, y) == want ? 1 : 0;
-    return n;
-}
-
-// Pixels whose lit channels match want's: a pure-primary sentinel colour,
-// blended over the well or antialiased, still counts.
-int countHue (const juce::Image& img, juce::Colour want)
-{
-    auto on = [] (juce::uint8 v) { return v > 0x80; };
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-        {
-            const auto c = img.getPixelAt (x, y);
-            const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
-            const int hi = juce::jmax (r, g, b);
-            if (hi < 60) continue;
-            auto lit = [&] (int v) { return v > hi / 2 + 20; };
-            n += (lit (r) == on (want.getRed()) && lit (g) == on (want.getGreen()) && lit (b) == on (want.getBlue())) ? 1 : 0;
-        }
-    return n;
-}
-
-struct ScopeRig
-{
-    scope::RoleShared shared;
-    BiltroyScopeProcessor p;
-    std::unique_ptr<BiltroyScopeEditor> e;
-    ScopeRig()
-    {
-        std::memset ((void*) &shared, 0, sizeof (shared));
-        p.attachRoleForTest (&shared);
-        p.prepareToPlay (48000.0, 512);
-        p.setRoleSetting (BiltroyScopeProcessor::RoleSetting::Post);
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
-        REQUIRE (e != nullptr);
-        REQUIRE (e->frameForTest() != nullptr);
-    }
-    scope::ScopeFrame& frame() { return *e->frameForTest(); }
-};
 } // namespace
 
 TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen curve and the legend come from the plot style (#110)")
@@ -150,7 +108,7 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
 TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a plain button, in Scope's controls look (#110, #125)")
 {
     using Look = scope::ControlsLookAndFeel;
-    ScopeRig r;
+    pnst::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabThd).onClick();
     auto& v = f.contentForTest().thdView();
@@ -209,7 +167,7 @@ TEST_CASE ("Distortion: the sweep lengths are one segmented group and Freeze a p
 
 TEST_CASE ("Distortion, Harmonics and Attack/Rel: the plot starts at the same height on each tab (#110, #106, #109)")
 {
-    ScopeRig r;
+    pnst::PostRig r;
     r.e->setSize (1280, 800);
     auto& c = r.frame().contentForTest();
     r.frame().tabForTest (PostTabIds::TabThd).onClick();
@@ -310,7 +268,7 @@ TEST_CASE ("Distortion: nothing measured says what Measure does, in the well (#1
 
 TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in the Biltroy theme (#110)")
 {
-    ScopeRig r;
+    pnst::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabThd).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));

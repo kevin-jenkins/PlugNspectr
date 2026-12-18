@@ -12,6 +12,9 @@
 #include "Theme/ScopePlotStyle.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
+#include "view_rig.h"
+using pnst::countExact;
+using pnst::countHue;
 
 #include <cmath>
 #include <memory>
@@ -172,34 +175,6 @@ struct DynRig
     }
     juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
 };
-
-// Pixels whose colour is mostly the one primary or secondary that `want`
-// names: catches a field's antialiased lines and text as well as its fills.
-int countHue (const juce::Image& img, juce::Colour want)
-{
-    auto on = [] (juce::uint8 v) { return v > 0x80; };
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-        {
-            const auto c = img.getPixelAt (x, y);
-            const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
-            const int hi = juce::jmax (r, g, b);
-            if (hi < 60) continue;
-            auto lit = [&] (int v) { return v > hi / 2 + 20; };
-            n += (lit (r) == on (want.getRed()) && lit (g) == on (want.getGreen()) && lit (b) == on (want.getBlue())) ? 1 : 0;
-        }
-    return n;
-}
-
-int countExact (const juce::Image& img, juce::Colour want)
-{
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-            n += img.getPixelAt (x, y) == want ? 1 : 0;
-    return n;
-}
 
 bool samePixels (const juce::Image& a, const juce::Image& b)
 {

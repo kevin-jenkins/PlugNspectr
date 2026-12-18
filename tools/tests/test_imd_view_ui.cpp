@@ -9,6 +9,8 @@
 #include "post_ui.h"
 #include "Views/ImdView.h"
 #include "../../PlugNspectrPre/Source/PnsTwinTone.h"
+#include "view_rig.h"
+using pnst::countHue;
 
 #include <memory>
 #include <vector>
@@ -61,23 +63,6 @@ struct ImdRig
         imd().update();
     }
 };
-
-int countHue (const juce::Image& img, juce::Colour want)
-{
-    auto on = [] (juce::uint8 v) { return v > 0x80; };
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-        {
-            const auto c = img.getPixelAt (x, y);
-            const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
-            const int hi = juce::jmax (r, g, b);
-            if (hi < 60) continue;
-            auto lit = [&] (int v) { return v > hi / 2 + 20; };
-            n += (lit (r) == on (want.getRed()) && lit (g) == on (want.getGreen()) && lit (b) == on (want.getBlue())) ? 1 : 0;
-        }
-    return n;
-}
 } // namespace
 
 TEST_CASE ("IMD (#65): the Harmonics tab's signal segments swap in the IMD view, and Pre plays the twin tone")

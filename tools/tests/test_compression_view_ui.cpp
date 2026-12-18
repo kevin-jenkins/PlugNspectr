@@ -12,6 +12,7 @@
 #include "Frame/FrameLayout.h"
 #include "Views/TransferView.h"
 #include "well_edges.h"
+#include "view_rig.h"
 
 #include <cstring>
 #include <functional>
@@ -20,33 +21,17 @@
 
 namespace
 {
+// The Transfer tab of a Post window.
+TransferView& openTransfer (pnst::ScopeRig& r)
+{
+    auto& tabs = r.openPost().contentForTest();
+    tabs.switchTab (PostTabs::TabTransfer);
+    return tabs.transferView();
+}
+
 using P  = PlugNspectrPostProcessor;
 using E  = pns::TransferEngine;
 using Setting = BiltroyScopeProcessor::RoleSetting;
-
-struct ScopeRig
-{
-    scope::RoleShared shared;
-    BiltroyScopeProcessor p;
-    std::unique_ptr<BiltroyScopeEditor> e;
-
-    ScopeRig()
-    {
-        std::memset ((void*) &shared, 0, sizeof (shared));
-        p.attachRoleForTest (&shared);
-        p.prepareToPlay (48000.0, 512);
-        p.setRoleSetting (Setting::Post);
-    }
-    TransferView& open()
-    {
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
-        REQUIRE (e != nullptr);
-        REQUIRE (e->frameForTest() != nullptr);
-        auto& tabs = e->frameForTest()->contentForTest();
-        tabs.switchTab (PostTabs::TabTransfer);
-        return tabs.transferView();
-    }
-};
 
 void fill (P::TransferResult& t, E::Curve c, double lo, double hi, const std::function<double (double)>& f)
 {
@@ -73,8 +58,8 @@ int countColour (const juce::Image& img, juce::Colour c, juce::Rectangle<int> in
 
 TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain change")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     for (auto size : { juce::Point<int> (1280, 800), juce::Point<int> (960, 600), juce::Point<int> (2560, 1600) })
     {
         CAPTURE (size.x);
@@ -192,8 +177,8 @@ TEST_CASE ("Compression (#69): the ramp's settings are kept to what Pre plays")
 
 TEST_CASE ("Compression (#69): Measure sends the ramp's settings to Pre, and new ones go at once")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     auto& post = r.p.postProcessor();
     tv.setRamp ({ -90.0, -6.0, 250.0, 12.0, true });
     tv.setMeasureForTest (true);
@@ -219,14 +204,14 @@ TEST_CASE ("Compression (#69): the ramp's settings survive save and reopen")
 {
     juce::MemoryBlock blob;
     {
-        ScopeRig a;
-        a.open().setRamp ({ -84.0, -3.0, 2000.0, 20.0, true });
+        pnst::ScopeRig a;
+        openTransfer (a).setRamp ({ -84.0, -3.0, 2000.0, 20.0, true });
         a.e.reset();   // closing the editor hands its state to the processor
         a.p.getStateInformation (blob);
     }
-    ScopeRig b;
+    pnst::ScopeRig b;
     b.p.setStateInformation (blob.getData(), (int) blob.getSize());
-    const auto& got = b.open().ramp();
+    const auto& got = openTransfer (b).ramp();
     CHECK (got == TransferView::Ramp { -84.0, -3.0, 2000.0, 20.0, true });
 }
 
@@ -281,8 +266,8 @@ TEST_CASE ("Compression (#108): render the Scope tab for a look (PNS_RENDER_DIR)
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
     if (dir.isEmpty()) return;
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     tv.setRamp ({ -80.0, 0.0, 1000.0, 6.0, true });
     P::TransferResult t {};
     // A compressor whose release holds some reduction on the way down.
@@ -477,8 +462,8 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
 // speed in the tab's toolbar. The defaults are today's ramp.
 TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the ramp")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     auto& tabs = r.e->frameForTest()->contentForTest();
     auto panel = tabs.testPanel (PostTabs::TabTransfer);
     CHECK (panel.signal == "Level ramp");
@@ -506,8 +491,8 @@ TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the 
 
 TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the defaults are today's ramp")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     CHECK (tv.rampControlsShownForTest());
     CHECK (tv.ramp() == TransferView::Ramp {});
     CHECK (tv.wayForTest() == 0);     // up only
@@ -527,8 +512,8 @@ TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the 
 
 TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     for (const auto& b : tv.rampButtonsForTest())
     {
         CAPTURE (b->getButtonText());
@@ -542,8 +527,8 @@ TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
 
 TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's look (#119, #125)")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     auto& laf = r.e->frameForTest()->controlsLookForTest();
     CHECK (TransferView::kSegmentH == biltroy::theme::size::segmentHeight);
     CHECK (TransferView::kControlH == biltroy::theme::size::controlHeight);
@@ -577,8 +562,8 @@ TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's
 TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")
 {
     namespace tk = biltroy::theme;
-    ScopeRig r;
-    r.open();
+    pnst::ScopeRig r;
+    openTransfer (r);
     auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
     const auto f = scope::theme::font (tk::font::knobValue);
     const float room = (float) (scope::frame::kKnobColumnW - tk::size::knob - tk::size::gapSmall);
@@ -595,8 +580,8 @@ TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over 
 
 TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, never resetting it")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     tv.setRamp ({ -80.0, -50.0, 1000.0, 6.0, false });   // a saved end below FROM's top
     auto panel = r.e->frameForTest()->contentForTest().testPanel (PostTabs::TabTransfer);
     for (const double v : { -49.0, -47.0, -30.0, -1.0 })   // a fast drag past the end
@@ -612,8 +597,8 @@ TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, neve
 
 TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when the ramp narrows")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     P::TransferResult t {};
     fill (t, E::AllWindows, -63.0, -3.0, comp (-20.0, 4.0));
     tv.setTransferForTest (t);
@@ -625,8 +610,8 @@ TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when 
 
 TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group that toggles on click")
 {
-    ScopeRig r;
-    auto& tv = r.open();
+    pnst::ScopeRig r;
+    auto& tv = openTransfer (r);
     for (auto* b : tv.rampButtonsForTest())
     {
         CHECK (b->getClickingTogglesState());
