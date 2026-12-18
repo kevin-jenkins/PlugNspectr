@@ -11,7 +11,7 @@
     One block's cost (#163): a frame's FFT is taken in steps over the blocks
     after it fills (PnsPairFft.h), so the three sources' frames, which fill
     together, don't all land in one block. They stay the same stretch of
-    audio, so Pre and Post build up together. A frame is published when its
+    audio while Pre arrives with Post, so Pre and Post build up together. A frame is published when its
     last step runs.
   ==============================================================================
 */

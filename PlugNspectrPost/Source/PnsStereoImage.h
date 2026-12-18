@@ -23,8 +23,9 @@
     One block's cost (#163): L and R share one complex FFT (PnsPairFft.h),
     taken in steps over the blocks after a frame fills, so the two sides'
     frames, which fill together, don't both land in one block. They are
-    still the same stretch of audio on both sides: a plugin that leaves the
-    image alone reads the same before and after. A frame is published when
+    still the same stretch of audio on both sides, as long as Pre arrives
+    with Post: a plugin that leaves the image alone reads the same before
+    and after. A frame is published when
     its last step runs, with the broadband sums from when it filled.
   ==============================================================================
 */

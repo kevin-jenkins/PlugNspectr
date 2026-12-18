@@ -181,6 +181,16 @@ TEST_CASE ("Null: a non-trivial gain nulls to the float floor, well below -90 dB
     }
 }
 
+TEST_CASE ("Null: a Post all but silent next to Pre still counts, as all residual (#163)")
+{
+    pns::NullEngine e; e.prepare (kSr);
+    const auto x = noise (48000, 8);
+    const auto y = scaled (x, 1.0e-39f);   // past what float can scale back up to Pre's level
+    feed (e, x, y);
+    pns::NullEngine::Result r; e.getResult (r);
+    CHECK (r.frames > 3);
+}
+
 TEST_CASE ("Null: a block of missing Pre doesn't cap the null")
 {
     const auto x = noise (48000 * 4, 9);

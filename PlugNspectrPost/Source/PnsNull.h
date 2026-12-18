@@ -395,7 +395,9 @@ private:
         // the louder of the two, so a quieter Post would carry Pre's error
         // and a louder one swamp Pre with its own. Undone in analyseSpectrum.
         const double scale = ePost > 0.0 ? std::sqrt (ePre / ePost) : 1.0;
-        m_postScale = std::isfinite (scale) && scale > 0.0 ? (float) scale : 1.0f;
+        // A Post all but silent next to Pre: a scale past float's range would
+        // leave the frame Inf; unscaled, it only loses precision it hardly has.
+        m_postScale = scale > 1.0e-30 && scale < 1.0e30 ? (float) scale : 1.0f;
         Cf* z = m_pair.input();
         for (int i = 0; i < kFftSize; ++i)
             z[i] = Cf (m_pre[(size_t) i] * m_win[(size_t) i], m_post[(size_t) i] * m_win[(size_t) i] * m_postScale);
