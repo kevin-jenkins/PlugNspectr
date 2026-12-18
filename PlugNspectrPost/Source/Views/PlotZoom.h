@@ -31,15 +31,7 @@ public:
 
     // The axes to draw with, given the plot's own (automatic) ones.
     Axis x (const Axis& autoX) const { m_autoX = autoX; return apply (m_x, autoX, 0.0); }
-    Axis y (const Axis& autoY) const
-    {
-        m_autoY = autoY;
-        // Cut under the narrowest by a moved automatic range: let go, so it
-        // can't come back by itself when the range moves back.
-        if (m_y && m_minSpanY > 0.0 && autoY.isValid() && ! within (autoY, *m_y, std::nullopt, m_minSpanY, false))
-            m_y.reset();
-        return apply (m_y, autoY, m_minSpanY);
-    }
+    Axis y (const Axis& autoY) const { m_autoY = autoY; return apply (m_y, autoY, m_minSpanY); }
     bool zoomed() const noexcept { return m_x.has_value() || m_y.has_value(); }
     bool xZoomed() const noexcept { return m_x.has_value(); }
     // An x axis of categories (Harmonics' H2..H8) isn't zoomed: the level is.
@@ -49,8 +41,9 @@ public:
     // The narrowest level range, in the axis's own values (a linear axis),
     // past kMinSpan's fraction of it: a scale read in whole units (Harmonics'
     // dB) zoomed to a fraction of one shows nothing but bars past its top. A
-    // drag or wheel narrower than this zooms to it, about the same centre; a
-    // held range the automatic one has since cut narrower is let go.
+    // drag narrower than this zooms to it about the same centre, the wheel
+    // about the pointer; a held range the automatic one has since cut
+    // narrower is drawn unzoomed, and held, like any other.
     void setMinSpanY (double values) { m_minSpanY = values; }
 
     // Back to the automatic range; true if that changed anything.
@@ -152,6 +145,12 @@ private:
     using Range = std::pair<double, double>;   // low, high
 
     static Range sorted (double a, double b) { return { juce::jmin (a, b), juce::jmax (a, b) }; }
+    // Narrower than a minimum, past rounding (a range widened to it exactly
+    // is not).
+    static bool narrower (const Range& r, double minValues)
+    {
+        return minValues > 0.0 && r.second - r.first < minValues * (1.0 - 1.0e-9);
+    }
 
     // The range inside the automatic one; none if it covers all of it, or
     // is too narrow to draw (then the zoom stays as it was): under kMinSpan
@@ -164,7 +163,7 @@ private:
         const double lo = juce::jmin (a.lo, a.hi), hi = juce::jmax (a.lo, a.hi);
         r.first = juce::jmax (r.first, lo);
         r.second = juce::jmin (r.second, hi);
-        if (grow && minValues > 0.0 && r.second - r.first < minValues && hi - lo > minValues)
+        if (grow && narrower (r, minValues) && hi - lo > minValues)
         {
             const double c = juce::jlimit (lo + 0.5 * minValues, hi - 0.5 * minValues, 0.5 * (r.first + r.second));
             r = { c - 0.5 * minValues, c + 0.5 * minValues };
@@ -172,15 +171,27 @@ private:
         if (r.first <= lo && r.second >= hi) return std::nullopt;
         Axis full = a; full.clamp = false;
         if (std::abs (full.toUnit (r.second) - full.toUnit (r.first)) < kMinSpan || ! (r.second > r.first)
-            || r.second - r.first < minValues) return keep;
+            || narrower (r, minValues)) return keep;
         return r;
     }
     // The current range scaled by f about unit position u of it.
+    // Under minValues, minValues with the value under the pointer kept where
+    // it is, so notches past it change nothing (about the middle, they'd
+    // walk the range towards the pointer).
     static std::optional<Range> scaled (const Axis& now, const Axis& autoAxis, double u, double f,
                                         std::optional<Range> keep, double minValues)
     {
         Axis cur = now; cur.clamp = false;
-        return within (autoAxis, sorted (cur.fromUnit (u - u * f), cur.fromUnit (u + (1.0 - u) * f)), keep, minValues);
+        auto r = sorted (cur.fromUnit (u - u * f), cur.fromUnit (u + (1.0 - u) * f));
+        if (narrower (r, minValues) && autoAxis.isValid()
+            && std::abs (autoAxis.hi - autoAxis.lo) > minValues && autoAxis.scale == Scale::Linear)
+        {
+            const double v = cur.fromUnit (u), t = now.lo <= now.hi ? u : 1.0 - u;   // t: from the range's low end
+            const double lo = juce::jmin (autoAxis.lo, autoAxis.hi), hi = juce::jmax (autoAxis.lo, autoAxis.hi);
+            const double first = juce::jlimit (lo, hi - minValues, v - t * minValues);
+            r = { first, first + minValues };
+        }
+        return within (autoAxis, r, keep, minValues);
     }
     // The axis to draw: the automatic one, or the zoomed range on it (in
     // the automatic axis's direction), which doesn't clamp.
@@ -196,8 +207,7 @@ private:
         return z;
     }
 
-    std::optional<Range> m_x;
-    mutable std::optional<Range> m_y;   // y() lets go of one cut too narrow
+    std::optional<Range> m_x, m_y;
     double m_minSpanY = 0.0;         // setMinSpanY: none past kMinSpan
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
     bool m_pressed = false, m_band = false, m_started = false, m_fixX = false, m_fixY = false;

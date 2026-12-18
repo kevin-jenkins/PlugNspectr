@@ -829,10 +829,37 @@ TEST_CASE ("Harmonics (#106): the wheel can't zoom the level to a sliver, and a 
     CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-100.0));
     CHECK (r.v->levelAxisForTest().hi == doctest::Approx (0.0));
     CHECK (r.v->zoomNoteForTest().isEmpty());
-    // ...and let go: the floors deepening again don't bring it back.
+    // ...and held, as any zoom is while the data moves (a tone restarted
+    // reads nothing for a moment): the floors deepening again bring it back,
+    // and the note with it.
     r.v->setResultForTest (clippedResult());
-    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (0.0));
-    CHECK_FALSE (r.v->zoomForTest().zoomed());
+    CHECK (r.v->levelAxisForTest().lo == doctest::Approx (-120.0));
+    CHECK (r.v->levelAxisForTest().hi == doctest::Approx (-99.6));
+    CHECK (r.v->zoomNoteForTest() == HarmonicsView::kZoomNote);
+}
+
+TEST_CASE ("Harmonics (#106): at 10 dB, more wheel-in off the middle stays put, the pointer's level under it")
+{
+    HarmRig r (false);
+    r.v->setToneActive (true);
+    r.v->setResultForTest (clippedResult());
+    const auto well = r.v->plotRectForTest();
+    for (const float u : { 0.75f, 0.95f, 0.1f })
+    {
+        r.v->zoomForTest().reset();
+        const float y = well.getBottom() - u * well.getHeight();
+        const auto at = harmMouseAt (*r.v, well.getCentreX(), y);
+        for (int i = 0; i < 30; ++i) r.v->mouseWheelMove (at, harmNotch());
+        const auto a = r.v->levelAxisForTest();
+        CHECK (a.hi - a.lo == doctest::Approx (HarmonicsView::kMinZoomDb));
+        for (int i = 0; i < 30; ++i) r.v->mouseWheelMove (at, harmNotch());
+        const auto b = r.v->levelAxisForTest();
+        CHECK (b.lo == doctest::Approx (a.lo));   // no walk: was 0.5 dB a notch towards the pointer
+        CHECK (b.hi == doctest::Approx (a.hi));
+        // The level under the pointer: where it was at the first notch, within a notch's zoom.
+        const double before = -200.0 + 200.0 * u;
+        CHECK (std::abs ((a.lo + u * (a.hi - a.lo)) - before) < 1.0);
+    }
 }
 
 TEST_CASE ("Harmonics (#106): a drag narrower than 10 dB zooms to 10 dB about its middle")
