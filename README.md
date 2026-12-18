@@ -600,30 +600,20 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph chain["Your track's inserts (DAW audio thread)"]
         direction LR
-        pre["<b>Biltroy Scope</b><br/>Pre role<br/><i>passes your audio or<br/>plays a test signal</i>"]
+        pre["<b>Biltroy Scope</b><br/>Pre role<br/><i>your audio or a test signal</i>"]
         plug["<b>Your plugin</b><br/>or chain"]
         post["<b>Biltroy Scope</b><br/>Post role<br/><i>measurement engines</i>"]
         pre --> plug --> post
     end
 
-    shm[("Shared memory<br/>BiltroyScopeIPC9<br/><i>lock-free, no waits</i>")]
-    role[("Role segment<br/><i>who processed first?</i>")]
+    shm[("<b>Shared memory</b><br/>Pre's audio → Post<br/>Post's commands → Pre<br/>role votes<br/><i>lock-free, never waits</i>")]
+    pre <--> shm
+    shm <--> post
 
-    pre -- "Pre's audio" --> shm
-    shm -- "Pre's audio" --> post
-    post -- "commands: test signal, level, stop" --> shm
-    shm -- "commands" --> pre
-    pre <-. "votes" .-> role
-    post <-. "votes" .-> role
-
-    subgraph ui["Scope window (UI thread, 60 fps)"]
-        direction TB
-        live["<b>Live</b><br/>Tone · Dynamics · Waveform · Stereo · Null"]
-        meas["<b>Measure</b><br/>Harmonics · EQ Curve · Compression<br/>Attack/Release · Distortion"]
-    end
+    ui["<b>Scope window</b> (UI thread, 60 fps)<br/>Live: Tone · Dynamics · Waveform · Stereo · Null<br/>Measure: Harmonics · EQ Curve · Compression · Attack/Release · Distortion"]
     post ==> ui
 ```
 
