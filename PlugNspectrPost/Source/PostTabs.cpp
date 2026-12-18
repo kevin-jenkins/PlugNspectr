@@ -460,7 +460,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
             return { "Sine", { toneKnob(), levelKnob() } };
         case TabLinear:
         {
-            if (! m_linearView.byLevel()) return { "Pink noise", {} };
+            if (! m_linearView.byLevel()) return { "White noise", {} };
             // By level: the loudest level and the step down to the next.
             auto& lv = m_linearView;
             juce::NormalisableRange<double> top (LinearView::kTopMinDb, LinearView::kTopMaxDb, 1.0);

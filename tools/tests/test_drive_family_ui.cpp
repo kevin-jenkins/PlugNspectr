@@ -203,7 +203,7 @@ TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, wi
     CHECK_FALSE (p->isDriveFamilyOn());
     CHECK (p->lastCommandForTest().measureActive == 1u);
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
-    CHECK (e->testPanelForTest().signal == "Pink noise");
+    CHECK (e->testPanelForTest().signal == "White noise");
     CHECK (e->testPanelForTest().knobs.empty());
     CHECK_FALSE (e->knobForTest (1).isVisible());
     CHECK (eq (*e).sizeButtonForTest (0).isVisible());
