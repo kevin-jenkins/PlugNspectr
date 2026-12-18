@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a measurement, view or change to Scope.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to find out?
+      description: The question about your plugin or mix that Scope can't answer today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: How you'd like Scope to show or measure it. A sketch or a reference is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do today
+      description: Any workaround, or another tool you use for it.
