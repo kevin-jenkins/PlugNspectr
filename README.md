@@ -107,7 +107,7 @@ Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy A
 
 ## How It Works
 
-Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC` plus its layout version, today `BiltroyScopeIPC9`) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
 - **Finding the roles.** With the role switch on **Auto**, the two Scopes watch the order your host runs them in while audio plays, and the first becomes Pre and the second Post. Until they know, both pass your audio through untouched and their windows say what they're waiting for. Where the host doesn't show the order (some hosts, or the two Scopes on different tracks), set the roles by hand with each Scope's role switch.
 - **Pre** (the Scope before your plugin) captures each audio block and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, it replaces the signal with the requested stimulus so it passes through the plugin under analysis. Its window shows what it's sending; the results show in the other Scope.
@@ -609,9 +609,12 @@ flowchart TB
         pre --> plug --> post
     end
 
-    shm[("<b>Shared memory</b><br/>Pre's audio → Post<br/>Post's commands → Pre<br/>role votes<br/><i>lock-free, never waits</i>")]
+    shm[("<b>Shared memory</b><br/>Pre's audio → Post<br/>Post's commands → Pre<br/><i>lock-free, never waits</i>")]
+    role[("<b>Role segment</b><br/>who ran first?")]
     pre <--> shm
     shm <--> post
+    pre <-.-> role
+    role <-.-> post
 
     ui["<b>Scope window</b> (UI thread, 60 fps)<br/>Live: Tone · Dynamics · Waveform · Stereo · Null<br/>Measure: Harmonics · EQ Curve · Compression · Attack/Release · Distortion"]
     post ==> ui
