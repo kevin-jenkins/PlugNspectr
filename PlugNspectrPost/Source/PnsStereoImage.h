@@ -279,10 +279,6 @@ namespace pns
             }
         }
 
-        static bool allFinite (const float* v, size_t n)
-        {
-            return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
-        }
 
         juce::dsp::FFT                      m_fft    { kOrder };
         juce::dsp::WindowingFunction<float> m_window { (size_t) kSize,

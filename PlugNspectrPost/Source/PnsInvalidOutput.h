@@ -104,4 +104,12 @@ inline bool allValid (const float* x, size_t n) noexcept
         if (InvalidOutputWatch::invalid (x[i])) return false;
     return true;
 }
+
+// No NaN or Inf in x[0..n): an FFT's output, which a level so huge it
+// overflows leaves non-finite (#138). A frame holding one is left out of an
+// average, which would otherwise stay NaN for good (decay * NaN is NaN).
+inline bool allFinite (const float* v, size_t n) noexcept
+{
+    return std::all_of (v, v + n, [] (float x) { return std::isfinite (x); });
+}
 } // namespace pns
