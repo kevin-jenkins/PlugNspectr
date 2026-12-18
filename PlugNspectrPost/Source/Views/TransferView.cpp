@@ -534,7 +534,7 @@ void TransferView::paintScope (juce::Graphics& g)
         if (f.compresses)   // named once, where the curve leaves the top of the well clear
             p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
         m_zoom.drawBand (g, gain ? 1 : 0, p);
-        // The zoom note keeps clear of the legends; the gain plot's falls back into its well when the header has no room.
+        // The zoom note keeps clear of the gain plot's legend, which falls back into its well when the header has no room.
         m_zoom.drawNote (g, gain ? 1 : 0, p, { gain ? p.legendBounds (legend) : juce::Rectangle<float>() });
     };
     const juce::String gainTitle = "Gain change", gainTech = "dB, out minus in";

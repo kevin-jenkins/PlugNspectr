@@ -137,7 +137,7 @@ inline void layoutTitleBar (Layout& L, int w)
         x -= kAboutW;
         L.about    = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };
         x -= sz::gap + kAboutW;
-        L.snapshot = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };   
+        L.snapshot = { x, (sz::titleBar - kAboutW) / 2, kAboutW, kAboutW };
         x -= sz::gap + kRoleW;
         L.roleBox  = { x, (sz::titleBar - sz::controlHeight) / 2, kRoleW, sz::controlHeight };
         x -= sz::gap + kChannelChipW;

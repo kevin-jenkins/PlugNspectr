@@ -5,8 +5,7 @@
 # time into <build>/generated/biltroy-theme/ (never committed: the JSON is the one
 # copy), and CMake reconfigures when the JSON changes.
 #
-# A TypeScript output for Bench joins this generator when Bench's UI starts
-#.
+# A TypeScript output for Bench joins this generator when Bench's UI starts.
 
 set(BILTROY_THEME_JSON "${CMAKE_CURRENT_LIST_DIR}/biltroy-theme.json")
 set(BILTROY_THEME_DIR  "${CMAKE_BINARY_DIR}/generated/biltroy-theme")
