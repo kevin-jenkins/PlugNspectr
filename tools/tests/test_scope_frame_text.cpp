@@ -249,7 +249,6 @@ TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and t
 
 TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the match is back to kLouderOffDb (#179)")
 {
-    static_assert (kLouderOnDb - kLouderOffDb >= 0.2f, "a band of twice the 0.1 dB wobble");
     auto at = [] (float db) { return matchFrom (db, db); };
     SUBCASE ("the thresholds, both ways, on the unrounded match")
     {

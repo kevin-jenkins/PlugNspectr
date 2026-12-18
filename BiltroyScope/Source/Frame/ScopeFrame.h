@@ -144,8 +144,8 @@ private:
     // As the last tick read it (#179): the frame, the line and the readout
     // all describe the match the louder side was decided from.
     text::Match match() const { return m_match; }
-    text::Match readMatch() const;
-    void        takeMatch();         // reads the match and moves the louder side, once a tick   // now, from one read (a drop is never seen half-published)
+    text::Match readMatch() const;   // now, from one read (a drop is never seen half-published)
+    void        takeMatch();         // reads the match and moves the louder side, once a tick
     text::Monitor monitor() const;   // what may be changing what you hear, as the engine reports it
     void updateChannelEnable();
     void updateSetupWarning();

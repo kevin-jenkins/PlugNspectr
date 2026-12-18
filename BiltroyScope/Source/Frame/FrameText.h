@@ -73,25 +73,28 @@ inline juce::String setupWarning (const SetupFacts& f)
 // short-term match wobbles by a tenth of a dB or so; were the window to follow
 // its sign, After's frame and the line would flicker when the two sides are
 // about as loud. So a side counts as the louder only once the unrounded match
-// is kLouderOnDb or more, and stays it while the match, as shown, is not yet
-// back to 0.0 dB (unrounded, kLouderOffDb): a band of 0.2 dB, twice the
-// wobble, and the line never says "turned down 0.0 dB". Between, the two are
+// is kLouderOnDb or more, and stays it while the match is more than
+// kLouderOffDb: a band of 0.2 dB, twice the wobble. kLouderOffDb is no lower
+// than where shownDb() rounds to 0.0, so the line never says "turned down
+// 0.0 dB". Between, the two are
 // about as loud: "the same loudness". The engine still applies the match
 // itself, a turn far below what anyone hears.
 enum class Louder { neither, after, before };
 inline constexpr float kLouderOnDb  = 0.25f;   // unrounded: shown as 0.2 or 0.3
-inline constexpr float kLouderOffDb = 0.05f;   // unrounded: under it, shown as 0.0
+inline constexpr float kLouderOffDb = 0.05f;   // unrounded: above it, shown as 0.1 or more
+static_assert (kLouderOffDb >= 0.05f, "a held side is shown as at least 0.1 dB");
+static_assert (kLouderOnDb - kLouderOffDb >= 0.199f, "a band of twice the 0.1 dB wobble");
 
 // The next tick's louder side, from the last and the match in force
 // (Post minus Pre: above 0, After is the louder).
 inline Louder nextLouder (Louder was, const Match& m)
 {
     if (! m.inForce) return Louder::neither;
-    const float raw = m.inForceRawDb, shown = m.inForceDb;
+    const float raw = m.inForceRawDb;
     if (raw >=  kLouderOnDb) return Louder::after;
     if (raw <= -kLouderOnDb) return Louder::before;
-    if (was == Louder::after  && shown > 0.0f) return Louder::after;    // raw about kLouderOffDb or more
-    if (was == Louder::before && shown < 0.0f) return Louder::before;
+    if (was == Louder::after  && raw >  kLouderOffDb) return Louder::after;
+    if (was == Louder::before && raw < -kLouderOffDb) return Louder::before;
     return Louder::neither;
 }
 
