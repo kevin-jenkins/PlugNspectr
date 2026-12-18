@@ -2,13 +2,14 @@
 // plugin's invalid output.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsCutWindow.h"
 
 using namespace pns::cut;
 
 TEST_CASE ("cut window: kWindowSeconds of audio, never under kMinWindow samples")
 {
-    CHECK (windowSamples (48000.0) == 1440);
+    CHECK (windowSamples (pnst::kSR) == 1440);
     CHECK (windowSamples (44100.0) == 1323);
     CHECK (windowSamples (1000.0) == kMinWindow);    // 30 samples
     CHECK (windowSamples (0.0) == kMinWindow);       // no rate yet

@@ -55,8 +55,8 @@ struct HarmRig
     std::unique_ptr<HarmonicsView> v;
     explicit HarmRig (bool measured = true)
     {
-        p.setRateAndBufferSizeDetails (48000.0, 512);
-        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<HarmonicsView> (p);
         v->setSize (1000, 500);
         if (measured)

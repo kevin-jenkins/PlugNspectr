@@ -15,6 +15,7 @@
 #include "Views/ImdView.h"
 #include "Views/TransferView.h"
 #include "Theme/ScopePlotStyle.h"
+#include "helpers.h"
 
 #include <cmath>
 #include <memory>
@@ -60,7 +61,7 @@ pns::SweepDistortion sweep()
     pns::SweepDistortion d;
     d.valid = true;
     d.status = pns::SweepStatus::Read;
-    d.sampleRate = 48000.0;
+    d.sampleRate = pnst::kSR;
     constexpr int n = 200;
     for (auto& v : d.harmonicPct) v.assign (n, 0.0f);
     for (auto& v : d.harmonicOk)  v.assign (n, 0);
@@ -86,8 +87,8 @@ struct DistRig
     std::unique_ptr<ThdSweepView> v;
     DistRig()
     {
-        p.setRateAndBufferSizeDetails (48000.0, 512);
-        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<ThdSweepView> (p);
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1000, 500);
@@ -256,10 +257,10 @@ TEST_CASE ("Zoom: on Distortion a drag zooms without locking the cursor, a locke
 TEST_CASE ("Zoom: on EQ the panels share the frequency zoom; each keeps its own level; double-click restores both")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<LinearView> (p);
     v->setSize (1000, 600);
-    v->fillForTest (48000.0, 32768);
+    v->fillForTest (pnst::kSR, 32768);
     const auto mag = v->magPlotRectForTest(), phase = v->phasePlotRectForTest();
     const auto at = mag.getCentre();
     CHECK_FALSE (v->magAxisForTest().clamp == false);
@@ -291,7 +292,7 @@ TEST_CASE ("Zoom: on EQ the panels share the frequency zoom; each keeps its own 
 TEST_CASE ("Zoom: Harmonics zooms the level only; its harmonics stay put")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<HarmonicsView> (p);
     v->setSize (1000, 500);
     const auto well = v->plotRectForTest();
@@ -308,7 +309,7 @@ TEST_CASE ("Zoom: Harmonics zooms the level only; its harmonics stay put")
 TEST_CASE ("Zoom: Attack/Rel zooms time and gain, and double-click restores them")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<EnvelopeView> (p);
     v->setSize (1000, 500);
     const auto well = v->plotRectForTest();
@@ -322,7 +323,7 @@ TEST_CASE ("Zoom: Attack/Rel zooms time and gain, and double-click restores them
 TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on a double-click; a drag leaves the cursor as it was")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto check = [] (juce::Component& v, juce::Rectangle<float> well, std::function<bool()> zoomed)
     {
         CHECK_FALSE (zoomed());
@@ -357,7 +358,7 @@ TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on
         v->setPlotStyle (scope::theme::plotStyle());
         v->setSize (1000, 500);
         pns::NullEngine::Result res {};
-        res.sampleRate = 48000.0;
+        res.sampleRate = pnst::kSR;
         res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
         v->setResultForTest (res);
         check (*v, v->plotRectForTest(), [&] { return v->zoomForTest().zoomed(); });
@@ -375,7 +376,7 @@ TEST_CASE ("Zoom: Spectrum, Waveform and Null zoom with the wheel and go back on
 TEST_CASE ("Zoom: Stereo's lanes zoom in frequency together, their value scales fixed")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<StereoView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1100, 600);
@@ -480,7 +481,7 @@ TEST_CASE ("Zoom: a reversed wheel (natural scrolling) zooms the other way")
 TEST_CASE ("Zoom: a Stereo drag that starts in the lower lane zooms wherever it ends")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<StereoView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1100, 600);
@@ -520,7 +521,7 @@ TEST_CASE ("Zoom: a lock zoomed out of view waits at the edge and comes back to 
 TEST_CASE ("Zoom: Spectrum's double-click resets the zoom and leaves the lock as it was")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<SpectrumView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -549,7 +550,7 @@ TEST_CASE ("Zoom: Spectrum's double-click resets the zoom and leaves the lock as
 TEST_CASE ("Zoom: a wheel spun mid-well zooms IMD's level no narrower than 10 dB")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<ImdView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -565,7 +566,7 @@ TEST_CASE ("Zoom: a wheel spun mid-well zooms IMD's level no narrower than 10 dB
 TEST_CASE ("Zoom: the IMD view zooms, labels its zoomed axis, and a new standard starts unzoomed")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<ImdView> (p);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -647,8 +648,8 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
     auto& p = *proc;
-    p.setRateAndBufferSizeDetails (48000.0, 512);
-    p.prepareToPlay (48000.0, 512);
+    p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     const auto style = scope::theme::plotStyle();
     SUBCASE ("Distortion")
     {
@@ -661,7 +662,7 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
         auto owned = std::make_unique<LinearView> (p);
         auto& v = *owned;
         v.setSize (1000, 600);
-        v.fillForTest (48000.0, 32768);
+        v.fillForTest (pnst::kSR, 32768);
         const auto mag = v.magPlotRectForTest(), phase = v.phasePlotRectForTest();
         checkZoomNote (v, v.zoomForTest (0), mag.getCentre(), mag);
         v.mouseWheelMove (mouseAt (v, mag.getCentreX(), mag.getCentreY()), notches (3.0f));
@@ -710,7 +711,7 @@ TEST_CASE ("Zoom note: every graph that zooms shows it while zoomed and drops it
         v.setPlotStyle (style);
         v.setSize (1000, 500);
         pns::NullEngine::Result res {};
-        res.sampleRate = 48000.0;
+        res.sampleRate = pnst::kSR;
         res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
         v.setResultForTest (res);
         const auto well = v.plotRectForTest();
@@ -783,7 +784,7 @@ bool noteClearsWhenOver (juce::Component& v, const pns::plot::Zoom& zoom, juce::
 TEST_CASE ("Zoom note: EQ by level - the note keeps clear of the sweep's status")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
-    proc->prepareToPlay (48000.0, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<LinearView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 600);
@@ -799,12 +800,12 @@ TEST_CASE ("Zoom note: EQ by level - the note keeps clear of the sweep's status"
 TEST_CASE ("Zoom note: Attack/Rel - the note keeps clear of the attack's label")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
-    proc->setRateAndBufferSizeDetails (48000.0, 512);
-    proc->prepareToPlay (48000.0, 512);
+    proc->setRateAndBufferSizeDetails (pnst::kSR, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<EnvelopeView> (*proc);
     v->setSize (1000, 500);
     PlugNspectrPostProcessor::EnvResult e;
-    e.sampleRate = 48000.0;
+    e.sampleRate = pnst::kSR;
     const int bins = (int) e.grDb.size();
     for (int b = 0; b < bins; ++b)   // 8 dB of cut, an 8 ms attack, held to 500 ms
     {
@@ -829,8 +830,8 @@ TEST_CASE ("Zoom note: Attack/Rel - the note keeps clear of the attack's label")
 TEST_CASE ("Zoom note: Tone - the note keeps clear of the peak markers; with no sample rate it still shows")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
-    proc->setRateAndBufferSizeDetails (48000.0, 512);
-    proc->prepareToPlay (48000.0, 512);
+    proc->setRateAndBufferSizeDetails (pnst::kSR, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<SpectrumView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
@@ -869,13 +870,13 @@ TEST_CASE ("Zoom note: Tone - the note keeps clear of the peak markers; with no 
 TEST_CASE ("Zoom note: IMD with a reading shows the note too")
 {
     auto proc = std::make_unique<PlugNspectrPostProcessor>();
-    proc->prepareToPlay (48000.0, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     auto v = std::make_unique<ImdView> (*proc);
     v->setPlotStyle (scope::theme::plotStyle());
     v->setSize (1000, 500);
     v->setShape (pns::ToneSmpte);
     PlugNspectrPostProcessor::ImdResult im;
-    im.sampleRate = 48000.0; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
+    im.sampleRate = pnst::kSR; im.fftSize = 32768; im.frames = 8; im.preFrames = 8;
     im.specPreDb.assign ((size_t) im.fftSize / 2 + 1, -120.0f);
     im.specPostDb.assign ((size_t) im.fftSize / 2 + 1, -100.0f);
     im.post.valid = true;

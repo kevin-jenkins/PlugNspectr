@@ -14,6 +14,10 @@ using P = PlugNspectrPostProcessor;
 
 namespace
 {
+// How far a measured stereo response may sit from the truth, dB:
+constexpr double kGainTolDb = 0.01;   // a channel's gain or crosstalk, from a known matrix
+constexpr float  kSideTolDb = 0.2f;   // the whole side curve
+
 const double kPi = 3.14159265358979323846;
 
 // RBJ peaking EQ, double precision, with its exact response for reference.
@@ -96,7 +100,7 @@ TEST_CASE ("Stereo EQ: an M/S EQ boosting only the side reads the boost on S, fl
           << " median " << xtMedian << " dB, coh " << cohMin);
     CHECK (midDev < 0.05f);                                            // Mid flat
     CHECK (std::abs (ms.magDb[1][(size_t) binOf (2000.0)] - 6.0f) < 0.1f);   // Side +6 dB at 2 kHz
-    CHECK (sideErr < 0.2f);                                            // and the whole side curve
+    CHECK (sideErr < kSideTolDb);                                            // and the whole side curve
     // No M↔S leakage. Single bins scatter with the estimator's variance
     // (1 - coherence over the averaged frames), so the readout uses the median.
     CHECK (xtMedian < -60.0f);
@@ -131,10 +135,10 @@ TEST_CASE ("Stereo EQ: L and R gains and both crosstalk paths")
         const auto k = (size_t) binOf (f);
         INFO ("f " << f << "  L " << lr.magDb[0][k] << "  R " << lr.magDb[1][k]
                    << "  L->R " << lr.xtalkDb[0][k] << "  R->L " << lr.xtalkDb[1][k]);
-        CHECK (std::abs (lr.magDb[0][k]   - 20.0 * std::log10 (0.7))  < 0.01);
-        CHECK (std::abs (lr.magDb[1][k]   - 20.0 * std::log10 (1.25)) < 0.01);
-        CHECK (std::abs (lr.xtalkDb[0][k] - (-20.0)) < 0.01);
-        CHECK (std::abs (lr.xtalkDb[1][k] - (-40.0)) < 0.01);
+        CHECK (std::abs (lr.magDb[0][k]   - 20.0 * std::log10 (0.7))  < kGainTolDb);
+        CHECK (std::abs (lr.magDb[1][k]   - 20.0 * std::log10 (1.25)) < kGainTolDb);
+        CHECK (std::abs (lr.xtalkDb[0][k] - (-20.0)) < kGainTolDb);
+        CHECK (std::abs (lr.xtalkDb[1][k] - (-40.0)) < kGainTolDb);
     }
 }
 
@@ -266,6 +270,6 @@ TEST_CASE ("Stereo EQ: a non-finite Post sample doesn't poison the average")
     proc.getStereoMeasurement (lr, false);
     const auto k = (size_t) binOf (1000.0);
     INFO ("L " << lr.magDb[0][k] << "  R " << lr.magDb[1][k]);
-    CHECK (std::abs (lr.magDb[0][k] - 20.0 * std::log10 (0.7))  < 0.01);
-    CHECK (std::abs (lr.magDb[1][k] - 20.0 * std::log10 (1.25)) < 0.01);
+    CHECK (std::abs (lr.magDb[0][k] - 20.0 * std::log10 (0.7))  < kGainTolDb);
+    CHECK (std::abs (lr.magDb[1][k] - 20.0 * std::log10 (1.25)) < kGainTolDb);
 }

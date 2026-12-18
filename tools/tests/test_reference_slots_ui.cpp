@@ -15,6 +15,7 @@
 #include "Frame/ScopeFrame.h"
 #include "PostTabs.h"
 #include "BiltroyThemeTokens.h"
+#include "helpers.h"
 
 #include <cstring>
 #include <memory>
@@ -43,7 +44,7 @@ struct Rig
     {
         std::memset ((void*) &shared, 0, sizeof (shared));
         p->attachRoleForTest (&shared);
-        p->prepareToPlay (48000.0, 512);
+        p->prepareToPlay (pnst::kSR, 512);
         p->setRoleSetting (BiltroyScopeProcessor::RoleSetting::Post);
         open();
     }

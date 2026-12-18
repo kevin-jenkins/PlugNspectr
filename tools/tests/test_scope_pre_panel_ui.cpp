@@ -61,14 +61,14 @@ TEST_CASE ("Scope UI: the Pre panel says whether it's linked, what it sends, and
 TEST_CASE ("Scope UI: Pre reports a test signal and the level of the audio coming in")
 {
     PlugNspectrPreProcessor pre;
-    pre.prepareToPlay (48000.0, 512);
+    pre.prepareToPlay (pnst::kSR, 512);
     juce::AudioBuffer<float> b (2, 512);
     juce::MidiBuffer midi;
     auto fill = [&b] (float amp)
     {
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < b.getNumSamples(); ++i)
-                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / 48000.0f));
+                b.setSample (ch, i, amp * std::sin (2.0f * juce::MathConstants<float>::pi * 1000.0f * (float) i / (float) pnst::kSR));
     };
 
     // The level is read over 50 ms windows: play a few blocks.
@@ -178,18 +178,18 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     auto levelAt = [] (int block)
     {
         PlugNspectrPreProcessor pre;
-        pre.setRateAndBufferSizeDetails (48000.0, block);
-        pre.prepareToPlay (48000.0, block);
+        pre.setRateAndBufferSizeDetails (pnst::kSR, block);
+        pre.prepareToPlay (pnst::kSR, block);
         pns::PNS_CmdBlock c {};
         pre.setTestCommand (c);
         juce::AudioBuffer<float> b (2, block);
         juce::MidiBuffer midi;
         int t = 0;
-        for (int n = 0; n < 48000 / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
+        for (int n = 0; n < (int) pnst::kSR / 4; n += block)   // a quarter second of a full-scale 50 Hz sine
         {
             for (int i = 0; i < block; ++i, ++t)
                 for (int ch = 0; ch < 2; ++ch)
-                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / 48000.0f));
+                    b.setSample (ch, i, std::sin (2.0f * juce::MathConstants<float>::pi * 50.0f * (float) t / (float) pnst::kSR));
             pre.processBlock (b, midi);
         }
         return juce::Decibels::gainToDecibels (pre.takeInputLevel());
@@ -199,8 +199,8 @@ TEST_CASE ("Scope UI: Pre's level doesn't depend on the host's buffer size, and 
     CHECK (std::abs (small - large) < 0.3f);
 
     PlugNspectrPreProcessor pre;
-    pre.setRateAndBufferSizeDetails (48000.0, 512);
-    pre.prepareToPlay (48000.0, 512);
+    pre.setRateAndBufferSizeDetails (pnst::kSR, 512);
+    pre.prepareToPlay (pnst::kSR, 512);
     pns::PNS_CmdBlock c {};
     pre.setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);
@@ -246,7 +246,7 @@ TEST_CASE ("Scope UI: a reopened Pre window doesn't show a level from while it w
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Pre);
-    r.p.preProcessor().setRateAndBufferSizeDetails (48000.0, 512);
+    r.p.preProcessor().setRateAndBufferSizeDetails (pnst::kSR, 512);
     pns::PNS_CmdBlock c {};
     r.p.preProcessor().setTestCommand (c);
     juce::AudioBuffer<float> b (2, 4096);

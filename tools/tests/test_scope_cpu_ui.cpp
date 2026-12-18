@@ -28,14 +28,14 @@ const pns::cpu::ThreadKey kHostThread { 3, 30 }, kOtherThread { 3, 31 };
 void feedMeter (pns::cpu::Meter& m, uint32_t& count, int n, double share,
                 pns::cpu::ThreadKey preThread = kHostThread)
 {
-    const double budget = 1.0e6 * 512.0 / 48000.0;
+    const double budget = 1.0e6 * 512.0 / pnst::kSR;
     for (int k = 0; k < n; ++k)
     {
         ++count;
         const int64_t end = 1000000 + (int64_t) count * 20000;
         const pns::cpu::Cycle cycle { (uint64_t) count * 1000, 0 };
         m.onPostBlock ({ count, { end, preThread }, cycle },
-                       { { end + (int64_t) (share * budget), kHostThread }, cycle, 512, 48000.0, 1.0e6 });
+                       { { end + (int64_t) (share * budget), kHostThread }, cycle, 512, pnst::kSR, 1.0e6 });
     }
 }
 

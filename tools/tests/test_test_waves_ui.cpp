@@ -19,8 +19,8 @@ using P = PlugNspectrPostProcessor;
 std::unique_ptr<P> prepared (bool preActive = true)
 {
     auto p = std::make_unique<P>();
-    p->setRateAndBufferSizeDetails (48000.0, 512);
-    p->prepareToPlay (48000.0, 512);
+    p->setRateAndBufferSizeDetails (pnst::kSR, 512);
+    p->prepareToPlay (pnst::kSR, 512);
     p->setTestPreActive (preActive);
     return p;
 }
@@ -315,7 +315,7 @@ namespace
 // it: nothing before the wave to find the delay from.
 void playThrough (WaveRig& r, uint32_t shape, double hz, double db, int delay, double seconds, float gain = 1.0f)
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const int tick = 800;
     pns::TestWaveGenerator g;
     float none = 0.0f;
@@ -350,7 +350,7 @@ void playMusic (WaveRig& r, int delay, double seconds)
     const int tick = 800;   // the music's tick, in samples
     juce::Random rng (7);
     std::vector<float> history ((size_t) delay, 0.0f);
-    for (int t = 0; t < (int) (seconds * 48000.0 / tick); ++t)
+    for (int t = 0; t < (int) (seconds * pnst::kSR / tick); ++t)
     {
         juce::AudioBuffer<float> a (2, tick), b (2, tick);
         const float burst = (t / 6) % 2 == 0 ? 0.5f : 0.1f;

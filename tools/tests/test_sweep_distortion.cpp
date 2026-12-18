@@ -24,6 +24,10 @@ using P = PlugNspectrPostProcessor;
 
 namespace
 {
+// How far a measured distortion may sit from the truth:
+constexpr double kHarmonicTolDb = 0.2;    // THD or a harmonic's level, dB
+constexpr double kAbsentPct     = 0.01;   // a harmonic that isn't there reads under this, %
+
 const double kPi = 3.14159265358979323846;
 double db (double x) { return 20.0 * std::log10 (std::max (x, 1.0e-15)); }
 
@@ -144,9 +148,9 @@ TEST_CASE ("Sweep distortion: a waveshaper's THD and H2..H5, 20 Hz to a quarter 
                 if (d.ok (n, i)) worstRest = std::max (worstRest, (double) d.pct (n, i));
         }
         CHECK (topRead > std::min (h2Top, hi) / 1.02);
-        CHECK (worstThd < 0.2);
-        CHECK (worst2 < 0.2);
-        CHECK (worst3 < 0.2);
+        CHECK (worstThd < kHarmonicTolDb);
+        CHECK (worst2 < kHarmonicTolDb);
+        CHECK (worst3 < kHarmonicTolDb);
         CHECK (worstRest < s.pct3() / 30.0);   // H4 and H5: absent, 30 dB down
     }
 }
@@ -155,7 +159,7 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
 {
     const Shaper s;
     // Absent: where 3f is past the top but 2f isn't, THD is H2 alone.
-    const auto p4 = sw::planFor (48000.0, 4.0);
+    const auto p4 = sw::planFor (pnst::kSR, 4.0);
     const auto d4 = sweepDistortion (p4, s, identity);
     int absent = 0;
     for (int i = 0; i < d4.size(); ++i)
@@ -171,7 +175,7 @@ TEST_CASE ("Sweep distortion: past the sweep a harmonic is absent; unresolved, T
 
     // Unknown: at the bottom of the 1 s sweep a harmonic's window is too
     // short to resolve it, and THD there is not given.
-    const auto p1 = sw::planFor (48000.0, 1.0);
+    const auto p1 = sw::planFor (pnst::kSR, 1.0);
     const auto d1 = sweepDistortion (p1, s, identity);
     int unknown = 0;
     for (int i = 0; i < d1.size(); ++i)
@@ -191,7 +195,7 @@ TEST_CASE ("Sweep distortion: nothing from a sweep that couldn't be read")
 {
     pns::SweepResult r;
     CHECK_FALSE (pns::distortionFrom (r).valid);
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     std::vector<float> silent ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.1f);
     pns::SweepEngine::analyseCycle (p, silent, post, r);
     const auto d = pns::distortionFrom (r);
@@ -204,7 +208,7 @@ TEST_CASE ("Sweep distortion: no fundamental at the output (Post silent, the dev
     // Pre plays; Post carries the sweep at `gain` (0: silence). Below
     // kMinGain (-100 dB) there is no fundamental to divide by, and a sweep
     // with no point read is no result, so the last curve stays up.
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     auto run = [&p] (double gain)
     {
         std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
@@ -229,7 +233,7 @@ TEST_CASE ("Sweep distortion: each harmonic within 1 dB of the single-tone Harmo
     // harmonics against the fundamental change with frequency, and the
     // output fundamental is not the input's, so only a ratio to the output
     // fundamental matches the tab.
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const Shaper s;
     const auto p = sw::planFor (sr, 2.0);
     auto lp = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
@@ -258,7 +262,7 @@ TEST_CASE ("Sweep distortion: each harmonic within 1 dB of the single-tone Harmo
 TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
 {
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     pns::SweepAnalyser a (e);
     CHECK_FALSE (a.analysePending());                 // nothing captured yet
@@ -294,7 +298,7 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
 TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it doesn't")
 {
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     pns::SweepAnalyser a (e);
     a.start();
@@ -320,7 +324,7 @@ TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it 
 TEST_CASE ("Sweep analyser: Post's processor analyses its captures once the editor starts it")
 {
     P proc;
-    proc.prepareToPlay (48000.0, 4800);
+    proc.prepareToPlay (pnst::kSR, 4800);
     CHECK_FALSE (proc.sweepInBackground());
     proc.startSweepBackground();
     CHECK (proc.sweepInBackground());
@@ -337,7 +341,7 @@ TEST_CASE ("Sweep distortion: agrees with 1.3.0's stepped THD sweep, and with th
     // at 48 kHz: what mixers read on 1.3.0's Distortion tab.
     struct Ref { double hz, steppedPct; };
     const Ref refs[] = { { 100.0, 2.85889 }, { 1000.0, 1.80957 }, { 5000.0, 0.490265 } };
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const Shaper s;
     auto lpRef = pnst::Biquad::lowPass (sr, 2000.0, 0.7071);
     for (int len = 0; len < sw::kNumLengths; ++len)
@@ -570,7 +574,7 @@ TEST_CASE ("Sweep floor: Post fed unrelated programme material is not a reading 
 
 TEST_CASE ("Sweep floor: a clean device at a low level reads under the floor, and what is clear of it is right")
 {
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     // A clean device 40 dB down, over a -100 dB noise floor: H1 is read,
     // every harmonic is under the floor, and so is THD.
     {
@@ -621,7 +625,7 @@ TEST_CASE ("Sweep floor: a device's higher harmonics are not taken for noise")
     // sweep reads them), no noise: the floor is measured past where those
     // land (it stops before H20's place), so H2 stays clear of it and reads
     // 1% wherever H2..H5 are all read.
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double x)
     {
         const double w = sw::envelope (p, i), ph = sw::phase (p, i);
@@ -639,7 +643,7 @@ TEST_CASE ("Sweep floor: a device's higher harmonics are not taken for noise")
         CAPTURE (d.freqHz[(size_t) i]);
         ++read;
         CHECK (d.ok (2, i));
-        CHECK (std::abs (db (d.pct (2, i)) - db (1.0)) < 0.2);
+        CHECK (std::abs (db (d.pct (2, i)) - db (1.0)) < kHarmonicTolDb);
     }
     CHECK (read > 200);
 }
@@ -690,7 +694,7 @@ TEST_CASE ("Sweep floor: a tail longer than the gap leaves a device's distortion
     for (auto [len, rt60] : { std::pair<int, double> { 0, 0.6 }, std::pair<int, double> { 1, 1.0 }, std::pair<int, double> { 2, 1.5 } })
     {
         CAPTURE (len);
-        const auto p = sw::planFor (48000.0, sw::kLengths[len].seconds);
+        const auto p = sw::planFor (pnst::kSR, sw::kLengths[len].seconds);
         const int D = (int) (0.037 * p.sampleRate);
         const double g = std::pow (10.0, -3.0 * 0.037 / rt60);
         auto line = std::make_shared<std::vector<double>> ((size_t) D, 0.0);
@@ -719,7 +723,7 @@ TEST_CASE ("Sweep floor: a hard clipper's high harmonics don't hide its low ones
     // Odd harmonics at 1/n up to H99 (a square wave's, band-limited): H3
     // and H5 read within 1 dB of 33% and 20% wherever both are read, over a
     // floor (THD's) under 6%.
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     const auto d = pns::distortionFrom (analysedWith (p, [&p] (int i, double)
     {
         const double w = sw::envelope (p, i), ph = sw::phase (p, i);
@@ -753,7 +757,7 @@ TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide 
     // Hum lands in the harmonic windows (H2 of 25 Hz, H3 of 33 Hz...) and
     // the tone in H3..H5 of 200..333 Hz: none of it may read as the device's
     // H3..H5 (there are none), and H2 stays readable at most points.
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     auto noise = noiseOnly (1.0e-6, 31);
     const auto d = pns::distortionFrom (analysedWith (p, [&] (int i, double x)
     {
@@ -774,7 +778,7 @@ TEST_CASE ("Sweep floor: hum at Post is not read as harmonics, and doesn't hide 
         for (int n = 3; n <= pns::sweepdist::kMaxHarmonic; ++n)
         {
             CAPTURE (n);
-            if (d.ok (n, i)) CHECK (d.pct (n, i) < 0.01);
+            if (d.ok (n, i)) CHECK (d.pct (n, i) < kAbsentPct);
         }
     }
     CHECK (h2 > 0.85 * read);
@@ -817,7 +821,7 @@ TEST_CASE ("Sweep floor: hum doesn't raise the floor beside it")
 
 TEST_CASE ("Sweep floor: a device that blows up is not taken for a routing mistake")
 {
-    const auto p = sw::planFor (48000.0, sw::kLengths[sw::kDefaultLength].seconds);
+    const auto p = sw::planFor (pnst::kSR, sw::kLengths[sw::kDefaultLength].seconds);
     const auto d = pns::distortionFrom (analysedWith (p, [] (int i, double x)
     {
         return i % 4000 == 7 ? std::numeric_limits<double>::infinity() : x;
@@ -828,7 +832,7 @@ TEST_CASE ("Sweep floor: a device that blows up is not taken for a routing mista
 
 TEST_CASE ("Sweep floor: why a capture gives nothing is said: Pre silent, no fundamental, not hearing Pre")
 {
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     pns::SweepResult none;
     CHECK (pns::distortionFrom (none).status == pns::SweepStatus::PreSilent);
     CHECK (pns::distortionFrom (analysedWith (p, [] (int, double) { return 0.0; })).status == pns::SweepStatus::NoFundamental);
@@ -837,7 +841,7 @@ TEST_CASE ("Sweep floor: why a capture gives nothing is said: Pre silent, no fun
 
     // The analyser keeps the last good result and says what the last capture gave.
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     pns::SweepAnalyser a (e);
     CHECK (a.status() == pns::SweepStatus::None);

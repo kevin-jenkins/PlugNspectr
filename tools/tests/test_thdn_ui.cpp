@@ -117,7 +117,7 @@ namespace
 void feedThdnFrames (PlugNspectrPostProcessor& p, int frames)
 {
     const double hz = p.setHarmonicsTone (1000.0, -6.0, true);
-    const int N = pns::analysis::harmonicsFftSize (48000.0, 1000.0);
+    const int N = pns::analysis::harmonicsFftSize (pnst::kSR, 1000.0);
     std::vector<float> pre ((size_t) N), post ((size_t) N);
     double phase = 0.0;
     juce::Random rnd (4);
@@ -125,7 +125,7 @@ void feedThdnFrames (PlugNspectrPostProcessor& p, int frames)
     {
         for (int i = 0; i < N; ++i)
         {
-            phase += juce::MathConstants<double>::twoPi * hz / 48000.0;
+            phase += juce::MathConstants<double>::twoPi * hz / pnst::kSR;
             pre [(size_t) i] = (float) (0.5 * std::sin (phase));
             post[(size_t) i] = pre[(size_t) i] + 1.0e-3f * (rnd.nextFloat() - 0.5f);
         }
@@ -139,7 +139,7 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
     // The test publishes (as the worker would), so the order is fixed: the
     // view reads the averages first, then only THD+N's generation moves.
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 4800);
+    p.prepareToPlay (pnst::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     CHECK_FALSE (eng.setAfterAnalyseForTest ({}));   // refused: it would race the worker
@@ -157,7 +157,7 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
 TEST_CASE ("THD+N UI: a restart clears THD+N with THD, not the last run's")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 4800);
+    p.prepareToPlay (pnst::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     eng.setManualAnalysisForTest();

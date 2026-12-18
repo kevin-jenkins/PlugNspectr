@@ -174,7 +174,7 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     std::memset ((void*) &shared, 0, sizeof (shared));
     BiltroyScopeProcessor a, b;
     a.attachRoleForTest (&shared); b.attachRoleForTest (&shared);
-    a.prepareToPlay (48000.0, 512); b.prepareToPlay (48000.0, 512);
+    a.prepareToPlay (pnst::kSR, 512); b.prepareToPlay (pnst::kSR, 512);
     juce::MidiBuffer midi;
     const auto now = juce::Time::getMillisecondCounter();
     for (int i = 0; i < 20; ++i)

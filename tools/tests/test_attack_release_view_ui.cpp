@@ -34,7 +34,7 @@ constexpr int kBins = PlugNspectrPostProcessor::kEnvBins;
 Env envResult (float cutDb = 8.0f, float attackMs = 8.0f, float releaseMs = 140.0f)
 {
     Env e;
-    e.sampleRate = 48000.0;
+    e.sampleRate = pnst::kSR;
     const float ta = attackMs / std::log (10.0f), tr = releaseMs / std::log (10.0f);
     for (int b = 0; b < kBins; ++b)
     {
@@ -52,8 +52,8 @@ struct EnvRig
     std::unique_ptr<EnvelopeView> v;
     explicit EnvRig (bool measured = true)
     {
-        p.setRateAndBufferSizeDetails (48000.0, 512);
-        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<EnvelopeView> (p);
         v->setSize (1000, 500);
         if (measured) v->setResultForTest (envResult());

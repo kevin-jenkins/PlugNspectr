@@ -2,6 +2,7 @@
 // into it that made it.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsWaveshaper.h"
 
 #include <cmath>
@@ -217,9 +218,9 @@ TEST_CASE ("Waveshaper check: a plugin with memory, or a delay past the reach, s
 TEST_CASE ("Waveshaper check: a steady tone's equal pairings go to the trim in force")
 {
     std::vector<float> in (960);
-    for (int i = 0; i < 960; ++i) in[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 1000.0 * i / 48000.0 + 0.3);
+    for (int i = 0; i < 960; ++i) in[(size_t) i] = 0.5f * (float) std::sin (2.0 * kPi * 1000.0 * i / pnst::kSR + 0.3);
     CHECK (thinnerOf (in, late (in, 0, tanh3)) == 0);
     std::vector<float> out (960);   // the tone 40 samples late, all through (no silence at the start)
-    for (int i = 0; i < 960; ++i) out[(size_t) i] = tanh3 (0.5f * (float) std::sin (2.0 * kPi * 1000.0 * (i - 40) / 48000.0 + 0.3));
+    for (int i = 0; i < 960; ++i) out[(size_t) i] = tanh3 (0.5f * (float) std::sin (2.0 * kPi * 1000.0 * (i - 40) / pnst::kSR + 0.3));
     CHECK (thinnerOf (in, out) == -8);   // a period (48) from 40 pairs it the same: the nearer one
 }

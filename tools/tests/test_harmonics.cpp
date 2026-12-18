@@ -19,6 +19,9 @@ namespace an = pns::analysis;
 
 namespace
 {
+// A harmonic's level, measured against the one generated, dB.
+constexpr double kToneLevelTolDb = 0.01;
+
 const double kPi = 3.14159265358979323846;
 
 double db (double a) { return 20.0 * std::log10 (std::max (a, 1.0e-15)); }
@@ -110,14 +113,14 @@ TEST_CASE ("Harmonics: a sample-rate change re-snaps the tone and says so")
     const double at441 = proc->setHarmonicsTone (1000.0, -6.0, true);
     const auto rev = proc->harmonicsToneRevision();
 
-    proc->prepareToPlay (48000.0, 512);
+    proc->prepareToPlay (pnst::kSR, 512);
     const double at48 = proc->harmonicsToneHz (1000.0);
     CHECK (at48 != at441);                                   // the 44.1k bin is off-grid at 48k
     CHECK (proc->harmonicsToneRevision() != rev);            // the editor resends the tone
     P::HarmResult r;
     proc->getHarmonics (r);
     CHECK (r.toneHz == at48);
-    const double k = at48 * r.fftSize / 48000.0;
+    const double k = at48 * r.fftSize / pnst::kSR;
     CHECK (std::abs (k - std::round (k)) < 1.0e-9);
 }
 
@@ -126,7 +129,7 @@ TEST_CASE ("Harmonics: a missed Pre block keeps the Pre frames in phase")
     // Pre's samples for a stretch never arrive (IPC miss); time goes on. The
     // frames the gap touches are dropped and the rest still average the tone
     // coherently, so H1 reads its true level.
-    constexpr double sr = 48000.0;
+    constexpr double sr = pnst::kSR;
     auto proc = std::make_unique<P>();
     proc->prepareToPlay (sr, 4800);
     const double hz = proc->setHarmonicsTone (1000.0, -6.0, true);
@@ -193,7 +196,7 @@ TEST_CASE ("Harmonics: pure gain reads a floor at -140 dB or lower and no audibl
                     << "  THD " << h.thdPct << " %");
         REQUIRE (run.r.frames == 4);
         CHECK (h.floorDb <= -140.0);
-        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < 0.01);   // -6 dBFS tone, gain 0.5
+        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kToneLevelTolDb);   // -6 dBFS tone, gain 0.5
         // What is left is the float rounding of the generator itself, far down.
         for (int k = 1; k < an::Harmonics::kNum; ++k)
             CHECK (db (h.amp[k]) < -160.0);
@@ -208,7 +211,7 @@ TEST_CASE ("Harmonics: pure gain reads a floor at -140 dB or lower and no audibl
 // takes the bad frame and the next one drops too.)
 TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the average")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const int N = an::harmonicsFftSize (sr, 1000.0);
     // A sample in the second averaged frame (after the warm-up).
     const long badAt = (long) N * (P::kHarmWarmup + 1) + N / 3;
@@ -220,7 +223,7 @@ TEST_CASE ("Harmonics: one non-finite Post sample drops its frame, not the avera
         const auto& h = run.r.post;
         CHECK (run.r.frames == 4);
         REQUIRE (std::isfinite (h.amp[0]));
-        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < 0.01);
+        CHECK (std::abs (db (h.amp[0]) - (-6.0 + db (0.5))) < kToneLevelTolDb);
         CHECK (h.floorDb <= -140.0);
         CHECK (std::isfinite (h.thdPct));
     }
@@ -233,15 +236,15 @@ TEST_CASE ("Harmonics: polynomial reads its closed-form harmonics")
     const double A = 0.5;
     for (double f : { 20.0, 1000.0, 5000.0 })
     {
-        const auto run = runTone (48000.0, f, db (A), 2,
+        const auto run = runTone (pnst::kSR, f, db (A), 2,
                                   [] (float x) { return x + 0.1f * x * x + 0.2f * x * x * x; });
         const auto& h = run.r.post;
         const double h1 = A + 0.15 * A * A * A, h2 = 0.05 * A * A, h3 = 0.05 * A * A * A;
         INFO ("f " << f << "  H1 " << db (h.amp[0]) << "  H2 " << db (h.amp[1])
                    << "  H3 " << db (h.amp[2]) << "  floor " << h.floorDb);
-        CHECK (std::abs (db (h.amp[0]) - db (h1)) < 0.01);
-        CHECK (std::abs (db (h.amp[1]) - db (h2)) < 0.01);
-        CHECK (std::abs (db (h.amp[2]) - db (h3)) < 0.01);
+        CHECK (std::abs (db (h.amp[0]) - db (h1)) < kToneLevelTolDb);
+        CHECK (std::abs (db (h.amp[1]) - db (h2)) < kToneLevelTolDb);
+        CHECK (std::abs (db (h.amp[2]) - db (h3)) < kToneLevelTolDb);
         CHECK (h.floorDb <= -140.0);
         for (int k = 3; k < an::Harmonics::kNum; ++k)
             if (h.inBand[k]) CHECK (db (h.amp[k]) < -130.0);   // float rounding only
@@ -252,7 +255,7 @@ TEST_CASE ("Harmonics: polynomial reads its closed-form harmonics")
 
 TEST_CASE ("Harmonics: hard clipper matches a direct DFT, H2 to H8")
 {
-    const double sr = 48000.0;
+    const double sr = pnst::kSR;
     const auto run = runTone (sr, 1000.0, -6.0, 2,
                               [] (float x) { return juce::jlimit (-0.3f, 0.3f, x); });
     const auto& h = run.r.post;
@@ -276,9 +279,9 @@ TEST_CASE ("Harmonics: coherent averaging lowers the noise floor")
     // should sit about 12 dB lower than one; the tone and its level don't move.
     juce::Random rng (42);
     auto noise = [&rng] { return 3.0e-5f * (rng.nextFloat() * 2.0f - 1.0f); };
-    const auto one     = runTone (48000.0, 1000.0, -6.0, 1,  [] (float x) { return x; }, noise);
-    const auto sixteen = runTone (48000.0, 1000.0, -6.0, 16, [] (float x) { return x; }, noise);
+    const auto one     = runTone (pnst::kSR, 1000.0, -6.0, 1,  [] (float x) { return x; }, noise);
+    const auto sixteen = runTone (pnst::kSR, 1000.0, -6.0, 16, [] (float x) { return x; }, noise);
     INFO ("floor 1 frame " << one.r.post.floorDb << "  16 frames " << sixteen.r.post.floorDb);
     CHECK (one.r.post.floorDb - sixteen.r.post.floorDb > 9.0);
-    CHECK (std::abs (db (sixteen.r.post.amp[0]) - (-6.0)) < 0.01);
+    CHECK (std::abs (db (sixteen.r.post.amp[0]) - (-6.0)) < kToneLevelTolDb);
 }

@@ -4,6 +4,7 @@
 // when the plugin silences it, and what the curve may pair.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "PnsLoudestMoment.h"
 
 #include <cmath>
@@ -12,7 +13,6 @@
 
 namespace
 {
-constexpr double kSr = 48000.0;
 constexpr int    kLongMs = 100, kShowMs = 20;
 using M = pns::LoudestMoment;
 using Ch = pns::MomentRing::Channel;
@@ -38,7 +38,7 @@ void push (M& m, const float* pre, const float* post, int n, uint64_t elapsed)
 M primed()
 {
     M m (kLongMs, kShowMs);
-    m.setSampleRate (kSr);
+    m.setSampleRate (pnst::kSR);
     return m;
 }
 
@@ -66,19 +66,19 @@ TEST_CASE ("loudest moment: the loudest of the look-back, centred, Pre lined up 
     auto m = primed();
     constexpr int kLag = 300;
     m.setLag (kLag, true, true);
-    const int n = (int) (kSr * 3.0);
-    const auto a = bursts (n, kLag, { { (int) (kSr * 0.4), 0.95f },     // out of reach: 2.6 s back
-                                      { (int) (kSr * 2.2), 0.6f }, { (int) (kSr * 2.6), 0.4f } });
+    const int n = (int) (pnst::kSR * 3.0);
+    const auto a = bursts (n, kLag, { { (int) (pnst::kSR * 0.4), 0.95f },     // out of reach: 2.6 s back
+                                      { (int) (pnst::kSR * 2.2), 0.6f }, { (int) (pnst::kSR * 2.6), 0.4f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (1000.0, kLoudDb, false, false);
     REQUIRE (m.hasMoment());
-    const int held = (int) std::lround (kSr * kLongMs / 1000.0);
+    const int held = (int) std::lround (pnst::kSR * kLongMs / 1000.0);
     REQUIRE ((int) m.held (Ch::kPost).size() == held);
     CHECK (argMaxAbs (m.held (Ch::kPost)) == held / 2);
     CHECK (m.held (Ch::kPost)[(size_t) held / 2] == 0.6f);
     CHECK (argMaxAbs (m.held (Ch::kPre)) == held / 2);
     CHECK (m.held (Ch::kPre)[(size_t) held / 2] == 0.6f);
-    CHECK (m.shownCount() == (int) std::lround (kSr * kShowMs / 1000.0));
+    CHECK (m.shownCount() == (int) std::lround (pnst::kSR * kShowMs / 1000.0));
     CHECK (m.shapePost().peak == 0.6f);
 }
 
@@ -86,7 +86,7 @@ TEST_CASE ("loudest moment: at most one look every kRefreshMs, and rescanNow loo
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (1000.0, kLoudDb, false, false);
@@ -110,7 +110,7 @@ TEST_CASE ("loudest moment: frozen, the moment stays; silence under kSilentPeak 
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (0.0 + M::kRefreshMs, kLoudDb, false, false);
@@ -132,7 +132,7 @@ TEST_CASE ("loudest moment: with the delay unknown, an output with audio waits")
 {
     auto m = primed();
     m.setLag (0, false, false);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (1000.0, kLoudDb, false, false);
@@ -146,7 +146,7 @@ TEST_CASE ("loudest moment: a silenced loud input shows the input's moment once 
 {
     auto m = primed();
     m.setLag (0, false, false);   // a mute: no delay to find
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     std::vector<float> pre ((size_t) n, 0.0f), post ((size_t) n, 0.0f);
     pre[(size_t) n / 2] = 0.5f;
     push (m, pre.data(), post.data(), n, (uint64_t) n);
@@ -161,7 +161,7 @@ TEST_CASE ("loudest moment: a silenced loud input shows the input's moment once 
 TEST_CASE ("loudest moment: an input under kLoudInputPeak silenced is not worth showing")
 {
     auto m = primed();
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     std::vector<float> pre ((size_t) n, 0.0f), post ((size_t) n, 0.0f);
     pre[(size_t) n / 2] = M::kLoudInputPeak * 0.9f;
     push (m, pre.data(), post.data(), n, (uint64_t) n);
@@ -173,7 +173,7 @@ TEST_CASE ("loudest moment: a stall goes in as silence, and Inf or huge levels a
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     a.post[(size_t) n / 4] = std::numeric_limits<float>::infinity();
     a.post[(size_t) n / 3] = 1.0e6f;
@@ -213,14 +213,14 @@ TEST_CASE ("loudest moment: a window of another length is a slice of the same mo
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (1000.0, kLoudDb, false, false);
     for (int ms : { 5, 100, 20 })
     {
         m.setWindowMs (ms);
-        CHECK (m.shownCount() == (int) std::lround (kSr * ms / 1000.0));
+        CHECK (m.shownCount() == (int) std::lround (pnst::kSR * ms / 1000.0));
         CHECK (m.shownFirst() == ((int) m.held (Ch::kPost).size() - m.shownCount()) / 2);
         CHECK (m.shapePost().peak == 0.5f);
         // The shape is measured again on the new slice: its RMS depends on it.
@@ -239,12 +239,12 @@ TEST_CASE ("loudest moment: a new rate drops the moment and starts the ring agai
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     m.tick (1000.0, kLoudDb, false, false);
     REQUIRE (m.hasMoment());
-    m.setSampleRate (kSr);   // the same rate: nothing changes
+    m.setSampleRate (pnst::kSR);   // the same rate: nothing changes
     CHECK (m.hasMoment());
     m.setSampleRate (96000.0);
     CHECK_FALSE (m.hasMoment());
@@ -257,7 +257,7 @@ TEST_CASE ("loudest moment: the raw channels are held with the pair, Pre's read 
     auto m = primed();
     constexpr int kLag = 120;
     m.setLag (kLag, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, kLag, { { n / 2, 0.5f } });
     std::vector<float> preR (a.pre), postR (a.post);
     for (auto& v : preR)  v *= -0.5f;
@@ -287,7 +287,7 @@ TEST_CASE ("loudest moment: setLag says when a delay other than the last confirm
 TEST_CASE ("loudest moment: a moment held before the lock can't be paired; one heard since can")
 {
     auto m = primed();
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     m.setLag (0, true, false);   // aligned, not confirmed
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
@@ -310,7 +310,7 @@ TEST_CASE ("loudest moment: a moment held before the lock can't be paired; one h
 TEST_CASE ("loudest moment: the curve's moment is looked for only after the lock, the louder one before it passed over")
 {
     auto m = primed();
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto before = bursts (n, 0, { { n / 2, 0.9f } });
     auto after  = bursts (n, 0, { { n / 2, 0.4f } });
     m.setLag (0, true, false);
@@ -330,7 +330,7 @@ TEST_CASE ("loudest moment: nothing is paired across a stall's silence")
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n - 5000, 0.9f } });
     auto b = bursts (n, 0, { { 1000, 0.6f }, { n / 2, 0.4f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
@@ -351,7 +351,7 @@ TEST_CASE ("loudest moment: a new rate forgets the lock's start and the last gap
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n + 4800);
@@ -382,7 +382,7 @@ TEST_CASE ("loudest moment: the first look, and a look asked for, happen at once
 {
     auto m = primed();
     m.setLag (0, true, true);
-    const int n = (int) kSr;
+    const int n = (int) pnst::kSR;
     auto a = bursts (n, 0, { { n / 2, 0.5f } });
     push (m, a.pre.data(), a.post.data(), n, (uint64_t) n);
     REQUIRE (m.tick (0.0, kLoudDb, false, false));    // a clock that starts at zero

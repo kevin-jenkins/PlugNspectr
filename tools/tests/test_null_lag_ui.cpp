@@ -100,9 +100,9 @@ struct Rig
 TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few seconds, and keeps it")
 {
     // The scatter is a time, so it spans twice the samples at 96 kHz.
-    double sr = 48000.0;
+    double sr = pnst::kSR;
     bool highPass = false;
-    SUBCASE ("48 kHz") { sr = 48000.0; }
+    SUBCASE ("48 kHz") { sr = pnst::kSR; }
     SUBCASE ("96 kHz") { sr = 96000.0; }
     SUBCASE ("48 kHz, with a high-pass") { highPass = true; }
     CAPTURE (sr);
@@ -138,7 +138,7 @@ TEST_CASE ("Null tab: an EQ'd programme reaches a null depth within a few second
 
 TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three seconds")
 {
-    constexpr double sr = 48000.0;
+    constexpr double sr = pnst::kSR;
     constexpr int kNewLatency = kLatency + 480;   // swapped for a plugin with 10 ms of lookahead
     Rig rig (sr);
     const auto x = pnst::programme ((int) rig.seconds (12.0), 90, sr);
@@ -167,7 +167,7 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
 // carries across editor sessions.
 TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
 {
-    constexpr double sr = 48000.0;
+    constexpr double sr = pnst::kSR;
     Rig rig (sr);
     const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
     const auto y = delayed (pnst::eq (x, sr), kLatency);
@@ -198,7 +198,7 @@ TEST_CASE ("Null tab: a delay changed while the window was closed is found again
 {
     for (const int newDelay : { 2000, 140 })   // a new plugin; a small lookahead change
     {
-        constexpr double sr = 48000.0;
+        constexpr double sr = pnst::kSR;
         Rig rig (sr);
         const auto x = pnst::programme ((int) rig.seconds (12.0), 89, sr);
         const auto ex = pnst::eq (x, sr);
@@ -226,7 +226,7 @@ TEST_CASE ("Null tab: a delay changed while the window was closed is found again
 // chain, and must not confirm the old lag after the chain changes.
 TEST_CASE ("Null tab: two reopens before a confirmation still never show the old lag")
 {
-    constexpr double sr = 48000.0;
+    constexpr double sr = pnst::kSR;
     Rig rig (sr);
     const auto x = pnst::programme ((int) rig.seconds (14.0), 89, sr);
     const auto ex = pnst::eq (x, sr);
@@ -256,7 +256,7 @@ TEST_CASE ("Null tab: two reopens before a confirmation still never show the old
 // the old lag in force, and says so rather than "assuming none".
 TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
 {
-    constexpr double sr = 48000.0;
+    constexpr double sr = pnst::kSR;
     Rig rig (sr);
     const auto x = pnst::programme ((int) rig.seconds (6.0), 89, sr);
     rig.play (x, delayed (pnst::eq (x, sr), kLatency), 0, rig.seconds (6.0));
@@ -277,7 +277,7 @@ TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
 // The window opens before any audio has arrived: nothing to read yet.
 TEST_CASE ("Null tab: a window open before any audio waits for it")
 {
-    Rig rig (48000.0);
+    Rig rig (pnst::kSR);
     for (int i = 0; i < 10; ++i) rig.e->tickForTest();
     CHECK (rig.p.getAlignLag() == 0);
     CHECK (rig.e->summaryForTest().heroLabel != "Null depth");
@@ -285,9 +285,9 @@ TEST_CASE ("Null tab: a window open before any audio waits for it")
 
 TEST_CASE ("Null tab: a new sample rate while the window is closed starts the lag over")
 {
-    Rig rig (48000.0);
-    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, 48000.0);
-    rig.play (x, delayed (pnst::eq (x, 48000.0), kLatency), 0, rig.seconds (6.0));
+    Rig rig (pnst::kSR);
+    const auto x = pnst::programme ((int) rig.seconds (6.0), 89, pnst::kSR);
+    rig.play (x, delayed (pnst::eq (x, pnst::kSR), kLatency), 0, rig.seconds (6.0));
     REQUIRE (rig.p.getAlignLag() == kLatency);
 
     rig.e.reset();

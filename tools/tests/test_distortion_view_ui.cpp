@@ -36,7 +36,7 @@ pns::SweepDistortion sweepResult (float worstPct = 2.0f)
     pns::SweepDistortion d;
     d.valid = true;
     d.status = pns::SweepStatus::Read;
-    d.sampleRate = 48000.0;
+    d.sampleRate = pnst::kSR;
     constexpr int n = 200;
     for (auto& v : d.harmonicPct) v.assign (n, 0.0f);
     for (auto& v : d.harmonicOk)  v.assign (n, 0);
@@ -63,8 +63,8 @@ struct DistRig
     std::unique_ptr<ThdSweepView> v;
     DistRig()
     {
-        p.setRateAndBufferSizeDetails (48000.0, 512);
-        p.prepareToPlay (48000.0, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<ThdSweepView> (p);
         v->setSize (1000, 500);
         v->setResultForTest (sweepResult());

@@ -5,6 +5,7 @@
 // no named OS segment is opened.
 #include <algorithm>
 #include "doctest.h"
+#include "helpers.h"
 #include "SharedMemoryBlock.h"
 
 #include <atomic>
@@ -44,7 +45,7 @@ TEST_CASE ("Transport: a block carries Pre's stimulus mode, cycle position and s
     tx.openForTest (mem.get());
     std::vector<float> chan (64, 0.5f);
     const float* chans[1] = { chan.data() };
-    tx.writeBlock (chans, 1, 64, 48000.0, 12345u, pns::StimSweep, 2u);
+    tx.writeBlock (chans, 1, 64, pnst::kSR, 12345u, pns::StimSweep, 2u);
     auto out = std::make_unique<pns::AudioPayload>();
     REQUIRE (tx.readBlock (*out));
     CHECK (out->dynEnvPos     == 12345u);
@@ -134,7 +135,7 @@ TEST_CASE ("Transport: block sequence tells a new block from a repeated one")
     const float* chans[1] = { chan.data() };
     auto out = std::make_unique<pns::AudioPayload>();
 
-    tx.writeBlock (chans, 1, 300, 48000.0, 0u, 0u);
+    tx.writeBlock (chans, 1, 300, pnst::kSR, 0u, 0u);
     uint32_t s1 = 0, s2 = 0, s3 = 0;
     REQUIRE (tx.readBlock (*out, &s1));
     CHECK (out->numSamples == 300);
@@ -144,7 +145,7 @@ TEST_CASE ("Transport: block sequence tells a new block from a repeated one")
     REQUIRE (tx.readBlock (*out, &s2));
     CHECK (s2 == s1);
 
-    tx.writeBlock (chans, 1, 300, 48000.0, 0u, 0u);
+    tx.writeBlock (chans, 1, 300, pnst::kSR, 0u, 0u);
     REQUIRE (tx.readBlock (*out, &s3));
     CHECK (s3 != s1);
 }
@@ -159,7 +160,7 @@ TEST_CASE ("Transport: a block larger than 4096 samples arrives whole")
     std::vector<float> chan ((size_t) N);
     for (int i = 0; i < N; ++i) chan[(size_t) i] = (float) i;
     const float* chans[1] = { chan.data() };
-    tx.writeBlock (chans, 1, N, 48000.0, 0u, 0u);
+    tx.writeBlock (chans, 1, N, pnst::kSR, 0u, 0u);
 
     auto out = std::make_unique<pns::AudioPayload>();
     REQUIRE (tx.readBlock (*out));

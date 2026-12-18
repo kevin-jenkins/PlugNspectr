@@ -32,8 +32,8 @@ struct ToneRig
     std::unique_ptr<SpectrumView> v;
     ToneRig()
     {
-        p.prepareToPlay (48000.0, 512);
-        p.setRateAndBufferSizeDetails (48000.0, 512);   // Tone draws its curves only with a rate
+        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);   // Tone draws its curves only with a rate
         v = std::make_unique<SpectrumView> (p);
         v->setSize (1000, 600);
         v->fillForTest();
@@ -167,8 +167,8 @@ struct DynRig
     std::unique_ptr<DynamicsView> v;   // ~4.6 MB of sample ring: not on the stack
     DynRig()
     {
-        p.prepareToPlay (48000.0, 512);
-        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
         v = std::make_unique<DynamicsView> (p);
         v->setSize (1000, 600);
         v->fillForTest();
@@ -189,7 +189,7 @@ bool samePixels (const juce::Image& a, const juce::Image& b)
 TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's clock")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     double nowMs = 1.0e6;
     auto v = std::make_unique<DynamicsView> (p, [&nowMs] { return nowMs; });
     v->setSize (1000, 600);
@@ -284,8 +284,8 @@ struct StereoRig
     std::unique_ptr<StereoView> v;
     StereoRig()
     {
-        p.prepareToPlay (48000.0, 512);
-        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
         v = std::make_unique<StereoView> (p);
         v->setSize (1000, 600);
         v->fillForTest();
@@ -298,7 +298,7 @@ struct StereoRig
 TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its own capture channels")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     StereoView v (p);
     // Post: left only. Pre: more left than right. One chunk, constant.
     using P = PlugNspectrPostProcessor;
@@ -334,20 +334,20 @@ TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and
     // Pre's right is minus half its left: correlation -1, width +9.5 dB.
     // Post's right is plus half: correlation +1, width -9.5 dB.
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     StereoView v (p);
     constexpr int n = PlugNspectrPostProcessor::kFftSize;
     std::vector<float> l ((size_t) n), half ((size_t) n), minusHalf ((size_t) n);
     for (int i = 0; i < n; ++i)
     {
-        l[(size_t) i]         = 0.3f * (float) std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / 48000.0);
+        l[(size_t) i]         = 0.3f * (float) std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / pnst::kSR);
         half[(size_t) i]      =  0.5f * l[(size_t) i];
         minusHalf[(size_t) i] = -0.5f * l[(size_t) i];
     }
     for (int b = 0; b < 40; ++b)
         p.injectStereoBlock (l.data(), minusHalf.data(), l.data(), half.data(), n);
     v.update();
-    const int bin = juce::roundToInt (1000.0 * n / 48000.0);
+    const int bin = juce::roundToInt (1000.0 * n / pnst::kSR);
     const float wide = (float) (20.0 * std::log10 (3.0));
     CHECK (v.corrForTest (false, bin) < -0.9f);
     CHECK (v.corrForTest (true,  bin) >  0.9f);
@@ -472,8 +472,8 @@ struct NullRig
     std::unique_ptr<NullView> v;
     NullRig()
     {
-        p.prepareToPlay (48000.0, 512);
-        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (pnst::kSR, 512);
+        p.setRateAndBufferSizeDetails (pnst::kSR, 512);
         v = std::make_unique<NullView> (p);
         v->setSize (1000, 600);
     }
@@ -482,12 +482,12 @@ struct NullRig
     void fill()
     {
         pns::NullEngine::Result r;
-        r.frames = 40; r.signalPresent = true; r.sampleRate = 48000.0;
+        r.frames = 40; r.signalPresent = true; r.sampleRate = pnst::kSR;
         r.nullDepthDb = -32.0;
         r.relativeDb.resize ((size_t) pns::NullEngine::kNumBins);
         for (size_t k = 0; k < r.relativeDb.size(); ++k)
         {
-            const double f = (double) k * 48000.0 / pns::NullEngine::kFftSize;
+            const double f = (double) k * pnst::kSR / pns::NullEngine::kFftSize;
             r.relativeDb[k] = (float) (f < 1000.0 ? -70.0 : -70.0 + 50.0 * std::log10 (f / 1000.0) / 1.3);
         }
         v->setResultForTest (r);
@@ -567,7 +567,7 @@ TEST_CASE ("Null in Scope: the edges: 20 kHz line, a null at the floor and a cur
     {
         // A perfect null: every bin far below the floor.
         pns::NullEngine::Result res;
-        res.frames = 40; res.signalPresent = true; res.sampleRate = 48000.0; res.nullDepthDb = -200.0;
+        res.frames = 40; res.signalPresent = true; res.sampleRate = pnst::kSR; res.nullDepthDb = -200.0;
         res.relativeDb.assign ((size_t) pns::NullEngine::kNumBins, -200.0f);
         r.v->setResultForTest (res);
     }

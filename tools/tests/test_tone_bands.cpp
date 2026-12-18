@@ -19,7 +19,7 @@ using P = PlugNspectrPostProcessor;
 namespace
 {
 constexpr int    kBins = P::kNumSpecBins;
-constexpr double kBinW = 48000.0 / P::kFftSize;   // ~23.4 Hz
+constexpr double kBinW = pnst::kSR / P::kFftSize;   // ~23.4 Hz
 
 using Spec = std::array<float, kBins>;
 

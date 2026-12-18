@@ -181,7 +181,7 @@ TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
 TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 256);
+    p.prepareToPlay (pnst::kSR, 256);
     REQUIRE (p.ipcOpenForTest());
     p.releaseResources();
     CHECK (p.ipcOpenForTest());
@@ -193,7 +193,7 @@ TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor'
     for (int i = 0; i < 200; ++i)
     {
         p.releaseResources();
-        p.prepareToPlay (48000.0, 256);
+        p.prepareToPlay (pnst::kSR, 256);
     }
     stop = true;
     ui.join();
@@ -204,7 +204,7 @@ TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor'
 TEST_CASE ("Post: while the host has released Post, a command starts no stimulus")
 {
     PlugNspectrPostProcessor p;
-    p.prepareToPlay (48000.0, 256);
+    p.prepareToPlay (pnst::kSR, 256);
     pns::PNS_CmdBlock start {};
     start.measureActive = 1;
     start.testToneActive = 1;
@@ -216,7 +216,7 @@ TEST_CASE ("Post: while the host has released Post, a command starts no stimulus
     CHECK (p.lastCommandForTest().testToneActive == 0);
     CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimOff);
 
-    p.prepareToPlay (48000.0, 256);                    // prepared again: starts go through
+    p.prepareToPlay (pnst::kSR, 256);                    // prepared again: starts go through
     p.postCommand (start);
     CHECK (p.lastCommandForTest().measureActive == 1);
     CHECK (p.lastCommandForTest().dynMeasureMode == pns::StimLevelRamp);

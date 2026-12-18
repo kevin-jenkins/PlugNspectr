@@ -78,7 +78,7 @@ TEST_CASE ("Compression: the plots span the RMS levels the ramp fills, out to 5 
 {
     // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     TransferView v (p);
     v.setSize (1100, 500);
     CHECK (v.inputRangeForTest() == juce::Range<float> (-65.0f, 0.0f));
@@ -91,7 +91,7 @@ TEST_CASE ("Compression: the plots span the RMS levels the ramp fills, out to 5 
 TEST_CASE ("Compression: the ways up and down draw in two colours; one way, in Post's alone")
 {
     P p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     TransferView v (p);
     auto s = scope::theme::plotStyle();
     s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
@@ -125,7 +125,7 @@ TEST_CASE ("Compression: the ways up and down draw in two colours; one way, in P
 TEST_CASE ("Compression: the finding names the knee and ratio, and hysteresis when the ways differ")
 {
     P p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     TransferView v (p);
     CHECK (v.summary().text == "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses.");
 
@@ -219,7 +219,7 @@ TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the
 {
     auto pp = std::make_unique<P>();   // on the heap: two processors overflow the test thread's stack
     auto& p = *pp;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     p.references().allowLegacy (p.stateGeneration());   // as a version-1 state does
     TransferView v (p);
     std::array<float, P::kDynBins> old {};
@@ -301,7 +301,7 @@ struct ScopeView
     std::unique_ptr<TransferView> v;
     ScopeView()
     {
-        p.prepareToPlay (48000.0, 512);
+        p.prepareToPlay (pnst::kSR, 512);
         v = std::make_unique<TransferView> (p);
         v->setSize (1100, 520);
     }
@@ -648,7 +648,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
 {
     namespace we = welledge;
     P p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     TransferView v (p);
     auto s = scope::theme::plotStyle();
     s.post = juce::Colour (0xff10e020);          // sentinels nothing else draws
@@ -711,7 +711,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
 TEST_CASE ("Compression: the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
 {
     P p;
-    p.prepareToPlay (48000.0, 512);
+    p.prepareToPlay (pnst::kSR, 512);
     TransferView v (p);
     v.setPlotStyle (scope::theme::plotStyle());
     v.setSize (1100, 520);

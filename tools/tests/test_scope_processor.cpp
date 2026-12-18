@@ -16,7 +16,6 @@ using Setting = BiltroyScopeProcessor::RoleSetting;
 
 namespace
 {
-constexpr double kSr  = 48000.0;
 constexpr int    kBlk = 512;
 
 struct Shared
@@ -29,7 +28,7 @@ std::unique_ptr<BiltroyScopeProcessor> scopeOn (Shared& sh)
 {
     auto p = std::make_unique<BiltroyScopeProcessor>();
     p->attachRoleForTest (&sh.s);
-    p->prepareToPlay (kSr, kBlk);
+    p->prepareToPlay (pnst::kSR, kBlk);
     return p;
 }
 
@@ -39,7 +38,7 @@ juce::AudioBuffer<float> sineBlock (int block, float amp = 0.5f)
     for (int c = 0; c < 2; ++c)
         for (int i = 0; i < kBlk; ++i)
             b.setSample (c, i, amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0
-                                                       * (double) (block * kBlk + i) / kSr));
+                                                       * (double) (block * kBlk + i) / pnst::kSR));
     return b;
 }
 
@@ -272,14 +271,14 @@ TEST_CASE ("Scope: leaving the Post role while listening fades, no click")
     a->setRoleSetting (Setting::Pre);
     const auto in  = sineBlock (k);
     const auto out = run();
-    const int fade = juce::roundToInt (0.010 * kSr);
+    const int fade = juce::roundToInt (0.010 * pnst::kSR);
     REQUIRE (fade < kBlk);
     // Starts from where Post was (silence) and ramps up, never jumping.
     CHECK (std::abs (out.getSample (0, 0)) < 0.01f);
     float maxStep = 0.0f;
     for (int i = 1; i < kBlk; ++i)
         maxStep = juce::jmax (maxStep, std::abs (out.getSample (0, i) - out.getSample (0, i - 1)));
-    const float sineStep = 0.5f * (float) (2.0 * juce::MathConstants<double>::pi * 1000.0 / kSr);
+    const float sineStep = 0.5f * (float) (2.0 * juce::MathConstants<double>::pi * 1000.0 / pnst::kSR);
     CHECK (maxStep < sineStep * 1.2f);
     // And after the fade, the new role's audio, exactly.
     for (int i = fade; i < kBlk; ++i)
@@ -304,9 +303,9 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     post.setSweepMeasuring (true);
     post.postCommand (post.withSweepCommand (pns::PNS_CmdBlock {}));   // as the editor sends it
 
-    const auto bell = pnst::Biquad::peak (kSr, 1000.0, 1.0, 6.0);
+    const auto bell = pnst::Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
     pnst::Biquad eq[2] = { bell, bell };
-    const auto plan = pns::sweep::planFor (kSr, pns::sweep::kLengths[0].seconds);
+    const auto plan = pns::sweep::planFor (pnst::kSR, pns::sweep::kLengths[0].seconds);
     juce::MidiBuffer midi;
     float progressSeen = 0.0f;
     for (int k = 0; k < 3 * plan.cycleSamples / kBlk && post.sweepCaptures() == 0u; ++k)
@@ -329,7 +328,7 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
     REQUIRE (post.analyseSweep (r));
     double worst = 0.0;
     for (size_t i = 0; i < r.freqHz.size(); ++i)
-        worst = std::max (worst, std::abs (r.linearDb ((int) i) - bell.magDb (r.freqHz[i], kSr)));
+        worst = std::max (worst, std::abs (r.linearDb ((int) i) - bell.magDb (r.freqHz[i], pnst::kSR)));
     INFO ("worst " << worst << " dB");
     CHECK (worst < 0.2);
 }
@@ -340,7 +339,7 @@ TEST_CASE ("Scope: a sweep from the Pre role through an EQ is measured by the Po
 TEST_CASE ("Scope: releaseResources keeps both roles' IPC segments mapped")
 {
     BiltroyScopeProcessor s;
-    s.prepareToPlay (48000.0, 256);
+    s.prepareToPlay (pnst::kSR, 256);
     REQUIRE (s.preProcessor().ipcOpenForTest());
     REQUIRE (s.postProcessor().ipcOpenForTest());
     s.releaseResources();
@@ -466,7 +465,7 @@ TEST_CASE ("Scope: a role segment its creator never stamped is stamped by the ne
     auto* shared = static_cast<scope::RoleShared*> (planted.data());
 
     BiltroyScopeProcessor p;
-    p.prepareToPlay (kSr, kBlk);
+    p.prepareToPlay (pnst::kSR, kBlk);
     CHECK (p.roleSegmentOpenForTest());
     CHECK (shared->magic.load() == scope::kRoleMagic);
     CHECK (holdsSlot (p, *shared));
@@ -481,12 +480,12 @@ TEST_CASE ("Scope: a role segment with another magic is closed and tried again o
     shared->magic.store (0xdeadbeefu);
 
     BiltroyScopeProcessor p;
-    p.prepareToPlay (kSr, kBlk);
+    p.prepareToPlay (pnst::kSR, kBlk);
     CHECK_FALSE (p.roleSegmentOpenForTest());
     CHECK (shared->magic.load() == 0xdeadbeefu);
 
     shared->magic.store (scope::kRoleMagic);
-    p.prepareToPlay (kSr, kBlk);
+    p.prepareToPlay (pnst::kSR, kBlk);
     CHECK (p.roleSegmentOpenForTest());
     CHECK (holdsSlot (p, *shared));
 }
@@ -561,7 +560,7 @@ TEST_CASE ("Scope: Post reads the plugin's time from the end of Pre's block, as 
     // Pre reads the clock at its start and its end: its stamp is the end,
     // 500 ticks after the start, so the gap is the plugin's 2000 plus the
     // 500 the end reading moved the clock on by.
-    const double budgetTicks = 1.0e6 * kBlk / kSr;   // 10667 ticks
+    const double budgetTicks = 1.0e6 * kBlk / pnst::kSR;   // 10667 ticks
     CHECK (r.typical == doctest::Approx (2500.0 / budgetTicks));
     CHECK (r.peak    == doctest::Approx (2500.0 / budgetTicks));
 }
@@ -620,7 +619,7 @@ TEST_CASE ("Scope: a second Pre, turned away, stamps nothing")
     REQUIRE (second->preProcessor().isIdle());
     const auto r = postReading (*post);
     REQUIRE (r.state == pns::cpu::Meter::State::Measuring);
-    const double budgetTicks = 1.0e6 * kBlk / kSr;
+    const double budgetTicks = 1.0e6 * kBlk / pnst::kSR;
     CHECK (r.typical == doctest::Approx (2000.0 / budgetTicks));
 }
 

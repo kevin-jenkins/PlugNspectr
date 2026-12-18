@@ -18,6 +18,12 @@ namespace sw = pns::sweep;
 
 namespace
 {
+// How far a measured sweep may sit from the truth:
+constexpr double kFlatTolDb      = 0.01;   // a straight wire's magnitude, dB
+constexpr double kFlatTolDeg     = 0.5;    // and its phase, degrees
+constexpr double kResponseTolDb  = 0.2;    // a filter's response, dB
+constexpr double kHarmonicTolDb  = 0.2;    // a harmonic's level, dB
+
 const double kPi = 3.14159265358979323846;
 
 using pnst::Biquad;
@@ -70,7 +76,7 @@ TEST_CASE ("Sweep: the plan keeps f1 L whole, so the harmonics stay in phase")
             CHECK ((p.fftSize & (p.fftSize - 1)) == 0);
         }
     // Longer lengths, longer sweeps.
-    const auto a = sw::planFor (48000.0, sw::kLengths[0].seconds), b = sw::planFor (48000.0, sw::kLengths[2].seconds);
+    const auto a = sw::planFor (pnst::kSR, sw::kLengths[0].seconds), b = sw::planFor (pnst::kSR, sw::kLengths[2].seconds);
     CHECK (b.sweepSamples > 2 * a.sweepSamples);
     CHECK_FALSE (sw::planFor (0.0, 2.0).valid);
 }
@@ -79,7 +85,7 @@ TEST_CASE ("Sweep: the n-th harmonic of the sweep is the sweep, L ln n earlier")
 {
     // sin (n phi(t)) = sin (phi(t + L ln n)): the identity the separation
     // rests on, checked on the closed form at a few instants.
-    const auto p = sw::planFor (48000.0, 2.0);
+    const auto p = sw::planFor (pnst::kSR, 2.0);
     const double twoPi = 2.0 * kPi;
     auto phi = [&] (double t) { return twoPi * p.f1 * p.L * std::exp (t / p.L); };
     for (int n = 2; n <= sw::kMaxHarmonic; ++n)
@@ -90,15 +96,15 @@ TEST_CASE ("Sweep: the n-th harmonic of the sweep is the sweep, L ln n earlier")
         }
     // The generator is that sweep: starts at 0, fades to 0 at its end, then silence.
     CHECK (sw::sample (p, 0) == doctest::Approx (0.0).epsilon (1e-9));
-    CHECK (sw::sample (p, 1000) == doctest::Approx (std::sin (phi (1000.0 / 48000.0))).epsilon (1e-12));
+    CHECK (sw::sample (p, 1000) == doctest::Approx (std::sin (phi (1000.0 / pnst::kSR))).epsilon (1e-12));
     CHECK (std::abs (sw::sample (p, p.sweepSamples - 1)) < 1e-3);
     CHECK (sw::sample (p, p.sweepSamples) == 0.0);
-    CHECK (sw::harmonicDelaySamples (p, 2) == doctest::Approx (-p.L * std::log (2.0) * 48000.0));
+    CHECK (sw::harmonicDelaySamples (p, 2) == doctest::Approx (-p.L * std::log (2.0) * pnst::kSR));
 }
 
 TEST_CASE ("Sweep: a wire reads 0 dB and 0 degrees, and no harmonics")
 {
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     const auto r = analyse (p, 0.5, [] (double x) { return x; });
     REQUIRE (r.valid);
     REQUIRE (r.freqHz.size() == (size_t) sw::kGridPoints);
@@ -107,8 +113,8 @@ TEST_CASE ("Sweep: a wire reads 0 dB and 0 degrees, and no harmonics")
     for (int i = 0; i < sw::kGridPoints; ++i)
     {
         CAPTURE (r.freqHz[(size_t) i]);
-        CHECK (std::abs (r.linearDb (i)) < 0.01);
-        CHECK (std::abs (r.phaseDeg (i)) < 0.5);
+        CHECK (std::abs (r.linearDb (i)) < kFlatTolDb);
+        CHECK (std::abs (r.phaseDeg (i)) < kFlatTolDeg);
         for (int n = 2; n <= sw::kMaxHarmonic; ++n)
             if (r.harmonicOk (n, i)) CHECK (r.harmonicDb (n, i) < -100.0);
     }
@@ -116,7 +122,7 @@ TEST_CASE ("Sweep: a wire reads 0 dB and 0 degrees, and no harmonics")
 
 TEST_CASE ("Sweep: a gain reads as that gain, whatever level Pre plays")
 {
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     for (double amp : { 0.05, 0.5, 1.0 })
     {
         CAPTURE (amp);
@@ -151,7 +157,7 @@ TEST_CASE ("Sweep: an EQ reads within 0.2 dB of its exact response, 20 Hz to 20 
                 worst = std::max (worst, std::abs (r.linearDb (i) - pns::SweepResult::db (want)));
                 worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] / want)) * 180.0 / kPi);
             }
-            CHECK (worst < 0.2);
+            CHECK (worst < kResponseTolDb);
             CHECK (worstPh < 2.0);
         }
 }
@@ -167,7 +173,7 @@ TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
     for (const auto& len : sw::kLengths)
     {
         CAPTURE (len.seconds);
-        const auto p = sw::planFor (48000.0, len.seconds);
+        const auto p = sw::planFor (pnst::kSR, len.seconds);
         std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
         for (int i = 0; i < p.cycleSamples; ++i)
         {
@@ -188,7 +194,7 @@ TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
                 if (r.harmonicOk (n, i)) worstRest = std::max (worstRest, r.harmonicDb (n, i));
         }
         CHECK (worst1 < 0.05);
-        CHECK (worst2 < 0.2);
+        CHECK (worst2 < kHarmonicTolDb);
         // Their phases too: a2 x² adds -a2 A²/2 cos 2 phi, H2 at -90 degrees;
         // a3 x³ adds -a3 A³/4 sin 3 phi, H3 at 180 degrees.
         double worstPh2 = 0.0, worstPh3 = 0.0;
@@ -200,7 +206,7 @@ TEST_CASE ("Sweep: a polynomial waveshaper gives its H2 and H3")
         }
         CHECK (worstPh2 < 2.0);
         CHECK (worstPh3 < 2.0);
-        CHECK (worst3 < 0.2);
+        CHECK (worst3 < kHarmonicTolDb);
         CHECK (worstRest < h3 - 30.0);
         CHECK (read2 > sw::kGridPoints / 2);
         CHECK (read3 > sw::kGridPoints / 3);
@@ -214,7 +220,7 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
     // Post late (a look-ahead) and Pre late (alignment overshooting).
     const double A = 0.5, a2 = 0.1, a3 = 0.05;
     const double h2 = 20.0 * std::log10 (a2 * A / 2.0), h3 = 20.0 * std::log10 (a3 * A * A / 4.0);
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     for (int delay : { 1200, -1200 })
     {
         CAPTURE (delay);
@@ -245,8 +251,8 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
             if (r.freqHz[(size_t) i] < 15000.0)
                 worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] * std::polar (1.0, w))) * 180.0 / kPi);
         }
-        CHECK (worst2 < 0.2);
-        CHECK (worst3 < 0.2);
+        CHECK (worst2 < kHarmonicTolDb);
+        CHECK (worst3 < kHarmonicTolDb);
         CHECK (worstPh < 2.0);   // phase from Pre as aligned: the delay's own ramp
         CHECK (worstPh2 < 2.0);  // and the harmonics' too
     }
@@ -257,7 +263,7 @@ TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
     // Two 200 Hz low-pass sections (4th order): no latency, but the impulse
     // response peaks ~100 samples in. The windows follow the peak; the
     // phase must still be the filter's own, not the peak taken out.
-    const auto p = sw::planFor (48000.0, 2.0);
+    const auto p = sw::planFor (pnst::kSR, 2.0);
     auto s1 = Biquad::lowPass (p.sampleRate, 200.0, 0.7071), s2 = s1;
     const auto ref = s1;
     std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
@@ -278,13 +284,13 @@ TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
         worst   = std::max (worst, std::abs (r.linearDb (i) - 20.0 * std::log10 (std::abs (want))));
         worstPh = std::max (worstPh, std::abs (std::arg (r.linear[(size_t) i] / want)) * 180.0 / kPi);
     }
-    CHECK (worst < 0.2);
+    CHECK (worst < kResponseTolDb);
     CHECK (worstPh < 2.0);
 }
 
 TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
 {
-    const auto p = sw::planFor (48000.0, 1.0);
+    const auto p = sw::planFor (pnst::kSR, 1.0);
     std::vector<float> silent ((size_t) p.cycleSamples, 0.0f), post ((size_t) p.cycleSamples, 0.1f);
     pns::SweepResult r;
     r.valid = true;
@@ -293,7 +299,7 @@ TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
     CHECK (pns::SweepResult::db (std::complex<double> (std::nan (""), 0.0)) == doctest::Approx (-300.0));
 
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     const auto q = e.plan();
     std::vector<float> zero ((size_t) q.cycleSamples, 0.0f);
@@ -305,7 +311,7 @@ TEST_CASE ("Sweep: silent Pre gives no result, not NaN")
 
 TEST_CASE ("Sweep: a harmonic past the swept range is not read")
 {
-    const auto p = sw::planFor (48000.0, 4.0);
+    const auto p = sw::planFor (pnst::kSR, 4.0);
     const auto r = analyse (p, 0.5, [] (double x) { return x; });
     const double top = p.f2 * std::pow (2.0, -sw::kEdgeOctaves);
     for (int i = 0; i < sw::kGridPoints; ++i)
@@ -322,13 +328,13 @@ TEST_CASE ("Sweep: a harmonic is read only where its window resolves it")
     // which reads H3 of 28 Hz 0.5 dB off.
     auto lowestRead = [] (double seconds, int n)
     {
-        const auto p = sw::planFor (48000.0, seconds);
+        const auto p = sw::planFor (pnst::kSR, seconds);
         const auto r = analyse (p, 0.5, [] (double x) { return x; });
         for (int i = 0; i < sw::kGridPoints; ++i)
             if (r.harmonicOk (n, i)) return r.freqHz[(size_t) i];
         return 0.0;
     };
-    const auto p1 = sw::planFor (48000.0, 1.0);
+    const auto p1 = sw::planFor (pnst::kSR, 1.0);
     const double win3 = p1.L * 0.5 * (std::log (4.0 / 3.0) + std::log (3.0 / 2.0));
     CHECK (lowestRead (1.0, 3) == doctest::Approx (p1.f1 + sw::kMinWindowCycles / win3 / 3.0).epsilon (0.03));
     CHECK (lowestRead (1.0, 3) > 40.0);
@@ -342,11 +348,11 @@ TEST_CASE ("Sweep: a harmonic is read only where its window resolves it")
 TEST_CASE ("Sweep: the engine records a whole cycle from its start, and shows progress")
 {
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     const auto p = e.plan();
     REQUIRE (p.valid);
-    auto bell = Biquad::peak (48000.0, 1000.0, 1.0, 6.0);
+    auto bell = Biquad::peak (pnst::kSR, 1000.0, 1.0, 6.0);
     const auto c = runCycle (p, 0.5, [&] (double x) { return bell.process (x); });
     constexpr int kBlock = 512;
     // Start mid-cycle: nothing recorded until the cycle comes round to 0.
@@ -381,7 +387,7 @@ TEST_CASE ("Sweep: the engine records a whole cycle from its start, and shows pr
 TEST_CASE ("Sweep: a block of Pre that isn't real drops the cycle it is in")
 {
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     const auto p = e.plan();
     const auto c = runCycle (p, 0.5, [] (double x) { return x; });
@@ -427,7 +433,7 @@ TEST_CASE ("Sweep: a new sample rate forgets the last capture")
 TEST_CASE ("Sweep: a length change drops the capture under way and plans the new length")
 {
     pns::SweepEngine e;
-    e.prepare (48000.0);
+    e.prepare (pnst::kSR);
     e.setLength (0);
     const auto p0 = e.plan();
     const auto c = runCycle (p0, 0.5, [] (double x) { return x; });
@@ -506,7 +512,7 @@ TEST_CASE ("Sweep in Post: an EQ matches its noise-measured curve within 0.2 dB,
         if (err > worst) { worst = err; worstAt = f; }
     }
     MESSAGE ("sweep against noise: worst " << worst << " dB, at " << worstAt << " Hz");
-    CHECK (worst < 0.2);
+    CHECK (worst < kResponseTolDb);
     CHECK (r.freqHz.front() == doctest::Approx (20.0));
     CHECK (r.freqHz.back()  == doctest::Approx (20000.0));
 }

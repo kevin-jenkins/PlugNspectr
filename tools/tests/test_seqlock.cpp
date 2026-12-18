@@ -152,7 +152,7 @@ TEST_CASE ("Seqlock: two audio writers never share a write")
         {
             const uint32_t v = base + i;
             std::fill (chan.begin(), chan.end(), (float) v);
-            if (tx.writeBlock (chans, 1, N, 48000.0, v, 0u))
+            if (tx.writeBlock (chans, 1, N, pnst::kSR, v, 0u))
                 written.fetch_add (1, std::memory_order_relaxed);
         }
     };
@@ -199,7 +199,7 @@ TEST_CASE ("Seqlock: a writer that finds a write in progress leaves it alone")
 
     const float chan[4] = { 0.f, 0.f, 0.f, 0.f };
     const float* chans[1] = { chan };
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 7u);
     CHECK_FALSE (tx.writeCommand (pns::PNS_CmdBlock {}));
     CHECK (mem->cmdSeq.load() == 9u);
@@ -257,12 +257,12 @@ TEST_CASE ("Seqlock: an audio write left open is taken over once it is stuck")
     const float* chans[1] = { chan };
     pns::AudioPayload out {};
     CHECK_FALSE (tx.readBlock (out));
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
     now += pns::Transport::kStuckWriteMs - 1;
-    CHECK_FALSE (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK_FALSE (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 7u);
     now += 1;
-    CHECK (tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u));
+    CHECK (tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u));
     CHECK (mem->audioSeq.load() == 10u);
     REQUIRE (tx.readBlock (out));
     CHECK (out.numSamples == 4);
@@ -372,7 +372,7 @@ TEST_CASE ("Seqlock: a single writer never drops a write")
     int dropped = 0;
     for (int i = 0; i < 1000; ++i)
     {
-        if (! tx.writeBlock (chans, 1, 4, 48000.0, 0u, 0u)) ++dropped;
+        if (! tx.writeBlock (chans, 1, 4, pnst::kSR, 0u, 0u)) ++dropped;
         if (! tx.writeCommand (pns::PNS_CmdBlock {})) ++dropped;
     }
     CHECK (dropped == 0);

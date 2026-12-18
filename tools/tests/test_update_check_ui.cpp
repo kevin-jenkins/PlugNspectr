@@ -5,6 +5,7 @@
 // test_update_check.cpp.
 
 #include "doctest.h"
+#include "helpers.h"
 #include "post_ui.h"
 #include "ScopeUserSettings.h"
 #include "ScopeUpdateCheck.h"
@@ -51,7 +52,7 @@ struct Window
     // A window that says it is `version` (a test build says "dev").
     explicit Window (const juce::String& version = "2.0.0")
     {
-        p->prepareToPlay (48000.0, 512);
+        p->prepareToPlay (pnst::kSR, 512);
         ui = openPostUi (*p);
         ui->setSize (1100, 720);
         auto info = about().info();
