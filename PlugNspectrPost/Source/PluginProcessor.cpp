@@ -342,6 +342,8 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     pushSweepBlock (in);
     if (in.preReady)
         pushPreMeasurements (buffer, in);
+    else
+        m_samplesWithoutPre += in.numSmp;   // the ramp's wait starts again past a window of it
     updateBlockRms (in);
     updatePostInputLevel (buffer, in);
     updateChannelSilence (buffer, in);
@@ -542,17 +544,29 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     if (rampPlays)
     {
         // Only blocks Pre played with the ramp asked for, once the aligned
-        // Pre has caught up with them (alignLag) and a window has passed;
-        // and no stale Pre. The ramp starting (armed again, after the tone,
-        // a new rate) waits too: until then the aligned Pre is what played
-        // before. A ramp that comes back down starts with its rise, so it
-        // waits the settle time too, for the plugin to release from whatever
-        // it played (#188); one that jumps back starts in its hold.
+        // Pre has caught up with them (alignLag), a window has passed and
+        // the plugin has had the settle time to release from whatever it
+        // played (#188); and no stale Pre. The wait starts again whenever
+        // the ramp does: new settings, armed again, after the tone, a new
+        // rate, or a break in Pre's ramp (its position not where its last
+        // block left off: Pre started it again unseen; or more than a window
+        // of Post with no Pre: Pre bypassed or stopped, and the plugin fed
+        // whatever came instead). Counted in Pre's samples, at Pre's rate.
+        // An Up only ramp that starts needs no settle: Pre starts it in its
+        // hold, which Post leaves out.
         const uint32_t id = m_asked.stimulusId();
-        const int settle = m_asked.rampBack() ? (int) std::lround (pns::kRampSettleSeconds * measSampleRate()) : 0;
+        const int64_t  rawPos = ((int64_t) m_preIn.dynEnvPos + in.preOffset) % (int64_t) m_preIn.cycleLength;
+        const bool broke = m_rampPlaying && (rawPos != m_rampNextPos || m_samplesWithoutPre > m_transfer.windowLength());
+        const bool again = id != m_stimulusSeen || ! m_rampPlaying || broke;
+        m_rampNextPos = (rawPos + in.preSmp) % (int64_t) m_preIn.cycleLength;
+        m_samplesWithoutPre = 0;
+        if (again)
+        {
+            const double preRate = m_preIn.sampleRate > 0.0 ? m_preIn.sampleRate : measSampleRate();
+            m_rampSettle = m_asked.rampBack() || broke ? (int) std::lround (pns::kRampSettleSeconds * preRate) : 0;
+        }
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
-                                               in.alignLag + m_transfer.windowLength() + settle, measN,
-                                               id != m_stimulusSeen || ! m_rampPlaying);
+                                               in.alignLag + m_transfer.windowLength() + m_rampSettle, measN, again);
         m_stimulusSeen = id;
         m_rampPlaying  = true;
         const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);
@@ -768,6 +782,17 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
                                                    juce::AudioBuffer<float>& post)
 {
     injectProgramBlock (pre, post, {});   // programme material, no stimulus
+}
+
+void PlugNspectrPostProcessor::injectPostOnlyBlockForTest (juce::AudioBuffer<float>& post)
+{
+    watchPluginOutput (post);
+    for (int start = 0; start < post.getNumSamples(); start += kAnaBlock)
+    {
+        juce::AudioBuffer<float> view (post.getArrayOfWritePointers(), post.getNumChannels(),
+                                       start, juce::jmin (kAnaBlock, post.getNumSamples() - start));
+        analyseBlock (view, false, start);
+    }
 }
 
 void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,

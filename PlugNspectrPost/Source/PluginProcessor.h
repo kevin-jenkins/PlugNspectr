@@ -659,6 +659,8 @@ public:
     };
     void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
                              const PreStimulus& stim);
+    // Test seam: a Post block with no new Pre block (Pre bypassed, stopped or late).
+    void injectPostOnlyBlockForTest (juce::AudioBuffer<float>& post);
     void setTestTransportPlaying (bool p) { m_transportPlaying.store (p); }
 
 
@@ -822,6 +824,9 @@ private:
     pns::TransferEngine                  m_transfer;
     uint32_t                             m_stimulusSeen = 0;         // audio thread
     bool                                 m_rampPlaying = false;      // audio thread: Pre played the ramp last block
+    int64_t                              m_rampNextPos = 0;          // audio thread: where Pre's ramp goes on, if unbroken
+    int64_t                              m_samplesWithoutPre = 0;    // audio thread: Post analysed since the last Pre block
+    int                                  m_rampSettle = 0;           // audio thread: the settle the ramp's wait holds (samples)
     pns::NoiseLevelMatch                 m_rampMatch;                // the same wait, for the ramp's settings
 
     //==========================================================================

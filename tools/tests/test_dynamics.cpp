@@ -344,8 +344,9 @@ TEST_CASE ("Compression: up and down, the first rise after the ramp starts is se
     rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);   // the first rise
     P::TransferResult r;
     proc->getTransfer (r);
+    // Its first two seconds (20 dB) are left out: the low end is empty.
     CHECK (countBins (r, P::Rising) > 60);
-    CHECK (lowEnd (r).first < 0.5);
+    CHECK (lowEnd (r).second == 0);
     rampFromPre (*proc, ramp, upDown, 2.0 * upDown.seconds, comp, phase);   // down, and up again: all of it
     proc->getTransfer (r);
     const auto [worst, bins] = lowEnd (r);
@@ -359,7 +360,50 @@ TEST_CASE ("Compression: up and down, the first rise after the ramp starts is se
     rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);
     proc->getTransfer (r);
     CHECK (countBins (r, P::Rising) > 60);
-    CHECK (lowEnd (r).first < 0.5);
+    CHECK (lowEnd (r).second == 0);
+}
+
+// Post may not see the ramp start again: Pre deactivated and back, or
+// re-inserted, while Post plays on; or Pre bypassed, the plugin fed the
+// music meanwhile. A break in Pre's ramp, or a stretch of Post with no Pre,
+// starts the wait again, in both ways the ramp goes (#188).
+TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
+{
+    for (const bool back : { true, false })
+    {
+        for (const bool gap : { false, true })
+        {
+            CAPTURE (back);
+            CAPTURE (gap);
+            auto proc = postAsking (back);
+            Releasing comp (400.0);
+            pns::LevelRamp ramp;
+            ramp.park();
+            double phase = 0.0;
+            pns::LevelRamp::Settings s;
+            s.back = back;
+            const double cycle = back ? 2.0 * s.seconds : s.seconds + pns::LevelRamp::kSettleSeconds;
+            rampFromPre (*proc, ramp, s, 2.0 * cycle + 1.5, comp, phase);  // settled, part way into a cycle
+            proc->resetDynamics();                                         // emptied, as new settings would
+            comp.env = 1.0;                                                // the plugin played something loud
+            if (gap)
+            {
+                // Pre bypassed for half a second: no Pre blocks, and its ramp
+                // goes on where it stopped (part way up, for up only).
+                juce::AudioBuffer<float> post (1, pnst::kBlk);
+                post.clear();
+                for (int b = 0; b < 5; ++b) proc->injectPostOnlyBlockForTest (post);
+            }
+            else
+            {
+                ramp.park();                                               // Pre started again, unseen
+            }
+            rampFromPre (*proc, ramp, s, s.seconds + 0.2, comp, phase);
+            P::TransferResult r;
+            proc->getTransfer (r);
+            CHECK (lowEnd (r).first < 0.5);
+        }
+    }
 }
 
 // Post leaves out every window with any of the hold, whatever the plugin
