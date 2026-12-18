@@ -10,6 +10,15 @@ static juce::String markerHz (float f)
     return f >= 1000.0f ? juce::String (f / 1000.0f, 1) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz";
 }
 
+// A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
+// its width inside the well; past a zoomed edge the well clips it.
+static float keepInWell (const pns::plot::Plot& plot, float db, float width)
+{
+    const auto& ya = plot.yAxis();
+    const float y = plot.y (db);
+    return db >= juce::jmin (ya.lo, ya.hi) && db <= juce::jmax (ya.lo, ya.hi) ? plot.yInWell (y, width) : y;
+}
+
 //==============================================================================
 // SpectrumView
 //==============================================================================
@@ -200,25 +209,44 @@ void SpectrumView::pickMarkers()
 void SpectrumView::paint (juce::Graphics& g)
 {
     // The shared plot component maps both axes and draws the well and grid.
-    const auto  plot = this->plot();
-    const float px = plot.rect().getX(), py = plot.rect().getY();
-    const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
-    auto freqToX = [&] (float f) -> float  { return plot.x (f); };
-    auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
-    auto dbToY   = [&] (float db) -> float { return plot.y (db); };
-    // A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
-    // its width inside the well; past a zoomed edge the well clips it.
-    auto keepIn  = [&] (float db, float width) -> float
-    {
-        const auto& ya = plot.yAxis();
-        const float y = dbToY (db);
-        return db >= juce::jmin (ya.lo, ya.hi) && db <= juce::jmax (ya.lo, ya.hi) ? plot.yInWell (y, width) : y;
-    };
+    const auto plot = this->plot();
 
     // ── Background, well and dotted grid (the shared plot component) ─────
     g.fillAll (m_style.background);
     plot.drawWell (g);
-    // Zoomed, round ticks for the range shown.
+    drawGrid (g, plot);
+
+    // ── Spectra ───────────────────────────────────────────────────────────
+    const double sr = m_proc.getSampleRate();
+    if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // zoomed, still said
+
+    const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
+
+    // Clip all curve drawing to the plot area so glow strokes don't bleed
+    // into the frequency-label strip below or the margins around the plot.
+    g.saveState();
+    g.reduceClipRegion (plot.rect().toNearestInt());
+    plot.clipToWell (g);   // the rounded well's corners; zoomed, past the ends too
+    drawSpectra (g, plot, binW);
+    if (m_showAvg)
+        drawAverages (g, plot, binW);
+    m_zoom.drawBand (g, plot);
+    g.restoreState();   // end plot-area clip
+
+    drawMarkers (g, plot, binW);
+    const auto legendRect = drawLegend (g, plot);
+
+    auto keepClear = m_markerBoxes;   // the zoom note keeps clear of the markers, under the hairline's tooltip
+    keepClear.push_back (legendRect);
+    m_zoom.drawNote (g, plot, keepClear);
+
+    drawHover (g, plot, binW, legendRect);
+}
+
+// The grid: zoomed, round ticks for the range shown.
+void SpectrumView::drawGrid (juce::Graphics& g, const pns::plot::Plot& plot) const
+{
+    const float pw = plot.rect().getWidth();
     if (plot.xAxis().clamp)
         plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
     else
@@ -232,12 +260,14 @@ void SpectrumView::paint (juce::Graphics& g)
     }
     else
         plot.drawYGrid (g, pns::plot::linearTicks (plot.yAxis(), 8));
+}
 
-    // ── Spectra ───────────────────────────────────────────────────────────
-    const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // zoomed, still said
-
-    const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
+// Pre and Post as they are now: Post a subtle fill then its line, Pre a
+// fainter fill and a thin ghosted line.
+void SpectrumView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const
+{
+    auto freqToX = [&] (float f) -> float { return plot.x (f); };
+    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
 
     // Build paths for PRE and POST
     juce::Path prePath, postPath;
@@ -265,13 +295,6 @@ void SpectrumView::paint (juce::Graphics& g)
         }
     }
 
-    // Clip all curve drawing to the plot area so glow strokes don't bleed
-    // into the frequency-label strip below or the margins around the plot.
-    g.saveState();
-    g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-    plot.clipToWell (g);   // the rounded well's corners; zoomed, past the ends too
-
-    // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
     {
         plot.fillUnder (g, postPath, m_style.post, m_style.postFillAlpha);
@@ -282,154 +305,162 @@ void SpectrumView::paint (juce::Graphics& g)
         plot.fillUnder (g, prePath, m_style.pre, m_style.preFillAlpha);
         plot.strokePre (g, prePath);
     }
+}
 
-    // ── Average EQ curves (5-bin smoothed rolling average) ────────────────
-    if (m_showAvg)
+// The long-term averages (5-bin smoothed rolling average), with the gap
+// between them filled.
+void SpectrumView::drawAverages (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const
+{
+    auto freqToX = [&] (float f) -> float { return plot.x (f); };
+    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
+    constexpr float kAvgStroke = 1.5f;
+
+    std::vector<juce::Point<float>> postPts, prePts;
+    postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
+    prePts .reserve (PlugNspectrPostProcessor::kNumSpecBins);
+
+    auto collectAvg = [&] (
+        const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avgBuf,
+        std::vector<juce::Point<float>>& pts)
     {
-        constexpr float kAvgStroke = 1.5f;
-
-        std::vector<juce::Point<float>> postPts, prePts;
-        postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
-        prePts .reserve (PlugNspectrPostProcessor::kNumSpecBins);
-
-        auto collectAvg = [&] (
-            const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avgBuf,
-            std::vector<juce::Point<float>>& pts)
+        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
         {
-            for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
-            {
-                const float freq = (float) k * binW;
-                if (freq < kMinFreq) continue;
-                if (freq > kMaxFreq) break;
-                const float db = magToDb (smoothedAvg (avgBuf, k));
-                pts.push_back ({ freqToX (freq),
-                                 keepIn (juce::jlimit (kMinDb, kMaxDb, db), kAvgStroke) });
-            }
-        };
-
-        collectAvg (m_curves.avgPost, postPts);
-        collectAvg (m_curves.avgPre,  prePts);
-
-        // Fill region between post and pre averages (amber 15% opacity)
-        if (!postPts.empty() && !prePts.empty())
-        {
-            juce::Path fillPath;
-            fillPath.startNewSubPath (postPts.front());
-            for (size_t i = 1; i < postPts.size(); ++i)
-                fillPath.lineTo (postPts[i]);
-            fillPath.lineTo (prePts.back());
-            for (int i = (int) prePts.size() - 2; i >= 0; --i)
-                fillPath.lineTo (prePts[(size_t) i]);
-            fillPath.closeSubPath();
-            g.setColour (m_style.postAverage.withAlpha (0.08f));
-            g.fillPath (fillPath);
+            const float freq = (float) k * binW;
+            if (freq < kMinFreq) continue;
+            if (freq > kMaxFreq) break;
+            const float db = magToDb (smoothedAvg (avgBuf, k));
+            pts.push_back ({ freqToX (freq),
+                             keepIn (juce::jlimit (kMinDb, kMaxDb, db), kAvgStroke) });
         }
+    };
 
-        auto drawAvgLine = [&] (const std::vector<juce::Point<float>>& pts,
-                                juce::Colour colour)
-        {
-            if (pts.empty()) return;
-            juce::Path avgPath;
-            avgPath.startNewSubPath (pts.front());
-            for (size_t i = 1; i < pts.size(); ++i)
-                avgPath.lineTo (pts[i]);
-            g.setColour (colour.withAlpha (m_style.averageAlpha));
-            g.strokePath (avgPath, juce::PathStrokeType (kAvgStroke));
-        };
+    collectAvg (m_curves.avgPost, postPts);
+    collectAvg (m_curves.avgPre,  prePts);
 
-        drawAvgLine (prePts,  m_style.preAverage);
-        drawAvgLine (postPts, m_style.postAverage);
+    // Fill region between post and pre averages (amber 15% opacity)
+    if (!postPts.empty() && !prePts.empty())
+    {
+        juce::Path fillPath;
+        fillPath.startNewSubPath (postPts.front());
+        for (size_t i = 1; i < postPts.size(); ++i)
+            fillPath.lineTo (postPts[i]);
+        fillPath.lineTo (prePts.back());
+        for (int i = (int) prePts.size() - 2; i >= 0; --i)
+            fillPath.lineTo (prePts[(size_t) i]);
+        fillPath.closeSubPath();
+        g.setColour (m_style.postAverage.withAlpha (0.08f));
+        g.fillPath (fillPath);
     }
 
-    m_zoom.drawBand (g, plot);
-    g.restoreState();   // end plot-area clip
-
-    // ── Fluctuation peak markers — only after warmup ─────────────────────
-    m_markerBoxes.clear();   // each one's pill, stem and dot, as drawn: the zoomed note keeps clear
-    if (m_activity.warmedUp() && !m_markers.markers().empty())
+    auto drawAvgLine = [&] (const std::vector<juce::Point<float>>& pts,
+                            juce::Colour colour)
     {
-        constexpr float labelH    = 16.0f;
-        constexpr float stemLen   = 28.0f;
-        constexpr float dotR      = 3.0f;
-        const juce::Colour kPillBg   = m_style.postAverage;
-        const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
-        const juce::Font   pillFont  = m_style.legendFont;
+        if (pts.empty()) return;
+        juce::Path avgPath;
+        avgPath.startNewSubPath (pts.front());
+        for (size_t i = 1; i < pts.size(); ++i)
+            avgPath.lineTo (pts[i]);
+        g.setColour (colour.withAlpha (m_style.averageAlpha));
+        g.strokePath (avgPath, juce::PathStrokeType (kAvgStroke));
+    };
 
-        struct LayoutMk { float x, dotY, alpha, pillW; juce::String label; };
-        std::vector<LayoutMk> layout;
-        layout.reserve (m_markers.markers().size());
+    drawAvgLine (prePts,  m_style.preAverage);
+    drawAvgLine (postPts, m_style.postAverage);
+}
 
-        for (auto& mk : m_markers.markers())
-        {
-            if (mk.displayBin < 1.0f) continue;
-            const int dispBin = juce::roundToInt (mk.displayBin);
-            if (dispBin < 1 || dispBin >= PlugNspectrPostProcessor::kNumSpecBins) continue;
-            const float displayFreq = mk.displayBin * binW;
-            if (displayFreq < kMinFreq || displayFreq > kMaxFreq) continue;
+// The fluctuation peak markers, once warmed up; each one's pill, stem and
+// dot go in m_markerBoxes, which the zoomed note keeps clear of.
+void SpectrumView::drawMarkers (juce::Graphics& g, const pns::plot::Plot& plot, float binW)
+{
+    auto freqToX = [&] (float f) -> float { return plot.x (f); };
+    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
+    m_markerBoxes.clear();
+    if (! m_activity.warmedUp() || m_markers.markers().empty()) return;
 
-            const float x = freqToX (displayFreq);
+    constexpr float labelH    = 16.0f;
+    constexpr float stemLen   = 28.0f;
+    constexpr float dotR      = 3.0f;
+    const juce::Colour kPillBg   = m_style.postAverage;
+    const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
+    const juce::Font   pillFont  = m_style.legendFont;
 
-            // Dot Y: on the Post average line, smoothed as it is drawn
-            const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
-            const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
-            if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it
+    struct LayoutMk { float x, dotY, alpha, pillW; juce::String label; };
+    std::vector<LayoutMk> layout;
+    layout.reserve (m_markers.markers().size());
 
-            juce::String lbl = markerHz (displayFreq);
-            // Boost markers get a "↑" indicator and a slightly wider pill
-            if (mk.isBoost)
-                lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
-            // 1.x's fixed widths, wider only when the style's font needs it.
-            const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f, PnsTheme::textWidth (pillFont, lbl) + 8.0f);
-            layout.push_back ({ x, dotY, mk.alpha, markerPillW, lbl });
-        }
+    for (auto& mk : m_markers.markers())
+    {
+        if (mk.displayBin < 1.0f) continue;
+        const int dispBin = juce::roundToInt (mk.displayBin);
+        if (dispBin < 1 || dispBin >= PlugNspectrPostProcessor::kNumSpecBins) continue;
+        const float displayFreq = mk.displayBin * binW;
+        if (displayFreq < kMinFreq || displayFreq > kMaxFreq) continue;
 
-        std::sort (layout.begin(), layout.end(),
-                   [] (const LayoutMk& a, const LayoutMk& b) { return a.x < b.x; });
+        const float x = freqToX (displayFreq);
 
-        // Two-row stagger: row 0 = normal stem, row 1 = stem extended by 16px.
-        // If a label would conflict in both rows, the marker is dropped entirely.
-        constexpr float kRow1Extra = 16.0f;
-        float row0Right = -1e9f, row1Right = -1e9f;   // rightmost right-edge of placed labels
+        // Dot Y: on the Post average line, smoothed as it is drawn
+        const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
+        const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
+        if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it
 
-        for (auto& mk : layout)
-        {
-            const float pw2    = mk.pillW;
-            const float lLeft  = mk.x - pw2 * 0.5f;
-            const float lRight = mk.x + pw2 * 0.5f;
-
-            int row = -1;
-            if (lLeft >= row0Right + 3.0f)      { row = 0; row0Right = lRight; }
-            else if (lLeft >= row1Right + 3.0f) { row = 1; row1Right = lRight; }
-            if (row < 0) continue;   // no valid row — drop
-
-            const float alpha    = mk.alpha;
-            const float cx       = mk.x;
-            const float dotY     = mk.dotY;
-            const float extraLen = (row == 1) ? kRow1Extra : 0.0f;
-            const float labelTop = dotY - stemLen - extraLen - labelH;
-
-            // Stem — straight vertical from dot to label bottom
-            g.setColour (kPillBg.withAlpha (0.6f * alpha));
-            g.drawLine (cx, dotY - dotR, cx, labelTop + labelH, 1.0f);
-
-            // Dot — soft outer glow + bright core
-            g.setColour (kPillBg.withAlpha (0.30f * alpha));
-            g.fillEllipse (cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f);
-            g.setColour (kPillBg.withAlpha (alpha));
-            g.fillEllipse (cx - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
-
-            // Pill label
-            const juce::Rectangle<float> pill (cx - pw2 * 0.5f, labelTop, pw2, labelH);
-            m_markerBoxes.push_back (pill.getUnion ({ cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f }));
-            g.setColour (kPillBg.withAlpha (alpha));
-            g.fillRoundedRectangle (pill, 3.0f);
-            g.setFont (pillFont);
-            g.setColour (kPillText.withAlpha (alpha));
-            g.drawText (mk.label, pill.toNearestInt(), juce::Justification::centred);
-        }
+        juce::String lbl = markerHz (displayFreq);
+        // Boost markers get a "↑" indicator and a slightly wider pill
+        if (mk.isBoost)
+            lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
+        // 1.x's fixed widths, wider only when the style's font needs it.
+        const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f, PnsTheme::textWidth (pillFont, lbl) + 8.0f);
+        layout.push_back ({ x, dotY, mk.alpha, markerPillW, lbl });
     }
 
-    // ── Legend — drawn before hairline so tooltip renders on top ─────────
+    std::sort (layout.begin(), layout.end(),
+               [] (const LayoutMk& a, const LayoutMk& b) { return a.x < b.x; });
+
+    // Two-row stagger: row 0 = normal stem, row 1 = stem extended by 16px.
+    // If a label would conflict in both rows, the marker is dropped entirely.
+    constexpr float kRow1Extra = 16.0f;
+    float row0Right = -1e9f, row1Right = -1e9f;   // rightmost right-edge of placed labels
+
+    for (auto& mk : layout)
+    {
+        const float pw2    = mk.pillW;
+        const float lLeft  = mk.x - pw2 * 0.5f;
+        const float lRight = mk.x + pw2 * 0.5f;
+
+        int row = -1;
+        if (lLeft >= row0Right + 3.0f)      { row = 0; row0Right = lRight; }
+        else if (lLeft >= row1Right + 3.0f) { row = 1; row1Right = lRight; }
+        if (row < 0) continue;   // no valid row — drop
+
+        const float alpha    = mk.alpha;
+        const float cx       = mk.x;
+        const float dotY     = mk.dotY;
+        const float extraLen = (row == 1) ? kRow1Extra : 0.0f;
+        const float labelTop = dotY - stemLen - extraLen - labelH;
+
+        // Stem — straight vertical from dot to label bottom
+        g.setColour (kPillBg.withAlpha (0.6f * alpha));
+        g.drawLine (cx, dotY - dotR, cx, labelTop + labelH, 1.0f);
+
+        // Dot — soft outer glow + bright core
+        g.setColour (kPillBg.withAlpha (0.30f * alpha));
+        g.fillEllipse (cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f);
+        g.setColour (kPillBg.withAlpha (alpha));
+        g.fillEllipse (cx - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
+
+        // Pill label
+        const juce::Rectangle<float> pill (cx - pw2 * 0.5f, labelTop, pw2, labelH);
+        m_markerBoxes.push_back (pill.getUnion ({ cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f }));
+        g.setColour (kPillBg.withAlpha (alpha));
+        g.fillRoundedRectangle (pill, 3.0f);
+        g.setFont (pillFont);
+        g.setColour (kPillText.withAlpha (alpha));
+        g.drawText (mk.label, pill.toNearestInt(), juce::Justification::centred);
+    }
+}
+
+// The legend, top right; drawn before the hairline so its tooltip is on top.
+juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const pns::plot::Plot& plot) const
+{
     g.setFont (m_style.legendFont);
     constexpr float sw = 8.0f, sh = 8.0f, rowH = 13.0f;
     constexpr float kLegendW = 88.0f;
@@ -463,159 +494,161 @@ void SpectrumView::paint (juce::Graphics& g)
             drawLegendRow (3.0f, m_style.postAverage, "Post Avg");
         }
     }
+    return legendRect;
+}
 
-    auto keepClear = m_markerBoxes;   // the zoom note keeps clear of the markers, under the hairline's tooltip
-    keepClear.push_back (legendRect);
-    m_zoom.drawNote (g, plot, keepClear);
-
-    // ── Interactive frequency hairline — drawn last so it's always on top ─
+// The frequency hairline and its tooltip, drawn last so they're on top.
+void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect)
+{
+    const float px = plot.rect().getX(), py = plot.rect().getY();
+    const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
+    auto xToFreq = [&] (float x) -> float { return (float) plot.xValueAt (x); };
+    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
-    if (! showHair) { m_hoverPill = {}; m_pillKey = {}; }   // the next hover starts afresh
-    if (showHair)
+    if (! showHair) { m_hoverPill = {}; m_pillKey = {}; return; }   // the next hover starts afresh
+
+    const float hx = m_mouseX;
+
+    // Hairline — teal glow. In a rounded well it keeps inside it: clipped,
+    // and centred on the last column at the right edge.
     {
-        const float hx = m_mouseX;
-
-        // Hairline — teal glow. In a rounded well it keeps inside it: clipped,
-        // and centred on the last column at the right edge.
-        {
-            juce::Graphics::ScopedSaveState inWell (g);
-            plot.clipToWell (g);
-            const float lx = juce::jmin (hx, px + pw - 0.5f);
-            juce::Path hairLine;
-            hairLine.startNewSubPath (lx, py);
-            hairLine.lineTo          (lx, py + ph);
-            g.setColour (m_style.post.withAlpha (0.18f));
-            g.strokePath (hairLine, juce::PathStrokeType (5.0f));
-            g.setColour (m_style.post.withAlpha (0.55f));
-            g.strokePath (hairLine, juce::PathStrokeType (1.0f));
-        }
-
-        // Find magnitude at hairline for PRE and POST
-        const float hFreq = xToFreq (hx);
-        const int   hBin  = juce::jlimit (1,
-                                PlugNspectrPostProcessor::kNumSpecBins - 1,
-                                juce::roundToInt (hFreq / binW));
-
-        const auto  levels = hoverLevels (hBin);
-        const float preDb  = levels.preDb, postDb = levels.postDb;
-
-        // Intersection dots on each curve
-        auto drawDot = [&] (float dotDb, juce::Colour colour)
-        {
-            const float cy = juce::jlimit (py, py + ph, keepIn (juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
-            g.setColour (colour.withAlpha (0.30f));
-            g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
-            g.setColour (colour);
-            g.fillEllipse (hx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
-        };
-        drawDot (postDb, m_style.post);
-        drawDot (preDb,  m_style.pre);
-
-        // Floating tooltip — freq + PRE + POST dB + delta pill
-        const juce::String freqStr = markerHz (hFreq);
-
-        const bool postValid = (postDb > kValidFloorDb);
-        const bool preValid  = (preDb  > kValidFloorDb);
-
-        auto fmtDb = [] (float db, bool valid) -> juce::String {
-            if (!valid) return "---";
-            return PnsTheme::fmtDb (db);
-        };
-
-        const juce::Font ttFont  = m_style.cursorFont;
-        constexpr float ttPad    = 6.0f;
-        constexpr float lineH    = 12.0f;
-        constexpr float lineGap  = 13.0f;
-        constexpr float pillPadX = 8.0f;
-        constexpr float pillPadY = 2.0f;
-        const float pillH        = lineH + pillPadY * 2.0f;
-
-        auto strW = [&] (const juce::String& s) { return PnsTheme::textWidthExact (ttFont, s); };
-
-        // The change pill: up (Post's colour) or down (the gain-change colour).
-        // Held for this place in this signal; read again on a new frame only,
-        // so repaints between frames don't count as readings.
-        if (const PillKey key { hBin, m_showAvg, m_lastChannelMode, m_resetGen }; ! (key == m_pillKey))
-        {
-            m_pillKey = key; m_presence = {}; m_pillFrame = -1;
-        }
-        if (m_pillFrame != m_frameGen)
-        {
-            m_hoverPill = changePill (preDb, postDb, m_presence);
-            m_pillFrame = m_frameGen;
-        }
-        const auto         pill       = m_hoverPill;
-        const juce::String deltaStr   = pill.text;
-        const bool         showPill   = deltaStr.isNotEmpty();
-        const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
-        const float        pillW      = showPill ? strW (deltaStr) + pillPadX * 2.0f : 0.0f;
-
-        const juce::String postLine = "Post: " + fmtDb (postDb, postValid);
-        const juce::String preLine  = "Pre:  " + fmtDb (preDb,  preValid);
-        const float freqLineW  = strW (freqStr);
-        const float postLineW  = strW (postLine) + (showPill ? 6.0f + pillW : 0.0f);
-        const float preLineW   = strW (preLine);
-        const float contentW   = juce::jmax (freqLineW, postLineW, preLineW);
-        const float ttW        = contentW + ttPad * 2.0f;
-        const float ttH        = ttPad + lineH + lineGap + lineH + ttPad;
-
-        // Position tooltip: try right of hairline, then left, then below legend
-        const float tty0 = py + 6.0f;
-        auto tooltipOverlapsLegend = [&] (float tx) {
-            return juce::Rectangle<float> (tx, tty0, ttW, ttH)
-                       .intersects (legendRect);
-        };
-        float ttx = hx + 8.0f;
-        if (ttx + ttW > px + pw || tooltipOverlapsLegend (ttx))
-            ttx = hx - ttW - 8.0f;
-        float tty = tty0;
-        if (tooltipOverlapsLegend (ttx))
-            tty = legendRect.getBottom() + 4.0f;
-
-        plot.drawFrostedPanel (g, { ttx, tty, ttW, ttH });
-
-        g.setFont (ttFont);
-
-        // Frequency label
-        g.setColour (m_style.cursorText);
-        g.drawText (freqStr,
-                    juce::roundToInt (ttx + ttPad), juce::roundToInt (tty + ttPad),
-                    juce::roundToInt (contentW), juce::roundToInt (lineH),
-                    juce::Justification::centredLeft);
-
-        // Post dB value
-        const float postLineY = tty + ttPad + lineGap;
-        g.setColour (m_style.post);
-        g.drawText (postLine,
-                    juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY),
-                    juce::roundToInt (contentW), juce::roundToInt (lineH),
-                    juce::Justification::centredLeft);
-
-        // Delta pill — right of Post value, vertically centred on Post line
-        if (showPill)
-        {
-            const float postTextW = strW (postLine);
-            const float pillX     = ttx + ttPad + postTextW + 6.0f;
-            const float pillY     = postLineY + (lineH - pillH) * 0.5f;
-            const juce::Rectangle<float> pillRect (pillX, pillY, pillW, pillH);
-            const float pillRadius = pillH * 0.5f;
-
-            g.setColour (pillColour.withAlpha (0.20f));
-            g.fillRoundedRectangle (pillRect, pillRadius);
-            g.setColour (pillColour.withAlpha (0.70f));
-            g.drawRoundedRectangle (pillRect, pillRadius, 1.0f);
-            g.setColour (pillColour);
-            g.drawText (deltaStr, pillRect.toNearestInt(), juce::Justification::centred);
-        }
-
-        // Pre dB value
-        g.setColour (m_style.pre.withAlpha (0.9f));
-        g.drawText (preLine,
-                    juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY + lineGap),
-                    juce::roundToInt (contentW), juce::roundToInt (lineH),
-                    juce::Justification::centredLeft);
+        juce::Graphics::ScopedSaveState inWell (g);
+        plot.clipToWell (g);
+        const float lx = juce::jmin (hx, px + pw - 0.5f);
+        juce::Path hairLine;
+        hairLine.startNewSubPath (lx, py);
+        hairLine.lineTo          (lx, py + ph);
+        g.setColour (m_style.post.withAlpha (0.18f));
+        g.strokePath (hairLine, juce::PathStrokeType (5.0f));
+        g.setColour (m_style.post.withAlpha (0.55f));
+        g.strokePath (hairLine, juce::PathStrokeType (1.0f));
     }
+
+    // Find magnitude at hairline for PRE and POST
+    const float hFreq = xToFreq (hx);
+    const int   hBin  = juce::jlimit (1,
+                            PlugNspectrPostProcessor::kNumSpecBins - 1,
+                            juce::roundToInt (hFreq / binW));
+
+    const auto  levels = hoverLevels (hBin);
+    const float preDb  = levels.preDb, postDb = levels.postDb;
+
+    // Intersection dots on each curve
+    auto drawDot = [&] (float dotDb, juce::Colour colour)
+    {
+        const float cy = juce::jlimit (py, py + ph, keepIn (juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
+        g.setColour (colour.withAlpha (0.30f));
+        g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+        g.setColour (colour);
+        g.fillEllipse (hx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
+    };
+    drawDot (postDb, m_style.post);
+    drawDot (preDb,  m_style.pre);
+
+    // Floating tooltip — freq + PRE + POST dB + delta pill
+    const juce::String freqStr = markerHz (hFreq);
+
+    const bool postValid = (postDb > kValidFloorDb);
+    const bool preValid  = (preDb  > kValidFloorDb);
+
+    auto fmtDb = [] (float db, bool valid) -> juce::String {
+        if (!valid) return "---";
+        return PnsTheme::fmtDb (db);
+    };
+
+    const juce::Font ttFont  = m_style.cursorFont;
+    constexpr float ttPad    = 6.0f;
+    constexpr float lineH    = 12.0f;
+    constexpr float lineGap  = 13.0f;
+    constexpr float pillPadX = 8.0f;
+    constexpr float pillPadY = 2.0f;
+    const float pillH        = lineH + pillPadY * 2.0f;
+
+    auto strW = [&] (const juce::String& s) { return PnsTheme::textWidthExact (ttFont, s); };
+
+    // The change pill: up (Post's colour) or down (the gain-change colour).
+    // Held for this place in this signal; read again on a new frame only,
+    // so repaints between frames don't count as readings.
+    if (const PillKey key { hBin, m_showAvg, m_lastChannelMode, m_resetGen }; ! (key == m_pillKey))
+    {
+        m_pillKey = key; m_presence = {}; m_pillFrame = -1;
+    }
+    if (m_pillFrame != m_frameGen)
+    {
+        m_hoverPill = changePill (preDb, postDb, m_presence);
+        m_pillFrame = m_frameGen;
+    }
+    const auto         pill       = m_hoverPill;
+    const juce::String deltaStr   = pill.text;
+    const bool         showPill   = deltaStr.isNotEmpty();
+    const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
+    const float        pillW      = showPill ? strW (deltaStr) + pillPadX * 2.0f : 0.0f;
+
+    const juce::String postLine = "Post: " + fmtDb (postDb, postValid);
+    const juce::String preLine  = "Pre:  " + fmtDb (preDb,  preValid);
+    const float freqLineW  = strW (freqStr);
+    const float postLineW  = strW (postLine) + (showPill ? 6.0f + pillW : 0.0f);
+    const float preLineW   = strW (preLine);
+    const float contentW   = juce::jmax (freqLineW, postLineW, preLineW);
+    const float ttW        = contentW + ttPad * 2.0f;
+    const float ttH        = ttPad + lineH + lineGap + lineH + ttPad;
+
+    // Position tooltip: try right of hairline, then left, then below legend
+    const float tty0 = py + 6.0f;
+    auto tooltipOverlapsLegend = [&] (float tx) {
+        return juce::Rectangle<float> (tx, tty0, ttW, ttH)
+                   .intersects (legendRect);
+    };
+    float ttx = hx + 8.0f;
+    if (ttx + ttW > px + pw || tooltipOverlapsLegend (ttx))
+        ttx = hx - ttW - 8.0f;
+    float tty = tty0;
+    if (tooltipOverlapsLegend (ttx))
+        tty = legendRect.getBottom() + 4.0f;
+
+    plot.drawFrostedPanel (g, { ttx, tty, ttW, ttH });
+
+    g.setFont (ttFont);
+
+    // Frequency label
+    g.setColour (m_style.cursorText);
+    g.drawText (freqStr,
+                juce::roundToInt (ttx + ttPad), juce::roundToInt (tty + ttPad),
+                juce::roundToInt (contentW), juce::roundToInt (lineH),
+                juce::Justification::centredLeft);
+
+    // Post dB value
+    const float postLineY = tty + ttPad + lineGap;
+    g.setColour (m_style.post);
+    g.drawText (postLine,
+                juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY),
+                juce::roundToInt (contentW), juce::roundToInt (lineH),
+                juce::Justification::centredLeft);
+
+    // Delta pill — right of Post value, vertically centred on Post line
+    if (showPill)
+    {
+        const float postTextW = strW (postLine);
+        const float pillX     = ttx + ttPad + postTextW + 6.0f;
+        const float pillY     = postLineY + (lineH - pillH) * 0.5f;
+        const juce::Rectangle<float> pillRect (pillX, pillY, pillW, pillH);
+        const float pillRadius = pillH * 0.5f;
+
+        g.setColour (pillColour.withAlpha (0.20f));
+        g.fillRoundedRectangle (pillRect, pillRadius);
+        g.setColour (pillColour.withAlpha (0.70f));
+        g.drawRoundedRectangle (pillRect, pillRadius, 1.0f);
+        g.setColour (pillColour);
+        g.drawText (deltaStr, pillRect.toNearestInt(), juce::Justification::centred);
+    }
+
+    // Pre dB value
+    g.setColour (m_style.pre.withAlpha (0.9f));
+    g.drawText (preLine,
+                juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY + lineGap),
+                juce::roundToInt (contentW), juce::roundToInt (lineH),
+                juce::Justification::centredLeft);
 }
 
 PnsTheme::Summary SpectrumView::summary() const

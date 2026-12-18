@@ -170,6 +170,13 @@ private:
         return { m_style, pns::plot::PlotGeometry {}, getLocalBounds().toFloat(),
                  m_zoom.x (pns::plot::Axis::log (kMinFreq, kMaxFreq)), m_zoom.y (pns::plot::Axis::linear (kMinDb, kMaxDb)) };
     }
+    // paint()'s stages, in the order it draws them.
+    void drawGrid     (juce::Graphics& g, const pns::plot::Plot& plot) const;
+    void drawSpectra  (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const;
+    void drawAverages (juce::Graphics& g, const pns::plot::Plot& plot, float binW) const;
+    void drawMarkers  (juce::Graphics& g, const pns::plot::Plot& plot, float binW);
+    juce::Rectangle<float> drawLegend (juce::Graphics& g, const pns::plot::Plot& plot) const;
+    void drawHover    (juce::Graphics& g, const pns::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect);
     pns::plot::Zoom m_zoom;
     std::vector<juce::Rectangle<float>> m_markerBoxes;   // the markers as last drawn (pill, stem, dot)
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
