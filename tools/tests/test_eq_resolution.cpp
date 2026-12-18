@@ -1,6 +1,6 @@
-// EQ Curve resolution: the measurement
-// FFT is selectable (16k default, 32k, 64k), fine enough to resolve a narrow
-// low bell, and valid across the whole band to 20 kHz.
+// EQ Curve resolution: the measurement FFT is selectable (16k default, 32k,
+// 64k), fine enough to resolve a narrow low bell, and valid across the whole
+// band to 20 kHz.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

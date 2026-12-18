@@ -159,9 +159,9 @@ TEST_CASE ("Pre: white-noise stimulus — level and bound")
     CHECK (peakAbs (buf) > 0.15f);
 }
 
-// The EQ Curve's noise level: the
-// command's level, kept to -48..0 dBFS; anything else plays today's level.
-// Pre reports the level it plays, so Post can tell blocks at an old level.
+// The EQ Curve's noise level: the command's level, kept to -48..0 dBFS;
+// anything else plays today's level. Pre reports the level it plays, so Post
+// can tell blocks at an old level.
 TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
 {
     // Peak amplitude of uniform noise is sqrt(3) x its RMS.
@@ -681,8 +681,8 @@ TEST_CASE ("Pre: the ramp publishes where it is")
     CHECK (pre.publishedRampRiseForTest()  == 0u);
 }
 
-// The step is editable; its
-// default is the step Pre has always played, sample for sample.
+// The step is editable; its default is the step Pre has always played, sample
+// for sample.
 TEST_CASE ("Pre: the default step is today's, sample for sample")
 {
     Pre pre;

@@ -1,5 +1,5 @@
-// The waiting tabs say the chosen channel is silent,
-// through the real editor, instead of asking for audio that is playing.
+// The waiting tabs say the chosen channel is silent, through the real editor,
+// instead of asking for audio that is playing.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

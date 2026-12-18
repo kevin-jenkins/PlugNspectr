@@ -1,6 +1,6 @@
-// What Scope's frame says: the setup
-// warning and its order, the headline's question line, and whether Scope is
-// changing what you hear, from the facts alone, with no window.
+// What Scope's frame says: the setup warning and its order, the headline's
+// question line, and whether Scope is changing what you hear, from the facts
+// alone, with no window.
 
 #include "doctest.h"
 #include "Frame/FrameText.h"

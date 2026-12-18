@@ -1,6 +1,5 @@
-// Where aliasing starts: the
-// stepped-tone scan through known "plugins", each step read by the
-// Harmonics engine itself, as Post reads it.
+// Where aliasing starts: the stepped-tone scan through known "plugins", each
+// step read by the Harmonics engine itself, as Post reads it.
 //
 // The tone is on its bin and the curves are memoryless, so the plugin's
 // output repeats once a frame: one frame, through the curve, is every frame.

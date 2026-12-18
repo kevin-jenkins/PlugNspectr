@@ -1,6 +1,6 @@
-// Tone headline bands: a channel
-// where Pre had next to nothing must read as "content added", not as a huge
-// dB change, while real changes on real content still read in dB.
+// Tone headline bands: a channel where Pre had next to nothing must read as
+// "content added", not as a huge dB change, while real changes on real content
+// still read in dB.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

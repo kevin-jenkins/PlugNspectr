@@ -180,10 +180,10 @@ TEST_CASE ("Linear: 10000-sample chain delay measures cleanly once aligned")
     CHECK (aligned.latencySamples + aligned.alignSamples == 10000);
 }
 
-// The EQ Curve's noise level. A
-// dynamic EQ changes shape with level, so a new level restarts the average
-// instead of mixing two levels into one curve. Blocks Pre played before it
-// took the new level, and the aligned Pre's tail at the old level, stay out.
+// The EQ Curve's noise level. A dynamic EQ changes shape with level, so a new
+// level restarts the average instead of mixing two levels into one curve.
+// Blocks Pre played before it took the new level, and the aligned Pre's tail at
+// the old level, stay out.
 namespace
 {
 // A plugin that is a pure delay with a gain that depends on the level it was

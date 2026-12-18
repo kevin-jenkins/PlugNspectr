@@ -181,9 +181,9 @@ TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz do
     CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
 }
 
-// A filter's low-frequency phase
-// shift must not move the estimates. A mix through each EQ, estimated every
-// kLagEstimateIntervalMs for a minute as the Null tab does, through a LagHold.
+// A filter's low-frequency phase shift must not move the estimates. A mix
+// through each EQ, estimated every kLagEstimateIntervalMs for a minute as the
+// Null tab does, through a LagHold.
 namespace
 {
 struct LagRun
@@ -603,10 +603,9 @@ TEST_CASE ("Analysis: waveform shape changes are named correctly")
     CHECK (through ([] (float v) { return v * v * v; }) == an::ShapeChange::Sharper);   // expander-like
 }
 
-// The Attack/Release step (a 1 kHz
-// tone stepping between -10 and -40 dBFS every half second) through a
-// compressor. The tone alone is the same half a period off, inverted: the
-// delay must still read the plugin's, not half a period.
+// The Attack/Release step (a 1 kHz tone stepping between -10 and -40 dBFS every
+// half second) through a compressor. The tone alone is the same half a period
+// off, inverted: the delay must still read the plugin's, not half a period.
 using pnst::levelStep;
 using pnst::levelSteps;
 using pnst::compressAt;

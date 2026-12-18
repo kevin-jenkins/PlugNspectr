@@ -1,7 +1,7 @@
-// Distortion against frequency from the exponential sweep:
-// THD and H2..H5 from a sweep result (PnsSweepDistortion.h) against closed
-// forms and against the single-tone Harmonics engine, and the worker that
-// analyses each capture off the message thread (PnsSweepAnalyser.h).
+// Distortion against frequency from the exponential sweep: THD and H2..H5 from
+// a sweep result (PnsSweepDistortion.h) against closed forms and against the
+// single-tone Harmonics engine, and the worker that analyses each capture off
+// the message thread (PnsSweepAnalyser.h).
 
 #include "doctest.h"
 #include "helpers.h"

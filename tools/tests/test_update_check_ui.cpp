@@ -1,8 +1,8 @@
-// Is a newer Scope out?, in About:
-// "2.0.x available" beside the version, opening the Scope page, a dot on the
-// About button, and the setting that turns the check off for the machine.
-// The network is a fake (test_main_ui.cpp keeps every window offline); the
-// parse, compare and once-a-day cache are in test_update_check.cpp.
+// Is a newer Scope out?, in About: "2.0.x available" beside the version,
+// opening the Scope page, a dot on the About button, and the setting that turns
+// the check off for the machine. The network is a fake (test_main_ui.cpp keeps
+// every window offline); the parse, compare and once-a-day cache are in
+// test_update_check.cpp.
 
 #include "doctest.h"
 #include "post_ui.h"

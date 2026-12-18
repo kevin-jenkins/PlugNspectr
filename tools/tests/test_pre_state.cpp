@@ -1,5 +1,5 @@
-// Saved state, Pre: a versioned,
-// empty state that round-trips, and foreign data that is ignored.
+// Saved state, Pre: a versioned, empty state that round-trips, and foreign data
+// that is ignored.
 #include "doctest.h"
 #include <atomic>
 #include <thread>

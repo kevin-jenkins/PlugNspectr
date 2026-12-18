@@ -1,6 +1,5 @@
-// Loudness-matched before/after:
-// the short-term loudness meter, the match, and the monitor through Post's
-// processor.
+// Loudness-matched before/after: the short-term loudness meter, the match, and
+// the monitor through Post's processor.
 #include "doctest.h"
 #include "PluginProcessor.h"
 #include "PnsLoudness.h"

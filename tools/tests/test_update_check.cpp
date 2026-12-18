@@ -1,7 +1,7 @@
-// Is a newer Scope out?: the feed's
-// parse, the version compare, and the once-a-day check with its cache in the
-// user's settings file. The network is a fake: nothing here goes online. The
-// About side is in test_update_check_ui.cpp.
+// Is a newer Scope out?: the feed's parse, the version compare, and the
+// once-a-day check with its cache in the user's settings file. The network is a
+// fake: nothing here goes online. The About side is in
+// test_update_check_ui.cpp.
 
 #include "doctest.h"
 #include "ScopeUpdateCheck.h"

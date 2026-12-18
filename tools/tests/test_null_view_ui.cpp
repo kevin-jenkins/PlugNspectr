@@ -1,7 +1,6 @@
-// Null tab, through the real editor:
-// the null runs only while its tab shows, Post plays the difference only with
-// Listen on AND the plugin's delay known, and nothing is left playing when
-// the tab or the window goes away.
+// Null tab, through the real editor: the null runs only while its tab shows,
+// Post plays the difference only with Listen on AND the plugin's delay known,
+// and nothing is left playing when the tab or the window goes away.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

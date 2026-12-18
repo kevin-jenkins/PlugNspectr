@@ -1,5 +1,5 @@
 // Curves clamped to an axis's end are drawn whole, inside the rounded well,
-// as the Compression tab's gain curve on its 0 dB floor first was:
+// as the Compression tab's gain curve on its 0 dB floor already is. The cases:
 // the EQ curve's level at its top and phase at ±180°, the Waveform at full
 // scale, and Spectrum's curves and averages along the floor, corners too.
 

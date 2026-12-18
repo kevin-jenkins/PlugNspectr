@@ -180,8 +180,8 @@ TEST_CASE ("Scope role: once locked, a glitch doesn't move it, but moving a Scop
     h.cycles (10, { &a, &b });
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
-    // The user drags A below the plugin: the roles follow,
-    // instead of every measurement coming out inverted.
+    // The user drags A below the plugin: the roles follow, instead of every
+    // measurement coming out inverted.
     h.cycles (kLock + 5, { &b, &a });
     CHECK (b.lockedRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Post);

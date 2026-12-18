@@ -1,5 +1,5 @@
-// Scope's window frame: where the
-// title bar, headline, toolbar, plot area and dock go, at every window size.
+// Scope's window frame: where the title bar, headline, toolbar, plot area and
+// dock go, at every window size.
 
 #include "doctest.h"
 #include "Frame/FrameLayout.h"

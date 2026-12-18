@@ -1,10 +1,10 @@
-// The EQ curve by drive level,
-// through the real editor: what Measure sends Pre at each level, the family
-// read back and drawn in the palette's level colours (the colour-blind-safe
-// ones too), the dock's TOP and STEP and the view's count, what survives
-// save and reopen, and every way the sweep stops, the Distortion tab taking
-// it back among them. The engine's own reading of the curves is held to
-// test_drive_family.cpp; the level colours to test_scope_theme.cpp.
+// The EQ curve by drive level, through the real editor: what Measure sends Pre
+// at each level, the family read back and drawn in the palette's level colours
+// (the colour-blind-safe ones too), the dock's TOP and STEP and the view's
+// count, what survives save and reopen, and every way the sweep stops, the
+// Distortion tab taking it back among them. The engine's own reading of the
+// curves is held to test_drive_family.cpp; the level colours to
+// test_scope_theme.cpp.
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"

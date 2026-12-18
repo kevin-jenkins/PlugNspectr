@@ -1,6 +1,6 @@
-// The plugin under test putting out NaN or Inf:
-// Scope's headline says so on every tab while it lasts, as a setup problem,
-// so a curve held at the last good measurement isn't taken for a live one.
+// The plugin under test putting out NaN or Inf: Scope's headline says so on
+// every tab while it lasts, as a setup problem, so a curve held at the last
+// good measurement isn't taken for a live one.
 
 #include "doctest.h"
 #include "helpers.h"

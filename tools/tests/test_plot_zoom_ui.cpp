@@ -1,6 +1,6 @@
-// Graph zoom on the shared plot component:
-// drag a rectangle, the wheel over the well or an axis's labels, double-click
-// back to the plot's own range; the cursor reads true values while zoomed.
+// Graph zoom on the shared plot component: drag a rectangle, the wheel over the
+// well or an axis's labels, double-click back to the plot's own range; the
+// cursor reads true values while zoomed.
 #include "doctest.h"
 #include "Views/Plot.h"
 #include "Views/PlotZoom.h"

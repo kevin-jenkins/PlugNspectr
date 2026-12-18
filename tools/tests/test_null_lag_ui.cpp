@@ -1,8 +1,7 @@
-// Null tab against a phase-shifting plugin,
-// through the real editor's delay tracking: an EQ scatters each delay
-// estimate around the true delay, and that scatter must not keep restarting
-// the null or leave it lined up off the true delay. A real change of delay
-// must still re-align.
+// Null tab against a phase-shifting plugin, through the real editor's delay
+// tracking: an EQ scatters each delay estimate around the true delay, and that
+// scatter must not keep restarting the null or leave it lined up off the true
+// delay. A real change of delay must still re-align.
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"
@@ -164,8 +163,8 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }
 
-// The plugin's delay doesn't change when a
-// window opens, so the held lag carries across editor sessions.
+// The plugin's delay doesn't change when a window opens, so the held lag
+// carries across editor sessions.
 TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
 {
     constexpr double sr = 48000.0;

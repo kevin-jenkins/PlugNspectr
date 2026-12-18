@@ -1,6 +1,6 @@
-// The plugin's processing cost: when
-// a block can be read as the plugin's time, and what the meter makes of a run
-// of them. The clock, the threads and the host's cycles are the test's own.
+// The plugin's processing cost: when a block can be read as the plugin's time,
+// and what the meter makes of a run of them. The clock, the threads and the
+// host's cycles are the test's own.
 
 #include "doctest.h"
 #include "PnsCpuMeter.h"

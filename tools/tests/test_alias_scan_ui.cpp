@@ -1,8 +1,7 @@
-// Where aliasing starts, through
-// Scope's window: Scan on the Harmonics tab, Measure, and the tone Pre is
-// told to play, each step, through a known "plugin" into Post's Harmonics
-// engine, until the scan stops itself; then the verdict, a step that can't
-// be read, and the project saved and opened again.
+// Where aliasing starts, through Scope's window: Scan on the Harmonics tab,
+// Measure, and the tone Pre is told to play, each step, through a known
+// "plugin" into Post's Harmonics engine, until the scan stops itself; then the
+// verdict, a step that can't be read, and the project saved and opened again.
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"

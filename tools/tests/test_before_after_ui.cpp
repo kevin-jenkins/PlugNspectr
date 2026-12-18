@@ -1,11 +1,10 @@
-// Before/after in Scope's window:
-// Before | After and Match in the title bar, on every tab. Lit is the side
-// you hear; neither lit, the comparison is off. The match's dB beside Match,
-// "measuring..." until there is one. The calm Compare frame whenever it
-// changes what you hear, never the amber warning; the question line
-// says what you hear in every state.
-// Match is saved with the project and marks it changed; the side isn't, and
-// closing the window stops it.
+// Before/after in Scope's window: Before | After and Match in the title bar, on
+// every tab. Lit is the side you hear; neither lit, the comparison is off. The
+// match's dB beside Match, "measuring..." until there is one. The calm Compare
+// frame whenever it changes what you hear, never the amber warning; the
+// question line says what you hear in every state. Match is saved with the
+// project and marks it changed; the side isn't, and closing the window stops
+// it.
 
 #include "doctest.h"
 #include "helpers.h"

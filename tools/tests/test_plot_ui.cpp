@@ -1,6 +1,6 @@
-// The shared plot component on screen:
-// the cursor's hover, lock and flipping box; legend and marks; and the style
-// seam, Scope's theme in Scope and 1.x's look in PlugNspectr Post.
+// The shared plot component on screen: the cursor's hover, lock and flipping
+// box; legend and marks; and the style seam, Scope's theme in Scope and 1.x's
+// look in PlugNspectr Post.
 
 #include "doctest.h"
 #include "Views/Plot.h"

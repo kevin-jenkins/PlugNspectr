@@ -1,6 +1,6 @@
-// Saved state, processor level: the
-// Post processor's own settings and the editor's tree survive a round trip,
-// foreign or broken data is ignored, and a newer version still loads.
+// Saved state, processor level: the Post processor's own settings and the
+// editor's tree survive a round trip, foreign or broken data is ignored, and a
+// newer version still loads.
 #include "doctest.h"
 #include <atomic>
 #include <thread>

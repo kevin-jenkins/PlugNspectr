@@ -1,8 +1,7 @@
-// Intermodulation on the Harmonics tab,
-// through Scope's own window: the tab's signal segments, the IMD view in the
-// Harmonics view's place, what Pre is told to play, the dock's test panel,
-// the reading drawn from a real measurement, and the shape kept with the
-// project.
+// Intermodulation on the Harmonics tab, through Scope's own window: the tab's
+// signal segments, the IMD view in the Harmonics view's place, what Pre is told
+// to play, the dock's test panel, the reading drawn from a real measurement,
+// and the shape kept with the project.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

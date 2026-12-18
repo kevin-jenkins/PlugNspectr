@@ -290,7 +290,8 @@ TEST_CASE ("Compression: render the Scope tab for a look (PNS_RENDER_DIR)")
 }
 
 //==============================================================================
-// Edge cases: the readings, the gain plot's ticks, saved ramps and the cursor
+// Compression review: cases the tab once got wrong. The readings, the gain
+// plot's ticks, saved ramps and curves, the cursor and the legend.
 namespace
 {
 constexpr double kSineRms = 3.0103;   // a sine's RMS under its peak: the ramp is set in peak dBFS, the bins are RMS

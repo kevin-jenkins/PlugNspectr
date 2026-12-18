@@ -1,7 +1,7 @@
-// The Waveform tab in Scope: the
-// loudest moment of the last 2 seconds, going in and coming out, with the
-// output's peak marked; the window's length, level matching and Freeze in the
-// toolbar; drawn with the shared plot in Scope's plot style.
+// The Waveform tab in Scope: the loudest moment of the last 2 seconds, going in
+// and coming out, with the output's peak marked; the window's length, level
+// matching and Freeze in the toolbar; drawn with the shared plot in Scope's
+// plot style.
 
 #include "doctest.h"
 #include "ScopeProcessor.h"

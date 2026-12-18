@@ -1,8 +1,7 @@
-// The Waveform tab's curve through
-// the real editor's delay tracking: music on two different channels, through
-// a saturator with a delay, draws the saturator's curve once the LagTracker
-// has confirmed the delay, and not before, nor after the window reopens
-// until the delay is confirmed again.
+// The Waveform tab's curve through the real editor's delay tracking: music on
+// two different channels, through a saturator with a delay, draws the
+// saturator's curve once the LagTracker has confirmed the delay, and not
+// before, nor after the window reopens until the delay is confirmed again.
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"

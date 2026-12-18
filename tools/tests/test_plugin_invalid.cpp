@@ -1,6 +1,5 @@
-// The plugin under test putting out NaN or Inf:
-// the averages hold at the last good measurement, and Post says so while it
-// lasts.
+// The plugin under test putting out NaN or Inf: the averages hold at the last
+// good measurement, and Post says so while it lasts.
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"

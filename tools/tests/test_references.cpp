@@ -1,6 +1,6 @@
-// Reference curves, processor level:
-// up to four named curves per TEST tab, kept by the processor and saved with
-// the project; a state from before them loads with none, and no error.
+// Reference curves, processor level: up to four named curves per TEST tab, kept
+// by the processor and saved with the project; a state from before them loads
+// with none, and no error.
 #include "doctest.h"
 #include "PluginProcessor.h"
 #include "PnsReferences.h"

@@ -164,10 +164,9 @@ TEST_CASE ("Delay estimate: an answer for the old rate that finished before the 
     CHECK (f.t.lagSamples() == 0);     // never applied
 }
 
-// The Attack/Release step through a
-// compressor that adds no delay read 22 samples at 44.1 kHz, half a cycle of
-// its 1 kHz tone. While the step plays, the tracker finds the delay from
-// its edges.
+// The Attack/Release step through a compressor that adds no delay read 22
+// samples at 44.1 kHz, half a cycle of its 1 kHz tone. While the step plays,
+// the tracker finds the delay from its edges.
 namespace
 {
 // Ticks a step through a compressor at `lag` into t for `seconds`.

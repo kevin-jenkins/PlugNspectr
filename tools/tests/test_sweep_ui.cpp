@@ -1,7 +1,6 @@
-// The Distortion tab on the exponential sweep,
-// through the real editor: what Measure sends Pre, every way it stops, the
-// result drawn from a capture, and what survives save and reopen, 1.3.0's
-// frozen curve included.
+// The Distortion tab on the exponential sweep, through the real editor: what
+// Measure sends Pre, every way it stops, the result drawn from a capture, and
+// what survives save and reopen, 1.3.0's frozen curve included.
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"

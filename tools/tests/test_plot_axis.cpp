@@ -1,5 +1,5 @@
-// The shared plot component's arithmetic:
-// axis mappings, tick choice and labels, and the per-column reduction.
+// The shared plot component's arithmetic: axis mappings, tick choice and
+// labels, and the per-column reduction.
 
 #include "doctest.h"
 #include "Views/PlotAxis.h"

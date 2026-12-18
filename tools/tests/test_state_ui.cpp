@@ -1,7 +1,6 @@
-// Saved state, editor level: set
-// things up in one editor, close it, save the project, load it into a fresh
-// processor, open a new editor, and everything is back, including frozen
-// curves. Stimuli are never restored.
+// Saved state, editor level: set things up in one editor, close it, save the
+// project, load it into a fresh processor, open a new editor, and everything is
+// back, including frozen curves. Stimuli are never restored.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"

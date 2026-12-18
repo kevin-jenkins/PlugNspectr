@@ -1,7 +1,7 @@
-// The user's defaults: a new Scope
-// opens with the settings the user saved, a project's own state still wins,
-// and a missing or corrupt file means the factory settings. The UI side
-// (Save as default / Reset to factory in About) is in test_palette_ui.cpp.
+// The user's defaults: a new Scope opens with the settings the user saved, a
+// project's own state still wins, and a missing or corrupt file means the
+// factory settings. The UI side (Save as default / Reset to factory in About)
+// is in test_palette_ui.cpp.
 
 #include "doctest.h"
 #include "ScopeProcessor.h"

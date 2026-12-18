@@ -739,9 +739,9 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     CHECK (topOf (r, P::Rising) < -40.0);                   // the noise (-20 dB) is not on it
 }
 
-// A runaway level from the plugin, finite but far past any
-// real gain: its windows are no point, not a point 400 dB up for the
-// average to take its time over.
+// A runaway level from the plugin, finite but far past any real gain: its
+// windows are no point, not a point 400 dB up for the average to take its time
+// over.
 TEST_CASE ("Compression: windows holding a runaway level are left out")
 {
     // 1e6 in one sample leaves the window's level under +100 dBFS: the

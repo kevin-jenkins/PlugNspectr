@@ -1,6 +1,6 @@
-// Reference curves on every TEST tab:
-// one shared control, the same place on each tab, four named slots that are
-// stored, renamed and cleared there, and that come back with the project.
+// Reference curves on every TEST tab: one shared control, the same place on
+// each tab, four named slots that are stored, renamed and cleared there, and
+// that come back with the project.
 
 #include "doctest.h"
 #include "Views/ReferenceSlots.h"

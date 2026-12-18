@@ -1,6 +1,6 @@
-// The snapshot menu: Save PNG, Copy
-// image and Export CSV, built once in Scope's frame for every tab. Each tab
-// gives only its view and its table (pns::exporting::Source).
+// The snapshot menu: Save PNG, Copy image and Export CSV, built once in Scope's
+// frame for every tab. Each tab gives only its view and its table
+// (pns::exporting::Source).
 
 #include "doctest.h"
 #include "helpers.h"

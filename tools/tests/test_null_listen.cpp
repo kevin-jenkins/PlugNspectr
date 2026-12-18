@@ -1,6 +1,5 @@
-// Null view engine side: per-band
-// null depth, the headline in words, a reset that forgets the gain, and
-// listening to the difference through the processor.
+// Null view engine side: per-band null depth, the headline in words, a reset
+// that forgets the gain, and listening to the difference through the processor.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
