@@ -451,6 +451,7 @@ void ThdSweepView::paint (juce::Graphics& g)
     m_zoom.drawBand (g, p);
     p.drawLegend (g, legend());
     drawStatus (g, p);
+    m_zoom.drawNote (g, p, { p.legendBounds (legend()), statusRect (p) });   // #161
     drawCursor (g, p);   // over the status: it's what the mouse asked for
 }
 

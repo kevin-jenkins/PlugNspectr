@@ -131,6 +131,14 @@ public:
     void drawMark    (juce::Graphics&, double xValue, const juce::String& label) const;   // dashed vertical line
     void drawFrostedPanel (juce::Graphics&, juce::Rectangle<float>) const;   // a floating panel over the plot: legend, readout
     void drawZoomBand (juce::Graphics&, juce::Rectangle<float>) const;       // the rectangle being dragged to zoom (#57)
+    // While zoomed (#57), the well says so and how to go back (#161): a zoom
+    // the wheel made by chance otherwise reads as the data itself. Bottom
+    // left in the well, on a frosted panel, moved up past anything a view
+    // draws there (keepClear); where it started if no room is left above
+    // them. Empty when not zoomed.
+    static constexpr const char* kZoomNote = "Zoomed - double-click to reset";
+    juce::Rectangle<float> zoomNoteBox (const std::vector<juce::Rectangle<float>>& keepClear) const;
+    void drawZoomNote (juce::Graphics&, juce::Rectangle<float> box) const;
 
     // Series
     void strokePre       (juce::Graphics&, const juce::Path&) const;

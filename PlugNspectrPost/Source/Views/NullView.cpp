@@ -165,6 +165,7 @@ void NullView::paint (juce::Graphics& g)
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
         g.drawText (summary().text, plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
+        m_zoom.drawNote (g, well);   // #161: zoomed with nothing to show yet, still said
         return;
     }
 
@@ -185,6 +186,7 @@ void NullView::paint (juce::Graphics& g)
         well.strokePost (g, path);   // the style's Post width and glow
         m_zoom.drawBand (g, well);
     }
+    m_zoom.drawNote (g, well);   // under the cursor's box (#161)
     if (m_cursor.x < 0.0f || v.size() < 2) return;
 
     // The readout is at the mouse; the line is drawn where the well shows it

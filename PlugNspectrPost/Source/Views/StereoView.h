@@ -131,6 +131,7 @@ private:
         const char* cautionTag;    // what that shaded region means
         bool        legend;        // draw the Pre/Post key (once, on the upper lane)
     };
+    static juce::Rectangle<int> lowTagBox (juce::Rectangle<float> well);
     void  drawLane (juce::Graphics& g, juce::Rectangle<float> area, const LaneSpec& spec,
                     const std::array<float, kBins>& pre,
                     const std::array<float, kBins>& post) const;

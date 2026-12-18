@@ -260,6 +260,34 @@ void Plot::drawZoomBand (juce::Graphics& g, juce::Rectangle<float> r) const
     g.drawRect (r, 1.0f);
 }
 
+juce::Rectangle<float> Plot::zoomNoteBox (const std::vector<juce::Rectangle<float>>& keepClear) const
+{
+    if (! zoomed()) return {};
+    constexpr float kInset = 8.0f, kPadX = 8.0f, kHeight = 20.0f, kGap = 4.0f;
+    const float w = legendTextWidth (m_style.legendFont, kZoomNote) + 2.0f * kPadX;
+    const juce::Rectangle<float> start (m_rect.getX() + kInset, m_rect.getBottom() - kInset - kHeight, w, kHeight);
+    // Moving up only, so this ends.
+    auto box = start;
+    for (bool moved = true; moved && box.getY() >= m_rect.getY();)
+    {
+        moved = false;
+        for (const auto& k : keepClear)
+            if (! k.isEmpty() && box.intersects (k)) { box.setY (k.getY() - kGap - box.getHeight()); moved = true; }
+    }
+    // No room above them all (a short well): over them, rather than no word
+    // that the plot is zoomed.
+    return box.getY() >= m_rect.getY() ? box : start;
+}
+
+void Plot::drawZoomNote (juce::Graphics& g, juce::Rectangle<float> box) const
+{
+    if (box.isEmpty()) return;
+    drawFrostedPanel (g, box);
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
+    g.drawText (kZoomNote, box, juce::Justification::centred, false);
+}
+
 void Plot::drawMark (juce::Graphics& g, double xValue, const juce::String& label) const
 {
     if (! m_x.clamp && (xValue < juce::jmin (m_x.lo, m_x.hi) || xValue > juce::jmax (m_x.lo, m_x.hi)))

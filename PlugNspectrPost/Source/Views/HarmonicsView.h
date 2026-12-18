@@ -103,9 +103,9 @@ public:
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     // While the level is zoomed (#57), the well says so and how to go back:
     // a zoom the wheel made by chance otherwise reads as every bar at the top.
-    juce::String zoomNoteForTest() const { return zoomNote (plot()); }
-    juce::Rectangle<float> zoomNoteBoxForTest() const { return zoomNoteBox (plot()); }
-    static constexpr const char* kZoomNote = "Zoomed - double-click to reset";
+    juce::String zoomNoteForTest() const { return plot().zoomed() ? juce::String (kZoomNote) : juce::String(); }
+    juce::Rectangle<float> zoomNoteBoxForTest() const { const auto p = plot(); return p.zoomNoteBox (zoomNoteKeepClear (p)); }
+    static constexpr const char* kZoomNote = pns::plot::Plot::kZoomNote;
     static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom: ten 1 dB steps
     ReferenceSlots& slotsForTest() { return m_slots; }
     void storeForTest() { m_slots.storeForTest(); repaint(); }
@@ -161,8 +161,7 @@ private:
     // the tone, down past the lower of the two floors.
     pns::plot::Plot plot() const;
     int shownBand() const;
-    juce::String zoomNote (const pns::plot::Plot&) const;
-    juce::Rectangle<float> zoomNoteBox (const pns::plot::Plot&) const;
+    std::vector<juce::Rectangle<float>> zoomNoteKeepClear (const pns::plot::Plot&) const;
     void drawZoomNote (juce::Graphics&, const pns::plot::Plot&) const;
 
     // ── Levels, as drawn: dB below each side's own tone.

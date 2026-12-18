@@ -140,6 +140,14 @@ public:
     {
         if (m_band) plot.drawZoomBand (g, juce::Rectangle<float> (m_from, m_to));
     }
+    // The zoomed note (#161) in plot, clear of keepClear; noteBox() is where
+    // it was last drawn (empty: not zoomed then).
+    void drawNote (juce::Graphics& g, const Plot& plot, const std::vector<juce::Rectangle<float>>& keepClear = {}) const
+    {
+        m_noteBox = plot.zoomNoteBox (keepClear);
+        plot.drawZoomNote (g, m_noteBox);
+    }
+    juce::Rectangle<float> noteBox() const noexcept { return m_noteBox; }
 
 private:
     using Range = std::pair<double, double>;   // low, high
@@ -210,6 +218,7 @@ private:
     std::optional<Range> m_x, m_y;
     double m_minSpanY = 0.0;         // setMinSpanY: none past kMinSpan
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
+    mutable juce::Rectangle<float> m_noteBox;   // where the zoomed note was last drawn
     bool m_pressed = false, m_band = false, m_started = false, m_fixX = false, m_fixY = false;
     juce::Point<float> m_from, m_to;
 };
@@ -283,6 +292,10 @@ public:
     void drawBand (juce::Graphics& g, size_t i, const Plot& plot) const
     {
         if ((int) i == m_press) m_z[i].drawBand (g, plot);
+    }
+    void drawNote (juce::Graphics& g, size_t i, const Plot& plot, const std::vector<juce::Rectangle<float>>& keepClear = {}) const
+    {
+        m_z[i].drawNote (g, plot, keepClear);
     }
 
 private:
