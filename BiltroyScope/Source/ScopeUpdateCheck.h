@@ -40,6 +40,7 @@
 
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <optional>
 
 namespace scope::update
@@ -163,10 +164,11 @@ inline juce::String checkOnce (const Fetch& fetch, juce::int64 nowMs, const std:
 // stops at once (WinINet closes its handles; macOS cancels the task).
 inline std::optional<juce::String> fetchFeed (const juce::URL& url,
                                               std::function<void (juce::WebInputStream*)> track,
-                                              const std::function<bool()>& shouldStop)
+                                              const std::function<bool()>& shouldStop,
+                                              int timeoutMs = kTimeoutMs)
 {
     juce::WebInputStream in (url, false);
-    in.withConnectionTimeout (kTimeoutMs).withNumRedirectsToFollow (0);
+    in.withConnectionTimeout (timeoutMs).withNumRedirectsToFollow (0);
     track (&in);
     const bool ok = ! shouldStop() && in.connect (nullptr) && in.getStatusCode() == 200;
     std::optional<juce::String> text;
@@ -227,7 +229,11 @@ public:
         const auto now = juce::Time::currentTimeMillis();
         if (fetchForTest() != nullptr) { finish (checkOnce (fetchForTest(), now)); return; }
         if (! claimCheck (now)) { finish (keepAnswer ({})); return; }
-        startThread (juce::Thread::Priority::low);
+        // Normal priority, not low: closing the last window waits for this
+        // thread (~Checker), and a low-priority thread on a busy machine can
+        // go seconds without running, holding the window's close up that
+        // long. It spends its time waiting on the network, not on the CPU.
+        startThread (kThreadPriority);
     }
     // The check turned back on: check again (inside the day, the kept answer).
     void restart()
@@ -251,16 +257,30 @@ public:
     static Fetch& fetchForTest() { static Fetch f; return f; }
     // Tests: the address the background check asks, in place of kFeedUrl.
     static juce::String& feedUrlForTest() { static juce::String u; return u; }
+    // Tests: the request's timeout, in place of kTimeoutMs (0: kTimeoutMs).
+    static int& timeoutMsForTest() { static int ms = 0; return ms; }
+    // Tests: the priority the check's thread ran at, as it read it itself
+    // (JUCE reads the calling thread's on macOS), once it has started.
+    std::optional<juce::Thread::Priority> ranAtForTest() const
+    {
+        const int p = m_ranAtForTest.load();
+        if (p == kNotRun) return std::nullopt;
+        return static_cast<juce::Thread::Priority> (p);
+    }
     // Tests: forget that this process checked, so the next start() checks again.
     void resetForTest() { m_started = false; const juce::ScopedLock sl (m_resultLock); m_newest = {}; }
 
 private:
+    static constexpr auto kThreadPriority = juce::Thread::Priority::normal;   // see start()
+
     void run() override
     {
+        m_ranAtForTest = static_cast<int> (getPriority());
         const auto& testUrl = feedUrlForTest();
         auto text = fetchFeed (juce::URL (testUrl.isNotEmpty() ? testUrl : juce::String (kFeedUrl)),
                                [this] (juce::WebInputStream* s) { const juce::ScopedLock sl (m_streamLock); m_stream = s; },
-                               [this] { return threadShouldExit(); });
+                               [this] { return threadShouldExit(); },
+                               timeoutMsForTest() > 0 ? timeoutMsForTest() : kTimeoutMs);
         if (threadShouldExit()) return;
         { const juce::ScopedLock sl (m_resultLock); m_answer = std::move (text); m_answered = true; }
         triggerAsyncUpdate();
@@ -291,6 +311,8 @@ private:
     void notify() { m_listeners.call ([] (Listener& l) { l.updateCheckFinished(); }); }
 
     std::atomic<bool> m_started { false };
+    static constexpr int kNotRun = std::numeric_limits<int>::min();
+    std::atomic<int> m_ranAtForTest { kNotRun };
     mutable juce::CriticalSection m_resultLock;
     juce::CriticalSection m_streamLock;
     juce::String m_newest;

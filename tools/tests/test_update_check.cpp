@@ -4,6 +4,8 @@
 // test_update_check_ui.cpp.
 
 #include "doctest.h"
+#include "helpers.h"
+#include "real_update_check.h"
 #include "ScopeUpdateCheck.h"
 
 using scope::UserSettings;
@@ -254,30 +256,38 @@ TEST_CASE ("Update check: closing the last Scope window mid-request cancels it a
     // The real request, to a local server that takes the connection, reads
     // the GET and never answers. Closing must end it at once, well inside the
     // 5 s timeout, and wait for the thread rather than kill it (a killed
-    // thread can freeze the host).
+    // thread can freeze the host). On a busy machine the request can be slow
+    // to start: the test waits for the connection and the request themselves,
+    // as long as any test waits for a worker, not for a guess at how soon they
+    // come. The request's own timeout is longer than any of those waits, so
+    // only the cancel can end it, and the close itself must still be quick.
     OwnFile own;
     juce::StreamingSocket server;
     REQUIRE (server.createListener (0, "127.0.0.1"));
-    const auto beforeFetch = update::Checker::fetchForTest();
-    update::Checker::fetchForTest() = nullptr;   // the real fetch, on its thread
-    update::Checker::feedUrlForTest() = "http://127.0.0.1:" + juce::String (server.getBoundPort()) + "/scope/latest.json";
+    const pnst::RealUpdateCheck real (server.getBoundPort());
 
     auto checker = std::make_unique<update::Checker>();
     checker->start();
-    REQUIRE (server.waitUntilReady (true, 5000) == 1);
+    REQUIRE (server.waitUntilReady (true, pnst::kWorkerWaitMs) == 1);
     std::unique_ptr<juce::StreamingSocket> client (server.waitForNextConnection());
     REQUIRE (client != nullptr);
-    REQUIRE (client->waitUntilReady (true, 5000) == 1);   // the GET has arrived
-    char request[512] = {};
-    CHECK (juce::String (request, (size_t) juce::jmax (0, client->read (request, (int) sizeof (request) - 1, false)))
-               .startsWith ("GET /scope/latest.json "));
+    // The request line, however it arrives: a busy sender can split it.
+    juce::String request;
+    while (! request.contains ("\r\n") && client->waitUntilReady (true, pnst::kWorkerWaitMs) == 1)
+    {
+        char part[512] = {};
+        const int got = client->read (part, (int) sizeof (part) - 1, false);
+        if (got <= 0) break;
+        request += juce::String (part, (size_t) got);
+    }
+    CHECK (request.startsWith ("GET /scope/latest.json "));
+    // Not low: the close waits for this thread, which a busy machine can
+    // leave seconds without running at low priority. (It ran: it connected.)
+    CHECK (checker->ranAtForTest() == juce::Thread::Priority::normal);
 
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     checker.reset();   // as the last window closes
     const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
     CAPTURE (ms);
     CHECK (ms < 2000.0);
-
-    update::Checker::feedUrlForTest() = {};
-    update::Checker::fetchForTest() = beforeFetch;
 }
