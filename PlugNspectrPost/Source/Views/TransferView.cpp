@@ -278,7 +278,7 @@ void TransferView::resized()
 
 juce::Rectangle<float> TransferView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 void TransferView::update()
@@ -320,8 +320,7 @@ struct Areas { juce::Rectangle<float> level, gain; };
 Areas scopeAreas (juce::Rectangle<int> bounds)
 {
     // Under the TEST tabs' row and its gap, where every tab's plot starts.
-    auto a = bounds.toFloat().reduced (8.0f, 0.0f);
-    a.removeFromTop (TransferView::kRowTop + (float) TransferView::kRowH + TransferView::kRowGap);
+    auto a = TitleRow::below (bounds);
     a.removeFromBottom (8.0f);
     constexpr float kGap = 24.0f;
     const float levelW = juce::jmin (a.getHeight(), (a.getWidth() - kGap) * 0.42f);

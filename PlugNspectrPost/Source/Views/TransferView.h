@@ -64,9 +64,8 @@ public:
     // Two plots side by side over the ramp's range, under the TEST tabs' row
     // (#119): the controls at the heights of the frame's look (#125), the row
     // where every TEST tab has it, so nothing moves between tabs.
-    static constexpr int   kControlH = 32, kSegmentH = 28;   // a test holds these to the theme's
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
+    static constexpr int   kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;   // a test holds these to the theme's
+    static constexpr int   kButtonW = 78, kGroupGap = 10;
 
     // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
     // over `seconds`, then back to the start, at once or ramping down as long

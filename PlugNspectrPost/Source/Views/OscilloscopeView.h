@@ -85,9 +85,8 @@ public:
     static constexpr int    kDefaultWindow = 1;
 
     // The toolbar, as the TEST tabs' row (TransferView's sizes).
-    static constexpr int   kControlH = 32, kSegmentH = 28;
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = kControlH, kButtonW = 78, kGroupGap = 10;
+    static constexpr int   kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
+    static constexpr int   kButtonW = 78, kGroupGap = 10;
     static constexpr int   kLevelsW = 120 + 92;   // the levels' segments, or the curve's trim in their place
     static constexpr int   kDisplayW = 96;        // each of Over time | Out vs in
     static constexpr int   kTrimTextW = 72;       // the trim's "Trim +32"

@@ -50,7 +50,7 @@ std::optional<pns::refs::Curve> EnvelopeView::captureCurve() const
 // its own) and the stored curves at right.
 juce::Rectangle<float> EnvelopeView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 void EnvelopeView::resized()
@@ -169,8 +169,7 @@ void EnvelopeView::mouseDoubleClick (const juce::MouseEvent& e)
 // a step of headroom over 0.
 pns::plot::Plot EnvelopeView::plot() const
 {
-    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    auto area = TitleRow::below (getLocalBounds());
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;

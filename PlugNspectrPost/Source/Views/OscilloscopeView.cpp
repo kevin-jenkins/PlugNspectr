@@ -151,7 +151,7 @@ void OscilloscopeView::loadState (const juce::ValueTree& v)
 //──────────────────────────────────────────────────────────────────────────────
 juce::Rectangle<float> OscilloscopeView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 void OscilloscopeView::resized()
@@ -177,8 +177,7 @@ void OscilloscopeView::resized()
 
 juce::Rectangle<float> OscilloscopeView::plotArea() const
 {
-    auto a = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    a.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    auto a = TitleRow::below (getLocalBounds());
     a.removeFromBottom (8.0f);
     return a;
 }

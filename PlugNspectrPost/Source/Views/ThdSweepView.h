@@ -104,12 +104,11 @@ public:
     static constexpr float kSpanDb = 80.0f;   // the level axis: four decades of %
     // The controls' heights, Scope's size.controlHeight and size.segmentHeight
     // (1.x builds without the theme tokens; a Scope test holds them equal).
-    static constexpr int kControlH = 32, kSegmentH = 28;
+    static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
 private:
     // The row above the plot (title, controls) and the gaps round it.
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = kControlH, kSegW = 48, kButtonW = 78, kGroupGap = 10;
+    static constexpr int   kSegW = 48, kButtonW = 78, kGroupGap = 10;
     static constexpr float kLegendClear = 28.0f;   // the cursor box starts under the legend
     // The plot: 20 Hz to fs/4 across (20 kHz at most), the level in dB below
     // the tone, kSpanDb tall and topped 20 dB above the highest reading.

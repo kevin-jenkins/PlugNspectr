@@ -9,6 +9,7 @@
 #include "../PnsAliasScan.h"
 #include "ViewOptions.h"
 #include "Plot.h"
+#include "ViewCommon.h"
 #include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
@@ -148,10 +149,9 @@ private:
     int m_hovered = -1;   // the harmonic under the mouse (0: the tone), -1 none
 
     // ── Layout: the title row (title, THD+N band), the plot, the readouts.
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     // The title row is the controls' height on every tab, so the title and
     // the plot stay put from tab to tab; the segments sit centred in it.
-    static constexpr int   kRowH = 32, kSegmentH = 28, kBandW = 64;
+    static constexpr int   kSegmentH = TitleRow::kSegmentH, kBandW = 64;
     static constexpr const char* kBandCaption = "THD+N band";
     float bandCaptionWidth() const;
     juce::Rectangle<float> titleRow() const;
