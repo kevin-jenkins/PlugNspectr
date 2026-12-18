@@ -150,7 +150,15 @@ juce_generate_juce_header(PnsTestsScopeUi)
 target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
     ${PNS_UI_TESTS}
-    "${TESTS_DIR}/test_scope_ui.cpp"
+    "${TESTS_DIR}/test_scope_editor_ui.cpp"
+    "${TESTS_DIR}/test_scope_window_ui.cpp"
+    "${TESTS_DIR}/test_scope_amber_ui.cpp"
+    "${TESTS_DIR}/test_scope_dock_ui.cpp"
+    "${TESTS_DIR}/test_scope_channel_ui.cpp"
+    "${TESTS_DIR}/test_scope_brand_ui.cpp"
+    "${TESTS_DIR}/test_scope_controls_ui.cpp"
+    "${TESTS_DIR}/test_scope_pre_panel_ui.cpp"
+    "${TESTS_DIR}/test_scope_cpu_ui.cpp"
     "${TESTS_DIR}/test_palette_ui.cpp"
     "${TESTS_DIR}/test_update_check_ui.cpp"
     "${TESTS_DIR}/test_plot_ui.cpp"

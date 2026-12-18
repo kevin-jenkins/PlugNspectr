@@ -14,6 +14,9 @@
 #include "Frame/ScopeFrame.h"
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
+#include "view_rig.h"
+using pnst::countExact;
+using pnst::countNear;
 
 #include <cmath>
 #include <cstring>
@@ -22,6 +25,10 @@
 namespace
 {
 namespace tk = biltroy::theme;
+// How far a drawn pixel may be from the colour asked for, each channel:
+constexpr int kCurveTol  = 24;   // an antialiased curve
+constexpr int kTextTol   = 60;   // small antialiased text
+constexpr int kAbsentTol = 8;    // a colour that must not show at all
 
 // The processor on the heap: two of them overflow the test thread's stack.
 struct EqRig
@@ -39,54 +46,11 @@ struct EqRig
     juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
 };
 
-// Pixels within a few steps of a colour: strokes are antialiased, so their
-// cores match closely but not always exactly.
-int countNear (const juce::Image& img, juce::Colour want, int tol = 24)
-{
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-        {
-            const auto c = img.getPixelAt (x, y);
-            if (std::abs ((int) c.getRed()   - (int) want.getRed())   <= tol
-             && std::abs ((int) c.getGreen() - (int) want.getGreen()) <= tol
-             && std::abs ((int) c.getBlue()  - (int) want.getBlue())  <= tol)
-                ++n;
-        }
-    return n;
-}
-
-int countExact (const juce::Image& img, juce::Colour want)
-{
-    int n = 0;
-    for (int y = 0; y < img.getHeight(); ++y)
-        for (int x = 0; x < img.getWidth(); ++x)
-            if (img.getPixelAt (x, y).getARGB() == want.getARGB()) ++n;
-    return n;
-}
 
 float numberIn (const juce::String& row)
 {
     return row.fromFirstOccurrenceOf (" ", false, false).getFloatValue();
 }
-
-struct ScopeRig
-{
-    scope::RoleShared shared;
-    BiltroyScopeProcessor p;
-    std::unique_ptr<BiltroyScopeEditor> e;
-    ScopeRig()
-    {
-        std::memset ((void*) &shared, 0, sizeof (shared));
-        p.attachRoleForTest (&shared);
-        p.prepareToPlay (48000.0, 512);
-        p.setRoleSetting (BiltroyScopeProcessor::RoleSetting::Post);
-        e.reset (dynamic_cast<BiltroyScopeEditor*> (p.createEditor()));
-        REQUIRE (e != nullptr);
-        REQUIRE (e->frameForTest() != nullptr);
-    }
-    scope::ScopeFrame& frame() { return *e->frameForTest(); }
-};
 } // namespace
 
 TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legend come from the plot style (#107)")
@@ -105,10 +69,10 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     const auto img = r.snap();
     const auto plots = img.getClippedImage (r.v->magPlotRectForTest().getUnion (r.v->phasePlotRectForTest()).toNearestInt());
     CHECK (countExact (plots, style.well) > 50000);
-    CHECK (countNear (plots, style.post)      > 300);
-    CHECK (countNear (plots, style.second)    > 300);
-    CHECK (countNear (img,   style.legendText, 60) > 50);   // the legend's names
-    CHECK (countNear (img, juce::Colour (232, 121, 249), 8) == 0);
+    CHECK (countNear (plots, style.post,   kCurveTol)   > 300);
+    CHECK (countNear (plots, style.second, kCurveTol)   > 300);
+    CHECK (countNear (img,   style.legendText, kTextTol) > 50);   // the legend's names
+    CHECK (countNear (img, juce::Colour (232, 121, 249), kAbsentTol) == 0);
 
     // One stored curve: the reference colour, where the live one has moved off it.
     EqRig one;
@@ -116,7 +80,7 @@ TEST_CASE ("EQ curve: the well, both live curves, the stored curve and the legen
     one.v->fillForTest (48000.0, 32768, LinearView::CurvesOne, 9.0f);
     one.v->setPlotStyle (style);
     const auto img1 = one.snap().getClippedImage (one.v->magPlotRectForTest().toNearestInt());
-    CHECK (countNear (img1, style.reference) > 300);
+    CHECK (countNear (img1, style.reference, kCurveTol) > 300);
 }
 
 TEST_CASE ("EQ curve: a stored curve is dashed, named in the legend, and cleared from its slots' menu (#107, #55)")
@@ -308,7 +272,7 @@ TEST_CASE ("EQ curve: the curves mode comes back with the project, and a stored 
 TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with its controls in the window's look (#107)")
 {
     using L = scope::ControlsLookAndFeel;
-    ScopeRig r;
+    pnst::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabLinear).onClick();
     CHECK (f.headlineText().question.startsWith ("TEST"));
@@ -372,7 +336,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
 
 TEST_CASE ("EQ curve in Scope: the row and both panels fit the smallest window (#107)")
 {
-    ScopeRig r;
+    pnst::PostRig r;
     r.e->setSize (tk::size::windowMinW, tk::size::windowMinH);
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabLinear).onClick();

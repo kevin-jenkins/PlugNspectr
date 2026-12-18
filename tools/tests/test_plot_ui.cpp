@@ -373,3 +373,19 @@ TEST_CASE ("Plot (#55): a stored curve's break stays open, whatever the dash pat
         CHECK (lit == 0);
     }
 }
+
+TEST_CASE ("Scope plots: the cursor readout stays inside a narrow plot (#118)")
+{
+    using pns::plot::Plot;
+    // Room on the right: beside the cursor.
+    auto b = Plot::cursorBoxBounds (100.0f, 10.0f, 120.0f, 3, 600.0f, 40.0f);
+    CHECK (b.getX() == doctest::Approx (110.0f));
+    // No room on the right: flipped to the left of the cursor.
+    b = Plot::cursorBoxBounds (500.0f, 10.0f, 120.0f, 3, 600.0f, 40.0f);
+    CHECK (b.getRight() == doctest::Approx (490.0f));
+    // No room either side (a plot narrower than the box and its gaps): it
+    // starts at the plot's left edge, not past it.
+    b = Plot::cursorBoxBounds (100.0f, 10.0f, 120.0f, 3, 180.0f, 40.0f);
+    CHECK (b.getX() == doctest::Approx (40.0f));
+    CHECK (b.getHeight() == doctest::Approx (8.0f + 3 * 13.0f));
+}

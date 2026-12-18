@@ -8,7 +8,7 @@
 #                             --key-id <XXXXXXXXXX> --issuer <uuid>
 #
 # Result: dist/aax/Biltroy Scope.aaxplugin, replaced only after every check passes (a
-# failed run leaves the previous one). docs/aax-signing.md has the one-time setup.
+# failed run leaves the previous one). docs/aax-signing.md lists the signing settings.
 # packaging/make-release-macos.sh then puts it in the .pkg with AAX_BUNDLE=<that path>.
 #
 # NON-INTERACTIVE (nobody at the Mac): with
@@ -67,7 +67,7 @@ NAME="Biltroy Scope.aaxplugin"
 
 printf '%s' "$WRAP_CONFIG" | grep -Eqx '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \
     || die "WRAP_CONFIG '$WRAP_CONFIG' is not a wrap configuration GUID (Biltroy Scope AAX's: 7F4DDF80-F9DB-11F1-B210-00505692C25A)"
-# Another Biltroy product's wrap configuration, compared by its SHA-256 (an identifier, not a secret).
+# A wrap configuration known not to be Scope's, compared by its SHA-256 (an identifier, not a secret).
 [ "$(printf '%s' "$WRAP_CONFIG" | shasum -a 256 | cut -d' ' -f1)" != "7fa2217bc4bb1d0969a55945a407000918ee5bc97b0c85c6966c482b51a7347d" ] \
     || die "WRAP_CONFIG is another product's, not Biltroy Scope's"
 [ -n "$ACCOUNT" ] || die "PACE_ACCOUNT is not set: the PACE account wraptool signs with (docs/aax-signing.md)"
@@ -275,7 +275,7 @@ echo "Signing $built ($VERSION, $sha) as \"$identity\" and PACE account $ACCOUNT
 "$WRAPTOOL" sign --verbose --account "$ACCOUNT" --wcguid "$WRAP_CONFIG" \
     --signid "$identity" --keychain "$keychain" --extrasigningoptions="--options runtime --timestamp" \
     --in "$unsigned" --out "$bundle" \
-    || die "wraptool sign failed. Is the iLok plugged in and synchronized? Is wraptool's password stored (docs/aax-signing.md)?"
+    || die "wraptool sign failed. Is the iLok plugged in and synchronized? Is wraptool's password stored (wraptool sync)?"
 # Nothing needs the key after this: gone before the notarization wait.
 drop_keychain
 
