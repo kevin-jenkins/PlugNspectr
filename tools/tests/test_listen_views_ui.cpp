@@ -10,7 +10,7 @@
 #include "Views/NullView.h"
 #include "well_edges.h"
 #include "Theme/ScopePlotStyle.h"
-#include "PlugNspectrTheme.h"
+#include "Views/PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 using pnst::countExact;

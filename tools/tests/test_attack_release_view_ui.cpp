@@ -8,10 +8,10 @@
 #include "Views/EnvelopeView.h"
 #include "well_edges.h"
 #include "Theme/ScopePlotStyle.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
-#include "PlugNspectrTheme.h"
+#include "Views/PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 using pnst::countExact;

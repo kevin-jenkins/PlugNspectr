@@ -3,10 +3,10 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
-#include "PnsDriveFamily.h"
-#include "PluginProcessor.h"
-#include "PnsInvalidOutput.h"
-#include "PnsAnalysis.h"
+#include "Engines/PnsDriveFamily.h"
+#include "Post/PluginProcessor.h"
+#include "Dsp/PnsInvalidOutput.h"
+#include "Engines/PnsAnalysis.h"
 
 #include <array>
 

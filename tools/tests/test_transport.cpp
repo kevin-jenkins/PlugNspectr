@@ -6,7 +6,7 @@
 #include <algorithm>
 #include "doctest.h"
 #include "helpers.h"
-#include "SharedMemoryBlock.h"
+#include "Transport/SharedMemoryBlock.h"
 
 #include <atomic>
 #include <memory>

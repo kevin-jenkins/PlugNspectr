@@ -3,7 +3,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "PnsCutWindow.h"
+#include "Engines/PnsCutWindow.h"
 
 using namespace pns::cut;
 

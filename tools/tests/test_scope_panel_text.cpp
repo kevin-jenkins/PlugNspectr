@@ -3,7 +3,7 @@
 // the facts alone, no window.
 
 #include "doctest.h"
-#include "PanelText.h"
+#include "Plugin/PanelText.h"
 
 namespace
 {

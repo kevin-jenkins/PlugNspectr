@@ -2,7 +2,7 @@
 // window, bins with no energy left out, and a bin with none around it kept.
 
 #include "doctest.h"
-#include "PnsOctaveSmooth.h"
+#include "Dsp/PnsOctaveSmooth.h"
 
 #include <cmath>
 

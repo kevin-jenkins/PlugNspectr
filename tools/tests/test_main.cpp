@@ -2,7 +2,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 #include <JuceHeader.h>
-#include "ScopeUserSettings.h"
+#include "Plugin/ScopeUserSettings.h"
 #include "case_segments.h"
 
 REGISTER_LISTENER ("case-segments", 1, pnst::CaseSegments);

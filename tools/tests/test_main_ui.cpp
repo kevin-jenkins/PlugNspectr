@@ -3,8 +3,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 #include <JuceHeader.h>
-#include "ScopeUserSettings.h"
-#include "ScopeUpdateCheck.h"
+#include "Plugin/ScopeUserSettings.h"
+#include "Plugin/ScopeUpdateCheck.h"
 #include "case_segments.h"
 
 REGISTER_LISTENER ("case-segments", 1, pnst::CaseSegments);

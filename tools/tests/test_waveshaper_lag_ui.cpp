@@ -5,8 +5,8 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"
-#include "PluginProcessor.h"
-#include "PnsNames.h"
+#include "Post/PluginProcessor.h"
+#include "Post/PnsNames.h"
 #include "post_ui.h"
 
 #include <cmath>

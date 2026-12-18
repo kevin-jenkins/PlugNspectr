@@ -2,8 +2,8 @@
 #pragma once
 
 #include "helpers.h"
-#include "PnsSweepPlan.h"
-#include "PluginProcessor.h"
+#include "Engines/PnsSweepPlan.h"
+#include "Post/PluginProcessor.h"
 
 #include <cmath>
 #include <functional>

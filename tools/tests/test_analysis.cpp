@@ -4,7 +4,7 @@
 // known answer.
 #include "doctest.h"
 #include "helpers.h"
-#include "PnsAnalysis.h"
+#include "Engines/PnsAnalysis.h"
 #include "programme.h"
 #include "helpers.h"
 

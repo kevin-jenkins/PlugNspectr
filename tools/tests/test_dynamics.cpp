@@ -2,8 +2,8 @@
 // at swept input levels and assert the measured output level per input bin.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
-#include "../../PlugNspectrPre/Source/PnsLevelRamp.h"
+#include "Post/PluginProcessor.h"
+#include "Pre/PnsLevelRamp.h"
 
 #include <algorithm>
 #include <cmath>

@@ -5,7 +5,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
-#include "PnsAliasScan.h"
+#include "Engines/PnsAliasScan.h"
 #include "BiltroyThemeTokens.h"
 #include "Theme/ScopePlotStyle.h"
 

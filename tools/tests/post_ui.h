@@ -5,7 +5,7 @@
 // views, tabs and processor they cover are the ones Scope runs.
 #pragma once
 
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 #include "Frame/ScopeFrame.h"
 
 #include <memory>

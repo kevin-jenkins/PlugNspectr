@@ -4,7 +4,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "post_ui.h"
-#include "../../PlugNspectrPre/Source/PnsTestWave.h"
+#include "Pre/PnsTestWave.h"
 
 #include <cmath>
 #include <numeric>

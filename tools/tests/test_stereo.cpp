@@ -4,7 +4,7 @@
 // uncorrelated, a known Mid/Side ratio, and a band-limited widener.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 
 #include <atomic>
 #include <chrono>

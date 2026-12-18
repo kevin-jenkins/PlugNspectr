@@ -6,7 +6,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "well_edges.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 #include "Theme/ScopePlotStyle.h"
 #include "Views/LinearView.h"
 #include "Views/OscilloscopeView.h"

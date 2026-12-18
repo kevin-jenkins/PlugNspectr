@@ -46,7 +46,7 @@
 # Synchronize).
 #
 # It builds what is checked out, and refuses uncommitted changes in the plugin's sources
-# (BiltroyScope/, PlugNspectrPre/, PlugNspectrPost/, theme/, CMakeLists.txt). ALLOW_DIRTY=1
+# (Source/, Resources/, theme/, CMakeLists.txt). ALLOW_DIRTY=1
 # makes a trial anyway, into dist/aax-trial/, never dist/aax/.
 
 set -euo pipefail
@@ -62,7 +62,7 @@ PUBLISHER=${PUBLISHER:-Biltroy Audio LLC}
 BUILD=${BUILD_DIR:-build-aax}
 JUCE_VERSION=8.0.12   # as the macOS workflow and the test suites
 JUCE_DIR=${JUCE_DIR:-$PWD/JUCE}
-SOURCES=(BiltroyScope PlugNspectrPre PlugNspectrPost theme CMakeLists.txt)
+SOURCES=(Source Resources theme CMakeLists.txt)
 NAME="Biltroy Scope.aaxplugin"
 
 printf '%s' "$WRAP_CONFIG" | grep -Eqx '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \

@@ -4,7 +4,7 @@
 // snapshot — fields written together must always be read together.
 #include "doctest.h"
 #include "helpers.h"
-#include "SharedMemoryBlock.h"
+#include "Transport/SharedMemoryBlock.h"
 
 #include <algorithm>
 #include <atomic>

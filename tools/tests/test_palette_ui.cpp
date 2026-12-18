@@ -6,7 +6,7 @@
 
 #include "doctest.h"
 #include "post_ui.h"
-#include "ScopeUserSettings.h"
+#include "Plugin/ScopeUserSettings.h"
 #include "Frame/ScopeAbout.h"
 #include "helpers.h"
 using scope::ScopeAbout;

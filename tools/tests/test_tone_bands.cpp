@@ -3,8 +3,8 @@
 // still read in dB.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
-#include "PnsAnalysis.h"
+#include "Post/PluginProcessor.h"
+#include "Engines/PnsAnalysis.h"
 
 #include <algorithm>
 #include <array>

@@ -6,7 +6,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 #include "post_ui.h"
 
 #include <memory>

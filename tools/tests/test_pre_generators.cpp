@@ -3,9 +3,9 @@
 // output buffer for each stimulus mode.
 #include "doctest.h"
 #include "helpers.h"
-#include "../../PlugNspectrPre/Source/PluginProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
-#include "../../PlugNspectrPost/Source/PnsSweepPlan.h"
-#include "../../PlugNspectrPre/Source/PnsLevelRamp.h"
+#include "Pre/PluginProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
+#include "Engines/PnsSweepPlan.h"
+#include "Pre/PnsLevelRamp.h"
 
 #include <cmath>
 #include <functional>

@@ -2,8 +2,8 @@
 // signals, and survives save and reopen.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
 #include "view_rig.h"

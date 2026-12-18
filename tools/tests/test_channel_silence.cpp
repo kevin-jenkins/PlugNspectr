@@ -3,8 +3,8 @@
 // (PnsChannelSilence.h), then the processor's flag on real blocks.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
-#include "PnsChannelSilence.h"
+#include "Post/PluginProcessor.h"
+#include "Dsp/PnsChannelSilence.h"
 
 #include <memory>
 

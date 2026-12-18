@@ -39,10 +39,9 @@ endif()
 
 # ---------------------------------------------------------------------------
 # Biltroy Scope: one plugin that takes the Pre or Post role from
-# its place in the chain. It compiles PlugNspectr Pre's and Post's processors
-# and Post's tabs and views (the sources under PlugNspectrPre/ and
-# PlugNspectrPost/), plus a thin wrapper that picks the role and Scope's own
-# window. Plugin code BScp: its VST3 class ID never changes.
+# its place in the chain. It compiles the Pre and Post processors, the
+# engines and the tabs and views (all under Source/), plus a thin wrapper
+# (Source/Plugin) that picks the role and Scope's own window. Plugin code BScp: its VST3 class ID never changes.
 # ---------------------------------------------------------------------------
 juce_add_plugin(BiltroyScope
     PRODUCT_NAME           "Biltroy Scope"
@@ -65,30 +64,29 @@ juce_add_plugin(BiltroyScope
 
 juce_generate_juce_header(BiltroyScope)
 
-set(SCOPE_PRE  "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPre/Source")
-set(SCOPE_POST "${CMAKE_CURRENT_SOURCE_DIR}/PlugNspectrPost/Source")
-file(GLOB scope_post_views CONFIGURE_DEPENDS "${SCOPE_POST}/Views/*.cpp")
+set(SCOPE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+file(GLOB scope_views CONFIGURE_DEPENDS "${SCOPE_SRC}/Views/*.cpp")
 target_sources(BiltroyScope PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeProcessor.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/ScopeEditor.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeFrame.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/FrameTab.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/MeasureButton.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/SoloButton.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopeSnapshot.cpp"
-    "${SCOPE_PRE}/PluginProcessor.cpp"
-    "${SCOPE_POST}/PluginProcessor.cpp"
-    "${SCOPE_POST}/PostTabs.cpp"
-    ${scope_post_views})
-target_include_directories(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source")
+    "${SCOPE_SRC}/Plugin/ScopeProcessor.cpp"
+    "${SCOPE_SRC}/Plugin/ScopeEditor.cpp"
+    "${SCOPE_SRC}/Frame/ScopeFrame.cpp"
+    "${SCOPE_SRC}/Frame/FrameTab.cpp"
+    "${SCOPE_SRC}/Frame/MeasureButton.cpp"
+    "${SCOPE_SRC}/Frame/SoloButton.cpp"
+    "${SCOPE_SRC}/Frame/ScopeSnapshot.cpp"
+    "${SCOPE_SRC}/Pre/PluginProcessor.cpp"
+    "${SCOPE_SRC}/Post/PluginProcessor.cpp"
+    "${SCOPE_SRC}/Post/PostTabs.cpp"
+    ${scope_views})
+target_include_directories(BiltroyScope PRIVATE "${SCOPE_SRC}")
 if(APPLE)   # the image clipboard (NSPasteboard)
-    target_sources(BiltroyScope PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Source/Frame/ScopePasteboardMac.mm")
+    target_sources(BiltroyScope PRIVATE "${SCOPE_SRC}/Frame/ScopePasteboardMac.mm")
 endif()
 
 # The Biltroy theme tokens (theme/biltroy-theme.json -> BiltroyThemeTokens.h).
 include("${CMAKE_CURRENT_SOURCE_DIR}/theme/BiltroyTheme.cmake")
 biltroy_theme_tokens(BiltroyScope)
-include("${CMAKE_CURRENT_SOURCE_DIR}/BiltroyScope/Resources/BiltroyScopeArt.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/Resources/BiltroyScopeArt.cmake")
 biltroy_scope_art(BiltroyScope)
 
 target_compile_definitions(BiltroyScope PRIVATE

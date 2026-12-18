@@ -3,7 +3,7 @@
 // their roles through the real processBlock path.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
+#include "Plugin/ScopeProcessor.h"
 #include "helpers.h"
 #include "case_segments.h"
 

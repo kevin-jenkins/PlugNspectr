@@ -6,9 +6,9 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
-#include "PnsSweepDistortion.h"
-#include "PnsSweepAnalyser.h"
-#include "PluginProcessor.h"
+#include "Engines/PnsSweepDistortion.h"
+#include "Engines/PnsSweepAnalyser.h"
+#include "Post/PluginProcessor.h"
 
 #include <array>
 #include <chrono>

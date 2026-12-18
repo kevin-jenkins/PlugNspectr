@@ -2,7 +2,7 @@
 // release 100 ms) with the level step and assert the measured GR-vs-time curve.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
+#include "Post/PluginProcessor.h"
 
 #include <cmath>
 #include <vector>

@@ -9,8 +9,8 @@
 //         and lifts each tone: A1 + b·(¾A1³ + 3/2·A1·A2²), likewise A2.
 #include "doctest.h"
 #include "helpers.h"
-#include "PluginProcessor.h"
-#include "../../PlugNspectrPre/Source/PnsTwinTone.h"
+#include "Post/PluginProcessor.h"
+#include "Pre/PnsTwinTone.h"
 
 #include <functional>
 #include <memory>

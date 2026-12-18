@@ -2,8 +2,8 @@
 // and About.
 
 #include "doctest.h"
-#include "ScopeProcessor.h"
-#include "ScopeEditor.h"
+#include "Plugin/ScopeProcessor.h"
+#include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Frame/ScopeAbout.h"
 #include "Frame/ScopeBrand.h"
