@@ -105,30 +105,36 @@ TEST_CASE ("State UI: a host load while the editor is open is applied")
 
 TEST_CASE ("State UI: a host load never starts a test signal")
 {
+    // Live on the EQ tab with its Measure armed, then a load. Saved on the same
+    // tab, only the load's own stop can turn the signal off; saved on another,
+    // the load must also move the window there.
+    int savedTab = E::TabLinear;
+    SUBCASE ("saved on the tab that plays: the load stops its signal")      { savedTab = E::TabLinear; }
+    SUBCASE ("saved on another tab: the load moves there, and nothing plays") { savedTab = E::TabThd; }
+    CAPTURE (savedTab);
+
     auto pa = std::make_unique<P>(); auto& a = *pa;
     a.prepareToPlay (pnst::kSR, pnst::kBlk);
     juce::MemoryBlock blob;
     {
         auto e = openEditor (a);
-        e->selectTabForTest (E::TabThd);                 // saved on the THD tab
+        e->selectTabForTest (savedTab);
     }
     blob = stateOf (a);
 
     auto pb = std::make_unique<P>(); auto& b = *pb;
     b.prepareToPlay (pnst::kSR, pnst::kBlk);
     auto e = openEditor (b);
-    e->selectTabForTest (E::TabLinear);                 // live on the EQ tab,
-    e->armMeasureForTest();                             // with EQ Measure armed
+    e->selectTabForTest (E::TabLinear);
+    e->armMeasureForTest();
     REQUIRE (e->isStimulusActiveForTest());
     b.setStateInformation (blob.getData(), (int) blob.getSize());
-    // The editor's timer moves to the loaded tab and drops the signal.
-    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest() && e->activeTabForTest() == E::TabThd; },
+    // The editor's timer applies the load.
+    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest() && e->activeTabForTest() == savedTab; },
                      [] { pnst::pumpMessages (50); });
-    CHECK (e->activeTabForTest() == E::TabThd);
+    CHECK (e->activeTabForTest() == savedTab);
     CHECK_FALSE (e->isStimulusActiveForTest());
-    // And EQ's own Measure, armed before the load, is off: going back to EQ
-    // must not start its noise either.
-    CHECK_FALSE (e->content().linearView().isMeasureActive());
+    CHECK_FALSE (e->content().linearView().isMeasureActive());   // going back to EQ plays nothing either
 }
 
 TEST_CASE ("State UI: closing the editor right after a host load keeps the load")
