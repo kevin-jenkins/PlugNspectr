@@ -197,7 +197,7 @@ TEST_CASE ("Scope frame text: the question line")
         CHECK (question (beforeAfter (true, kNone, 1.0f)) == head + "Hearing before: silent" + dot + again);
         auto noPre = beforeAfter (true, 1.0f, 1.0f);
         noPre.preActive = false;
-        CHECK (question (noPre) == head + "Hearing before: silent" + dot + "no Scope before the plugins is sending");
+        CHECK (question (noPre) == head + "Hearing before: silent" + dot + "the first Scope isn't sending");
         auto unmatched = beforeAfter (true, 1.0f, 1.0f);
         unmatched.matchOn = false;
         CHECK (question (unmatched) == before + "at its own level, not matched");

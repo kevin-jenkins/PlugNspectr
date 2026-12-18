@@ -97,7 +97,7 @@ public:
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
     // How often a tick found the frame changed and repainted for it.
-    int                          replacingChangesForTest() const { return m_replacingChanges; }
+    int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
 
     // The snapshot menu's actions on the active tab (#58); the menu asks for
@@ -178,7 +178,7 @@ private:
     void         projectEdited();
     int          m_shownTab = -1;
     text::Frame  m_wasFrame = text::Frame::none;   // frameKind() at the last tick
-    int          m_replacingChanges = 0;
+    int          m_frameChanges = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };

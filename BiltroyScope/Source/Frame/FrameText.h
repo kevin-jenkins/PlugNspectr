@@ -179,7 +179,7 @@ inline juce::String beforeAfterLine (const Monitor& h)
     }
     const auto before = head + "Hearing before: ";
     if (! h.preActive)
-        return before + "silent" + dot + "no Scope before the plugins is sending";
+        return before + "silent" + dot + "the first Scope isn't sending";
     const auto bypassed = before + "everything between the Scopes bypassed" + dot;
     if (! h.matchOn)
         return bypassed + unmatched;

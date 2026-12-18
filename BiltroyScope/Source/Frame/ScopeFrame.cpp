@@ -443,7 +443,7 @@ void ScopeFrame::timerCallback()
     if (frameNow != m_wasFrame)
     {
         m_wasFrame = frameNow;
-        ++m_replacingChanges;
+        ++m_frameChanges;
         repaint();
     }
     // Measure's fill follows its tab's signal the same way.

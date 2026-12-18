@@ -372,3 +372,24 @@ TEST_CASE ("Before/after UI (#177, #178): the line says it compares everything b
     CHECK (e->beforeButtonForTest().getTooltip().contains ("one plugin or a whole chain"));
     CHECK (e->afterButtonForTest().getTooltip().contains ("everything between the two Scopes"));
 }
+
+TEST_CASE ("Before/after UI (#178): the tick repaints for the Compare frame when the match turns After down, and when it stops, with nothing clicked")
+{
+    using scope::text::Frame;
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    click (e->afterButtonForTest());   // After, Match on, nothing measured yet: the plain output
+    e->tickForTest();
+    REQUIRE (e->frameKind() == Frame::none);
+    const int before = e->frameChangesForTest();
+    play (*p, 2.0f);   // the match arrives: After is the louder, turned down
+    e->tickForTest();
+    REQUIRE (e->frameKind() == Frame::compare);
+    CHECK (e->frameChangesForTest() == before + 1);   // the whole window, for the frame
+    e->tickForTest();
+    CHECK (e->frameChangesForTest() == before + 1);   // once
+    p->setLoudnessMatchOn (false);   // a project's Match, off: After plain again
+    e->tickForTest();
+    CHECK (e->frameKind() == Frame::none);
+    CHECK (e->frameChangesForTest() == before + 2);
+}
