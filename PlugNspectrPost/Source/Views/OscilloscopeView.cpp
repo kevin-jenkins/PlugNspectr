@@ -41,7 +41,7 @@ OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p)
         b.setButtonText (juce::String (kWindowsMs[i]) + " ms");
         b.setClickingTogglesState (true);
         b.setRadioGroupId (0x7301, juce::dontSendNotification);
-        b.setTooltip ("How much time fits across the plot, centred on the loudest peak");
+        b.setTooltip ("How much time fits across the plot, centered on the loudest peak");
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
                            | (i + 1 < kNumWindows ? juce::Button::ConnectedOnRight : 0));
         b.onClick = [this, i]

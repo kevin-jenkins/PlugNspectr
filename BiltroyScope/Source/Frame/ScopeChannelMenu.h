@@ -286,7 +286,7 @@ private:
 
     void updateText()
     {
-        setTooltip (m_applies ? juce::String ("Which channel to analyse: ") + channelChoiceFor (m_mode).description
+        setTooltip (m_applies ? juce::String ("Which channel to analyze: ") + channelChoiceFor (m_mode).description
                               : juce::String ("This tab uses both channels"));
         repaint();
     }

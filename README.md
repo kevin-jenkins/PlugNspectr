@@ -164,7 +164,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colours.** *Into your plugin* (Pre) is always **grey** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one colour that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
+**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is changing what you hear: a test signal, the Null tab's difference, or the before/after comparison.
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
@@ -183,7 +183,7 @@ The top-right **`L+R · L · R · Side`** selector that picks which signal *all*
 | **R** | R | the right channel only | on the right only |
 | **Side** | (L − R) / 2 | the stereo difference — what lives only in the sides | anti-phase (L = −R), so all side and no mid |
 
-Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is greyed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
+Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is grayed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
 
 ### Before / After
 
@@ -201,7 +201,7 @@ The measurement tabs replace your audio with a test signal — dangerous on a ma
 - The dock's **Measure** button turns solid amber while a test signal plays.
 - The stimulus **auto-stops** when you **leave the tab** or **stop DAW playback** — so a tone can't keep blasting after you stop the transport.
 
-Throughout, the colour language is consistent: **grey = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
+Throughout, the color language is consistent: **gray = into your plugin**, **cyan = out of your plugin and your current selection**, **amber = act on this**: a test signal replacing your audio, or a result worth fixing (clipping, mono cancellation). Nothing decorative is amber.
 
 ### Cursor Readouts, Zoom & Stored Curves
 
@@ -229,11 +229,11 @@ What it counts: anything else your host runs between the two Scopes counts too (
 
 PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
 
-### Your Own Defaults and Colours
+### Your Own Defaults and Colors
 
 Set Scope up the way you like it (tab, analysis channel, test-tone frequency and level, view options, window size), then open **About and settings** (the info button, top right) and press **Save as default**. Every new Scope opens that way; a project you reopen still comes back as you saved it, and stored curves stay with their project. **Reset to factory** forgets your defaults.
 
-The same window offers **Colour-blind safe** curve colours, chosen so Pre, Post and their averages stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window (in a host that runs each plugin in a process of its own, the others take it up when you open their About), and is kept for every project after.
+The same window offers **Color-blind safe** curve colors, chosen so Pre, Post and their averages stay apart with protanopia and deuteranopia. The choice applies at once to every open Scope window (in a host that runs each plugin in a process of its own, the others take it up when you open their About), and is kept for every project after.
 
 Both are kept in one small file of your own:
 
@@ -243,7 +243,7 @@ Both are kept in one small file of your own:
 | macOS   | `~/Library/Application Support/Biltroy Audio/Biltroy Scope.settings` |
 | Linux   | `~/.config/Biltroy Audio/Biltroy Scope.settings` |
 
-Deleting it is the same as Reset to factory plus the standard colours. A damaged file is ignored.
+Deleting it is the same as Reset to factory plus the standard colors. A damaged file is ignored.
 
 ---
 
@@ -256,7 +256,7 @@ Deleting it is the same as Reset to factory plus the standard colours. A damaged
 Real-time FFT frequency analysis showing how the plugin is shaping your audio's frequency content.
 
 **What you see:**
-- **Pre signal** (grey, dimmed) — the unprocessed spectrum
+- **Pre signal** (gray, dimmed) — the unprocessed spectrum
 - **Post signal** (cyan) — the processed spectrum
 - **Pre / Post Averages** — 10-second rolling averages, with a faint fill between them showing the cumulative EQ difference
 
@@ -276,7 +276,7 @@ Real-time FFT frequency analysis showing how the plugin is shaping your audio's 
 
 Reveals how the plugin is affecting dynamic range and level in real time.
 
-**Waveform comparison (top):** Pre (grey, background) vs Post (cyan, foreground) overlaid; where Post is smaller than Pre, compression/limiting is occurring, highlighted by the cyan fill. History (settings pill): **6 s** or **12 s** (default).
+**Waveform comparison (top):** Pre (gray, background) vs Post (cyan, foreground) overlaid; where Post is smaller than Pre, compression/limiting is occurring, highlighted by the cyan fill. History (settings pill): **6 s** or **12 s** (default).
 
 **Start over (settings pill):** clears all readings and history — waveform, the 30 s rolling average, GR history, and the In/Out levels — so measurement starts over after you tweak the plugin chain. The auto-zoom is kept so the view doesn't jump.
 
@@ -286,7 +286,7 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 |---|---|
 | **Cut now** | Instantaneous gain reduction — holds the last non-zero value |
 | **Loudness in / out** | RMS input / output level (dB) |
-| **Change** | Net level difference (cyan when the level changed, grey = unity) |
+| **Change** | Net level difference (cyan when the level changed, gray = unity) |
 
 > **Double-click** the chips for the same full reset as **Start over**.
 
@@ -302,12 +302,12 @@ Reveals how the plugin is affecting dynamic range and level in real time.
 
 The loudest moment of the last 2 seconds, going into the plugin and coming out of it, with the output's peak marked. Useful for transient shaping, clipping and saturation character.
 
-- **Pre** (grey, receding) vs **Post** (cyan) overlaid, centred on the loudest peak. A new picture is taken 4 times a second.
+- **Pre** (gray, receding) vs **Post** (cyan) overlaid, centered on the loudest peak. A new picture is taken 4 times a second.
 - The row above the graph sets the window: **5 ms** (single cycles and transients), **20 ms** (the default), or **100 ms** (slower events). Drag or turn the wheel to zoom further.
 - **Level-matched** (the default) draws Post at Pre's loudness, so only *shape* differences show. **As played** draws the real levels.
 - **Freeze** holds the picture to study it. Press it again to let it move.
 - **The headline names the shape change:** *Flat tops* (hard clipping), *Rounds off the peaks* (soft clipping / saturation), *Sharper peaks* (added edges or transients), or *Shape unchanged — just N dB quieter*. It says *Hitting 0 dBFS* when the output clips.
-- **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centres on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
+- **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centers on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
 - Pre is lined up with Post for the plugin's delay, so both traces show the same moment of audio. Until the delay is known the headline says *Lining up Pre and Post first* (see [Plugin Delay](#plugin-delay)).
 - Look for: lines overlaid = transparent; different shape = harmonic coloration; flat tops = clipping; with **As played**, a smaller Post = gain reduction.
 - **Test waves.** Waveform opens on your audio. To feed the plugin a known shape, pick one with **WAVE** in the dock (a sine, or a square, saw or triangle), set **TONE** and **LEVEL**, and press **Measure**. Pre replaces your audio with the wave, and the window turns amber while it plays, as on a TEST tab. The square, saw and triangle are band-limited: nothing above half the sample rate, so their top harmonics stop a little short of it. **LEVEL** is the wave's peak. Leaving the tab stops the wave, and a saved project opens with it off. Pre and Post are lined up by the plugin's delay as found from your music; if Scope hasn't found it yet, it finds it from the wave. Found that way, a square or triangle flipped in polarity looks the same as one delayed half a cycle, and a filter's phase shift moves the wave too, so for an exact delay play some music through the plugin first.
@@ -331,7 +331,7 @@ Read together, they separate honest widening from a level trick.
 
 #### How to read the two lanes
 
-Both share the **same X axis as an EQ** — frequency, 20 Hz to 20 kHz — so you read them like a frequency response: *what happens at each frequency*. **Pre is grey, Post is cyan, and the faint cyan band between them is what the plugin did.**
+Both share the **same X axis as an EQ** — frequency, 20 Hz to 20 kHz — so you read them like a frequency response: *what happens at each frequency*. **Pre is gray, Post is cyan, and the faint cyan band between them is what the plugin did.**
 
 **WIDTH — how much stereo there is.** The Y axis is side energy relative to mid, in dB:
 
@@ -425,7 +425,7 @@ Over the plots, **Plugin delay** reports the measured Pre→Post delay in sample
 
 **16k · 32k · 64k** sets the resolution, the size of the measurement FFT. 16k (the default) gives 2.9 Hz steps at 48 kHz and settles in a couple of seconds; 64k gives 0.7 Hz steps for narrow bells in the bass, and takes longer to settle. Changing it restarts the measurement; a stored curve keeps its own resolution, so you can A/B across sizes. The curve runs the whole band to 20 kHz. Where the plugin's output is mostly noise rather than the stimulus (coherence under 0.5) the curve is drawn faint, and the headline verdict ignores it.
 
-**By level** shows whether the plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays the Distortion tab's sweep at each level in turn, quietest first, and the tab draws one level-change curve per level, each in its own colour, with the levels named in the legend. **3 · 4 · 5** sets how many levels. In the dock, **TOP** sets the loudest level (−40 to 0 dBFS) and **STEP** the distance between levels (2 to 20 dB). If the levels would go below −60 dBFS, the step closes up to fit. A plugin that acts the same at every level draws the same curve at each one. The headline gives the **biggest spread** between the curves and the frequency where it is. A level where Post hears nothing, such as a gate that stays shut, is named, and its curve is left out. The levels are Pre's output, so a trim between Pre and the plugin shifts the real drive. The curves start over when the levels, the sweep length or the sample rate change. While the EQ Curve tab is measuring by level, the Distortion tab's result waits. Its Measure button takes the sweep back.
+**By level** shows whether the plugin's tone changes with how hard it is driven, as a saturator's or a dynamic EQ's does. Pre plays the Distortion tab's sweep at each level in turn, quietest first, and the tab draws one level-change curve per level, each in its own color, with the levels named in the legend. **3 · 4 · 5** sets how many levels. In the dock, **TOP** sets the loudest level (−40 to 0 dBFS) and **STEP** the distance between levels (2 to 20 dB). If the levels would go below −60 dBFS, the step closes up to fit. A plugin that acts the same at every level draws the same curve at each one. The headline gives the **biggest spread** between the curves and the frequency where it is. A level where Post hears nothing, such as a gate that stays shut, is named, and its curve is left out. The levels are Pre's output, so a trim between Pre and the plugin shifts the real drive. The curves start over when the levels, the sweep length or the sample rate change. While the EQ Curve tab is measuring by level, the Distortion tab's result waits. Its Measure button takes the sweep back.
 
 ---
 
@@ -437,7 +437,7 @@ The **static transfer curve** (output level vs input level), measured by Pre ram
 
 - A straight 1:1 diagonal = no compression; a bend = the knee; a shallower slope above it = the ratio; downward expansion/gating shows as a steeper region below the knee.
 - In the dock, **FROM** sets where the ramp starts (−60 dBFS by default, down to −100) and **TONE** its frequency (100 Hz to 10 kHz, 1 kHz by default).
-- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second colour, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
+- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second color, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
 - Cursor readout shows **input → output + gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 - Lined up for plugin delay, so a lookahead compressor or limiter reads correctly (see [Plugin Delay](#plugin-delay)).
 
@@ -645,7 +645,7 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 - First release — **v1.0.0** (Windows x64 VST3)
 - **v1.2.0**: plugin delay compensation on the test tabs, one-pair detection, buffers up to 32,768 samples
 - **v1.3.0**: Harmonics down to a ~-200 dBFS floor, L / R / Side test signals and two-curve EQ with crosstalk, EQ Curve FFT up to 64k and to 20 kHz, settings saved with the project
-- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing with a scan for where it starts on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; Out vs in and square, saw and triangle test waves on Waveform; the plugin's processing cost on every tab; your own defaults and colour-blind-safe colours
+- **v2.0.0**: Biltroy Scope replaces Pre and Post, now also as AAX for Pro Tools; ten redesigned tabs with zoom, reference curves and PNG / clipboard / CSV snapshots; the Null tab; IMD (SMPTE and CCIF), THD+N and aliasing with a scan for where it starts on Harmonics; Distortion from one fast sweep; EQ Curve by drive level; loudness-matched before/after; Out vs in and square, saw and triangle test waves on Waveform; the plugin's processing cost on every tab; your own defaults and color-blind-safe colors
 
 ### Planned
 - Linear-vs-minimum-phase readout
