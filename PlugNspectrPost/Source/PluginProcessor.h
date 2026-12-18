@@ -606,6 +606,8 @@ public:
     // averaged. postCommand sets it whenever the ramp is asked for. Message
     // thread.
     void setRamp (const pns::PNS_CmdBlock& c);
+    // Test seam: the stimulus id Post asks Pre to echo.
+    uint32_t askedStimulusIdForTest() const { return m_asked.stimulusId(); }
     // The same for the Attack/Release step (the command's step fields): new
     // settings empty the envelope. Message thread.
     void setStep (const pns::PNS_CmdBlock& c);

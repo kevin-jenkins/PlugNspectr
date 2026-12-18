@@ -17,7 +17,9 @@
     passes the cycle's start (the jump back, the bottom turn, a restart), or
     whose positions break (a lost block, the alignment lag moving), goes on
     AllWindows only. A window with any sample the caller marks unusable
-    (stale Pre, or Pre not yet playing the settings asked for) is dropped.
+    (stale Pre, or Pre not yet playing the settings asked for) is dropped,
+    and so is one with any of the hold at the bottom of a ramp that jumps
+    back: what follows the rise there is the compressor releasing (#168).
     With no position (cycle 0), windows go on AllWindows only.
 
     Audio thread: push(). No allocation, and the bins are written under a
@@ -66,10 +68,11 @@ public:
     int windowLength() const { return m_win; }
 
     // Audio thread: `n` samples, the first at `posAtStart` in a ramp cycle of
-    // `cycle` samples whose first `rise` rise (the rest fall). `usable`: all
-    // of them may be averaged.
+    // `cycle` samples whose first `rise` rise. The rest fall, or with
+    // `holdAfterRise` (the ramp jumps back) are the hold at the bottom, left
+    // out. `usable`: all of them may be averaged.
     void push (const float* pre, const float* post, int n, uint32_t posAtStart, uint32_t rise, uint32_t cycle,
-               bool usable)
+               bool usable, bool holdAfterRise = false)
     {
         if (pre == nullptr || post == nullptr) return;
         if (m_restart.exchange (false)) restartWindows();   // reset() since the last block
@@ -79,6 +82,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const bool rising = pos < rise;
+            if (holdAfterRise && cycle > 0 && ! rising) m_winUnusable = true;
             if (m_winCount == 0)                                  { m_winRising = rising; m_winOnePart = cycle > 0; }
             // The cycle's start ends a part too (the jump back to the start,
             // the bottom turn, a restart), and so does any break in the
