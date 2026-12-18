@@ -251,6 +251,48 @@ TEST_CASE ("Compression: up only, the hold at the bottom lets a release finish b
     }
 }
 
+// The compressor may come to the ramp from anything loud: the Tone tab,
+// the step, the music, the top of the ramp before new settings. Pre's own
+// ramp starts in its hold, so the first rise, which lands on empty curves,
+// is settled too.
+TEST_CASE ("Compression: up only, the first rise after the ramp starts is settled too")
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->setTestPreActive (true);
+    proc->setAlignLag (0);
+    Releasing comp (400.0);
+    comp.env = 1.0;                                      // deep in gain reduction
+    pns::LevelRamp ramp;
+    ramp.park();
+    const pns::LevelRamp::Settings up;                   // the default: up only, 6 s
+    double phase = 0.0;
+    juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
+    const int blocks = (int) ((pns::LevelRamp::kSettleSeconds + up.seconds + 0.2) * pnst::kSR) / pnst::kBlk;
+    for (int b = 0; b < blocks; ++b)
+    {
+        ramp.render (pre.getWritePointer (0), pnst::kBlk, pnst::kSR, phase, up);
+        for (int k = 0; k < pnst::kBlk; ++k) post.setSample (0, k, comp (0.0, pre.getSample (0, k)));
+        P::PreStimulus stim;
+        stim.mode = pns::StimLevelRamp;
+        stim.position = ramp.blockStart();
+        stim.cycleLength = ramp.cycleLength();
+        stim.riseLength  = ramp.riseLength();
+        proc->injectProgramBlock (pre, post, stim);
+    }
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 100);              // one whole rise
+    // Pre's level is peak dBFS: the curve is in RMS, 3 dB under it.
+    double worst = 0.0;
+    for (double L = -61.0; L <= -45.0; L += P::kTransferBinW)
+    {
+        const float out = outAt (r, P::Rising, L);
+        worst = std::max (worst, std::isfinite (out) ? std::abs (out - L) : 0.0);
+    }
+    CHECK (worst < 0.5);
+}
+
 // Post leaves out every window with any of the hold, whatever the plugin
 // does there; a ramp asked to come back down has no hold, and its way down
 // is the falling curve.

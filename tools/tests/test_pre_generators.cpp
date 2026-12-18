@@ -240,6 +240,8 @@ TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")
 
     juce::AudioBuffer<float> buf (1, pnst::kBlk);
     float first = 0.0f, mid = 0.0f, last = 0.0f;
+    const int hold = (int) (pns::LevelRamp::kSettleSeconds * 10.0);
+    for (int b = 0; b < hold; ++b) pump (pre, buf);   // it starts in its hold at the bottom
     for (int b = 0; b < 60; ++b)                 // 60 * 0.1 s = 6 s = one full ramp
     {
         pump (pre, buf);
@@ -286,14 +288,14 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
     pns::PNS_CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
-    const auto got = playRamp (pre, 9.0);
+    const auto got = playRamp (pre, 17.0);
 
-    // 1 kHz, -60 -> 0 dBFS over 6 s, then -60 dBFS for the settle time
-    // (#168), then up again.
+    // 1 kHz, -60 dBFS for the settle time (#168), then -60 -> 0 dBFS over
+    // 6 s, then the hold again, and so on. It starts in the hold.
     const double twoPi = 2.0 * juce::MathConstants<double>::pi;
     const double inc = twoPi * 1000.0 / pnst::kSR, len = 6.0 * pnst::kSR;
     const double cycle = len + pns::LevelRamp::kSettleSeconds * pnst::kSR;
-    double phase = 0.0, pos = 0.0;
+    double phase = 0.0, pos = len;
     int differ = 0;
     for (int i = 0; i < got.getNumSamples(); ++i)
     {
@@ -306,8 +308,8 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
     CHECK (differ == 0);
 }
 
-// The hold is the start level, for kSettleSeconds, after every rise of a
-// ramp that jumps back; one that comes back down has none.
+// The hold is the start level, for kSettleSeconds, before every rise of a
+// ramp that jumps back, the first too; one that comes back down has none.
 TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises again")
 {
     CHECK (pns::LevelRamp::kSettleSeconds == 2.0);
@@ -322,9 +324,9 @@ TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises
     const int w = (int) (0.02 * pnst::kSR);
     auto at = [&] (double t) { return sineLevelDb (got, (int) (t * pnst::kSR) - w / 2, w); };
     struct Point { double t, db; };
-    // Up over 1 s, 2 s at -50, up again from 3 s, and so on.
-    for (const Point p : { Point { 0.5, -30.0 }, Point { 1.1, -50.0 }, Point { 2.0, -50.0 }, Point { 2.9, -50.0 },
-                           Point { 3.5, -30.0 }, Point { 4.5, -50.0 }, Point { 6.5, -30.0 } })
+    // 2 s at -50, up over 1 s, 2 s at -50, up again from 5 s, and so on.
+    for (const Point p : { Point { 0.1, -50.0 }, Point { 1.9, -50.0 }, Point { 2.5, -30.0 }, Point { 3.1, -50.0 },
+                           Point { 4.9, -50.0 }, Point { 5.5, -30.0 }, Point { 6.5, -50.0 } })
     {
         INFO ("t " << p.t << " s");
         CHECK (at (p.t) == doctest::Approx (p.db).epsilon (0.01));
@@ -396,7 +398,7 @@ TEST_CASE ("Pre: a new ramp setting starts the ramp again from its start")
     pns::PNS_CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
-    playRamp (pre, 3.0);                          // half way up: -30 dBFS
+    playRamp (pre, pns::LevelRamp::kSettleSeconds + 3.0);   // half way up: -30 dBFS
     cmd.rampStartDb = -90.0;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 0.1);
@@ -803,6 +805,7 @@ TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
         preparePre (pre);                                 // 48 kHz
         pump (pre, buf);
         CAPTURE ((int) mode);
-        CHECK (pre.publishedPositionForTest() == 0u);
+        // The step's start, or the ramp's: its hold, past the 1 s rise.
+        CHECK (pre.publishedPositionForTest() == (mode == pns::StimLevelRamp ? 48000u : 0u));
     }
 }

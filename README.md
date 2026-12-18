@@ -435,7 +435,7 @@ The **static transfer curve** (output level vs input level), measured by Pre ram
 
 - A straight 1:1 diagonal = no compression; a bend = the knee; a shallower slope above it = the ratio; downward expansion/gating shows as a steeper region below the knee.
 - In the dock, **FROM** sets where the ramp starts (−60 dBFS by default, down to −100) and **TONE** its frequency (100 Hz to 10 kHz, 1 kHz by default).
-- **Up only · Up and down**: with *Up and down* the ramp comes back down too, drawn in a second color, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
+- **Up only · Up and down**: with *Up only* the ramp jumps back to the start and holds there for two seconds before it rises again, so the compressor has released before the next rise; the hold isn't on the curve. With *Up and down* the ramp comes back down too, drawn in a second color, so a compressor that holds or releases slowly shows as two different curves. **Slow ramp · Fast ramp** sets the ramp's speed.
 - Cursor readout shows **input → output + gain reduction** at the hairline. **+ Store curve** for A/B comparison.
 - Lined up for plugin delay, so a lookahead compressor or limiter reads correctly (see [Plugin Delay](#plugin-delay)).
 

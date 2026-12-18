@@ -11,8 +11,10 @@
     After jumping back, the ramp holds at the start level for kSettleSeconds
     before it rises again: a compressor is still releasing from the top
     then, and on the rise that reads as expansion at the low end (#168).
-    Post leaves the hold out. Coming back down needs no hold: the level
-    falls as slowly as it rose.
+    Post leaves the hold out. Such a ramp also starts in its hold, whenever
+    it starts again (armed, or new settings): the compressor may come to it
+    from anything loud. Coming back down needs no hold: the level falls as
+    slowly as it rose.
 
     The default: 1 kHz, -60 -> 0 dBFS over 6 s, jumping back.
 
@@ -82,8 +84,9 @@ public:
         return s;
     }
 
-    // Back to the start of the ramp, so a new run begins there.
-    void park() { m_pos = 0.0; }
+    // Back to the start of the ramp, so a new run begins there (in the hold,
+    // for a ramp that jumps back).
+    void park() { m_restart = true; }
 
     // For the block last rendered: where it started in the cycle, the
     // cycle's length and the rising part's (samples). Pre publishes them, so
@@ -105,8 +108,14 @@ public:
         const double     rampLen  = s.seconds * sampleRate;           // samples one way
         const double     cycle    = s.back ? 2.0 * rampLen : rampLen + kSettleSeconds * sampleRate;
         // New settings, or a cycle shorter than where it was (a lower sample
-        // rate), start the ramp again.
-        if (s != m_playing || m_pos >= cycle) { m_playing = s; m_pos = 0.0; }
+        // rate), start the ramp again: from the bottom, or for a ramp that
+        // jumps back, from the hold, its first whole sample past the rise.
+        if (s != m_playing || m_pos >= cycle || m_restart)
+        {
+            m_playing = s;
+            m_pos     = s.back ? 0.0 : std::ceil (rampLen);
+            m_restart = false;
+        }
         // m_pos counts whole samples, so a part ends at the first whole
         // sample at or past its (fractional) end.
         m_blockStart  = (uint32_t) m_pos;
@@ -132,6 +141,7 @@ public:
 
 private:
     double   m_pos = 0.0;   // samples into the cycle
+    bool     m_restart = true;   // park()ed: start again on the next render
     uint32_t m_blockStart = 0, m_cycleLength = 0, m_riseLength = 0;
     Settings m_playing;
 };
