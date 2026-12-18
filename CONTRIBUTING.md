@@ -59,7 +59,7 @@ a pre-push hook that runs them for you. Enable it once per clone, and tell it wh
 
 ```powershell
 powershell -File tools/tests/install-hooks.ps1
-git config pns.juceDir C:/path/to/JUCE
+git config scope.juceDir C:/path/to/JUCE
 ```
 
 [tools/tests/README.md](tools/tests/README.md) explains the suites, how to run one by hand, and
@@ -111,7 +111,7 @@ Every change comes with tests at each level it touches:
   with its edge cases (sample rates, block sizes, silence, clipping) and error paths. Use the
   test seams rather than a DAW: the `inject*Block()` functions feed audio to the Scope after the
   plugin, and `setTestCommand()` sends a test-signal command to the Scope before it.
-- **UI:** a tab or control is tested through the real editor in `PnsTestsScopeUi`: what it
+- **UI:** a tab or control is tested through the real editor in `ScopeUiTests`: what it
   shows, how it responds, and that its settings survive saving and reopening.
 - **Integration:** where parts meet, such as the two Scopes talking over shared memory, saved state across
   versions, and the processor run end to end on rendered audio.

@@ -1,11 +1,11 @@
-# Configure, build, and run the PlugNspectr unit tests (doctest).
+# Configure, build, and run the Biltroy Scope unit tests (doctest).
 # Usage:  powershell -File tools/tests/run-tests.ps1   (Windows, run from anywhere)
 #         pwsh tools/tests/run-tests.ps1               (macOS, or Windows with PowerShell 7)
 #         ... -JuceDir C:\path\to\JUCE
 # -JuceDir defaults to $env:JUCE_DIR, then to the CMake cache value
 # (C:\Program Files\JUCE on a fresh build folder). CI passes a pinned checkout.
 # On a Mac, tell the pre-push hook once per clone:
-#   git config pns.juceDir /path/to/JUCE
+#   git config scope.juceDir /path/to/JUCE   (pns.juceDir, its old name, still works)
 
 param([string]$JuceDir = $env:JUCE_DIR)
 
@@ -17,7 +17,7 @@ if (-not $cmake) { Write-Host "cmake not found on PATH" -ForegroundColor Red; ex
 
 $src = Join-Path $PSScriptRoot "../render-harness"
 $bld = Join-Path $src "build"
-$suites = @("PnsTestsScope", "PnsTestsScopeUi")   # the Scope build: the only one that ships
+$suites = @("ScopeTests", "ScopeUiTests")   # the Scope build: the only one that ships
 
 # Release either way: multi-config generators (Visual Studio, Xcode) take it
 # from --config and ignore this; single-config ones (Makefiles, Ninja) build
@@ -25,7 +25,7 @@ $suites = @("PnsTestsScope", "PnsTestsScopeUi")   # the Scope build: the only on
 $cfgArgs = @("-S", $src, "-B", $bld, "-DCMAKE_BUILD_TYPE=Release")
 $cache = Join-Path $bld "CMakeCache.txt"
 if (-not $JuceDir -and -not $onWindows -and -not (Test-Path $cache)) {
-    Write-Host "Where is JUCE? Pass -JuceDir, set JUCE_DIR, or run: git config pns.juceDir /path/to/JUCE" -ForegroundColor Red
+    Write-Host "Where is JUCE? Pass -JuceDir, set JUCE_DIR, or run: git config scope.juceDir /path/to/JUCE" -ForegroundColor Red
     exit 1
 }
 if ($JuceDir) {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PlugNspectrTools VERSION 0.1.0 LANGUAGES C CXX)
+project(BiltroyScopeTools VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -117,9 +117,9 @@ set(SCOPE_DEFS
     JUCE_STANDALONE_APPLICATION=1
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 
-juce_add_console_app(PnsTestsScope PRODUCT_NAME "PnsTestsScope")
-juce_generate_juce_header(PnsTestsScope)
-target_sources(PnsTestsScope PRIVATE
+juce_add_console_app(ScopeTests PRODUCT_NAME "ScopeTests")
+juce_generate_juce_header(ScopeTests)
+target_sources(ScopeTests PRIVATE
     "${TESTS_DIR}/test_main.cpp"
     ${SCOPE_POST_TESTS}
     ${SCOPE_PRE_TESTS}
@@ -135,17 +135,17 @@ target_sources(PnsTestsScope PRIVATE
     "${SRC_DIR}/Pre/PreProcessor.cpp"
     "${SRC_DIR}/Post/PostProcessor.cpp")
 # Source/ is the one include directory: a test includes "Post/PostProcessor.h" by its path.
-target_include_directories(PnsTestsScope PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
-target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} SCOPE_HEADLESS_TESTS=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
-biltroy_theme_tokens(PnsTestsScope)
-target_link_libraries(PnsTestsScope PRIVATE
+target_include_directories(ScopeTests PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
+target_compile_definitions(ScopeTests PRIVATE ${SCOPE_DEFS} SCOPE_HEADLESS_TESTS=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
+biltroy_theme_tokens(ScopeTests)
+target_link_libraries(ScopeTests PRIVATE
     juce::juce_audio_utils juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
-juce_add_console_app(PnsTestsScopeUi PRODUCT_NAME "PnsTestsScopeUi")
-juce_generate_juce_header(PnsTestsScopeUi)
-target_sources(PnsTestsScopeUi PRIVATE
+juce_add_console_app(ScopeUiTests PRODUCT_NAME "ScopeUiTests")
+juce_generate_juce_header(ScopeUiTests)
+target_sources(ScopeUiTests PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
     ${SCOPE_UI_TESTS}
     "${TESTS_DIR}/test_scope_editor_ui.cpp"
@@ -183,12 +183,12 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${SRC_DIR}/Post/PostProcessor.cpp"
     "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
-target_include_directories(PnsTestsScopeUi PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
-target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
-biltroy_theme_tokens(PnsTestsScopeUi)
+target_include_directories(ScopeUiTests PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
+target_compile_definitions(ScopeUiTests PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
+biltroy_theme_tokens(ScopeUiTests)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/BiltroyScopeArt.cmake")
-biltroy_scope_art(PnsTestsScopeUi)
-target_link_libraries(PnsTestsScopeUi PRIVATE
+biltroy_scope_art(ScopeUiTests)
+target_link_libraries(ScopeUiTests PRIVATE
     juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
@@ -196,7 +196,7 @@ target_link_libraries(PnsTestsScopeUi PRIVATE
 # ---------------------------------------------------------------------------
 # RenderHarness: the end-to-end check with rendered audio. It drives Post's
 # processor through its test seam, shows it in Scope's window (Scope's frame
-# over the Post processor, as PnsTestsScopeUi does) and writes PNG frames or
+# over the Post processor, as ScopeUiTests does) and writes PNG frames or
 # prints the measured numbers. No DAW, no live Pre. Modes: tools/render-harness/
 # README.md.
 # ---------------------------------------------------------------------------
@@ -238,7 +238,7 @@ target_sources(ScopeShots PRIVATE
     ${POST_VIEW_SOURCES})
 target_include_directories(ScopeShots PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 # About shows the release's version, from the top-level project().
-file(STRINGS "${REPO_ROOT}/CMakeLists.txt" _scope_project REGEX "^project\\(PlugNspectr VERSION")
+file(STRINGS "${REPO_ROOT}/CMakeLists.txt" _scope_project REGEX "^project\\(BiltroyScope VERSION")
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" SCOPE_VERSION "${_scope_project}")
 target_compile_definitions(ScopeShots PRIVATE ${SCOPE_DEFS} JucePlugin_VersionString="${SCOPE_VERSION}"
                            JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)

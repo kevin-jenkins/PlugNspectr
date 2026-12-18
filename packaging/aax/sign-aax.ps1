@@ -134,7 +134,7 @@ if ($LASTEXITCODE -eq 0) { Fail "$srcDll already has a PACE signature: sign a fr
 $built = (Get-Item $srcDll).LastWriteTime
 $version = (Get-Item $srcDll).VersionInfo.FileVersion
 # The release's version, as the VST3's: CMakeLists.txt's project(... VERSION).
-$project = (Select-String -Path (Join-Path $repo "CMakeLists.txt") -Pattern '^project\(PlugNspectr VERSION ([0-9.]+)' |
+$project = (Select-String -Path (Join-Path $repo "CMakeLists.txt") -Pattern '^project\(BiltroyScope VERSION ([0-9.]+)' |
             Select-Object -First 1).Matches.Groups[1].Value
 if (-not $project) { Fail "cannot read the project version from CMakeLists.txt." }
 if ($version -ne $project) { Fail "$srcDll is file version '$version', not the project's ${project}: rebuild it." }
