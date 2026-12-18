@@ -2,5 +2,6 @@
 
 **Download:** [biltroyaudio.com/scope](https://biltroyaudio.com/scope). The files below are a mirror of the same downloads.
 
+- **Fixed: a host could freeze when you close a project or remove Scope.** On a busy computer, Scope could force-stop one of its background tasks while closing, and that could leave the host stuck. Scope now waits for the task to finish, which takes a moment at most.
 - **Before and after says what it compares.** **Before | After** compares everything between the two Scopes: one plugin, or a whole chain. While you compare, the line above the headline says so, which side you hear and at what level, for example *Comparing · Hearing before: everything between the Scopes bypassed · at the same loudness as after*. The buttons' tooltips say the same.
 - **A calmer frame while you compare.** Amber now means only that Scope replaces your audio: a test signal, or the Null tab's difference. While Before plays, or After is turned down to match, a thinner light frame goes around the window instead of the amber one, so the comparison still can't be left on unnoticed. After at its own level is your plain output, and has no frame. A side counts as the louder once it's a quarter of a dB louder, and stays it until the two are level again, so when they're about as loud the frame and the line hold steady instead of flickering as the match moves.

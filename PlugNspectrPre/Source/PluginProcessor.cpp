@@ -21,7 +21,7 @@ PlugNspectrPreProcessor::PlugNspectrPreProcessor()
 
 PlugNspectrPreProcessor::~PlugNspectrPreProcessor()
 {
-    m_waveBuilder.stopThread (1000);
+    m_waveBuilder.stopThread (-1);   // see releaseResources
     m_ipc.releasePre (m_instanceId);
     m_ipc.close();
 }
@@ -36,7 +36,11 @@ void PlugNspectrPreProcessor::prepareToPlay (double /*sampleRate*/, int /*sample
 
 void PlugNspectrPreProcessor::releaseResources()
 {
-    m_waveBuilder.stopThread (1000);   // it looks every few ms: it stops at once
+    // It looks every few ms and a table takes a moment, so it stops as soon as
+    // it runs. Never on a timeout: past one JUCE kills the thread, which can
+    // leave the heap locked and the whole process stuck. On a busy machine a
+    // low-priority thread can wait more than a second to run.
+    m_waveBuilder.stopThread (-1);
     m_sending.store (false);   // stopped: nothing is being sent
     m_levelSum = 0.0;
     m_levelCount = 0;
