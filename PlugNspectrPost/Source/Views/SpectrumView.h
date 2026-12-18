@@ -149,7 +149,7 @@ private:
     // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
     mutable pns::analysis::ToneEdgeState m_toneEdge;
-    // Silence, the warm-up, the markers' cadence and an empty channel (PnsToneActivity.h).
+    // Silence, the warm-up and the markers' cadence (PnsToneActivity.h).
     pns::ToneActivity m_activity;
 
     bool m_showAvg = true;

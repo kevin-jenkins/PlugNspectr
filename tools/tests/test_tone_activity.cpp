@@ -78,3 +78,12 @@ TEST_CASE ("tone activity: reset starts the warm-up again")
     t.reset();
     CHECK_FALSE (t.warmedUp());
 }
+
+TEST_CASE ("tone activity: reset starts a silent run over too")
+{
+    T t;
+    for (int i = 0; i < T::kSilenceFrames - 1; ++i) t.step (silent());
+    t.reset();
+    for (int i = 0; i < T::kSilenceFrames - 1; ++i) CHECK_FALSE (t.step (silent()).silenceReset);
+    CHECK (t.step (silent()).silenceReset);
+}
