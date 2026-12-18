@@ -12,7 +12,7 @@
 #include "Plugin/ScopeProcessor.h"
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
-#include "Views/PlugNspectrTheme.h"
+#include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 using pnst::countExact;

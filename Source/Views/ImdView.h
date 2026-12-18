@@ -2,9 +2,9 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsImd.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Imd.h"
 #include "Plot.h"
 #include "ViewCommon.h"
 #include "PlotZoom.h"
@@ -16,7 +16,7 @@
 // IMD view: the Harmonics tab's intermodulation modes. The twin
 // tone's spectrum around its products, the tones alone beside what came
 // through the plugin, on the shared plot; the IMD number and each product at
-// its right. The measurement is the processor's (getImd, PnsImd.h): the view
+// its right. The measurement is the processor's (getImd, Imd.h): the view
 // draws and forwards input only.
 //==============================================================================
 class ImdView : public juce::Component,

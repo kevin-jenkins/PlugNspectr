@@ -7,8 +7,8 @@
 // from a finely sampled cycle (nothing folds), summed over those past Nyquist.
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsAliasScan.h"
-#include "Dsp/PnsFft.h"
+#include "Engines/AliasScan.h"
+#include "Dsp/Fft.h"
 
 #include <cmath>
 #include <functional>

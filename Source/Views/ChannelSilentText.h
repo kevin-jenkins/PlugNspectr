@@ -9,13 +9,13 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 namespace pns
 {
 
 // "Finding  -  subline", as the views' headlines split it. Empty for Stereo,
-// which is never called silent (PnsChannelSilence.h).
+// which is never called silent (ChannelSilence.h).
 inline juce::String channelSilentText (int mode)
 {
     using P = PlugNspectrPostProcessor;

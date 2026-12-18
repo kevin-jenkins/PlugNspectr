@@ -2,7 +2,7 @@
 // markers' cadence, and silence starting it all again.
 
 #include "doctest.h"
-#include "Engines/PnsToneActivity.h"
+#include "Engines/ToneActivity.h"
 
 #include <cmath>
 

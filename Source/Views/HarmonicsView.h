@@ -3,10 +3,10 @@
 #include <JuceHeader.h>
 #include "ExportTable.h"
 #include <array>
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsAliasScan.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/AliasScan.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "ViewCommon.h"

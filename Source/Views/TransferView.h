@@ -1,13 +1,13 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsAnalysis.h"
-#include "Engines/PnsTransferFit.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Analysis.h"
+#include "Engines/TransferFit.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
-#include "Post/PnsState.h"
+#include "Post/State.h"
 #include "Plot.h"
 #include "PlotZoom.h"
 #include "ReferenceSlots.h"

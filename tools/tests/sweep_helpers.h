@@ -1,9 +1,9 @@
-// Test helpers for the exponential sine sweep (PnsSweepPlan.h).
+// Test helpers for the exponential sine sweep (SweepPlan.h).
 #pragma once
 
 #include "helpers.h"
-#include "Engines/PnsSweepPlan.h"
-#include "Post/PluginProcessor.h"
+#include "Engines/SweepPlan.h"
+#include "Post/PostProcessor.h"
 
 #include <cmath>
 #include <functional>

@@ -6,7 +6,7 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"
-#include "Engines/PnsLagTracker.h"
+#include "Engines/LagTracker.h"
 
 #include <atomic>
 #include <chrono>

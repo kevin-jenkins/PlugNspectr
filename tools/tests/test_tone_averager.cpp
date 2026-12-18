@@ -3,7 +3,7 @@
 // for, and the seed and clear a reset and a channel change use.
 
 #include "doctest.h"
-#include "Engines/PnsToneAverager.h"
+#include "Engines/ToneAverager.h"
 
 namespace
 {

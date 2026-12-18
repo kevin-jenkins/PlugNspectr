@@ -2,7 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Plot.h"
-#include "Engines/PnsWaveshaper.h"
+#include "Engines/Waveshaper.h"
 
 #include <vector>
 

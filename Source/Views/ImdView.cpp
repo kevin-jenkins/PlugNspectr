@@ -1,4 +1,4 @@
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 #include "ImdView.h"
 #include "ViewCommon.h"
 

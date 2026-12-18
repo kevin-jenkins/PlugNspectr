@@ -32,7 +32,7 @@
 #include <type_traits>
 #include <utility>
 #include <JuceHeader.h>
-#include "Post/PnsCpuTiming.h"
+#include "Post/CpuTiming.h"
 
 #if JUCE_WINDOWS
  #ifndef WIN32_LEAN_AND_MEAN
@@ -119,7 +119,7 @@ struct PNS_CmdBlock
     // Turning a reserved field into a real one moves nothing, but it is still
     // a layout change: an older peer leaves it 0. Bump kLayoutVersion.
     // What the test tone is (ToneShape): the sine, or a twin tone for
-    // intermodulation (PnsImd.h), at testToneLevelDb peak.
+    // intermodulation (Imd.h), at testToneLevelDb peak.
     uint32_t toneShape         = 0;
     double   testToneFrequency = 1000.0;  // Hz
     uint32_t measureActive     = 0;       // non-zero -> white-noise measurement stimulus
@@ -130,7 +130,7 @@ struct PNS_CmdBlock
     // two-curve EQ measurement; the other generators send it in phase).
     uint32_t stimRouting       = 0;
     // The exponential sine sweep's length (StimSweep): an index into
-    // pns::sweep::kLengths (PnsSweepPlan.h). Its level is testToneLevelDb.
+    // pns::sweep::kLengths (SweepPlan.h). Its level is testToneLevelDb.
     uint32_t sweepLength       = 0;
     // The noise stimulus's level (measureActive), peak dBFS: see
     // clampNoiseLevelDb.
@@ -152,7 +152,7 @@ struct PNS_CmdBlock
     // The Attack/Release step (StimLevelStep): a tone at stepLevelDb[0]
     // (peak dBFS) for stepSeconds[0], then [1] for [1], then [2] for [2]
     // (0 s: two levels), over and over. Pre keeps each to what it can play
-    // (pns::StepShape, PnsStepShape.h); the defaults are the step it has
+    // (pns::StepShape, StepShape.h); the defaults are the step it has
     // always played.
     double   stepLevelDb[3]    = { -10.0, -40.0, -40.0 };
     double   stepSeconds[3]    = { 0.5, 0.5, 0.0 };
@@ -167,13 +167,13 @@ enum StimMode : uint32_t
     StimLevelRamp = 1,   // 1 kHz, -60 -> 0 dBFS over 6 s (Transfer)
     StimLevelStep = 2,   // 1 kHz, -10 / -40 dBFS steps (Envelope)
     StimThdSweep  = 3,   // reserved: 1.3.0's stepped sine (Distortion); Pre plays nothing for it
-    StimSweep     = 4    // exponential sine sweep (PnsSweepPlan.h), back to back
+    StimSweep     = 4    // exponential sine sweep (SweepPlan.h), back to back
 };
 
 // What testToneActive plays (PNS_CmdBlock::toneShape): the sine at
 // testToneFrequency, a twin tone for intermodulation, whose frequencies
-// both sides work out from the shape (pns::imd::twinTone, PnsImd.h), or a
-// band-limited test wave at testToneFrequency (Pre's PnsTestWave.h).
+// both sides work out from the shape (pns::imd::twinTone, Imd.h), or a
+// band-limited test wave at testToneFrequency (Pre's TestWave.h).
 // A Pre that doesn't know a shape plays the sine.
 enum ToneShape : uint32_t
 {

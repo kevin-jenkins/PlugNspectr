@@ -3,7 +3,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsWaveshaper.h"
+#include "Engines/Waveshaper.h"
 
 #include <cmath>
 #include <vector>

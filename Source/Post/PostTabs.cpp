@@ -672,7 +672,7 @@ void PostTabs::updateViews()
 
     // The tracker's delay, found from music; while it has none confirmed
     // (a kept one waits for music to confirm it) and the tab's own wave
-    // plays, the wave's (PnsWaveLag.h), so the wave shows.
+    // plays, the wave's (WaveLag.h), so the wave shows.
     if (waveLagShown())
         m_oscView.setLagSamples (m_waveLag.lag(), true, true);
     else

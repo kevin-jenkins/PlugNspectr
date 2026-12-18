@@ -2,9 +2,9 @@
 
 #include <JuceHeader.h>
 #include "ExportTable.h"
-#include "PlugNspectrTheme.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsNull.h"
+#include "ViewTheme.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Null.h"
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "Theme/ScopePlotStyle.h"

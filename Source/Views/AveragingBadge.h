@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 //==============================================================================
 // The Harmonics and IMD views' badge: where the tone's average stands. Both

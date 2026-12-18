@@ -10,7 +10,7 @@
 #include "Theme/ScopePlotStyle.h"
 #include "Theme/ScopeTheme.h"
 #include "Views/OscilloscopeView.h"
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 #include "view_rig.h"
 using pnst::countNear;
 

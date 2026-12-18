@@ -1,12 +1,12 @@
 // The frequency response at several drive levels: the sweep
 // played at each level in turn, each capture filed under the level Pre
-// played it at (PnsDriveFamily.h, through Post's processor).
+// played it at (DriveFamily.h, through Post's processor).
 
 #include "doctest.h"
 #include "helpers.h"
 #include "sweep_helpers.h"
-#include "Engines/PnsDriveFamily.h"
-#include "Post/PluginProcessor.h"
+#include "Engines/DriveFamily.h"
+#include "Post/PostProcessor.h"
 
 #include <algorithm>
 #include <cmath>

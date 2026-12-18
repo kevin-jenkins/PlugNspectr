@@ -1,10 +1,10 @@
-// What the Compression tab reads off its transfer curves (PnsTransferFit.h):
+// What the Compression tab reads off its transfer curves (TransferFit.h):
 // the knee and ratio, limiting, no
 // compression, and hysteresis between the ramp's ways up and down, over the
 // range the ramp played.
 
 #include "doctest.h"
-#include "Engines/PnsTransferFit.h"
+#include "Engines/TransferFit.h"
 
 #include <cmath>
 #include <functional>

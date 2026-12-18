@@ -14,7 +14,7 @@
 // Output:  ./frames/frame_000.png …  (in the current working directory)
 // ───────────────────────────────────────────────────────────────────────────
 #include <JuceHeader.h>
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "post_ui.h"      // tools/tests: Scope's frame over a Post processor
 #include "Plugin/ScopeUserSettings.h"
 #include "Plugin/ScopeUpdateCheck.h"

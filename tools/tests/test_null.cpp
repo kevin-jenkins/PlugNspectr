@@ -1,8 +1,8 @@
 // Null (difference) measurement in Post's engine.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Engines/PnsNull.h"
+#include "Post/PostProcessor.h"
+#include "Engines/Null.h"
 
 #include <complex>
 #include <limits>

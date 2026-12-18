@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsGrStats.h"
+#include "Engines/GrStats.h"
 
 #include <cmath>
 

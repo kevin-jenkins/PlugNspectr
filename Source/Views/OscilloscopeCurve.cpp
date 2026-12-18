@@ -2,7 +2,7 @@
 // controls, its points and how it is drawn and exported. The held moment it
 // reads is the view's own (OscilloscopeView.cpp).
 
-#include "Post/PnsNames.h"
+#include "Post/Names.h"
 #include "OscilloscopeView.h"
 
 #include <algorithm>

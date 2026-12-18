@@ -2,7 +2,7 @@
 // run of independent stereo noise.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 #include <limits>
 #include <complex>

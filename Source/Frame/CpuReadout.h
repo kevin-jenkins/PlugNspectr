@@ -16,7 +16,7 @@
 
 #include <JuceHeader.h>
 #include "Theme/ScopeTheme.h"
-#include "Post/PnsCpuMeter.h"
+#include "Post/CpuMeter.h"
 
 namespace scope
 {

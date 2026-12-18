@@ -1,7 +1,7 @@
 #include "NullView.h"
 #include "ChannelSilentText.h"
 #include "NullHeadline.h"
-#include "Dsp/PnsPowerColumns.h"
+#include "Dsp/PowerColumns.h"
 
 #include <cmath>
 

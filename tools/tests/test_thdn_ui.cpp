@@ -2,7 +2,7 @@
 // processor reads, and a reading within 6 dB of the floor is marked.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 #include "Views/HarmonicsView.h"
 #include "waits.h"
 

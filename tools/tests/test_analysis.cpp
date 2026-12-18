@@ -1,10 +1,10 @@
-// Editor-side signal measurements (PnsAnalysis.h): Pre->Post latency, delay-
+// Editor-side signal measurements (Analysis.h): Pre->Post latency, delay-
 // aligned gain reduction, and waveform-shape classification. These drive the
 // Dynamics and Waveform headlines, so each is checked against a case with a
 // known answer.
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsAnalysis.h"
+#include "Engines/Analysis.h"
 #include "programme.h"
 #include "helpers.h"
 

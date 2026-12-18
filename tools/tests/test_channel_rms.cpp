@@ -2,7 +2,7 @@
 // processBlock with a known stereo signal and checks getRms().postDb.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 #include <limits>
 

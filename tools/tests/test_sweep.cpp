@@ -1,12 +1,12 @@
 // The exponential sine sweep: the plan, the sweep itself, and
-// what the engine (PnsSweep.h) reads from known systems, against closed
+// what the engine (Sweep.h) reads from known systems, against closed
 // forms; then the engine in Post's processor, fed as Pre feeds it.
 
 #include "doctest.h"
 #include "helpers.h"
-#include "Engines/PnsSweep.h"
+#include "Engines/Sweep.h"
 #include "sweep_helpers.h"
-#include "Post/PluginProcessor.h"
+#include "Post/PostProcessor.h"
 
 #include <cmath>
 #include <complex>

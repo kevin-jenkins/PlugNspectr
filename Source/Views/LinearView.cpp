@@ -1,5 +1,5 @@
-#include "Post/PnsNames.h"
-#include "Dsp/PnsPhaseDelay.h"
+#include "Post/Names.h"
+#include "Dsp/PhaseDelay.h"
 #include "LinearView.h"
 #include "ViewCommon.h"
 
@@ -932,7 +932,7 @@ pns::exporting::Table LinearView::exportTable() const
 
 //==============================================================================
 // By level: the response at several
-// drive levels, from the engine's family (PnsDriveFamily.h).
+// drive levels, from the engine's family (DriveFamily.h).
 //==============================================================================
 void LinearView::runLevels (bool on)
 {

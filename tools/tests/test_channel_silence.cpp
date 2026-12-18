@@ -1,10 +1,10 @@
 // The analysis channel silent while Post has audio: Side of a mono track, or
 // the empty side of a hard-panned one. The rule on its own
-// (PnsChannelSilence.h), then the processor's flag on real blocks.
+// (ChannelSilence.h), then the processor's flag on real blocks.
 #include "doctest.h"
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Dsp/PnsChannelSilence.h"
+#include "Post/PostProcessor.h"
+#include "Dsp/ChannelSilence.h"
 
 #include <memory>
 

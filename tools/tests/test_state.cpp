@@ -5,8 +5,8 @@
 #include <atomic>
 #include <thread>
 #include "helpers.h"
-#include "Post/PluginProcessor.h"
-#include "Post/PnsState.h"
+#include "Post/PostProcessor.h"
+#include "Post/State.h"
 
 #include <limits>
 #include <memory>
