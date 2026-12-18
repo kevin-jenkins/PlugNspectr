@@ -399,34 +399,60 @@ TEST_CASE ("Before/after UI (#179): a match that wobbles around 0 dB doesn't mak
     using scope::text::Frame;
     auto p = prepared();
     auto e = openPostUi (*p);
-    click (e->afterButtonForTest());
-    const float wobble[] = { 0.1f, -0.1f, 0.1f, 0.0f, 0.1f, -0.1f, 0.1f, 0.1f, -0.1f, 0.1f };
-    p->setMatchReadoutForTest (wobble[0], wobble[0]);
-    e->tickForTest();
-    const auto line = e->shownQuestionForTest();
-    const int changes = e->frameChangesForTest();
-    CHECK (line.contains ("at the same loudness as before"));
-    for (const float db : wobble)
+    auto set = [&] (float db) { p->setMatchReadoutForTest (db, db); e->tickForTest(); };
+    // Shown, it crosses 0.0 and 0.2 both: about as loud, all the way.
+    const float wobble[] = { 0.04f, 0.16f, -0.12f, 0.2f, 0.0f, 0.24f, 0.03f, 0.16f, -0.1f, 0.12f };
+    SUBCASE ("After")
     {
-        CAPTURE (db);
-        p->setMatchReadoutForTest (db, db);
-        e->tickForTest();
-        CHECK (e->frameKind() == Frame::none);
-        CHECK (e->shownQuestionForTest() == line);
-    }
-    CHECK (e->frameChangesForTest() == changes);   // not one repaint for a frame
-    // A real turn down still shows, and holds through the same wobble above it.
-    p->setMatchReadoutForTest (1.0f, 1.0f);
-    e->tickForTest();
-    CHECK (e->frameKind() == Frame::compare);
-    for (const float db : { 0.1f, 0.2f, 0.1f, 0.15f })
-    {
-        p->setMatchReadoutForTest (db, db);
-        e->tickForTest();
+        click (e->afterButtonForTest());
+        set (wobble[0]);
+        const auto line = e->shownQuestionForTest();
+        const int changes = e->frameChangesForTest();
+        CHECK (line.contains ("at the same loudness as before"));
+        for (const float db : wobble)
+        {
+            CAPTURE (db);
+            set (db);
+            CHECK (e->frameKind() == Frame::none);
+            CHECK (e->shownQuestionForTest() == line);
+        }
+        CHECK (e->frameChangesForTest() == changes);   // not one repaint for a frame
+        // A real turn down still shows, and holds through a wobble above 0.
+        set (1.0f);
         CHECK (e->frameKind() == Frame::compare);
-        CHECK (e->shownQuestionForTest().contains ("turned down"));
+        const int held = e->frameChangesForTest();
+        for (const float db : { 0.1f, 0.24f, 0.06f, 0.16f })
+        {
+            CAPTURE (db);
+            set (db);
+            CHECK (e->frameKind() == Frame::compare);
+            CHECK (e->shownQuestionForTest().contains ("turned down"));
+        }
+        CHECK (e->frameChangesForTest() == held);
+        set (0.0f);   // level again: no frame
+        CHECK (e->frameKind() == Frame::none);
     }
-    p->setMatchReadoutForTest (0.0f, 0.0f);   // level again: no frame
-    e->tickForTest();
-    CHECK (e->frameKind() == Frame::none);
+    SUBCASE ("Before")
+    {
+        click (e->beforeButtonForTest());
+        set (-wobble[0]);
+        const auto line = e->shownQuestionForTest();
+        CHECK (line.contains ("at the same loudness as after"));
+        for (const float db : wobble)
+        {
+            CAPTURE (db);
+            set (-db);
+            CHECK (e->frameKind() == Frame::compare);   // Before always
+            CHECK (e->shownQuestionForTest() == line);
+        }
+    }
+    SUBCASE ("the window reads the match from its last tick, not between ticks")
+    {
+        click (e->afterButtonForTest());
+        set (1.0f);
+        p->setMatchReadoutForTest (0.0f, 0.0f);   // published, not yet ticked
+        CHECK (e->frameKind() == Frame::compare);
+        CHECK (e->shownQuestionForTest().contains ("turned down 1.0 dB"));
+        CHECK (e->headlineText().question.contains ("turned down 1.0 dB"));   // what a paint now shows
+    }
 }

@@ -32,6 +32,7 @@ struct Match
 {
     bool valid = false, inForce = false;        // a match now; one still applied
     float validDb = 0.0f, inForceDb = 0.0f;     // to 0.1 dB, 0 when there is none
+    float inForceRawDb = 0.0f;                  // unrounded, for the hysteresis (#179)
     bool drop() const { return inForce && ! valid; }   // left behind: measuring again
 };
 
@@ -43,6 +44,7 @@ inline Match matchFrom (float valid, float inForce)
     m.inForce = ! std::isnan (inForce);
     m.validDb   = m.valid   ? shownDb (valid)   : 0.0f;
     m.inForceDb = m.inForce ? shownDb (inForce) : 0.0f;
+    m.inForceRawDb = m.inForce ? inForce : 0.0f;
     return m;
 }
 
@@ -70,23 +72,26 @@ inline juce::String setupWarning (const SetupFacts& f)
 // Which side the match turns down, as the window shows it (#179). The
 // short-term match wobbles by a tenth of a dB or so; were the window to follow
 // its sign, After's frame and the line would flicker when the two sides are
-// about as loud. So a side counts as the louder only once the match is
-// kLouderOnDb or more, and stays it until the match is back to kLouderOffDb.
-// Between, the two are about as loud: "the same loudness". The engine still
-// applies the match itself, a turn far below what anyone hears.
+// about as loud. So a side counts as the louder only once the unrounded match
+// is kLouderOnDb or more, and stays it while the match, as shown, is not yet
+// back to 0.0 dB (unrounded, kLouderOffDb): a band of 0.2 dB, twice the
+// wobble, and the line never says "turned down 0.0 dB". Between, the two are
+// about as loud: "the same loudness". The engine still applies the match
+// itself, a turn far below what anyone hears.
 enum class Louder { neither, after, before };
-inline constexpr float kLouderOnDb  = 0.2f;   // as shown, to 0.1 dB
-inline constexpr float kLouderOffDb = 0.0f;
+inline constexpr float kLouderOnDb  = 0.25f;   // unrounded: shown as 0.2 or 0.3
+inline constexpr float kLouderOffDb = 0.05f;   // unrounded: under it, shown as 0.0
 
 // The next tick's louder side, from the last and the match in force
 // (Post minus Pre: above 0, After is the louder).
 inline Louder nextLouder (Louder was, const Match& m)
 {
-    const float db = m.inForce ? m.inForceDb : 0.0f;
-    if (db >=  kLouderOnDb) return Louder::after;
-    if (db <= -kLouderOnDb) return Louder::before;
-    if (was == Louder::after  && db >  kLouderOffDb) return Louder::after;
-    if (was == Louder::before && db < -kLouderOffDb) return Louder::before;
+    if (! m.inForce) return Louder::neither;
+    const float raw = m.inForceRawDb, shown = m.inForceDb;
+    if (raw >=  kLouderOnDb) return Louder::after;
+    if (raw <= -kLouderOnDb) return Louder::before;
+    if (was == Louder::after  && shown > 0.0f) return Louder::after;    // raw about kLouderOffDb or more
+    if (was == Louder::before && shown < 0.0f) return Louder::before;
     return Louder::neither;
 }
 
@@ -112,7 +117,10 @@ inline bool beforeAfterHeard (const Monitor& m)
     if (! m.beforeAfterOn || m.nonRealtime || (m.nullListening && m.nullActive))
         return false;
     if (m.hearingBefore) return true;
-    return m.matchOn && m.match.inForce && m.louder == Louder::after;
+    if (! m.matchOn || ! m.match.inForce) return false;
+    // A dropped match still turns After down while a new one is measured:
+    // say so whatever the latch, or the line hides why (#179).
+    return m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f);
 }
 
 // What is heard, not only what was asked for: a test signal plays only while

@@ -180,7 +180,14 @@ void ScopeFrame::addBeforeAfter()
         b->setMouseClickGrabsKeyboardFocus (false);   // a click leaves Space and Enter to the host
         addAndMakeVisible (*b);
     }
+    takeMatch();   // before the first paint, so it never shows a stale side
     syncBeforeAfter();
+}
+
+void ScopeFrame::takeMatch()
+{
+    m_match  = readMatch();
+    m_louder = text::nextLouder (m_louder, m_match);
 }
 
 // A setting only the tabs keep (#137): saved now, and the host told.
@@ -430,7 +437,7 @@ void ScopeFrame::applyPalette (const juce::String& name)
 
 void ScopeFrame::timerCallback()
 {
-    m_louder = text::nextLouder (m_louder, match());   // first: this tick's frame and line read it (#179)
+    takeMatch();   // first: this tick's frame and line read it (#179)
     if (m_content.hostStateChanged()) applyHostState();
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
@@ -541,7 +548,7 @@ bool ScopeFrame::replacingAudio() const   { return text::replacingAudio (monitor
 text::Frame ScopeFrame::frameKind() const { return text::frameFor (monitor()); }
 bool ScopeFrame::beforeAfterHeard() const { return text::beforeAfterHeard (monitor()); }
 
-text::Match ScopeFrame::match() const
+text::Match ScopeFrame::readMatch() const
 {
     float valid = 0.0f, inForce = 0.0f;
     m_proc.getMatchReadout (valid, inForce);

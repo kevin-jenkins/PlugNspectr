@@ -249,25 +249,37 @@ TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and t
 
 TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the match is back to kLouderOffDb (#179)")
 {
-    static_assert (kLouderOnDb > kLouderOffDb, "a band between on and off");
-    SUBCASE ("the thresholds, both ways")
+    static_assert (kLouderOnDb - kLouderOffDb >= 0.2f, "a band of twice the 0.1 dB wobble");
+    auto at = [] (float db) { return matchFrom (db, db); };
+    SUBCASE ("the thresholds, both ways, on the unrounded match")
     {
-        CHECK (nextLouder (Louder::neither, matchFrom (0.1f, 0.1f)) == Louder::neither);
-        CHECK (nextLouder (Louder::neither, matchFrom (0.2f, 0.2f)) == Louder::after);
-        CHECK (nextLouder (Louder::after,   matchFrom (0.1f, 0.1f)) == Louder::after);
-        CHECK (nextLouder (Louder::after,   matchFrom (0.0f, 0.0f)) == Louder::neither);
-        CHECK (nextLouder (Louder::neither, matchFrom (-0.2f, -0.2f)) == Louder::before);
-        CHECK (nextLouder (Louder::before,  matchFrom (-0.1f, -0.1f)) == Louder::before);
-        CHECK (nextLouder (Louder::before,  matchFrom (0.0f, 0.0f)) == Louder::neither);
-        CHECK (nextLouder (Louder::after,   matchFrom (-0.3f, -0.3f)) == Louder::before);   // straight over
+        CHECK (nextLouder (Louder::neither, at (0.24f)) == Louder::neither);   // shown 0.2: not yet
+        CHECK (nextLouder (Louder::neither, at (0.25f)) == Louder::after);
+        CHECK (nextLouder (Louder::after,   at (0.06f)) == Louder::after);     // shown 0.1: held
+        CHECK (nextLouder (Louder::after,   at (0.04f)) == Louder::neither);   // shown 0.0: level
+        CHECK (nextLouder (Louder::neither, at (-0.25f)) == Louder::before);
+        CHECK (nextLouder (Louder::before,  at (-0.06f)) == Louder::before);
+        CHECK (nextLouder (Louder::before,  at (-0.04f)) == Louder::neither);
+        CHECK (nextLouder (Louder::after,   at (-0.3f)) == Louder::before);    // straight over
         CHECK (nextLouder (Louder::after,   matchFrom (kNone, kNone)) == Louder::neither);  // no match
         CHECK (nextLouder (Louder::after,   matchFrom (kNone, 0.1f)) == Louder::after);     // a dropped one in force
     }
+    SUBCASE ("held, the line never says turned down 0.0 dB")
+    {
+        for (float db = 0.3f; db > -0.01f; db -= 0.01f)
+        {
+            CAPTURE (db);
+            auto m = beforeAfter (false, db, db);
+            m.louder = nextLouder (Louder::after, m.match);
+            CHECK (! question (m).contains ("turned down 0.0"));
+        }
+    }
     SUBCASE ("a match that wobbles keeps the frame and the line steady, on either side")
     {
-        // Each a tick's match, as the short-term loudness moves it.
-        const float aboutLevel[] = { 0.1f, -0.1f, 0.1f, 0.0f, -0.1f, 0.1f, 0.1f, -0.1f };
-        const float afterLouder[] = { 0.3f, 0.1f, 0.2f, 0.1f, 0.1f, 0.2f, 0.1f, 0.2f };
+        // Each a tick's unrounded match, as the short-term loudness moves it:
+        // shown, the first crosses 0.0 and 0.2 both, and the last 0.1 and 0.3.
+        const float aboutLevel[]  = { 0.04f, 0.16f, -0.12f, 0.2f, 0.0f, 0.24f, 0.03f, -0.1f };
+        const float afterLouder[] = { 0.3f, 0.1f, 0.24f, 0.06f, 0.16f, 0.26f, 0.07f, 0.2f };
         struct Run { const float* dbs; bool before; Frame frame; const char* says; };
         const Run runs[] = {
             { aboutLevel,  false, Frame::none,    "at the same loudness as before" },
@@ -282,11 +294,18 @@ TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the m
             for (int i = 0; i < 8; ++i)
             {
                 CAPTURE (i);
-                m.match  = matchFrom (r.dbs[i], r.dbs[i]);
+                m.match  = at (r.dbs[i]);
                 m.louder = nextLouder (m.louder, m.match);
                 CHECK (frameFor (m) == r.frame);
                 CHECK (question (m).contains (r.says));
             }
         }
+    }
+    SUBCASE ("a dropped match near 0 dB still says After is turned down while it measures again")
+    {
+        auto m = beforeAfter (false, kNone, 0.1f);
+        m.louder = Louder::neither;   // it never reached kLouderOnDb
+        CHECK (frameFor (m) == Frame::compare);
+        CHECK (question (m).contains ("turned down 0.1 dB while the level between the Scopes changed"));
     }
 }
