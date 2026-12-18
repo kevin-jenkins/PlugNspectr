@@ -26,9 +26,7 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
 {
     // The chain may have changed while no window was open.
     m_lagTracker.reconfirm();
-    for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
-                                                             &m_harmView, &m_imdView, &m_linearView, &m_transferView,
-                                                             &m_envelopeView, &m_thdView, &m_nullView })
+    for (auto* v : allViews())
         addAndMakeVisible (v);
     auto pickShape = [this] (uint32_t s) { const auto was = m_harmShape; setHarmonicsShape (s); if (m_harmShape != was) edited(); };
     m_harmView.shapeSegments().onChange = pickShape;
@@ -91,12 +89,23 @@ PostTabs::~PostTabs()
     m_proc.setNullActive (false);
 }
 
+std::array<juce::Component*, 11> PostTabs::allViews()
+{
+    return { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_harmView, &m_imdView,
+             &m_linearView, &m_transferView, &m_envelopeView, &m_thdView, &m_nullView };
+}
+
+juce::Component* PostTabs::tabView (int tab)
+{
+    juce::Component* const harmonics = m_harmShape == pns::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;
+    juce::Component* const views[TabCount] = { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_nullView,
+                                               harmonics, &m_linearView, &m_transferView, &m_envelopeView, &m_thdView };
+    return tab >= 0 && tab < TabCount ? views[tab] : nullptr;
+}
+
 juce::Component& PostTabs::activeView()
 {
-    juce::Component* views[TabCount] = { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_nullView,
-                                         &m_harmView, &m_linearView, &m_transferView, &m_envelopeView, &m_thdView };
-    views[TabHarmonics] = m_harmShape == pns::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;   // as switchTab shows it
-    return *views[juce::jlimit (0, TabCount - 1, m_activeTab)];
+    return *tabView (juce::jlimit (0, TabCount - 1, m_activeTab));
 }
 
 const pns::exporting::Source* PostTabs::activeExport()
@@ -106,9 +115,7 @@ const pns::exporting::Source* PostTabs::activeExport()
 
 void PostTabs::resized()
 {
-    for (auto* v : std::initializer_list<juce::Component*> { &m_specView, &m_dynView, &m_oscView, &m_stereoView,
-                                                             &m_harmView, &m_imdView, &m_linearView, &m_transferView,
-                                                             &m_envelopeView, &m_thdView, &m_nullView })
+    for (auto* v : allViews())
         v->setBounds (getLocalBounds());
 }
 
@@ -118,11 +125,22 @@ void PostTabs::stimulusChanged()
 }
 
 //==============================================================================
-// Saved state (kevin-jenkins/biltroy-bench-backlog#13). Tabs are saved by name,
-// not index, so a later release can add or reorder tabs.
-static const char* const kTabKeys[PostTabIds::TabCount] = {
-    "spectrum", "dynamics", "waveform", "stereo", "null", "harmonics",
-    "eqCurve", "compression", "attackRelease", "distortion" };
+// Each tab's saved name and the question it answers, in tab order. Tabs are
+// saved by name, not index (kevin-jenkins/biltroy-bench-backlog#13), so a
+// later release can add or reorder tabs; the question shows above the
+// headline and as the tab's tooltip.
+struct TabInfo { const char* key; const char* question; };
+static constexpr TabInfo kTabs[PostTabIds::TabCount] = {
+    { "spectrum",      "What does it do to the tone?" },
+    { "dynamics",      "How much does it turn the level down?" },
+    { "waveform",      "Does it change the shape of the wave?" },
+    { "stereo",        "Does it make the sound wider or narrower?" },
+    { "null",          "What exactly does it change?" },
+    { "harmonics",     "What harmonics does it add?" },
+    { "eqCurve",       "How does it shape the frequencies?" },
+    { "compression",   "How hard does it squash loud sounds?" },
+    { "attackRelease", "How fast does it react?" },
+    { "distortion",    "Where does it distort?" } };
 
 // The Harmonics tab's signal, saved by name, as the tabs are.
 static const char* const kShapeKeys[] = { "sine", "smpte", "ccif" };
@@ -137,7 +155,7 @@ static const juce::Identifier kWidthKey ("width"), kHeightKey ("height");
 bool PostTabs::pushState (int windowW, int windowH)
 {
     juce::ValueTree ui ("UI");
-    ui.setProperty ("tab",    kTabKeys[juce::jlimit (0, TabCount - 1, m_activeTab)], nullptr);
+    ui.setProperty ("tab",    kTabs[juce::jlimit (0, TabCount - 1, m_activeTab)].key, nullptr);
     ui.setProperty ("toneHz", m_toneFreq,  nullptr);
     ui.setProperty ("toneDb", m_toneLevel, nullptr);
     ui.setProperty ("waveHz", m_waveHz,    nullptr);
@@ -208,7 +226,7 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
 
     int tab = m_activeTab;
     for (int i = 0; i < TabCount; ++i)
-        if (ui["tab"].toString() == kTabKeys[i]) tab = i;
+        if (ui["tab"].toString() == kTabs[i].key) tab = i;
     switchTab (tab);
     if (! ui.hasProperty (kWidthKey) || ! ui.hasProperty (kHeightKey)) return std::nullopt;
     return WindowSize { (int) ui[kWidthKey], (int) ui[kHeightKey] };
@@ -389,12 +407,9 @@ bool PostTabs::channelChoiceApplies() const
 
 bool PostTabs::isStimulusActive() const
 {
-    if (m_toneActive) return true;   // the Harmonics tab's, or the Waveform tab's wave
-    if (m_activeTab == TabLinear   && m_linearView  .isMeasureActive()) return true;
-    if (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) return true;
-    if (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) return true;
-    if (m_activeTab == TabThd      && m_thdView     .isMeasureActive()) return true;
-    return false;
+    // The tone plays on whichever tab (the Harmonics tab's, or the Waveform
+    // tab's wave); a view's own signal, only while its tab shows.
+    return m_toneActive || measureActive();
 }
 
 PostTabs::TestPanel PostTabs::testPanel (int tab)
@@ -484,46 +499,51 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     }
 }
 
+// Harmonics' Measure is the tone, Waveform's the test wave (#67): one shared
+// tone, so each owns it only while it plays as that tab's.
+bool PostTabs::toneIsTabs (int tab) const
+{
+    return tab == TabHarmonics || tab == TabOscilloscope;
+}
+
+MeasureControl* PostTabs::measureControl (int tab)
+{
+    switch (tab)
+    {
+        case TabLinear:   return &m_linearView;
+        case TabTransfer: return &m_transferView;
+        case TabEnvelope: return &m_envelopeView;
+        case TabThd:      return &m_thdView;
+        default:          return nullptr;
+    }
+}
+
+const MeasureControl* PostTabs::measureControl (int tab) const
+{
+    return const_cast<PostTabs*> (this)->measureControl (tab);
+}
+
 bool PostTabs::measureActive() const
 {
-    switch (m_activeTab)
-    {
-        case TabHarmonics:    return m_toneActive && ! m_toneIsWave;
-        case TabOscilloscope: return m_toneActive && m_toneIsWave;
-        case TabLinear:    return m_linearView  .isMeasureActive();
-        case TabTransfer:  return m_transferView.isMeasureActive();
-        case TabEnvelope:  return m_envelopeView.isMeasureActive();
-        case TabThd:       return m_thdView     .isMeasureActive();
-        default:           return false;
-    }
+    if (toneIsTabs (m_activeTab))
+        return m_toneActive && m_toneIsWave == (m_activeTab == TabOscilloscope);
+    const auto* m = measureControl (m_activeTab);
+    return m != nullptr && m->isMeasureActive();
 }
 
 void PostTabs::setMeasureActive (bool on)
 {
-    switch (m_activeTab)
-    {
-        case TabHarmonics:    setToneActive (on);           break;
-        case TabOscilloscope: setToneActive (on);           break;   // the test wave (#67)
-        case TabLinear:    m_linearView  .setMeasure (on);  break;
-        case TabTransfer:  m_transferView.setMeasure (on);  break;
-        case TabEnvelope:  m_envelopeView.setMeasure (on);  break;
-        case TabThd:       m_thdView     .setMeasure (on);  break;
-        default:                                            break;
-    }
+    if (toneIsTabs (m_activeTab)) setToneActive (on);
+    else if (auto* m = measureControl (m_activeTab)) m->setMeasure (on);
 }
 
 void PostTabs::stopMeasure (int tab)
 {
-    switch (tab)
+    if (toneIsTabs (tab))
     {
-        case TabHarmonics:    if (m_toneActive && ! m_toneIsWave) setToneActive (false); break;
-        case TabOscilloscope: if (m_toneActive && m_toneIsWave)   setToneActive (false); break;
-        case TabLinear:    m_linearView  .setMeasure (false);       break;
-        case TabTransfer:  m_transferView.setMeasure (false);       break;
-        case TabEnvelope:  m_envelopeView.setMeasure (false);       break;
-        case TabThd:       m_thdView     .setMeasure (false);       break;
-        default:                                                    break;
+        if (m_toneActive && m_toneIsWave == (tab == TabOscilloscope)) setToneActive (false);
     }
+    else if (auto* m = measureControl (tab)) m->setMeasure (false);
 }
 
 void PostTabs::setViewMeasureButtonsShown (bool on)
@@ -700,20 +720,7 @@ void PostTabs::updateHeadline()
 // Each tab answers one question: shown above the headline and as its tooltip.
 const char* PostTabs::tabQuestion (int tab)
 {
-    switch (tab)
-    {
-        case TabSpectrum:     return "What does it do to the tone?";
-        case TabDynamics:     return "How much does it turn the level down?";
-        case TabOscilloscope: return "Does it change the shape of the wave?";
-        case TabStereo:       return "Does it make the sound wider or narrower?";
-        case TabNull:         return "What exactly does it change?";
-        case TabHarmonics:    return "What harmonics does it add?";
-        case TabLinear:       return "How does it shape the frequencies?";
-        case TabTransfer:     return "How hard does it squash loud sounds?";
-        case TabEnvelope:     return "How fast does it react?";
-        case TabThd:          return "Where does it distort?";
-        default:              return "";
-    }
+    return tab >= 0 && tab < TabCount ? kTabs[tab].question : "";
 }
 
 // Shown on the tabs that compare Pre and Post sample by sample, so you can
@@ -792,17 +799,9 @@ void PostTabs::syncNullListen()
 //==============================================================================
 void PostTabs::setViewVisibility (int index)
 {
-    m_specView    .setVisible (index == TabSpectrum);
-    m_dynView     .setVisible (index == TabDynamics);
-    m_oscView     .setVisible (index == TabOscilloscope);
-    m_stereoView  .setVisible (index == TabStereo);
-    m_harmView    .setVisible (index == TabHarmonics && m_harmShape == pns::ToneSine);
-    m_imdView     .setVisible (index == TabHarmonics && m_harmShape != pns::ToneSine);
-    m_linearView  .setVisible (index == TabLinear);
-    m_transferView.setVisible (index == TabTransfer);
-    m_envelopeView.setVisible (index == TabEnvelope);
-    m_thdView     .setVisible (index == TabThd);
-    m_nullView    .setVisible (index == TabNull);
+    const auto* shown = tabView (index);
+    for (auto* v : allViews())
+        v->setVisible (v == shown);
 }
 
 void PostTabs::switchTab (int index)

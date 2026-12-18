@@ -26,7 +26,8 @@
 // input only.
 //==============================================================================
 class EnvelopeView : public juce::Component,
-                     public pns::exporting::Source
+                     public pns::exporting::Source,
+                     public MeasureControl
 {
 public:
     explicit EnvelopeView (PlugNspectrPostProcessor& p);
@@ -38,13 +39,13 @@ public:
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
-    bool isMeasureActive() const { return m_measureActive; }
+    bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;
     // Scope's dock Measure drives this in place of the view's own button:
     // the same path as a click on it, and the view's button hidden.
-    void setMeasure (bool on)         { if (on == isMeasureActive()) return;
-                                        m_measureBtn.setToggleState (on, juce::dontSendNotification);
-                                        if (m_measureBtn.onClick) m_measureBtn.onClick(); }
+    void setMeasure (bool on) override { if (on == isMeasureActive()) return;
+                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
+                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
     bool disarm() { if (! m_measureActive) return false;
