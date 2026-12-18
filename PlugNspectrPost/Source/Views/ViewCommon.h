@@ -18,6 +18,16 @@ struct CaptureChunk
 };
 
 //==============================================================================
+// A view whose Measure plays its own test signal (EQ curve, Compression,
+// Attack/Rel, Distortion): Scope's dock starts and stops it through this.
+struct MeasureControl
+{
+    virtual ~MeasureControl() = default;
+    virtual bool isMeasureActive() const = 0;
+    virtual void setMeasure (bool on) = 0;
+};
+
+//==============================================================================
 // The control row across a view's top (its title, buttons and legend) and
 // the sizes of the controls in it: one geometry for every view. Tests hold
 // the control sizes to the theme's.

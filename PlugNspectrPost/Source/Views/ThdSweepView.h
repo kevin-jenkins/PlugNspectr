@@ -25,7 +25,8 @@
 // view draws and forwards input only.
 //==============================================================================
 class ThdSweepView : public juce::Component,
-                     public pns::exporting::Source
+                     public pns::exporting::Source,
+                     public MeasureControl
 {
 public:
     explicit ThdSweepView (PlugNspectrPostProcessor& p);
@@ -39,13 +40,13 @@ public:
 
     // Its own sweep: while the EQ curve's family by level has the sweep
     // (#62), this tab's Measure is off, and turning it on takes the sweep back.
-    bool isMeasureActive() const { return m_proc.isSweepMeasuring() && ! m_proc.isDriveFamilyOn(); }
+    bool isMeasureActive() const override { return m_proc.isSweepMeasuring() && ! m_proc.isDriveFamilyOn(); }
     std::function<void()> onMeasureChanged;
     // Scope's dock Measure drives this in place of the view's own button:
     // the same path as a click on it, and the view's button hidden.
-    void setMeasure (bool on)         { if (on == isMeasureActive()) return;
-                                        m_measureBtn.setToggleState (on, juce::dontSendNotification);
-                                        if (m_measureBtn.onClick) m_measureBtn.onClick(); }
+    void setMeasure (bool on) override { if (on == isMeasureActive()) return;
+                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
+                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     bool disarm();
 

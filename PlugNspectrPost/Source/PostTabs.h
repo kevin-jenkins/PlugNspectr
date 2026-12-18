@@ -13,6 +13,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include <functional>
 #include <optional>
 #include "PlugNspectrTheme.h"
@@ -203,6 +204,14 @@ private:
     void updateHeadline();
     juce::String computeDelayNote() const;
     void setViewVisibility (int index);
+    // Which view shows a tab (Harmonics: its shape's), every view in the
+    // order they were added, and a tab's own Measure: its view's, or the
+    // shared tone on Harmonics and Waveform.
+    juce::Component* tabView (int tab);
+    std::array<juce::Component*, 11> allViews();
+    MeasureControl*       measureControl (int tab);
+    const MeasureControl* measureControl (int tab) const;
+    bool toneIsTabs (int tab) const;   // the tone plays as that tab's own signal
     void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known (#53)
     void stimulusChanged();
     void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds

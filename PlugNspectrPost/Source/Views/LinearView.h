@@ -26,7 +26,8 @@
 // controls in the window's look. The view draws and forwards input only.
 //==============================================================================
 class LinearView : public juce::Component,
-                   public pns::exporting::Source
+                   public pns::exporting::Source,
+                   public MeasureControl
 {
 public:
     explicit LinearView (PlugNspectrPostProcessor& p);
@@ -37,14 +38,14 @@ public:
     void update  ();
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
-    bool isMeasureActive() const { return m_measureActive; }
+    bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;   // editor wires this to writeCmdBlock()
     std::function<void()> onCurvesChanged;    // you picked other curves (not a load)
     // Scope's dock Measure drives this in place of the view's own button:
     // the same path as a click on it, and the view's button hidden.
-    void setMeasure (bool on)         { if (on == isMeasureActive()) return;
-                                        m_measureBtn.setToggleState (on, juce::dontSendNotification);
-                                        if (m_measureBtn.onClick) m_measureBtn.onClick(); }
+    void setMeasure (bool on) override { if (on == isMeasureActive()) return;
+                                         m_measureBtn.setToggleState (on, juce::dontSendNotification);
+                                         if (m_measureBtn.onClick) m_measureBtn.onClick(); }
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
 
     // One curve (the header's analysis channel), or two from one stereo
