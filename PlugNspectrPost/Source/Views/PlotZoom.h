@@ -31,17 +31,26 @@ public:
 
     // The axes to draw with, given the plot's own (automatic) ones.
     Axis x (const Axis& autoX) const { m_autoX = autoX; return apply (m_x, autoX, 0.0); }
-    Axis y (const Axis& autoY) const { m_autoY = autoY; return apply (m_y, autoY, m_minSpanY); }
+    Axis y (const Axis& autoY) const
+    {
+        m_autoY = autoY;
+        // Cut under the narrowest by a moved automatic range: let go, so it
+        // can't come back by itself when the range moves back.
+        if (m_y && m_minSpanY > 0.0 && autoY.isValid() && ! within (autoY, *m_y, std::nullopt, m_minSpanY, false))
+            m_y.reset();
+        return apply (m_y, autoY, m_minSpanY);
+    }
     bool zoomed() const noexcept { return m_x.has_value() || m_y.has_value(); }
     bool xZoomed() const noexcept { return m_x.has_value(); }
     // An x axis of categories (Harmonics' H2..H8) isn't zoomed: the level is.
     void fixX() { m_fixX = true; m_x.reset(); }
     // A value scale whose ends mean something (Stereo's correlation, -1..1) isn't either.
     void fixY() { m_fixY = true; m_y.reset(); }
-    // The narrowest level range, in the axis's own values, past kMinSpan's
-    // fraction of it: a scale read in whole units (Harmonics' dB) zoomed to a
-    // fraction of one shows nothing but bars past its top. A held range that
-    // the automatic one has since cut narrower than this is drawn unzoomed.
+    // The narrowest level range, in the axis's own values (a linear axis),
+    // past kMinSpan's fraction of it: a scale read in whole units (Harmonics'
+    // dB) zoomed to a fraction of one shows nothing but bars past its top. A
+    // drag or wheel narrower than this zooms to it, about the same centre; a
+    // held range the automatic one has since cut narrower is let go.
     void setMinSpanY (double values) { m_minSpanY = values; }
 
     // Back to the automatic range; true if that changed anything.
@@ -146,13 +155,20 @@ private:
 
     // The range inside the automatic one; none if it covers all of it, or
     // is too narrow to draw (then the zoom stays as it was): under kMinSpan
-    // of the automatic range, or under minValues.
-    static std::optional<Range> within (const Axis& a, Range r, std::optional<Range> keep, double minValues)
+    // of the automatic range, or under minValues. With grow (a drag, the
+    // wheel), a range under minValues is widened to it about its centre,
+    // inside the automatic range, instead.
+    static std::optional<Range> within (const Axis& a, Range r, std::optional<Range> keep, double minValues, bool grow = true)
     {
         if (! a.isValid()) return std::nullopt;
         const double lo = juce::jmin (a.lo, a.hi), hi = juce::jmax (a.lo, a.hi);
         r.first = juce::jmax (r.first, lo);
         r.second = juce::jmin (r.second, hi);
+        if (grow && minValues > 0.0 && r.second - r.first < minValues && hi - lo > minValues)
+        {
+            const double c = juce::jlimit (lo + 0.5 * minValues, hi - 0.5 * minValues, 0.5 * (r.first + r.second));
+            r = { c - 0.5 * minValues, c + 0.5 * minValues };
+        }
         if (r.first <= lo && r.second >= hi) return std::nullopt;
         Axis full = a; full.clamp = false;
         if (std::abs (full.toUnit (r.second) - full.toUnit (r.first)) < kMinSpan || ! (r.second > r.first)
@@ -171,7 +187,7 @@ private:
     static Axis apply (const std::optional<Range>& r, const Axis& a, double minValues)
     {
         if (! r || ! a.isValid()) return a;
-        const auto in = within (a, *r, std::nullopt, minValues);
+        const auto in = within (a, *r, std::nullopt, minValues, false);
         if (! in) return a;
         Axis z = a;
         z.clamp = false;
@@ -180,7 +196,8 @@ private:
         return z;
     }
 
-    std::optional<Range> m_x, m_y;
+    std::optional<Range> m_x;
+    mutable std::optional<Range> m_y;   // y() lets go of one cut too narrow
     double m_minSpanY = 0.0;         // setMinSpanY: none past kMinSpan
     mutable Axis m_autoX, m_autoY;   // the last automatic axes asked for: a zoom is held inside them
     bool m_pressed = false, m_band = false, m_started = false, m_fixX = false, m_fixY = false;

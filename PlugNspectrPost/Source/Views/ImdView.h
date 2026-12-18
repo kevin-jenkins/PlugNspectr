@@ -45,6 +45,8 @@ public:
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     pns::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
+    pns::plot::Axis levelAxisForTest() const { return plot().yAxis(); }
+    static constexpr double kMinZoomDb = 10.0;   // the narrowest level zoom, as Harmonics' (#106)
 
     // Zoom (#57): drag, wheel, double-click to reset.
     void mouseDown (const juce::MouseEvent& e) override        { m_zoom.down (e.position, plot()); }

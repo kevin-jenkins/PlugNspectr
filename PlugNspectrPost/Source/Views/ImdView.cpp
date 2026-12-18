@@ -27,6 +27,7 @@ float ampDb (double a) { return (float) (20.0 * std::log10 (juce::jmax (a, 1.0e-
 //==============================================================================
 ImdView::ImdView (PlugNspectrPostProcessor& p) : m_proc (p)
 {
+    m_zoom.setMinSpanY (kMinZoomDb);
     addAndMakeVisible (m_shapeSeg);
     m_shapeSeg.setShape (m_shape);
 }

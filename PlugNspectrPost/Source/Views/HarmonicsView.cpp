@@ -285,14 +285,16 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
     if (m_hovered != -1) { m_hovered = -1; repaint(); }
 }
 
-// Zoom on the level alone (#57): the harmonics stay where they are.
-void HarmonicsView::mouseDown (const juce::MouseEvent& e)        { m_zoom.down (e.position, plot()); }
-void HarmonicsView::mouseDrag (const juce::MouseEvent& e)        { if (m_zoom.drag (e.position)) repaint(); }
-void HarmonicsView::mouseUp   (const juce::MouseEvent& e)        { if (m_zoom.up (e.position, plot())) repaint(); }
-void HarmonicsView::mouseDoubleClick (const juce::MouseEvent& e) { if (m_zoom.doubleClick (e.position, plot())) repaint(); }
+// Zoom on the level alone (#57): the harmonics stay where they are. The
+// scan plot doesn't zoom, and the bars' plot, hidden under it, isn't zoomed
+// from it.
+void HarmonicsView::mouseDown (const juce::MouseEvent& e)        { if (! m_scanMode) m_zoom.down (e.position, plot()); }
+void HarmonicsView::mouseDrag (const juce::MouseEvent& e)        { if (! m_scanMode && m_zoom.drag (e.position)) repaint(); }
+void HarmonicsView::mouseUp   (const juce::MouseEvent& e)        { if (! m_scanMode && m_zoom.up (e.position, plot())) repaint(); }
+void HarmonicsView::mouseDoubleClick (const juce::MouseEvent& e) { if (! m_scanMode && m_zoom.doubleClick (e.position, plot())) repaint(); }
 void HarmonicsView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
-    if (m_zoom.wheel (e.position, w, plot())) repaint();
+    if (! m_scanMode && m_zoom.wheel (e.position, w, plot())) repaint();
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -711,6 +713,7 @@ void HarmonicsView::paint (juce::Graphics& g)
         {
             drawStored (g, p);
             p.drawLegend (g, m_slots.legend (m_style.reference, [] (const pns::refs::Curve& c) { return drawable (c); }));
+            drawZoomNote (g, p);   // stored curves on a zoomed level
         }
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
@@ -744,17 +747,25 @@ juce::Rectangle<float> HarmonicsView::zoomNoteBox (const pns::plot::Plot& p) con
     if (text.isEmpty()) return {};
     const auto r = p.rect();
     const float w = textWidth (m_style.legendFont, text) + 16.0f;
-    juce::Rectangle<float> box (r.getX() + 8.0f, r.getBottom() - 8.0f - 20.0f, w, 20.0f);
-    // Over a label near the bottom (a bar just inside the zoomed range):
-    // above it. Moving up only, so this ends.
-    const auto labels = barLabels (p);
-    for (bool moved = true; moved;)
+    const juce::Rectangle<float> start (r.getX() + 8.0f, r.getBottom() - 8.0f - 20.0f, w, 20.0f);
+    // Over a label near the bottom (a bar just inside the zoomed range), the
+    // floor's label or the legend: above it. Moving up only, so this ends.
+    std::vector<juce::Rectangle<float>> keepClear { p.legendBounds (legend()) };
+    if (hasResult())
+    {
+        for (const auto& l : barLabels (p)) keepClear.push_back (l.box);
+        keepClear.push_back (floorLabelBox (p));
+    }
+    auto box = start;
+    for (bool moved = true; moved && box.getY() >= r.getY();)
     {
         moved = false;
-        for (const auto& l : labels)
-            if (box.intersects (l.box)) { box.setY (l.box.getY() - 4.0f - box.getHeight()); moved = true; }
+        for (const auto& k : keepClear)
+            if (! k.isEmpty() && box.intersects (k)) { box.setY (k.getY() - 4.0f - box.getHeight()); moved = true; }
     }
-    return box.getY() >= r.getY() ? box : juce::Rectangle<float>();
+    // No room above them all (a short well): where it started, over them,
+    // rather than no word that the plot is zoomed.
+    return box.getY() >= r.getY() ? box : start;
 }
 
 void HarmonicsView::drawZoomNote (juce::Graphics& g, const pns::plot::Plot& p) const
