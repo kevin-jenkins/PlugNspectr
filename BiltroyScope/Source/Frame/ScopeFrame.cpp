@@ -50,9 +50,8 @@ void styleKnob (juce::Slider& s)
 {
     s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    s.setColour (juce::Slider::rotarySliderFillColourId,    colour (tk::colour::control::knobArc));
-    s.setColour (juce::Slider::rotarySliderOutlineColourId, colour (tk::colour::control::knobTrack));
-    s.setColour (juce::Slider::thumbColourId,               colour (tk::colour::control::knobArc));
+    // Its colours are the look's own (ControlsLookAndFeel::drawRotarySlider).
+    s.setRotaryParameters (ControlsLookAndFeel::kKnobStart, ControlsLookAndFeel::kKnobEnd, true);
 }
 
 } // namespace
@@ -242,6 +241,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
     {
         auto& k = m_knobs[(size_t) j];
         styleKnob (k);
+        k.setLookAndFeel (&m_controlsLaf);   // drawn by the theme, not JUCE's stock rotary
         addChildComponent (k);
         k.onDragStart = [this] { m_knobDragging = true; };
         k.onDragEnd   = [this]
@@ -397,6 +397,7 @@ ScopeFrame::~ScopeFrame()
     // to say so: it stops with the window, as the test signals do (#54).
     m_proc.setBeforeAfterOn (false);
     for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
+    for (auto& k : m_knobs) k.setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
     m_about->removeComponentListener (this);
     // The window's size goes with the tabs' state; PostTabs stops every test
