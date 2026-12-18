@@ -47,6 +47,7 @@ namespace pns
         {
             if (m_worker.joinable())
             {
+                m_stop.store (true, std::memory_order_relaxed);   // an estimate under way ends early
                 { std::lock_guard<std::mutex> g (m_jobLock); m_exit = true; }
                 m_jobWake.notify_one();
                 m_worker.join();
@@ -237,7 +238,7 @@ namespace pns
                 }
                 if (m_estimateHookForTest) m_estimateHookForTest();
                 m_jobLag = m_jobToneHz > 0.0
-                         ? analysis::stepLag     (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr, m_jobToneHz)
+                         ? analysis::stepLag     (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr, m_jobToneHz, &m_stop)
                          : analysis::estimateLag (m_jobPre.data(), m_jobPost.data(), m_jobN, m_jobSr);
                 ++m_estimates;
                 m_jobDone.store (true, std::memory_order_release);
@@ -259,6 +260,7 @@ namespace pns
         std::mutex  m_jobLock;              // the worker's wake-up only; never held for an estimate
         std::condition_variable m_jobWake;
         bool     m_jobGo = false, m_exit = false;
+        std::atomic<bool> m_stop { false };   // the tracker is going: stop an estimate
         std::function<void()> m_estimateHookForTest;
         bool     m_waitForEstimateForTest = false;
         std::atomic<int> m_estimates { 0 };

@@ -13,6 +13,7 @@
 #include <map>
 #include <random>
 #include <vector>
+#include <sstream>
 
 namespace an = pns::analysis;
 
@@ -606,10 +607,12 @@ TEST_CASE ("Analysis: waveform shape changes are named correctly")
 // compressor. The tone alone is the same half a period off, inverted: the
 // delay must still read the plugin's, not half a period.
 using pnst::levelStep;
+using pnst::levelSteps;
 using pnst::compressAt;
+using pnst::dynamicsAt;
 
 // The step's delay estimates over time, as the tracker takes them, through a LagHold.
-LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr)
+LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>& post, double sr, double toneHz = 1000.0)
 {
     LagRun run;
     an::LagHold hold (sr);
@@ -617,7 +620,7 @@ LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>&
     const int step = (int) std::lround (an::kLagEstimateIntervalMs * 1.0e-3 * sr);
     for (int end = need; end <= (int) pre.size(); end += step)
     {
-        const int e = an::stepLag (pre.data() + end - need, post.data() + end - need, need, sr, 1000.0);
+        const int e = an::stepLag (pre.data() + end - need, post.data() + end - need, need, sr, toneHz);
         if (e < 0) continue;
         ++run.estimates[e];
         const int h = hold.offer (e);
@@ -664,4 +667,95 @@ TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too s
     CHECK (an::stepLag (silent.data(), silent.data(), need, sr, 1000.0) == -1);
     const auto small = levelStep (need, sr, -10.0, -16.0);   // a 6 dB step
     CHECK (an::stepLag (small.data(), small.data(), need, sr, 1000.0) == -1);
+}
+
+// What the step's delay must survive (#169): every estimate the plugin's
+// delay or none, never a steady stretch of tone or the step's next cycle.
+// mustAnswer: and at least one.
+void checkStepRun (const std::vector<float>& pre, const std::vector<float>& post, double sr, int latency,
+                   double toneHz = 1000.0, bool mustAnswer = true)
+{
+    const auto run = stepLagOverTime (pre, post, sr, toneHz);
+    if (mustAnswer) CHECK_FALSE (run.estimates.empty());
+    for (auto [e, count] : run.estimates) { CAPTURE (e); CAPTURE (count); CHECK (e == latency); }
+    if (mustAnswer) CHECK (run.held == latency);
+}
+
+TEST_CASE ("Analysis: the step's delay at other tones, through compressors fast and slow (#169)")
+{
+    // From 500 Hz the delay is read; under it, a compressor's gain moves too
+    // much within a period to time the edge, and it isn't (no answer, never
+    // a wrong one: once it locked about 250 ms out).
+    for (double sr : { 44100.0, 48000.0 })
+        for (double hz : { 100.0, 200.0, 500.0, 2000.0, 8000.0 })
+            for (double attackMs : { 0.1, 3.0, 10.0, 30.0 })
+                for (int latency : { 0, 64 })
+                {
+                    CAPTURE (sr); CAPTURE (hz); CAPTURE (attackMs); CAPTURE (latency);
+                    const auto pre = levelSteps ((int) (12.0 * sr), sr, { -10.0, -40.0 }, 0.5, hz);
+                    checkStepRun (pre, delayed (compressAt (pre, sr, attackMs), latency), sr, latency, hz,
+                                  hz >= 1000.0 && attackMs >= 1.0);
+                }
+}
+
+TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay (#169)")
+{
+    const double sr = 48000.0;
+    for (double seconds : { 0.05, 0.1, 0.2 })
+        for (int latency : { 0, 30 })
+        {
+            CAPTURE (seconds); CAPTURE (latency);
+            const auto pre = levelSteps ((int) (8.0 * sr), sr, { -10.0, -40.0 }, seconds);
+            checkStepRun (pre, delayed (pre, latency), sr, latency);
+            checkStepRun (pre, delayed (compressAt (pre, sr), latency), sr, latency);
+        }
+}
+
+// A gate's or an expander's gain swings as the step's edge passes: the delay
+// can't be told from the opening, and none is given (once it read up to 3 ms).
+TEST_CASE ("Analysis: no wrong step delay through a gate or an expander opening after the edge (#169)")
+{
+    for (double sr : { 44100.0, 48000.0 })
+        for (int latency : { 0, 64 })
+        {
+            CAPTURE (sr); CAPTURE (latency);
+            const auto pre = levelStep ((int) (12.0 * sr), sr);
+            for (double attackMs : { 1.0, 5.0, 10.0 })
+            {
+                CAPTURE (attackMs);
+                checkStepRun (pre, delayed (dynamicsAt (pre, sr, -30.0, 100.0, attackMs, 50.0, true), latency), sr, latency,
+                              1000.0, false);
+            }
+            checkStepRun (pre, delayed (dynamicsAt (pre, sr, -30.0, 2.0, 20.0, 100.0, true), latency), sr, latency, 1000.0, false);
+        }
+}
+
+TEST_CASE ("Analysis: a step of three levels reads the delay at both rises, and none inside the middle level (#169)")
+{
+    for (double sr : { 44100.0, 48000.0 })
+        for (int latency : { 0, 64 })
+        {
+            CAPTURE (sr); CAPTURE (latency);
+            const auto pre = levelSteps ((int) (12.0 * sr), sr, { -40.0, -25.0, -10.0 });
+            checkStepRun (pre, delayed (pre, latency), sr, latency);
+            checkStepRun (pre, delayed (compressAt (pre, sr), latency), sr, latency);
+        }
+}
+
+TEST_CASE ("Analysis: a gap in Pre's capture during the step is no edge (#169)")
+{
+    for (double sr : { 44100.0, 48000.0 })
+    {
+        CAPTURE (sr);
+        const int latency = 64;
+        const auto pre = levelStep ((int) (12.0 * sr), sr);
+        const auto post = delayed (compressAt (pre, sr), latency);
+        auto gappy = pre;   // a block of Pre missing every second, in the loud part
+        for (int s = 0; s + 1 < 12; ++s)
+        {
+            const size_t at = (size_t) ((s + 0.2) * sr);
+            std::fill (gappy.begin() + (long) at, gappy.begin() + (long) at + 512, 0.0f);
+        }
+        checkStepRun (gappy, post, sr, latency);
+    }
 }

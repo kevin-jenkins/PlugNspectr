@@ -216,3 +216,25 @@ TEST_CASE ("LagTracker: the step starting drops what was heard before it (#169)"
     CHECK (f.t.estimatesForTest() == before);
     CHECK (f.t.lagSamples() == 0);   // kept meanwhile
 }
+
+TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it (#169)")
+{
+    // A low tone through a compressor: once, this locked about 250 ms out
+    // over the right lag.
+    Feed f (64, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == 64);
+    f.t.setStepTone (100.0);
+    const auto pre = pnst::levelSteps ((int) (15.0 * kSr), kSr, { -10.0, -40.0 }, 0.5, 100.0);
+    const auto comp = pnst::compressAt (pre, kSr);
+    std::vector<float> post (pre.size(), 0.0f);
+    for (size_t i = 64; i < pre.size(); ++i) post[i] = comp[i - 64];
+    const int n = (int) (kSr / 60.0);
+    for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
+    {
+        f.pos += (uint64_t) n;
+        f.t.update (pre.data() + at, post.data() + at, n, kSr, f.pos);
+    }
+    CHECK (f.t.lagSamples() == 64);
+}
