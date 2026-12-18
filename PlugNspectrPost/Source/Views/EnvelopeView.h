@@ -87,11 +87,10 @@ public:
 private:
     static constexpr int kBins = PlugNspectrPostProcessor::kEnvBins;
     static constexpr float kCycleMs = 1000.0f, kStepDownMs = 500.0f;
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
     // The title row is the controls' height on every tab (Measure, in 1.x, a
     // plain button; the stored curves'), so the title and the plot stay put
     // from tab to tab.
-    static constexpr int   kRowH = 32, kButtonW = 78;
+    static constexpr int   kButtonW = 78;
     HoverCursor m_cursor;
     pns::plot::Zoom m_zoom;   // #57
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes

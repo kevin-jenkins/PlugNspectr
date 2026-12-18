@@ -234,13 +234,12 @@ double ThdSweepView::rateShown() const
 // The row above the plot: its title at left, the tab's controls at right.
 juce::Rectangle<float> ThdSweepView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 pns::plot::Plot ThdSweepView::plot() const
 {
-    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    auto area = TitleRow::below (getLocalBounds());
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 4.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;
     geo.zeroLabelBright = false;

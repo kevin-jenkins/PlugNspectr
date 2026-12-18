@@ -73,12 +73,12 @@ void ImdView::update()
 //──────────────────────────────────────────────────────────────────────────────
 juce::Rectangle<float> ImdView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 juce::Rectangle<int> ImdView::panelBounds() const
 {
-    const int top = juce::roundToInt (kRowTop + (float) kRowH + kRowGap);
+    const int top = juce::roundToInt (TitleRow::kContentTop);
     const int rows = 6 + pns::imd::kMaxProducts;
     return { getWidth() - kReadoutW, top, kReadoutW - kPanelPad, juce::jmin (rows * kRowStep + 24, getHeight() - top) };
 }
@@ -111,8 +111,7 @@ pns::plot::Axis ImdView::levelAxis() const
 
 pns::plot::Plot ImdView::plot() const
 {
-    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    auto area = TitleRow::below (getLocalBounds());
     area.removeFromRight ((float) kReadoutW - 8.0f);
     pns::plot::PlotGeometry geo;
     geo.marginL = 44.0f; geo.marginR = 12.0f; geo.marginT = 0.0f; geo.marginB = 22.0f;

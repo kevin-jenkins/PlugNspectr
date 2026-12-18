@@ -279,7 +279,7 @@ void LinearView::loadState (const juce::ValueTree& v)
 
 juce::Rectangle<float> LinearView::titleRow() const
 {
-    return getLocalBounds().toFloat().reduced (8.0f, 0.0f).withTrimmedTop (kRowTop).withHeight ((float) kRowH);
+    return TitleRow::in (getLocalBounds());
 }
 
 void LinearView::resized()
@@ -308,8 +308,7 @@ void LinearView::resized()
 // The two panels under the row: level change two thirds, phase a third.
 LinearView::Panels LinearView::panels() const
 {
-    auto area = getLocalBounds().toFloat().reduced (8.0f, 0.0f);
-    area.removeFromTop (kRowTop + (float) kRowH + kRowGap);
+    auto area = TitleRow::below (getLocalBounds());
     area.removeFromBottom (4.0f);
     Panels p;
     if (m_byLevel) { p.mag = area; return p; }   // the level change alone: the sweep's family has no phase

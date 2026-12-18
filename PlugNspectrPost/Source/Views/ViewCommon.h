@@ -18,6 +18,29 @@ struct CaptureChunk
 };
 
 //==============================================================================
+// The control row across a view's top (its title, buttons and legend) and
+// the sizes of the controls in it: one geometry for every view. Tests hold
+// the control sizes to the theme's.
+struct TitleRow
+{
+    static constexpr float kTop = 4.0f, kGap = 8.0f, kInset = 8.0f;   // kGap: below it, to what follows
+    static constexpr int   kHeight = 32, kSegmentH = 28;
+    static constexpr float kContentTop = kTop + (float) kHeight + kGap;   // where what's below it starts
+
+    static juce::Rectangle<float> in (juce::Rectangle<int> bounds)
+    {
+        return bounds.toFloat().reduced (kInset, 0.0f).withTrimmedTop (kTop).withHeight ((float) kHeight);
+    }
+    // The view's area under the row, inset as the row is.
+    static juce::Rectangle<float> below (juce::Rectangle<int> bounds)
+    {
+        auto area = bounds.toFloat().reduced (kInset, 0.0f);
+        area.removeFromTop (kContentTop);
+        return area;
+    }
+};
+
+//==============================================================================
 // The hover cursor of the measurement views: it follows the mouse over the
 // view's plot, a click there locks or unlocks it, and leaving the view hides
 // it unless locked. Each call returns true if the view should repaint.

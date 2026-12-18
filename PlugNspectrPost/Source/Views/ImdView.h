@@ -6,6 +6,7 @@
 #include "../PluginProcessor.h"
 #include "../PnsImd.h"
 #include "Plot.h"
+#include "ViewCommon.h"
 #include "PlotZoom.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
 #include "ToneShapeSegments.h"
@@ -68,8 +69,7 @@ private:
     bool toneFits() const;   // the standard can play at the sample rate
 
     // ── Layout: the title row (shape, title, badge), the plot, the readouts.
-    static constexpr float kRowTop = 4.0f, kRowGap = 8.0f;
-    static constexpr int   kRowH = 32, kPanelPad = 8, kRowStep = 14;
+    static constexpr int   kPanelPad = 8, kRowStep = 14;
     juce::Rectangle<float> titleRow() const;
     juce::Rectangle<int>   panelBounds() const;
     pns::plot::Plot plot() const;
