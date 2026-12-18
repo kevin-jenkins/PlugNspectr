@@ -240,7 +240,9 @@ public:
         return juce::Rectangle<int> (x, y, w, h).toFloat()
                    .withSizeKeepingCentre ((float) juce::jmin (w, h), (float) juce::jmin (w, h));
     }
-    static float knobRingRadius (juce::Rectangle<float> sq) { return sq.getWidth() * 0.5f - ::biltroy::theme::stroke::knob * 0.5f; }
+    // Half a pixel in from the edge: at a fractional display scale the ring's
+    // antialiased rim would otherwise fall outside the knob and be cut square.
+    static float knobRingRadius (juce::Rectangle<float> sq) { return sq.getWidth() * 0.5f - ::biltroy::theme::stroke::knob * 0.5f - 0.5f; }
     static float knobDiscRadius (juce::Rectangle<float> sq) { return knobRingRadius (sq) - ::biltroy::theme::stroke::knob - 1.0f; }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
@@ -248,7 +250,6 @@ public:
     {
         namespace tk = ::biltroy::theme;
         using theme::colour;
-        const float alpha  = s.isEnabled() ? 1.0f : kDisabledAlpha;
         const float stroke = tk::stroke::knob;
         const auto  sq     = knobSquare (x, y, w, h);
         const auto  c      = sq.getCentre();
@@ -257,15 +258,20 @@ public:
         const float angle  = startAngle + juce::jlimit (0.0f, 1.0f, pos) * (endAngle - startAngle);
         const juce::PathStrokeType ringStroke (stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
 
-        g.setColour (colour (tk::colour::control::knobBody).withMultipliedAlpha (alpha));
+        // Disabled, the knob dims as one: each layer at kDisabledAlpha would
+        // let the track show through the arc.
+        const bool dim = ! s.isEnabled();
+        if (dim) g.beginTransparencyLayer (kDisabledAlpha);
+
+        g.setColour (colour (tk::colour::control::knobBody));
         g.fillEllipse (juce::Rectangle<float> (discR * 2.0f, discR * 2.0f).withCentre (c));
 
         juce::Path track;
         track.addCentredArc (c.x, c.y, ringR, ringR, 0.0f, startAngle, endAngle, true);
-        g.setColour (colour (tk::colour::control::knobTrack).withMultipliedAlpha (alpha));
+        g.setColour (colour (tk::colour::control::knobTrack));
         g.strokePath (track, ringStroke);
 
-        g.setColour (colour (tk::colour::control::knobArc).withMultipliedAlpha (alpha));
+        g.setColour (colour (tk::colour::control::knobArc));
         if (angle > startAngle)
         {
             juce::Path arc;
@@ -278,6 +284,7 @@ public:
         g.drawLine ({ from, to }, stroke);
         g.fillEllipse (juce::Rectangle<float> (stroke, stroke).withCentre (from));
         g.fillEllipse (juce::Rectangle<float> (stroke, stroke).withCentre (to));
+        if (dim) g.endTransparencyLayer();
     }
 
     juce::Font getTextButtonFont (juce::TextButton&, int) override

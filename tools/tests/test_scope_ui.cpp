@@ -605,21 +605,27 @@ TEST_CASE ("Scope UI: a dock knob is a disc with a ring, and its arc and pointer
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
-    auto& knob = f.knobForTest (PostTabs::kMaxTestKnobs - 1);   // LEVEL, beside Measure
-    REQUIRE (knob.isVisible());
-    CHECK (knob.getRotaryParameters().startAngleRadians == doctest::Approx (L::kKnobStart));
-    CHECK (knob.getRotaryParameters().endAngleRadians   == doctest::Approx (L::kKnobEnd));
+    for (const int slot : { PostTabs::kMaxTestKnobs - 2, PostTabs::kMaxTestKnobs - 1 })
+    {
+        CHECK (f.knobForTest (slot).getRotaryParameters().startAngleRadians == doctest::Approx (L::kKnobStart));
+        CHECK (f.knobForTest (slot).getRotaryParameters().endAngleRadians   == doctest::Approx (L::kKnobEnd));
+    }
 
-    const auto box   = e.getLocalArea (&knob, knob.getLocalBounds()).toFloat();
-    REQUIRE (box.getWidth() == doctest::Approx ((float) tk::size::knob));
-    const auto c     = box.getCentre();
-    const float ringR = tk::size::knob * 0.5f - tk::stroke::knob * 0.5f;    // the ring's centre line
-    const float innerR = ringR - tk::stroke::knob;                          // inside the ring: disc and pointer
-    const float sweep = L::kKnobEnd - L::kKnobStart;
-
+    // TONE has a skewed range, LEVEL a straight one.
+    for (const int slot : { PostTabs::kMaxTestKnobs - 2, PostTabs::kMaxTestKnobs - 1 })
     for (const double at : { 0.0, 0.5, 1.0 })
     {
+        CAPTURE (slot);
         CAPTURE (at);
+        auto& knob = f.knobForTest (slot);
+        REQUIRE (knob.isVisible());
+        const auto box    = e.getLocalArea (&knob, knob.getLocalBounds()).toFloat();
+        REQUIRE (box.getWidth() == doctest::Approx ((float) tk::size::knob));
+        const auto c      = box.getCentre();
+        const float ringR = L::knobRingRadius (box);           // the ring's centre line
+        const float discR = L::knobDiscRadius (box);
+        const float tipR  = ringR - tk::stroke::knob;          // the pointer's end, the centre of its round cap
+        const float sweep = L::kKnobEnd - L::kKnobStart;
         knob.setValue (knob.proportionOfLengthToValue (at), juce::dontSendNotification);
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
         auto inkAt = [&] (float radius, float angle)
@@ -636,9 +642,9 @@ TEST_CASE ("Scope UI: a dock knob is a disc with a ring, and its arc and pointer
         };
         const float a = L::kKnobStart + (float) at * sweep;
         // The pointer runs along the value's angle; across the centre is the bare disc.
-        expectInk ("pointer, half way out", innerR * 0.6f, a, KnobInk::Arc);
-        expectInk ("pointer, near the ring", innerR - 1.0f, a, KnobInk::Arc);
-        expectInk ("disc, opposite the pointer", innerR * 0.6f, a + juce::MathConstants<float>::pi, KnobInk::Body);
+        expectInk ("pointer, half way out", discR * 0.6f, a, KnobInk::Arc);
+        expectInk ("pointer, at its end", tipR, a, KnobInk::Arc);
+        expectInk ("disc, opposite the pointer", discR * 0.6f, a + juce::MathConstants<float>::pi, KnobInk::Body);
         // The arc fills the ring up to the value; the track shows past it.
         if (at > 0.0)  expectInk ("ring below the value", ringR, L::kKnobStart + 0.5f * (a - L::kKnobStart), KnobInk::Arc);
         if (at < 1.0)  expectInk ("ring above the value", ringR, a + 0.5f * (L::kKnobEnd - a), KnobInk::Track);
