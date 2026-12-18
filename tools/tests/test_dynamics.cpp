@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using P = PlugNspectrPostProcessor;
@@ -251,46 +252,114 @@ TEST_CASE ("Compression: up only, the hold at the bottom lets a release finish b
     }
 }
 
-// The compressor may come to the ramp from anything loud: the Tone tab,
-// the step, the music, the top of the ramp before new settings. Pre's own
-// ramp starts in its hold, so the first rise, which lands on empty curves,
-// is settled too.
-TEST_CASE ("Compression: up only, the first rise after the ramp starts is settled too")
+namespace
 {
-    auto proc = std::make_unique<P>();
-    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
-    proc->setTestPreActive (true);
-    proc->setAlignLag (0);
-    Releasing comp (400.0);
-    comp.env = 1.0;                                      // deep in gain reduction
-    pns::LevelRamp ramp;
-    ramp.park();
-    const pns::LevelRamp::Settings up;                   // the default: up only, 6 s
-    double phase = 0.0;
+// Pre's own ramp (`settings`) for `seconds`, through `comp`, into Post with
+// its positions, reported as played with the stimulus id Post asked for.
+void rampFromPre (P& proc, pns::LevelRamp& ramp, const pns::LevelRamp::Settings& settings, double seconds,
+                  Releasing& comp, double& phase)
+{
     juce::AudioBuffer<float> pre (1, pnst::kBlk), post (1, pnst::kBlk);
-    const int blocks = (int) ((pns::LevelRamp::kSettleSeconds + up.seconds + 0.2) * pnst::kSR) / pnst::kBlk;
+    const int blocks = (int) (seconds * pnst::kSR) / pnst::kBlk;
     for (int b = 0; b < blocks; ++b)
     {
-        ramp.render (pre.getWritePointer (0), pnst::kBlk, pnst::kSR, phase, up);
+        ramp.render (pre.getWritePointer (0), pnst::kBlk, pnst::kSR, phase, settings);
         for (int k = 0; k < pnst::kBlk; ++k) post.setSample (0, k, comp (0.0, pre.getSample (0, k)));
         P::PreStimulus stim;
         stim.mode = pns::StimLevelRamp;
         stim.position = ramp.blockStart();
         stim.cycleLength = ramp.cycleLength();
         stim.riseLength  = ramp.riseLength();
-        proc->injectProgramBlock (pre, post, stim);
+        stim.stimulusId  = proc.askedStimulusIdForTest();
+        proc.injectProgramBlock (pre, post, stim);
     }
-    P::TransferResult r;
-    proc->getTransfer (r);
-    CHECK (countBins (r, P::Rising) > 100);              // one whole rise
-    // Pre's level is peak dBFS: the curve is in RMS, 3 dB under it.
+}
+
+// The rising curve's furthest from 1:1 under the threshold (-61 to -45 dB
+// RMS; Pre's level is peak dBFS, 3 dB over it), and how many bins it has
+// there. Empty bins count as nothing.
+std::pair<double, int> lowEnd (const P::TransferResult& r)
+{
     double worst = 0.0;
+    int bins = 0;
     for (double L = -61.0; L <= -45.0; L += P::kTransferBinW)
     {
         const float out = outAt (r, P::Rising, L);
-        worst = std::max (worst, std::isfinite (out) ? std::abs (out - L) : 0.0);
+        if (! std::isfinite (out)) continue;
+        worst = std::max (worst, (double) std::abs (out - L));
+        ++bins;
     }
+    return { worst, bins };
+}
+
+std::unique_ptr<P> postAsking (bool back)
+{
+    auto proc = std::make_unique<P>();
+    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    proc->setTestPreActive (true);
+    proc->setAlignLag (0);
+    pns::PNS_CmdBlock c {};
+    c.rampBack = back ? 1u : 0u;
+    proc->setRamp (c);
+    return proc;
+}
+} // namespace
+
+// The compressor may come to the ramp from anything loud: the Tone tab,
+// the step, the music, the top of the ramp before new settings. Pre's own
+// ramp starts in its hold, so the first rise, which lands on empty curves,
+// is settled too.
+TEST_CASE ("Compression: up only, the first rise after the ramp starts is settled too")
+{
+    auto proc = postAsking (false);
+    Releasing comp (400.0);
+    comp.env = 1.0;                                      // deep in gain reduction
+    pns::LevelRamp ramp;
+    ramp.park();
+    double phase = 0.0;
+    const pns::LevelRamp::Settings up;                   // the default: up only, 6 s
+    rampFromPre (*proc, ramp, up, pns::LevelRamp::kSettleSeconds + up.seconds + 0.2, comp, phase);
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 100);              // one whole rise
+    const auto [worst, bins] = lowEnd (r);
+    CHECK (bins > 25);
     CHECK (worst < 0.5);
+}
+
+// Up and down starts with its rise, so Post waits the settle time before
+// it averages, whenever the ramp starts: the bottom of the first rise is
+// left out, and the rest of the curve is the compressor's (#188).
+TEST_CASE ("Compression: up and down, the first rise after the ramp starts is settled too")
+{
+    CHECK (pns::kRampSettleSeconds == pns::LevelRamp::kSettleSeconds);
+    auto proc = postAsking (true);
+    Releasing comp (400.0);
+    comp.env = 1.0;
+    pns::LevelRamp ramp;
+    ramp.park();
+    double phase = 0.0;
+    pns::LevelRamp::Settings upDown;
+    upDown.back = true;
+    rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);   // the first rise
+    P::TransferResult r;
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 60);
+    CHECK (lowEnd (r).first < 0.5);
+    rampFromPre (*proc, ramp, upDown, 2.0 * upDown.seconds, comp, phase);   // down, and up again: all of it
+    proc->getTransfer (r);
+    const auto [worst, bins] = lowEnd (r);
+    CHECK (bins > 25);
+    CHECK (worst < 0.5);
+
+    // A new rate: Pre starts the ramp again, and Post waits again.
+    proc->prepareToPlay (pnst::kSR, pnst::kBlk);
+    comp.env = 1.0;
+    ramp.park();
+    rampFromPre (*proc, ramp, upDown, upDown.seconds + 0.2, comp, phase);
+    proc->getTransfer (r);
+    CHECK (countBins (r, P::Rising) > 60);
+    CHECK (lowEnd (r).first < 0.5);
 }
 
 // Post leaves out every window with any of the hold, whatever the plugin

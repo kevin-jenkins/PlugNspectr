@@ -142,6 +142,8 @@ static_assert (pns::PNS_CmdBlock {}.rampStartDb == pns::LevelRamp::Settings {}.s
             && pns::PNS_CmdBlock {}.rampSeconds == pns::LevelRamp::Settings {}.seconds
             && pns::PNS_CmdBlock {}.rampBack    == 0u,
                "PNS_CmdBlock's ramp defaults must be LevelRamp's");
+static_assert (pns::LevelRamp::kSettleSeconds == pns::kRampSettleSeconds,
+               "Post waits the time Pre's ramp holds for");
 
 //==============================================================================
 // The stimulus the command asks for, into the buffer. The tone wins over

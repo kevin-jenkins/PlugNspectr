@@ -39,6 +39,7 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
     m_sweep.prepare (sampleRate);
     m_sweepAnalyser.clearStatus();   // the captures it spoke of are gone
     m_eqWorker.start();
+    m_rampPlaying = false;   // Pre starts the ramp again at a new rate: so does its wait
 
     // The ring is a fixed size independent of the host block size — that
     // independence is the point, so there is no samplesPerBlock-derived
@@ -542,11 +543,15 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
     {
         // Only blocks Pre played with the ramp asked for, once the aligned
         // Pre has caught up with them (alignLag) and a window has passed;
-        // and no stale Pre. The ramp starting (armed again, or after the
-        // tone) waits too: until then the aligned Pre is what played before.
+        // and no stale Pre. The ramp starting (armed again, after the tone,
+        // a new rate) waits too: until then the aligned Pre is what played
+        // before. A ramp that comes back down starts with its rise, so it
+        // waits the settle time too, for the plugin to release from whatever
+        // it played (#188); one that jumps back starts in its hold.
         const uint32_t id = m_asked.stimulusId();
+        const int settle = m_asked.rampBack() ? (int) std::lround (pns::kRampSettleSeconds * measSampleRate()) : 0;
         const bool asked = m_rampMatch.accept (true, (double) m_preIn.stimulusId, (double) id,
-                                               in.alignLag + m_transfer.windowLength(), measN,
+                                               in.alignLag + m_transfer.windowLength() + settle, measN,
                                                id != m_stimulusSeen || ! m_rampPlaying);
         m_stimulusSeen = id;
         m_rampPlaying  = true;

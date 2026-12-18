@@ -98,6 +98,12 @@ inline constexpr double kNoiseLevelDefaultDb = -12.041199826559248;   // 20·log
 inline constexpr double kNoNoiseDb           = 1.0;
 static_assert (kNoNoiseDb > kNoiseLevelMaxDb, "kNoNoiseDb must be no level Pre can play");
 
+// The ramp's settle time (Pre's LevelRamp::kSettleSeconds): an Up only ramp
+// holds at its start level this long before each rise. Post waits as long
+// before it averages a ramp that comes back down, once it starts: the plugin
+// may come to it from anything loud, and still be releasing (#168, #188).
+inline constexpr double kRampSettleSeconds = 2.0;
+
 inline double clampNoiseLevelDb (double db)
 {
     return std::isfinite (db) ? juce::jlimit (kNoiseLevelMinDb, kNoiseLevelMaxDb, db) : kNoiseLevelDefaultDb;
