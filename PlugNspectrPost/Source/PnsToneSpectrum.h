@@ -57,6 +57,7 @@ namespace pns
 
                     m_window.multiplyWithWindowingTable (m_work.data(), kSize);
                     m_fft.performRealOnlyForwardTransform (m_work.data(), true);
+                    ++m_ffts;
 
                     // A channel change still waiting to land, or the editor copying
                     // the spectra: skip publishing this frame rather than label it
@@ -121,6 +122,8 @@ namespace pns
         // Test seam: a channel change finds the lock busy, as if the editor
         // held it, while frames still publish (#139).
         void setBusyForTest (bool b) { m_busyForTest = b; }
+        // FFTs run so far.
+        int fftsForTest() const { return m_ffts; }
 
     private:
 
@@ -136,6 +139,7 @@ namespace pns
         std::array<float, 2 * kSize>            m_work {};
         bool                                    m_changePending = false;   // a channel change waits for the lock
         bool                                    m_busyForTest = false;
+        int                                     m_ffts = 0;
 
         // Under m_lock.
         std::array<Spectrum, 3>             m_spectra {};

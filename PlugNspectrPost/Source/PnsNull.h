@@ -213,6 +213,9 @@ public:
         return live;
     }
 
+    // Test seam: points the audio thread has transformed so far.
+    long long transformPointsForTest() const { return m_points; }
+
     // Any thread.
     void getResult (Result& out) const
     {
@@ -370,6 +373,7 @@ private:
         std::fill (m_workPost.begin() + kFftSize, m_workPost.end(), 0.0f);
         m_fft.performRealOnlyForwardTransform (m_work.data(), true);
         m_fft.performRealOnlyForwardTransform (m_workPost.data(), true);
+        m_points += 2 * kFftSize;
         // A NaN or Inf from the plugin, or a level so huge the float FFT
         // overflows (#138): leave the frame out of the listening gain and the
         // average alike, or it stays in both for good.
@@ -422,6 +426,7 @@ private:
     bool                m_liveLast = false;    // the last block's difference was real
     double              m_fastXY = 0.0, m_fastXX = 0.0;   // the listening gain's band sums
     int                 m_fastFrames = 0;
+    long long           m_points = 0;          // transformed so far (a test reads it while none runs)
     double              m_sineRef = 1.0, m_winPow = 1.0;
 
     mutable juce::SpinLock m_lock;

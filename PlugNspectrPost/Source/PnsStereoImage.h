@@ -192,6 +192,8 @@ namespace pns
         const juce::CriticalSection& lockForTest() const { return m_lock; }
         void setBeforePublishForTest (std::function<void()> f) { m_beforePublishForTest = std::move (f); }
         int  framesPublishedForTest() const { const juce::ScopedLock sl (m_lock); return m_ch[Post].accPub.frames; }
+        // FFTs run so far.
+        int  fftsForTest() const { return m_ffts; }
 
     private:
         struct Accum
@@ -229,6 +231,7 @@ namespace pns
                 std::fill (work.begin() + kSize, work.end(), 0.0f);
                 m_window.multiplyWithWindowingTable (work.data(), kSize);
                 m_fft.performRealOnlyForwardTransform (work.data(), true);
+                ++m_ffts;
             };
 
             if (! allValid (ch.l.data(), ch.l.size()) || ! allValid (ch.r.data(), ch.r.size())) return;   // #138
@@ -286,6 +289,7 @@ namespace pns
         // Two work buffers: L and R of one signal must be transformed and held
         // together to form the cross term.
         std::array<float, 2 * kSize>        m_workA {}, m_workB {};
+        int                                 m_ffts = 0;  // audio thread only (a test reads it while none runs)
         std::array<Channel, 2>              m_ch {};
 
         // The audio thread only try-locks it to publish (#139): a frame finished
