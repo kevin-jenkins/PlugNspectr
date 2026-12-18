@@ -17,8 +17,9 @@
 
     So a whole bin, once in the ring, never changes until the ring writes
     over it (or the history is cleared): its column is kept, and each call
-    scans only the bins that are new or not whole (#163). Up to 576k samples
-    a frame before; a few thousand now.
+    scans only the bins that are new or not whole (#163): the newest, and
+    with Pre read a delay back, the oldest whose Pre the ring is writing
+    over (about the delay's worth). Up to 576k samples a frame before.
 
     Message thread only.
   ==============================================================================
