@@ -245,6 +245,7 @@ private:
     juce::Colour levelColour (int i) const;   // curve i of the family's count, quietest first
     static juce::String levelName (float db); // "-18 dBFS"
     juce::String levelStatus() const;         // the line at the level well's bottom left
+    static juce::Rectangle<int> levelStatusArea (const pns::plot::Plot& magP);   // the area it's fitted into
     juce::Rectangle<float> levelStatusBox (const pns::plot::Plot& magP) const;   // where it's drawn
     std::vector<pns::plot::LegendItem> levelLegend() const;
     juce::StringArray levelReadout (double hz) const;
