@@ -12,13 +12,20 @@
       1     a boost: the best bin where Pre is under kBoostPreMaxDb and Post
             over kBoostPostMinDb, kBoostMinDb or more apart (the plugin adds
             content there);
-      2..4  the best bins from kLowCeilHz up, kMinSpacing apart from each
-            other and from slot 1.
-    Slots 2..4 have no minimum score: some bin is always marked there.
-    Each slot keeps its last bin unless the new one scores kScoreHysteresis
-    times more; then of any two slots closer than kMinSpacing the weaker is
-    dropped. Spacing is measured where the caller places the bins (on screen
-    today, so which bins are marked depends on the window's width).
+      2..4  the best bins from kLowCeilHz up with kHighMinDb or more,
+            kMinSpacing apart from each other and from slot 1.
+    So a plugin that changes nothing gets no markers (#158).
+    Each slot keeps its last bin, even with nothing new picked, while that
+    bin still qualifies for the slot: its change at kHoldShare of the slot's
+    minimum or more (a marker doesn't blink at the threshold), and for the
+    boost, still a boost. A new bin takes the slot only by scoring
+    kScoreHysteresis times more. Then of any two slots closer than
+    kMinSpacing the weaker is dropped. The upper slots hold as one set, as
+    a bin moves between them when others rise and fall: a new bin joins
+    when there's room and nothing marked is beside it, and otherwise only by
+    beating what it would push out. Spacing is measured where the caller
+    places the bins (on screen today, so which bins are marked depends on
+    the window's width).
 
     A marker glides to its new bin (kGlide a frame), fades in over 0.5 s
     and out over 1 s, and is dropped once faded out.
@@ -46,8 +53,10 @@ public:
     static constexpr int   kHighSlots = kCount - 2;
     static constexpr float kNoiseFloorDb = -85.0f;
     static constexpr float kLowCeilHz = 200.0f, kLowMinDb = 2.0f;
+    static constexpr float kHighMinDb = 1.0f;   // a change the upper slots mark (#158)
     static constexpr float kBoostPreMaxDb = -80.0f, kBoostPostMinDb = -75.0f, kBoostMinDb = 8.0f;
     static constexpr float kScoreHysteresis = 1.20f;
+    static constexpr float kHoldShare = 0.8f;            // of a slot's minimum, to keep a marked bin
     static constexpr float kMinSpacing = 80.0f;          // in the caller's placement (px)
     static constexpr float kFadeInRate = 1.0f / 15.0f;   // 0.5 s at 30 fps
     static constexpr float kFadeOutRate = 1.0f / 30.0f;  // 1 s at 30 fps
@@ -74,9 +83,12 @@ public:
 
     // Pick the slots from the averages, binHz apart, between loHz and hiHz.
     // placeOf(bin) places a bin for spacing; it must rise with the bin.
+    // A new bin width (a new sample rate) starts over: a held bin would now
+    // be another frequency, maybe off the plot.
     template <typename PlaceOf>
     void pick (const Spectrum& avgPre, const Spectrum& avgPost, float binHz, float loHz, float hiHz, PlaceOf&& placeOf)
     {
+        if (binHz != m_binHz) { clear(); m_binHz = binHz; }
         const auto ranked = rank (avgPre, avgPost, binHz, loHz, hiHz);
         Slots s;
         pickLow (ranked, binHz, s, placeOf);
@@ -113,6 +125,25 @@ private:
 
     std::vector<Marker>     m_markers;
     std::array<int, kCount> m_top { -1, -1, -1, -1, -1 };   // the slots' bins at the last pick
+    float                   m_binHz = 0.0f;                  // the bin width they were picked at
+
+    // The least change slot i marks.
+    static constexpr float minScore (int slot)
+    {
+        return slot == 0 ? kLowMinDb : slot == 1 ? kBoostMinDb : kHighMinDb;
+    }
+
+    // A slot's last bin, still worth holding there.
+    static bool stillQualifies (int slot, const Spectrum& avgPre, const Spectrum& avgPost, int k)
+    {
+        if (score (avgPre, avgPost, k) < kHoldShare * minScore (slot)) return false;
+        return slot != 1 || isBoost (avgPre, avgPost, k);
+    }
+
+    static bool isBoost (const Spectrum& avgPre, const Spectrum& avgPost, int k)
+    {
+        return magToDb (avgPre[(size_t) k]) < kBoostPreMaxDb && magToDb (avgPost[(size_t) k]) > kBoostPostMinDb;
+    }
 
     static float magToDb (float mag) { return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f)); }
 
@@ -155,7 +186,7 @@ private:
         for (auto& [sc, k] : ranked)
         {
             if (sc < kBoostMinDb) break;
-            if (magToDb (avgPre[(size_t) k]) < kBoostPreMaxDb && magToDb (avgPost[(size_t) k]) > kBoostPostMinDb)
+            if (isBoost (avgPre, avgPost, k))
             {
                 set (s, 1, k, sc, placeOf (k));
                 return;
@@ -170,7 +201,7 @@ private:
         int picked = 0;
         for (auto& [sc, k] : ranked)
         {
-            if (picked >= kHighSlots) break;
+            if (picked >= kHighSlots || sc < kHighMinDb) break;
             const float freq = (float) k * binHz;
             if (freq < kLowCeilHz || freq > hiHz) continue;
             const float x = placeOf (k);
@@ -181,17 +212,71 @@ private:
         }
     }
 
+    // A slot's last bin stays while it still qualifies, unless a new bin
+    // scores kScoreHysteresis times more. The low and boost slots by slot;
+    // the upper slots as one set, since a bin moves between them as others
+    // rise and fall.
     template <typename PlaceOf>
     void keepUnlessBeaten (const Spectrum& avgPre, const Spectrum& avgPost, Slots& s, PlaceOf& placeOf) const
     {
-        for (int i = 0; i < kCount; ++i)
+        for (int i = 0; i < 2; ++i)
+            keepSingle (i, avgPre, avgPost, s, placeOf);
+        keepHigh (avgPre, avgPost, s, placeOf);
+    }
+
+    template <typename PlaceOf>
+    void keepSingle (int i, const Spectrum& avgPre, const Spectrum& avgPost, Slots& s, PlaceOf& placeOf) const
+    {
+        const int old = m_top[(size_t) i];
+        if (old < 0 || s.bin[(size_t) i] == old || ! stillQualifies (i, avgPre, avgPost, old)) return;
+        const float oldSc = score (avgPre, avgPost, old);
+        if (s.bin[(size_t) i] < 0 || s.score[(size_t) i] < oldSc * kScoreHysteresis)
+            set (s, i, old, oldSc, placeOf (old));
+    }
+
+    struct Placed { float score; int bin; float place; };
+
+    // The upper slots: their last bins that still qualify, then each new
+    // pick, best first, in a free slot or over what it beats. A bin the low
+    // or boost slot holds is marked there, not here too.
+    template <typename PlaceOf>
+    void keepHigh (const Spectrum& avgPre, const Spectrum& avgPost, Slots& s, PlaceOf& placeOf) const
+    {
+        std::vector<Placed> high;
+        for (int i = 2; i < kCount; ++i)
         {
             const int old = m_top[(size_t) i];
-            if (s.bin[(size_t) i] < 0 || old < 0 || s.bin[(size_t) i] == old) continue;
-            const float oldSc = score (avgPre, avgPost, old);
-            if (s.score[(size_t) i] < oldSc * kScoreHysteresis)
-                set (s, i, old, oldSc, placeOf (old));
+            if (old >= 0 && old != s.bin[0] && old != s.bin[1] && stillQualifies (i, avgPre, avgPost, old))
+                high.push_back ({ score (avgPre, avgPost, old), old, placeOf (old) });
         }
+        for (int i = 2; i < kCount; ++i)
+            if (s.bin[(size_t) i] >= 0 && s.bin[(size_t) i] != s.bin[0] && s.bin[(size_t) i] != s.bin[1])
+                admit (high, { s.score[(size_t) i], s.bin[(size_t) i], s.place[(size_t) i] });
+        std::sort (high.begin(), high.end(), [] (const Placed& a, const Placed& b) { return a.score > b.score; });
+        for (int i = 0; i < kHighSlots; ++i)
+        {
+            if (i < (int) high.size()) set (s, 2 + i, high[(size_t) i].bin, high[(size_t) i].score, high[(size_t) i].place);
+            else s.bin[(size_t) (2 + i)] = -1;
+        }
+    }
+
+    // A new pick joins the upper set if it's new and has room; next to a
+    // marked bin, or with the set full, only by beating what it would push out.
+    static void admit (std::vector<Placed>& high, const Placed& f)
+    {
+        auto same = [&] (const Placed& h) { return h.bin == f.bin; };
+        if (std::any_of (high.begin(), high.end(), same)) return;
+        auto crowds = [&] (const Placed& h) { return std::abs (h.place - f.place) < kMinSpacing; };
+        if (std::any_of (high.begin(), high.end(), crowds))
+        {
+            const bool beatsAll = std::all_of (high.begin(), high.end(), [&] (const Placed& h)
+                                               { return ! crowds (h) || f.score >= h.score * kScoreHysteresis; });
+            if (! beatsAll) return;
+            high.erase (std::remove_if (high.begin(), high.end(), crowds), high.end());
+        }
+        if ((int) high.size() < kHighSlots) { high.push_back (f); return; }
+        auto weakest = std::min_element (high.begin(), high.end(), [] (const Placed& a, const Placed& b) { return a.score < b.score; });
+        if (f.score >= weakest->score * kScoreHysteresis) *weakest = f;
     }
 
     static void dropCrowded (Slots& s)

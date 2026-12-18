@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include "PnsPeakMarkers.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -122,12 +123,203 @@ TEST_CASE ("peak markers: of two slots that land close together the weaker goes"
     CHECK_FALSE (marked (p, 4));
 }
 
-TEST_CASE ("peak markers: the upper slots have no minimum: a flat spectrum is still marked")
+TEST_CASE ("peak markers: a plugin that changes nothing gets no markers (#158)")
 {
     P p;
     Curves flat;
     pick (p, flat);
-    CHECK (p.markers().size() == (size_t) P::kHighSlots);
+    CHECK (p.markers().empty());
+}
+
+TEST_CASE ("peak markers: the upper slots mark a change from kHighMinDb (#158)")
+{
+    P p;
+    Curves c;
+    c.change (300, -30.0f + 0.9f * P::kHighMinDb);   // just under
+    pick (p, c);
+    CHECK (p.markers().empty());
+    c.change (300, -30.0f + 1.1f * P::kHighMinDb);   // just over
+    pick (p, c);
+    CHECK (marked (p, 300));
+    CHECK (p.markers().size() == 1);   // and nothing else, where nothing changed
+}
+
+TEST_CASE ("peak markers: an upper bin fallen under its hold gives way to a new change that doesn't beat it (#158)")
+{
+    P p;
+    Curves c;
+    c.change (300, -30.0f + 1.5f * P::kHighMinDb);
+    pick (p, c);
+    REQUIRE (marked (p, 300));
+    // It fades under the hold; a change far off, just over the minimum,
+    // isn't kScoreHysteresis times more, but bin 300 no longer counts.
+    c.change (300, -30.0f + 0.95f * P::kHoldShare * P::kHighMinDb);
+    c.change (450, -30.0f + 1.05f * P::kHighMinDb);
+    pick (p, c);
+    CHECK (marked (p, 450));
+    CHECK_FALSE (marked (p, 300));
+}
+
+TEST_CASE ("peak markers: a marked bin holds a little under the minimum, so it doesn't blink there (#158)")
+{
+    P p;
+    Curves c;
+    c.change (300, -30.0f + 1.1f * P::kHighMinDb);
+    pick (p, c);
+    REQUIRE (marked (p, 300));
+    c.change (300, -30.0f + 0.9f * P::kHighMinDb);   // under the minimum, over the hold
+    pick (p, c);
+    CHECK (marked (p, 300));
+    pick (p, c);
+    CHECK (marked (p, 300));
+    c.change (300, -30.0f + 0.7f * P::kHighMinDb);   // under the hold
+    pick (p, c);
+    CHECK_FALSE (marked (p, 300));
+}
+
+TEST_CASE ("peak markers: a stronger change takes the first upper slot; the held one stays marked too (#158)")
+{
+    P p;
+    Curves c;
+    c.change (300, -25.0f);     // 5 dB
+    pick (p, c);
+    REQUIRE (marked (p, 300));
+    c.change (100, -24.5f);     // 5.5 dB: stronger, not kScoreHysteresis times more
+    pick (p, c);
+    CHECK (marked (p, 100));
+    CHECK (marked (p, 300));
+    pick (p, c);
+    CHECK (marked (p, 100));
+    CHECK (marked (p, 300));
+}
+
+TEST_CASE ("peak markers: the upper markers hold as a set: two new changes that don't beat them by kScoreHysteresis wait (#158)")
+{
+    P p;
+    Curves c;
+    c.change (100, -24.5f);   // A 5.5 dB
+    c.change (200, -25.0f);   // B 5 dB
+    c.change (300, -25.0f);   // C 5 dB
+    pick (p, c);
+    REQUIRE ((marked (p, 100) && marked (p, 200) && marked (p, 300)));
+    c.change (400, -24.4f);   // X 5.6 dB
+    c.change (490, -24.8f);   // D 5.2 dB
+    for (int i = 0; i < 3; ++i)
+    {
+        pick (p, c);
+        CHECK (marked (p, 100));
+        CHECK (marked (p, 200));
+        CHECK (marked (p, 300));
+        CHECK_FALSE (marked (p, 400));
+        CHECK_FALSE (marked (p, 490));
+    }
+    c.change (400, -23.0f);   // X 7 dB: more than 1.2 times B and C
+    pick (p, c);
+    CHECK (marked (p, 400));
+    CHECK (marked (p, 100));
+    CHECK (p.markers().size() - (size_t) std::count_if (p.markers().begin(), p.markers().end(),
+                                                         [] (const P::Marker& m) { return ! m.fadingIn; }) == 3);
+}
+
+TEST_CASE ("peak markers: an upper bin that becomes the boost leaves its upper slot free")
+{
+    P p;
+    Curves c;
+    c.change (100, -25.0f);   // 5 dB
+    c.change (200, -25.0f);   // 5 dB
+    c.change (300, -24.0f);   // 6 dB
+    pick (p, c);
+    REQUIRE ((marked (p, 100) && marked (p, 200) && marked (p, 300)));
+    c.pre[300] = dbToMag (-84.0f);
+    c.post[300] = dbToMag (-60.0f);   // now content the plugin added
+    c.change (400, -24.5f);   // 5.5 dB: room for it once 300 is the boost
+    pick (p, c);
+    REQUIRE (find (p, 300) != nullptr);
+    CHECK (find (p, 300)->isBoost);
+    CHECK (marked (p, 400));
+    CHECK (marked (p, 100));
+    CHECK (marked (p, 200));
+}
+
+TEST_CASE ("peak markers: a held boost picked among the upper changes too doesn't push one of them out")
+{
+    P p;
+    Curves c;
+    c.pre[250] = dbToMag (-84.0f);
+    c.post[250] = dbToMag (-60.0f);   // the boost, 24 dB
+    for (int k : { 20, 100, 490 }) c.change (k, -25.0f);   // three upper changes, 5 dB
+    pick (p, c);
+    REQUIRE (find (p, 250)->isBoost);
+    REQUIRE ((marked (p, 20) && marked (p, 100) && marked (p, 490)));
+    c.pre[400] = dbToMag (-84.0f);
+    c.post[400] = dbToMag (-58.0f);   // a new boost, 26 dB: not 20% more, so the old one holds, and ranks as an upper change too
+    pick (p, c);
+    CHECK (find (p, 250)->isBoost);
+    CHECK (marked (p, 20));
+    CHECK (marked (p, 100));
+    CHECK (marked (p, 490));
+}
+
+TEST_CASE ("peak markers: a boost whose Pre came back is no longer held as a boost")
+{
+    P p;
+    Curves c;
+    c.pre[250] = dbToMag (-84.0f);
+    c.post[250] = dbToMag (-60.0f);
+    pick (p, c);
+    REQUIRE (find (p, 250)->isBoost);
+    c.pre[250] = dbToMag (-70.0f);   // a 10 dB change still, but not content the plugin added
+    c.pre[350] = dbToMag (-84.0f);
+    c.post[350] = dbToMag (-73.0f);  // a boost of 11 dB: not 20% more than 10
+    pick (p, c);
+    REQUIRE (find (p, 350) != nullptr);
+    CHECK (find (p, 350)->isBoost);
+    REQUIRE (find (p, 250) != nullptr);
+    CHECK_FALSE (find (p, 250)->isBoost);
+}
+
+TEST_CASE ("peak markers: the low and boost slots hold their bins down to their own holds (#158)")
+{
+    {
+        P p;
+        Curves c;
+        c.change (4, -27.0f);     // 160 Hz, 3 dB
+        pick (p, c);
+        REQUIRE (marked (p, 4));
+        c.change (4, -30.0f + 1.05f * P::kHoldShare * P::kLowMinDb);   // under the minimum, over the hold
+        pick (p, c);
+        CHECK (marked (p, 4));
+        c.change (4, -30.0f + 0.95f * P::kHoldShare * P::kLowMinDb);   // under the hold
+        pick (p, c);
+        CHECK_FALSE (marked (p, 4));
+    }
+    {
+        P p;
+        Curves c;
+        c.pre[250] = dbToMag (-84.0f);
+        c.post[250] = dbToMag (-60.0f);
+        pick (p, c);
+        REQUIRE (find (p, 250) != nullptr);
+        REQUIRE (find (p, 250)->isBoost);
+        c.post[250] = dbToMag (-84.0f + 0.95f * P::kHoldShare * P::kBoostMinDb);   // under the hold
+        c.pre[350] = dbToMag (-83.0f);
+        c.post[350] = dbToMag (-83.0f + 1.06f * P::kBoostMinDb);   // a boost, not 20% more
+        pick (p, c);
+        REQUIRE (find (p, 350) != nullptr);
+        CHECK (find (p, 350)->isBoost);
+        CHECK_FALSE (find (p, 250)->isBoost);
+    }
+}
+
+TEST_CASE ("peak markers: a new bin width starts over, so a held bin never moves off the plot")
+{
+    P p;
+    Curves c;
+    c.change (300, -25.0f);   // 12 kHz at 40 Hz a bin
+    pick (p, c);
+    REQUIRE (marked (p, 300));
+    p.pick (c.pre, c.post, 2.0f * kBinHz, 20.0f, 20000.0f, place);   // a doubled rate: bin 300 is 24 kHz
+    CHECK (find (p, 300) == nullptr);
 }
 
 TEST_CASE ("peak markers: a marker no longer picked fades out over a second and goes")
