@@ -13,7 +13,9 @@
 #include "PlugNspectrTheme.h"
 #include "BiltroyThemeTokens.h"
 
+#include <cmath>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -289,6 +291,66 @@ struct StereoRig
     juce::Image snap() { return v->createComponentSnapshot (v->getLocalBounds()); }
 };
 } // namespace
+
+TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its own capture channels (#144)")
+{
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    StereoView v (p);
+    // Post: left only. Pre: more left than right. One chunk, constant.
+    using P = PlugNspectrPostProcessor;
+    constexpr int n = 64;
+    CaptureChunk c;
+    c.pre .setSize (P::kCaptureChannels, n);
+    c.post.setSize (P::kCaptureChannels, n);
+    c.pre.clear(); c.post.clear();
+    for (int i = 0; i < n; ++i)
+    {
+        c.post.setSample (P::kCapL, i, 0.5f);
+        c.pre .setSample (P::kCapL, i, 0.3f);
+        c.pre .setSample (P::kCapR, i, 0.1f);
+    }
+    c.n = n; c.elapsed = n;
+    v.consumeCapture (c);
+    v.update();
+    const auto& g = v.gonioForTest();
+    constexpr float kRot = 0.70710678f;
+    REQUIRE (g.fill() == n);
+    CHECK (g.xPost()[0] == doctest::Approx (0.5f * kRot));   // left only: a diagonal
+    CHECK (g.yPost()[0] == doctest::Approx (0.5f * kRot));
+    CHECK (g.xPre()[0] == doctest::Approx (0.2f * kRot));     // left of centre: L - R
+    CHECK (g.yPre()[0] == doctest::Approx (0.4f * kRot));
+    CHECK (g.peak() == 0.5f);                                 // the gain follows Post
+    // The queue is spent: a second update adds nothing.
+    v.update();
+    CHECK (g.fill() == n);
+}
+
+TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and Post (#144)")
+{
+    // Pre's right is minus half its left: correlation -1, width +9.5 dB.
+    // Post's right is plus half: correlation +1, width -9.5 dB.
+    PlugNspectrPostProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    StereoView v (p);
+    constexpr int n = PlugNspectrPostProcessor::kFftSize;
+    std::vector<float> l ((size_t) n), half ((size_t) n), minusHalf ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        l[(size_t) i]         = 0.3f * (float) std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / 48000.0);
+        half[(size_t) i]      =  0.5f * l[(size_t) i];
+        minusHalf[(size_t) i] = -0.5f * l[(size_t) i];
+    }
+    for (int b = 0; b < 40; ++b)
+        p.injectStereoBlock (l.data(), minusHalf.data(), l.data(), half.data(), n);
+    v.update();
+    const int bin = juce::roundToInt (1000.0 * n / 48000.0);
+    const float wide = (float) (20.0 * std::log10 (3.0));
+    CHECK (v.corrForTest (false, bin) < -0.9f);
+    CHECK (v.corrForTest (true,  bin) >  0.9f);
+    CHECK (v.widthForTest (false, bin) == doctest::Approx ( wide).epsilon (0.05));
+    CHECK (v.widthForTest (true,  bin) == doctest::Approx (-wide).epsilon (0.05));
+}
 
 TEST_CASE ("Stereo: the readout box, warnings, zero line and mono cover come from the plot style (#104)")
 {

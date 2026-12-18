@@ -61,6 +61,8 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_lag_tracker.cpp"
     "${TESTS_DIR}/test_phase_delay.cpp"
     "${TESTS_DIR}/test_coherence_trust.cpp"
+    "${TESTS_DIR}/test_octave_smooth.cpp"
+    "${TESTS_DIR}/test_gonio_trail.cpp"
 )
 
 # Pre's stimulus generators and state.
