@@ -1,4 +1,5 @@
-"""Tests for scope_feed.py: python3 -m unittest packaging/test_scope_feed.py (from the repo root)."""
+"""Tests for scope_feed.py: python3 packaging/test_scope_feed.py (as a file, not -m unittest,
+where a "packaging" module installed from PyPI would be imported instead of this folder)."""
 import hashlib
 import json
 import os

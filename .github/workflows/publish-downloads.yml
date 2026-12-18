@@ -18,11 +18,13 @@
 # - A version's files are uploaded once: the same file again (a re-run) is kept, a
 #   different one under the same name stops the job. Nothing is ever overwritten.
 # - latest.json never goes back to an older version.
-# - This job holds the R2 key (the "release" environment: main and v* tags only). It has
-#   no pull_request trigger and runs no code from a pull request; the one action it uses
-#   is pinned to a commit.
+# - Only main's code ever holds the R2 key. A release event runs the workflow from the
+#   tag's commit, which could be any commit someone tagged, so that run ("start") has no
+#   secrets: it only starts this workflow on main for the version. "publish", in the
+#   "release" environment, runs only for a run by hand from main. There is no
+#   pull_request trigger, and the one action used is pinned to a commit.
 #
-# A tag made before this workflow existed (v2.0.0) runs it by hand after publishing:
+# By hand, for a tag made before this workflow existed (v2.0.0) or to finish a failed run:
 #   gh workflow run publish-downloads.yml --ref main -f version=2.0.0
 name: Publish downloads
 
@@ -43,11 +45,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  start:
+    # A published v* release: start the publish on main. No secrets, no checkout.
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start "publish" on main for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$ ]] \
+            || { echo "::error::'$TAG' is not v and three numbers like v2.0.0"; exit 1; }
+          gh workflow run publish-downloads.yml -R "$GITHUB_REPOSITORY" --ref main -f "version=$version"
+          echo "Started Publish downloads on main for $version" >> "$GITHUB_STEP_SUMMARY"
+
   publish:
-    # A release event on a v* tag, or a run by hand from main. Nothing else.
-    if: >-
-      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # Only a run on main (by hand, or started by "start"): main's code with the R2 key.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
@@ -74,18 +94,18 @@ jobs:
 
       - name: The release - published, tagged on main, batch-checked
         env:
-          EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::No R2 key in the release environment"; exit 1; }
           [ "$R2_ENDPOINT" != "https://.r2.cloudflarestorage.com" ] || { echo "::error::No R2_ACCOUNT_ID variable in the release environment"; exit 1; }
           [ "$R2_BUCKET" = "biltroy-downloads" ] || { echo "::error::R2_BUCKET is '$R2_BUCKET', not biltroy-downloads"; exit 1; }
-          if [ "$GITHUB_EVENT_NAME" = "release" ]; then tag="$EVENT_TAG"; else tag="v$INPUT_VERSION"; fi
-          version="${tag#v}"
+          version="$INPUT_VERSION"
+          tag="v$version"
           # scope_feed.py's VERSION (the site Worker's): three numbers, no leading zeros.
-          printf '%s' "$version" | grep -Eqx '(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}' \
-            || { echo "::error::'$tag' is not v and three numbers like v2.0.0"; exit 1; }
+          # [[ =~ ]] matches the whole value, a newline included; grep would match one line.
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$ ]] \
+            || { echo "::error::'$version' is not three numbers like 2.0.0"; exit 1; }
           read -r draft pre url < <(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url \
             --jq '"\(.isDraft) \(.isPrerelease) \(.url)"') || { echo "::error::There is no release $tag"; exit 1; }
           [ "$draft" = "false" ] || { echo "::error::$tag is still a draft: publish it first"; exit 1; }
@@ -98,7 +118,9 @@ jobs:
           { echo "TAG=$tag"; echo "VERSION=$version"; echo "NOTES=$url"; } >> "$GITHUB_ENV"
 
       - name: Feed tests (packaging/test_scope_feed.py)
-        run: python3 -m unittest packaging/test_scope_feed.py -v
+        # Run as a file: "-m unittest packaging/..." would import the PyPI "packaging"
+        # module where the runner has it, not this folder.
+        run: python3 packaging/test_scope_feed.py -v
 
       - name: The files, latest.json and SHA256SUMS (packaging/scope_feed.py)
         run: |
@@ -135,7 +157,8 @@ jobs:
                 --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want" --only-show-errors
               echo "$key: uploaded"
             fi
-            got=$(curl -fsSL --retry 5 --retry-all-errors "$DOWNLOAD_HOST/$key" | sha256sum | cut -d' ' -f1)
+            # The query skips an edge-cached 404 from a request made before the upload.
+            got=$(curl -fsSL --retry 5 --retry-all-errors "$DOWNLOAD_HOST/$key?check=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
             [ "$got" = "$want" ] || { echo "::error::$DOWNLOAD_HOST/$key serves another file ($got)"; exit 1; }
           done
 
