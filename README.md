@@ -145,8 +145,6 @@ Audio Output
 
 The same steps work in any host: one Scope first, your plugin, one Scope last, on the same track. In Pro Tools the roles are set at the first Play.
 
-<img width="163" height="418" alt="Insert chain in Cubase" src="https://github.com/user-attachments/assets/0360b39d-8661-48d5-8fb4-18b862d39d9f" />
-
 > **Tip:** Scope works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
 
 ### Adding Both Scopes at Once (FX Chain Preset)
