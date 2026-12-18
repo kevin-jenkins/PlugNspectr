@@ -332,7 +332,7 @@ TEST_CASE ("Compression: up only, the first rise after the ramp starts is settle
 
 // Up and down starts with its rise, so Post waits the settle time before
 // it averages, whenever the ramp starts: the bottom of the first rise is
-// left out, and the rest of the curve is the compressor's (#188).
+// left out, and the rest of the curve is the compressor's.
 TEST_CASE ("Compression: up and down, the first rise after the ramp starts is settled too")
 {
     CHECK (pns::kRampSettleSeconds == pns::LevelRamp::kSettleSeconds);
@@ -369,7 +369,7 @@ TEST_CASE ("Compression: up and down, the first rise after the ramp starts is se
 // Post may not see the ramp start again: Pre deactivated and back, or
 // re-inserted, while Post plays on; or Pre bypassed, the plugin fed the
 // music meanwhile. A break in Pre's ramp, or a stretch of Post with no Pre,
-// starts the wait again, in both ways the ramp goes (#188).
+// starts the wait again, in both ways the ramp goes.
 TEST_CASE ("Compression: a break in Pre's ramp starts the wait again")
 {
     for (const bool back : { true, false })
