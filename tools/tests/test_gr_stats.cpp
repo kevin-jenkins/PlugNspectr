@@ -89,6 +89,16 @@ TEST_CASE ("gr stats: a gap with nothing to measure keeps the last point for kGa
     CHECK (g.readings().cutNow == -5.0f);   // still in the last half second
 }
 
+TEST_CASE ("gr stats: Pre away is nothing measured, even on a tick marked audible")
+{
+    G g;
+    g.add (tick (-5.0f), 0.0);
+    auto away = tick (-6.0f);
+    away.preValid = false;
+    g.add (away, 0.0);
+    CHECK (g.readings().lane[1] == -5.0f);
+}
+
 TEST_CASE ("gr stats: a measured point starts the gap's count over")
 {
     G g;
