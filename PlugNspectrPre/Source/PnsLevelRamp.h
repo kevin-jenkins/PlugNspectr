@@ -10,7 +10,7 @@
 
     After jumping back, the ramp holds at the start level for kSettleSeconds
     before it rises again: a compressor is still releasing from the top
-    then, and on the rise that reads as expansion at the low end (#168).
+    then, and on the rise that reads as expansion at the low end.
     Post leaves the hold out. Such a ramp also starts in its hold, whenever
     it starts again (armed, or new settings): the compressor may come to it
     from anything loud. Coming back down needs no hold: the level falls as

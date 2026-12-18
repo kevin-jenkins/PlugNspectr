@@ -41,12 +41,12 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     m_transferView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_transferView.onRampChanged    = [this] { writeCmdBlock(); edited(); };
     m_linearView.onCurvesChanged    = [this] { edited(); if (onTestPanelChanged) onTestPanelChanged(); };
-    // By level (#62): a new set starts the curves over at the quietest, which
+    // By level: a new set starts the curves over at the quietest, which
     // Pre plays next; the dock's knobs show the set.
     m_linearView.onLevelsChanged    = [this] { writeCmdBlock(); edited(); if (onTestPanelChanged) onTestPanelChanged(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
-    // Where aliasing starts (#63): Scan changes what Measure plays, so a tone
+    // Where aliasing starts: Scan changes what Measure plays, so a tone
     // already playing stops; each step read plays the next, the last stops it.
     m_harmView.onScanModeChanged = [this] { if (m_toneActive) setToneActive (false); edited(); };
     m_harmView.onScanStep = [this]
@@ -57,7 +57,7 @@ PostTabs::PostTabs (PlugNspectrPostProcessor& p)
     };
 
     m_toneFreq = pns::analysis::kDefaultToneHz;
-    m_familyChannel = m_proc.getChannelMode();   // the family's curves are on it (#62)
+    m_familyChannel = m_proc.getChannelMode();   // the family's curves are on it
     // The signal the processor's averages hold: a window reopened on a twin
     // tone's reading keeps it rather than restarting it as a new signal.
     m_harmShape = m_proc.harmonicsShape();
@@ -70,7 +70,7 @@ PostTabs::~PostTabs()
 {
     // Stop any stimulus so Pre goes quiet immediately on editor close.
     m_proc.setSweepMeasuring (false);
-    m_proc.setDriveFamilyOn (false);   // the EQ curve's by-level sweep with it (#62)
+    m_proc.setDriveFamilyOn (false);   // the EQ curve's by-level sweep with it
     m_proc.postCommand (pns::PNS_CmdBlock{});
     // And the Harmonics averager, which would otherwise keep averaging the
     // silence (or programme) into the held result. Same shape, so a twin
@@ -126,7 +126,7 @@ void PostTabs::stimulusChanged()
 
 //==============================================================================
 // Each tab's saved name and the question it answers, in tab order. Tabs are
-// saved by name, not index (kevin-jenkins/biltroy-bench-backlog#13), so a
+// saved by name, not index, so a
 // later release can add or reorder tabs; the question shows above the
 // headline and as the tab's tooltip.
 struct TabInfo { const char* key; const char* question; };
@@ -219,7 +219,7 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
     m_transferView.loadState (ui.getChildWithName ("Compression"));
     m_thdView     .loadState (ui.getChildWithName ("Distortion"));
     m_harmView    .loadState (ui.getChildWithName ("Harmonics"));
-    // Every tab that had an old frozen curve has brought it in (#55): the
+    // Every tab that had an old frozen curve has brought it in: the
     // rest had none, so this load's permission goes. A load that came in
     // since has its own, which this doesn't touch.
     m_proc.references().closeLegacy (m_stateGen);
@@ -262,7 +262,7 @@ void PostTabs::setWaveLevel (double db)
 
 void PostTabs::setToneActive (bool on)
 {
-    // Started on the Waveform tab, it is that tab's wave (#67); the Harmonics
+    // Started on the Waveform tab, it is that tab's wave; the Harmonics
     // views are told of their own tone only.
     // Every start says whose it is: a tone carried onto another tab and
     // started there again becomes that tab's.
@@ -335,12 +335,12 @@ void PostTabs::writeCmdBlock()
     // under 1 Hz) so the tone repeats exactly once per frame; Pre plays that.
     // While the host has released Post nothing starts, here as well as in
     // what goes to Pre: a tone turned on would restart the Harmonics average
-    // for nothing (#127). The next tick disarms what is armed.
+    // for nothing. The next tick disarms what is armed.
     const bool live = ! m_proc.isReleased();
     const bool toneOn = m_toneActive && live;
-    m_harmView.setToneLevel (m_toneLevel);   // a scan's steps are all at one level (#63)
+    m_harmView.setToneLevel (m_toneLevel);   // a scan's steps are all at one level
     const uint32_t shape = m_harmShape;
-    // A scan plays its step's tone (#63), not the TONE knob's.
+    // A scan plays its step's tone, not the TONE knob's.
     const double wantHz = shape == pns::ToneSine && m_harmView.scanRunning() ? m_harmView.scanHz() : m_toneFreq;
     // The Waveform tab's wave is no Harmonics reading: the engine is told its
     // own tone with nothing to measure, and the wave plays at Waveform's own
@@ -355,7 +355,7 @@ void PostTabs::writeCmdBlock()
     c.testToneLevelDb   = wave ? m_waveDb : m_toneLevel;
     c.testToneActive    = toneOn ? 1u : 0u;
     // Noise stimulus only while the Linear tab is showing AND Measure is on,
-    // and not by level, which plays the sweep (#62).
+    // and not by level, which plays the sweep.
     const bool byLevel  = m_activeTab == TabLinear && m_linearView.byLevel();
     c.measureActive     = (live && m_activeTab == TabLinear && ! byLevel && m_linearView.isMeasureActive()) ? 1u : 0u;
     // Dynamics stimulus: level ramp on the Transfer tab, level step on the
@@ -377,7 +377,7 @@ void PostTabs::writeCmdBlock()
                         : (m_activeTab == TabTransfer && m_transferView.isMeasureActive()) ? 1u
                         : (m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive()) ? 2u
                                                                                           : 0u;
-    const auto& ramp    = m_transferView.ramp();   // the Compression tab's ramp (#69)
+    const auto& ramp    = m_transferView.ramp();   // the Compression tab's ramp
     c.rampStartDb       = ramp.startDb;
     c.rampEndDb         = ramp.endDb;
     c.rampToneHz        = ramp.toneHz;
@@ -435,7 +435,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     {
         case TabOscilloscope:
         {
-            // The test wave (#67): which, then its tone and level.
+            // The test wave: which, then its tone and level.
             juce::NormalisableRange<double> which (0.0, kNumWaves - 1, 1.0);
             auto index = [] (uint32_t w) { for (int i = 0; i < kNumWaves; ++i) if (kWaves[i] == w) return i; return 0; };
             // Its own tone and level, not the Harmonics tab's: a turn here
@@ -461,7 +461,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
         case TabLinear:
         {
             if (! m_linearView.byLevel()) return { "Pink noise", {} };
-            // By level (#62): the loudest level and the step down to the next.
+            // By level: the loudest level and the step down to the next.
             auto& lv = m_linearView;
             juce::NormalisableRange<double> top (LinearView::kTopMinDb, LinearView::kTopMaxDb, 1.0);
             juce::NormalisableRange<double> step (LinearView::kStepMinDb, LinearView::kStepMaxDb, LinearView::kStepGridDb);
@@ -475,7 +475,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
         }
         case TabTransfer:
         {
-            // The ramp's start level and tone (#69); the way back and speed are in the tab's toolbar.
+            // The ramp's start level and tone; the way back and speed are in the tab's toolbar.
             auto& tv = m_transferView;
             auto withRamp = [&tv] (auto change) { auto r = tv.ramp(); change (r); tv.setRamp (r); };
             // FROM stops 1 dB under the ramp's end: past it, sanitize would reset the range.
@@ -497,7 +497,7 @@ PostTabs::TestPanel PostTabs::testPanel (int tab)
     }
 }
 
-// Harmonics' Measure is the tone, Waveform's the test wave (#67): one shared
+// Harmonics' Measure is the tone, Waveform's the test wave: one shared
 // tone, so each owns it only while it plays as that tab's.
 bool PostTabs::toneIsTabs (int tab) const
 {
@@ -565,7 +565,7 @@ bool PostTabs::disarmAllStimuli()
     changed |= m_transferView.disarm();
     changed |= m_envelopeView.disarm();
     changed |= m_thdView     .disarm();
-    // A sweep, or the EQ curve's family by level (#62), that no view owns:
+    // A sweep, or the EQ curve's family by level, that no view owns:
     // a project saved while measuring by level brings the family back on.
     // It stops here with the rest, or Pre would sweep with no Measure on.
     if (m_proc.isSweepMeasuring() || m_proc.isDriveFamilyOn())
@@ -588,7 +588,7 @@ void PostTabs::tick()
         m_harmToneRev = m_proc.harmonicsToneRevision();
         writeCmdBlock();
     }
-    // By level (#62): another analysis channel starts the curves over, as it
+    // By level: another analysis channel starts the curves over, as it
     // restarts every average: one family never mixes two channels' readings.
     if (const int ch = m_proc.getChannelMode(); ch != m_familyChannel)
     {
@@ -604,14 +604,14 @@ void PostTabs::tick()
     drainCapture();
 
     const bool heard = m_cap.n > 0;   // the capture has no channels until audio arrives
-    // The Waveform tab's wave (#67) is no music to find the delay from: a
+    // The Waveform tab's wave is no music to find the delay from: a
     // steady wave can lock the tracker on a delay a cycle or so out. While it
     // plays the tracker hears nothing and keeps what music gave it; the wave
     // finds its own (m_waveLag, below).
     const bool waveOn = m_toneActive && m_toneIsWave;
     const bool feed   = heard && ! waveOn;
     // The Attack/Release step is a tone too, and the tracker would land half
-    // a cycle out on it (#169): while it plays, the tracker finds the delay
+    // a cycle out on it: while it plays, the tracker finds the delay
     // from its edges.
     const bool stepOn = ! m_proc.isReleased() && m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive();
     m_lagTracker.setStepTone (stepOn ? m_proc.stepToneHz() : 0.0);
@@ -619,7 +619,7 @@ void PostTabs::tick()
                          feed ? m_cap.post.getReadPointer (0) : nullptr, feed ? m_cap.n : 0,
                          m_proc.getSampleRate(), m_capReadPos);
     m_dynView.setLagSamples (m_lagTracker.lagSamples(), m_lagTracker.settled());
-    // The Waveform tab's wave (#67): its delay from the wave itself, while it plays.
+    // The Waveform tab's wave: its delay from the wave itself, while it plays.
     if (waveOn)
         m_waveLag.update (heard ? m_cap.pre.getReadPointer (0)  : nullptr,
                           heard ? m_cap.post.getReadPointer (0) : nullptr, m_cap.n, m_cap.elapsed,
@@ -645,7 +645,7 @@ void PostTabs::tick()
 
 // A measurement stimulus replaces your audio; when the host transport goes
 // from playing to stopped, auto-disarm it so a tone can't keep running. The
-// same while the host has released Post: nothing measures it (#127).
+// same while the host has released Post: nothing measures it.
 void PostTabs::followTransport()
 {
     const bool playing = m_proc.isTransportPlaying();
@@ -819,7 +819,7 @@ void PostTabs::switchTab (int index)
     // override the measurement stimulus (Pre prioritises the tone otherwise).
     // A twin tone (IMD) is the Harmonics tab's alone: it stops here, before
     // the command goes out, so its reading is held, not restarted as a sine.
-    // The Waveform tab's wave (#67) plays on that tab alone, and no other
+    // The Waveform tab's wave plays on that tab alone, and no other
     // tab's tone plays on as Waveform's: its Measure would read off.
     const bool tonePlaysThere = m_toneIsWave
         ? index == TabOscilloscope

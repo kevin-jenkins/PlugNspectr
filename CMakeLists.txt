@@ -10,7 +10,7 @@ project(PlugNspectr VERSION 2.0.0 LANGUAGES C CXX)
 # ---------------------------------------------------------------------------
 # Cross-platform plugin build (Windows + macOS) for Biltroy Scope. The only
 # build: CI, the releases and local work all use it. The PlugNspectr 1.x Pre
-# and Post plugins are retired (kevin-jenkins/biltroy-bench-backlog#118); 1.3.0
+# and Post plugins are retired; 1.3.0
 # stays on the GitHub releases page for old projects.
 #
 #   cmake -B build -DJUCE_DIR=<path-to-JUCE>
@@ -38,7 +38,7 @@ if(APPLE)
 endif()
 
 # ---------------------------------------------------------------------------
-# Biltroy Scope (backlog #77): one plugin that takes the Pre or Post role from
+# Biltroy Scope: one plugin that takes the Pre or Post role from
 # its place in the chain. It compiles PlugNspectr Pre's and Post's processors
 # and Post's tabs and views (the sources under PlugNspectrPre/ and
 # PlugNspectrPost/), plus a thin wrapper that picks the role and Scope's own

@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsCpuMeter.h
-    The plugin's processing cost over recent blocks (kevin-jenkins/biltroy-bench-backlog#72).
+    The plugin's processing cost over recent blocks.
 
     Post's audio thread hands every block's Pre end and Post start to
     onPostBlock(); the meter judges it (PnsCpuTiming.h) and keeps the
@@ -83,7 +83,7 @@ public:
     }
 
     // Off the audio thread, before blocks run: the host hands a later insert
-    // the time of the audio it receives (Cubase, Nuendo; #162).
+    // the time of the audio it receives (Cubase, Nuendo).
     void setShiftedTimelines (bool on) noexcept { m_shiftedTimelines.store (on, std::memory_order_relaxed); }
 
     //==========================================================================
@@ -218,7 +218,7 @@ private:
     std::array<std::atomic<int>, kKinds> m_missed {};
     std::atomic<uint32_t> m_judgedTotal { 0 };
     std::atomic<uint32_t> m_resetAsked { 0 }, m_resetDone { 0 };
-    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back (#162)
+    std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back
 };
 
 } // namespace pns::cpu

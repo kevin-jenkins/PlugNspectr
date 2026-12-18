@@ -5,7 +5,7 @@
     The title bar's About button, and the About window it opens: a card over a
     scrim with the full mark, the product and maker, the version, format and
     OS, and links to the manual and the website. When the update check
-    (ScopeUpdateCheck.h, #172) finds a newer Scope, "2.0.x available" sits
+    (ScopeUpdateCheck.h) finds a newer Scope, "2.0.x available" sits
     beside the version and opens the Scope page, and the About button wears a
     small dot.
 
@@ -56,7 +56,7 @@ public:
         }
         if (m_dot)
         {
-            // A newer Scope is out (#172): a brand dot on the ring's top right.
+            // A newer Scope is out: a brand dot on the ring's top right.
             const float r = d * 0.2f;
             g.setColour (theme::colour (tk::colour::accent::brand));
             g.fillEllipse (ring.getRight() - r * 1.4f, ring.getY() - r * 0.4f, r * 1.8f, r * 1.8f);
@@ -120,7 +120,7 @@ public:
             addAndMakeVisible (b);
         }
 
-        // The data palette, a user default (#73): segments, as the tabs' own.
+        // The data palette, a user default: segments, as the tabs' own.
         for (int i = 0; i < 2; ++i)
         {
             auto& b = m_paletteBtn[(size_t) i];
@@ -143,7 +143,7 @@ public:
         }
         setPaletteName ("standard");
 
-        // The user's defaults (#59): what a new Scope opens with.
+        // The user's defaults: what a new Scope opens with.
         m_saveDefaults.setButtonText ("Save as default");
         m_saveDefaults.onClick = [this]
         {
@@ -159,7 +159,7 @@ public:
         for (auto* b : { &m_saveDefaults, &m_resetDefaults })
             addAndMakeVisible (b);
 
-        // The update check (#172), for the machine: segments, as the palette's.
+        // The update check, for the machine: segments, as the palette's.
         for (int i = 0; i < 2; ++i)
         {
             auto& b = m_updateBtn[(size_t) i];
@@ -186,7 +186,7 @@ public:
     }
 
     //==========================================================================
-    // The update check (#172).
+    // The update check.
     // Shows the setting, without telling anyone.
     void setUpdateCheckOn (bool on)
     {
@@ -278,7 +278,7 @@ public:
     // How a link opens (a seam: tests stand in for the browser).
     std::function<bool (const juce::URL&)> launch = [] (const juce::URL& u) { return u.launchInDefaultBrowser(); };
     // How text goes on the clipboard (a seam: the system clipboard is the
-    // whole machine's, which a test run beside this one also writes, #150).
+    // whole machine's, which a test run beside this one also writes).
     std::function<void (const juce::String&)> copyText = [] (const juce::String& t) { juce::SystemClipboard::copyTextToClipboard (t); };
 
     // What a screen reader hears after the title.

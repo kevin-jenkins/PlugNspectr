@@ -36,7 +36,7 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
         if (id == (int) m_proc.roleSetting() + 1) return;   // nothing changed: no edit
         m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (id - 1));
         m_roleBoxSynced = id;
-        // Saved with the project: a role chosen here is an edit (#141).
+        // Saved with the project: a role chosen here is an edit.
         m_proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
         timerCallback();
     };
@@ -74,7 +74,7 @@ void BiltroyScopeEditor::timerCallback()
 
     // Follow a setting changed elsewhere (a project load). Only then: a pick
     // from the menu reaches onChange asynchronously, and resyncing on a mere
-    // mismatch would put the old role back before it lands (#141).
+    // mismatch would put the old role back before it lands.
     const int sel = (int) m_proc.roleSetting() + 1;
     if (sel != m_roleBoxSynced)
     {

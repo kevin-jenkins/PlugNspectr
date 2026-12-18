@@ -76,7 +76,7 @@ namespace pns
 
     namespace postState
     {
-        // The project's THD+N band; one saved before #64, or one this build
+        // The project's THD+N band; one saved before projects kept it, or one this build
         // doesn't know, is the default (not whatever the instance had: a
         // preset recall into a live instance must not carry it over).
         inline int thdnBand (const juce::var& key)
@@ -87,7 +87,7 @@ namespace pns
             return band;
         }
 
-        // The same for the sweep's length (saved from #61 on).
+        // The same for the sweep's length (saved once its length could be chosen).
         inline int sweepLength (const juce::var& key)
         {
             int length = sweep::kDefaultLength;

@@ -17,7 +17,7 @@ const char* const kPostName = "Through your plugin";
 
 constexpr int kReadoutRowH = 14;
 constexpr float kToneClearDb = 20.0f;   // how far over its floor a tone must stand to be measured against
-// The scan's steps are read by the same rule (#63).
+// The scan's steps are read by the same rule.
 static_assert (kToneClearDb == (float) pns::aliasscan::kToneClearDb, "the scan reads a tone as the bars do");
 
 // The segments' text, in kThdnBands' order. Not the band's key: that is what
@@ -274,7 +274,7 @@ void HarmonicsView::mouseExit (const juce::MouseEvent&)
     if (m_hovered != -1) { m_hovered = -1; repaint(); }
 }
 
-// Zoom on the level alone (#57): the harmonics stay where they are. The
+// Zoom on the level alone: the harmonics stay where they are. The
 // scan plot doesn't zoom, and the bars' plot, hidden under it, isn't zoomed
 // from it.
 void HarmonicsView::mouseDown (const juce::MouseEvent& e)        { if (! m_scanMode) m_zoom.down (e.position, plot()); }
@@ -533,8 +533,8 @@ std::vector<HarmonicsView::BarLabel> HarmonicsView::barLabels (const pns::plot::
         const float w   = textWidth (m_style.tickFont, text) + 6.0f;
         auto r = juce::Rectangle<float> (bar.getCentreX() - w / 2.0f, bar.getY() - 16.0f, w, 14.0f)
                      .constrainedWithin (p.rect());
-        // A bar up into the legend's row (a loud harmonic, or zoomed in,
-        // #57): its label under the legend. Either way, a label held down
+        // A bar up into the legend's row (a loud harmonic, or zoomed in):
+        // its label under the legend. Either way, a label held down
         // onto its own bar (one running off the top) reads on a panel.
         const bool underLegend = r.intersects (legendBox);
         if (underLegend) r = r.withY (legendBox.getBottom() + 3.0f).constrainedWithin (p.rect());
@@ -561,7 +561,7 @@ void HarmonicsView::drawFloor (juce::Graphics& g, const pns::plot::Plot& p) cons
     if (! postRead()) return;
     const float db = floorRelDb (m_res.post);
     if (db < (float) p.yAxis().lo) return;   // under the axis's bottom: the "<fl" labels say it
-    if (! p.yAxis().clamp && db > (float) p.yAxis().hi) return;   // zoomed (#57) under it: off the top
+    if (! p.yAxis().clamp && db > (float) p.yAxis().hi) return;   // zoomed under it: off the top
     const float fy = (float) p.lineRow (p.y (db));
     const auto r = p.rect();
     const float dash[] = { 4.0f, 4.0f };
@@ -589,7 +589,7 @@ juce::Rectangle<float> HarmonicsView::floorLabelBox (const pns::plot::Plot& p) c
     const float w = textWidth (m_style.legendFont, text) + 2.0f;
     const juce::Rectangle<float> box (r.getRight() - 8.0f - w, fy + 3.0f, w, 14.0f);
     if (box.getBottom() > r.getBottom() - 1.0f) return {};
-    // Zoomed (#57) with the line near the top: clear of the legend and of
+    // Zoomed with the line near the top: clear of the legend and of
     // the labels moved under it, or left off.
     if (box.intersects (p.legendBounds (legend()))) return {};
     for (const auto& l : barLabels (p))
@@ -718,7 +718,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     drawReadouts (g, p);
 }
 
-// What the zoomed note (#57, #161) keeps clear of: the legend, and with a
+// What the zoomed note keeps clear of: the legend, and with a
 // result the bars' labels and the floor's.
 std::vector<juce::Rectangle<float>> HarmonicsView::zoomNoteKeepClear (const pns::plot::Plot& p) const
 {
@@ -815,7 +815,7 @@ int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
 }
 
 // THD+N: Pre's reading is the floor (the tone and the measurement with
-// nothing in between); Post near it is marked by the engine (backlog #64).
+// nothing in between); Post near it is marked by the engine.
 int HarmonicsView::drawThdnRows (juce::Graphics& g, Column col, int y) const
 {
     drawSectionTitle (g, col, y, "THD+N  (Pre is the floor)");
@@ -883,7 +883,7 @@ PnsTheme::Summary HarmonicsView::summary() const
 
     const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const auto hero = heroThd (thdPost());
-    // Aliasing the plugin made (#66), after the verdict on its harmonics.
+    // Aliasing the plugin made, after the verdict on its harmonics.
     const juce::String aliasDb = juce::String (juce::roundToInt (m_res.post.aliasDb())) + " dB";
     const juce::String aliasing = aliases() ? "  -  aliasing " + aliasDb : juce::String();
     if (thdPost() < 0.01f || added < 0.005f)
@@ -937,7 +937,7 @@ pns::exporting::Table HarmonicsView::exportTable() const
 }
 
 //──────────────────────────────────────────────────────────────────────────────
-// Where aliasing starts (#63).
+// Where aliasing starts.
 void HarmonicsView::ScanToggle::paintButton (juce::Graphics& g, bool over, bool down)
 {
     const bool on = getToggleState();

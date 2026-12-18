@@ -2,9 +2,9 @@
   ==============================================================================
     PnsAliasScan.h
 
-    Where aliasing starts (kevin-jenkins/biltroy-bench-backlog#63): the
+    Where aliasing starts: the
     Harmonics tab's test tone played at a series of fixed frequencies, each
-    read as the Alias column reads one (analysis::measureAliasing, #66), so
+    read as the Alias column reads one (analysis::measureAliasing), so
     the scan and the column are one definition.
 
     A sweep can't say where aliasing starts: near Nyquist each fold smears

@@ -1,8 +1,7 @@
 /*
   ==============================================================================
     PnsInvalidOutput.h - whether the plugin under test is putting out invalid
-    samples: NaN, Inf, or past kMaxValid (+100 dBFS: no plugin's real gain)
-    (kevin-jenkins/biltroy-bench-backlog#138).
+    samples: NaN, Inf, or past kMaxValid (+100 dBFS: no plugin's real gain).
 
     Every average leaves a frame holding one out, so while the plugin keeps
     doing it the readings hold at the last good measurement. This says so,
@@ -97,7 +96,7 @@ private:
 };
 // Every sample of a frame valid: the engines leave out a frame that isn't,
 // so a runaway plugin's level never enters an average they then take
-// minutes to forget (#138).
+// minutes to forget.
 inline bool allValid (const float* x, size_t n) noexcept
 {
     for (size_t i = 0; i < n; ++i)
@@ -106,7 +105,7 @@ inline bool allValid (const float* x, size_t n) noexcept
 }
 
 // No NaN or Inf in x[0..n): an FFT's output, which a level so huge it
-// overflows leaves non-finite (#138). A frame holding one is left out of an
+// overflows leaves non-finite. A frame holding one is left out of an
 // average, which would otherwise stay NaN for good (decay * NaN is NaN).
 inline bool allFinite (const float* v, size_t n) noexcept
 {

@@ -9,8 +9,8 @@
 
 //==============================================================================
 // The Harmonics tab's test signal, as segments at the left of its title row:
-// the pure tone (harmonics) or a twin tone for intermodulation (SMPTE, CCIF;
-// backlog #65). The Harmonics and IMD views each show one; PostTabs keeps them
+// the pure tone (harmonics) or a twin tone for intermodulation (SMPTE, CCIF).
+// The Harmonics and IMD views each show one; PostTabs keeps them
 // in step. Draws and forwards input only.
 //==============================================================================
 class ToneShapeSegments : public juce::Component

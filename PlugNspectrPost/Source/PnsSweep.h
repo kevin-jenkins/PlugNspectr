@@ -2,8 +2,7 @@
   ==============================================================================
     PnsSweep.h - the exponential sine sweep engine (Farina; synchronized, as
     Novák et al.): one sweep gives the linear response (magnitude and phase)
-    and every harmonic's response against frequency
-    (kevin-jenkins/biltroy-bench-backlog#60).
+    and every harmonic's response against frequency.
 
     The sweep and its plan are in PnsSweepPlan.h. Because its n-th
     harmonic is the sweep itself L ln n earlier, a distorting plugin's
@@ -66,7 +65,7 @@ struct SweepResult
     uint32_t epoch   = 0;           // the recording epoch its cycle began in (SweepEngine::newEpoch)
     int      delaySamples = 0;      // where the linear response peaks, from Pre's alignment (windows only)
     // The sweep's peak in Pre's capture, dBFS: the level Pre played it at,
-    // read from what it played (backlog #62 files each capture by it).
+    // read from what it played (the by-level response files each capture by it).
     double   preLevelDb = -200.0;
     sweep::Plan plan;
     std::vector<double> freqHz;
@@ -150,7 +149,7 @@ public:
             if (p == 0) { m_recording = valid; m_next = 0; m_recordEpoch = m_epoch; }
             if (! m_recording || p != m_next) { m_recording = false; continue; }
             // NaN, Inf or a runaway level from the plugin: the cycle is
-            // dropped, never analysed into the result or filed (#138).
+            // dropped, never analysed into the result or filed.
             if (InvalidOutputWatch::invalid (post[i])) { m_recording = false; continue; }
             m_recPre [(size_t) p] = pre[i];
             m_recPost[(size_t) p] = post[i];

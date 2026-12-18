@@ -95,7 +95,7 @@ namespace pns::analysis
             const int    over    = missing ? k : window;
             const double preRms  = over > 0 ? std::sqrt (ep / over) : 0.0;
             const double postRms = over > 0 ? std::sqrt ((missing ? eq : eq + eqGap) / over) : 0.0;
-            if ((! missing || k * 4 >= window) && preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
+            if ((! missing || k * 4 >= window) && preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out
             {
                 float gr = (float) (20.0 * std::log10 (std::max (postRms, 1.0e-6) / preRms));
                 gr = gr > -0.2f ? 0.0f : gr;
@@ -314,7 +314,7 @@ namespace pns::analysis
         double thdPct  = 0.0;                     // sqrt(H2²+..+H8²)/H1, %
         double floorDb = -300.0;                  // median per-bin level around the harmonics, dBFS
 
-        // Aliasing (kevin-jenkins/biltroy-bench-backlog#66): harmonics past
+        // Aliasing: harmonics past
         // Nyquist, read where they fold back into the band, loudest first.
         static constexpr int kMaxAlias = 16;
         struct Alias
@@ -345,7 +345,7 @@ namespace pns::analysis
         return m <= 0.5 * sampleRate ? m : sampleRate - m;
     }
 
-    // Aliasing (backlog #66). The tone sits on a bin, k0 = f0 / binW, so
+    // Aliasing. The tone sits on a bin, k0 = f0 / binW, so
     // harmonic h, past Nyquist, folds onto one exact bin: h * k0 reflected
     // about 0 and n/2. Aliasing is read there and nowhere else, for every h
     // over Nyquist, the first 500 of them, so content
@@ -534,11 +534,11 @@ namespace pns::analysis
     // channel sits more than kContentAddedMarginDb below Pre's L+R is not
     // given a dB figure: it is content added if Post rose to within that
     // margin, too quiet to compare if Post did not rise, and left out if it
-    // rose but stayed faint (kevin-jenkins/biltroy-bench-backlog#29).
+    // rose but stayed faint.
     //
     // Both 30 dB edges have hysteresis when the caller keeps a ToneEdgeState
     // (cleared whenever the averages restart), so a band near one doesn't
-    // flip as the long average drifts (backlog #52):
+    // flip as the long average drifts:
     // - Pre empty: entered below kContentAddedMarginDb, left only once Pre is
     //   back within kContentAddedLeaveDb (a dB figure vs "added").
     // - Post risen enough to name: entered within kContentAddedMarginDb, left

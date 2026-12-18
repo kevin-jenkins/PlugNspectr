@@ -66,7 +66,7 @@ public:
         }
     }
     int  selected (int row) const { return m_rows[(size_t) row].selected; }
-    std::function<void()> onEdited;   // you picked another choice in a row (#137)
+    std::function<void()> onEdited;   // you picked another choice in a row
     void clickForTest (int row, int i) { m_rows[(size_t) row].buttons[(size_t) i]->onClick(); }
     const juce::TextButton& pillForTest() const { return m_pill; }
     void select (int row, int i)  { pick (row, i); }

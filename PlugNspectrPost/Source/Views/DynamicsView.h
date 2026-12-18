@@ -28,7 +28,7 @@ public:
     explicit DynamicsView (PlugNspectrPostProcessor& p,
                            Clock clock = [] { return juce::Time::getMillisecondCounterHiRes(); });
     void paint   (juce::Graphics& g) override;
-    // #58: Time to now: the level lane's Pre and Post peaks, and how much it turns down.
+    // Time to now: the level lane's Pre and Post peaks, and how much it turns down.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  (const CaptureChunk& cap);
@@ -79,7 +79,7 @@ public:
     }
 
 public:
-    std::function<void()> onEdited;   // an option saved with the project changed (#137)
+    std::function<void()> onEdited;   // an option saved with the project changed
     ViewOptions& optionsForTest() { return m_options; }
 private:
     static constexpr int kWaveCols = pns::WaveEnvelope::kCols;

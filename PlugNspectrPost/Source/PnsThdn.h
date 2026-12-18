@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PnsThdn.h - THD+N (backlog #64): the maths of one reading, from the
+    PnsThdn.h - THD+N: the maths of one reading, from the
     amplitude spectra of whole frames. pns::HarmonicsEngine (PnsHarmonics.h)
     feeds it frames and keeps the readings; nothing here knows about threads,
     the editor or saved state.
@@ -16,7 +16,7 @@
 namespace pns::analysis
 {
     //==========================================================================
-    // THD+N (backlog #64): everything in the band except the fundamental,
+    // THD+N: everything in the band except the fundamental,
     // over the fundamental. Read from the spectra of whole frames, not the
     // coherent average: the average keeps what repeats every frame (the
     // tone and its harmonics) and cancels the noise THD+N has to include.

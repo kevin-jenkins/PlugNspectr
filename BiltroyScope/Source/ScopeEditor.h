@@ -3,9 +3,9 @@
     Biltroy Scope  -  ScopeEditor.h
 
     Shows what the instance's role calls for, and switches when the role does:
-      - Post: Scope's window frame around Post's tabs (ScopeFrame, #93), with
+      - Post: Scope's window frame around Post's tabs (ScopeFrame), with
         the role switch in its title bar.
-      - Pre: a small panel (#99): whether it is linked to the Scope after the
+      - Pre: a small panel: whether it is linked to the Scope after the
         plugin, what it sends on (your audio or a test signal), the input
         level, and a button that brings the main view forward. The amber
         frame shows while it sends a test signal.

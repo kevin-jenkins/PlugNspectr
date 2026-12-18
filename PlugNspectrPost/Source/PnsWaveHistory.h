@@ -17,7 +17,7 @@
 
     So a whole bin, once in the ring, never changes until the ring writes
     over it (or the history is cleared): its column is kept, and each call
-    scans only the bins that are new or not whole (#163): the newest, and
+    scans only the bins that are new or not whole: the newest, and
     with Pre read a delay back, the oldest whose Pre the ring is writing
     over (about the delay's worth). Up to 576k samples a frame before.
 
@@ -58,7 +58,7 @@ public:
 
     // n new samples of Pre and Post (null: silence), `elapsed` samples since
     // the last push (n, plus any lost to a stall). A runaway level from the
-    // plugin is kept as silence, so it neither draws nor sets the scale (#138).
+    // plugin is kept as silence, so it neither draws nor sets the scale.
     void push (const float* pre, const float* post, int n, uint64_t elapsed)
     {
         if (n <= 0) return;

@@ -17,11 +17,11 @@
 #include <vector>
 
 //==============================================================================
-// Waveform view (kevin-jenkins/biltroy-bench-backlog#103): the loudest moment
+// Waveform view: the loudest moment
 // of the last 2 seconds, going in and coming out, with the output's peak
 // marked. The toolbar sets the window's length and whether Post is drawn
 // level-matched to Pre, and Freeze holds the picture. The same moment can be
-// drawn as the plugin's curve instead (#68): out against in, sample by sample.
+// drawn as the plugin's curve instead: out against in, sample by sample.
 //==============================================================================
 class OscilloscopeView : public juce::Component,
                          public pns::exporting::Source
@@ -32,13 +32,13 @@ public:
     explicit OscilloscopeView (PlugNspectrPostProcessor& p,
                                Clock clock = &juce::Time::getMillisecondCounterHiRes);
     void paint   (juce::Graphics& g) override;
-    // #58: The shown moment: time, then the samples into and out of the plugin.
+    // The shown moment: time, then the samples into and out of the plugin.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();   // the tab on show: a new picture at most every kRefreshMs
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
 
-    // How the moment is drawn: over time, or (#68) out of the plugin against
+    // How the moment is drawn: over time, or out of the plugin against
     // into it, sample by sample, Pre read the plugin's delay plus `trim`
     // samples earlier.
     enum class Display { Time, Curve };
@@ -57,7 +57,7 @@ public:
     // What the curve's plot says instead of the curve (empty when it draws).
     juce::String curveMessage() const;
     // What the plot says with nothing to show: "Play some audio", or which
-    // channel is silent on the track (#164).
+    // channel is silent on the track.
     juce::String idleMessage() const;
 
     // Saved: the window's length, the level matching and the display. Freeze
@@ -116,7 +116,7 @@ public:
     pns::plot::Axis timeAxisForTest() const { return plot().xAxis(); }
     pns::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
-    // Zoom (#57): drag, wheel, double-click. Over time only: the curve's
+    // Zoom: drag, wheel, double-click. Over time only: the curve's
     // axes are the signal's full scale.
     void mouseDown (const juce::MouseEvent& e) override        { if (zoomable()) m_zoom.down (e.position, plot()); }
     void mouseDrag (const juce::MouseEvent& e) override        { if (zoomable() && m_zoom.drag (e.position)) repaint(); }
@@ -137,7 +137,7 @@ public:
     std::vector<float> shownForTest (bool post) const;
 
 public:
-    std::function<void()> onEdited;   // the window or levels changed by a click (#137)
+    std::function<void()> onEdited;   // the window or levels changed by a click
 private:
     pns::plot::Zoom m_zoom;
     // The loudest moment, its ring and the delay it is lined up by.
@@ -153,7 +153,7 @@ private:
     bool   m_frozen = false;
     bool   m_toneOn = false;
 
-    // The curve (#68): the held moment's window as sample pairs, at the trim.
+    // The curve: the held moment's window as sample pairs, at the trim.
     Display m_display = Display::Time;
     int     m_trim = 0;
     // The moment's own check: the trim that pairs it thinnest, found once per

@@ -3,6 +3,8 @@
 # Enable once per clone:  git config core.hooksPath .githooks
 #   (or run tools/tests/install-hooks.ps1)
 # Bypass for a single push:  git push --no-verify
+sh tools/check-public-refs.sh || { echo "[pre-push] push aborted." >&2; exit 1; }
+
 echo "[pre-push] Running PlugNspectr unit tests..."
 
 # Windows PowerShell on Windows; PowerShell 7 (pwsh) on macOS. GUI git

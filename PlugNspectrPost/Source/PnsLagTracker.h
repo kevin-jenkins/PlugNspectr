@@ -11,11 +11,11 @@
     lag outlives the window; a new window calls reconfirm().
 
     While the Attack/Release step plays (setStepTone), the estimates come
-    from its edges instead (stepLag, #169): a tone, stepped or not, is no
+    from its edges instead (stepLag): a tone, stepped or not, is no
     music to find a delay from.
 
     The estimate itself (up to 70 ms at 192 kHz) runs on the tracker's own
-    worker thread (#154): update() hands it a copy of the window and, on a
+    worker thread: update() hands it a copy of the window and, on a
     later tick, applies its answer, unless the tracking started over
     (reconfirm(), a new sample rate) since it was handed over.
   ==============================================================================

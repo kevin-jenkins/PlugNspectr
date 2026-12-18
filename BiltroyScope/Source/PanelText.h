@@ -2,7 +2,7 @@
   ==============================================================================
     Biltroy Scope  -  PanelText.h
 
-    What the small window says (#99): for a Pre, whether it is linked and
+    What the small window says: for a Pre, whether it is linked and
     what it sends; for a Scope that hasn't found its place yet, or a third
     one, why. Pure functions of what the processor reports, tested without a
     window; the editor gathers the facts and draws the text.

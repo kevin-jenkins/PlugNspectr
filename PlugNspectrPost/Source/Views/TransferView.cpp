@@ -462,7 +462,7 @@ void TransferView::paintScope (juce::Graphics& g)
             t.push_back ({ (double) v, r.step < 1.0f ? pns::plot::valueLabel (v, r.step) : dbText (v) });   // a zoomed 0.5 dB step
         return t;
     };
-    // Zoomed (#57), round steps for the range shown.
+    // Zoomed, round steps for the range shown.
     auto ticksOn = [&] (const pns::plot::Axis& a, const Range& r)
     {
         if (a.clamp) return ticksFor (r);
@@ -480,7 +480,7 @@ void TransferView::paintScope (juce::Graphics& g)
     const auto storedNow = stored();
 
     // A curve clamped to the axis's ends stays half the wider stroke (live or
-    // stored) inside the well, drawn whole on the floor or the top (#134).
+    // stored) inside the well, drawn whole on the floor or the top.
     const float inset = juce::jmax (m_style.postStroke, m_style.referenceStroke);
     auto pathOf = [&] (const pns::plot::Plot& p, const std::array<float, kBins>& out,
                        const std::array<bool, kBins>& valid, bool gain)
@@ -494,7 +494,7 @@ void TransferView::paintScope (juce::Graphics& g)
             if (! valid[(size_t) b] || x < in.lo || x > in.hi) continue;
             const float v = gain ? out[(size_t) b] - x : out[(size_t) b];
             const float px = p.x (x), py = ya.clamp ? p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset)
-                                                    : p.y (v);   // zoomed (#57): past the ends, the well clips it
+                                                    : p.y (v);   // zoomed: past the ends, the well clips it
             if (! started) { path.startNewSubPath (px, py); started = true; }
             else             path.lineTo (px, py);
         }
@@ -514,7 +514,7 @@ void TransferView::paintScope (juce::Graphics& g)
 
         {
             // Curves keep half a stroke inside the well (pathOf), and its rounded
-            // corners trim them and the unity line, which runs corner to corner (#134).
+            // corners trim them and the unity line, which runs corner to corner.
             juce::Graphics::ScopedSaveState inWell (g);
             p.clipToWell (g);
             if (! gain)
@@ -534,7 +534,7 @@ void TransferView::paintScope (juce::Graphics& g)
         if (f.compresses)   // named once, where the curve leaves the top of the well clear
             p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
         m_zoom.drawBand (g, gain ? 1 : 0, p);
-        // #161; the gain plot's legend falls back into its well when the header has no room.
+        // The zoom note keeps clear of the gain plot's legend, which falls back into its well when the header has no room.
         m_zoom.drawNote (g, gain ? 1 : 0, p, { gain ? p.legendBounds (legend) : juce::Rectangle<float>() });
     };
     const juce::String gainTitle = "Gain change", gainTech = "dB, out minus in";
@@ -596,7 +596,7 @@ PnsTheme::Summary TransferView::summary() const
     if (! f.measured)
         return { "Press Measure  -  Pre ramps a tone up in level to map how hard your plugin compresses." };
 
-    // Under the line the output tracks: a gate, an expander or a raised floor, named (#121).
+    // Under the line the output tracks: a gate, an expander or a raised floor, named.
     juce::String floor;
     if (f.floor == pns::TransferFit::Floor::Gate)  floor = "  -  gated below " + dbText (f.floorToDb) + " dB";
     if (f.floor == pns::TransferFit::Floor::Expander) floor = "  -  expanding below " + dbText (f.floorToDb) + " dB";
@@ -628,7 +628,7 @@ void TransferView::saveState (juce::ValueTree& v) const
     v.setProperty ("rampSeconds", m_ramp.seconds, nullptr);
     v.setProperty ("rampBack",    m_ramp.back,    nullptr);
 
-    // The stored curves are the processor's store's now (#55): the old
+    // The stored curves are the processor's store's now: the old
     // frozen-curve keys go, so a cleared curve can't come back from them.
     for (const auto* k : { "frozen", "frozenCurve", "frozenValid", "frozenCurveFull", "frozenValidFull" })
         v.removeProperty (k, nullptr);
@@ -659,7 +659,7 @@ void TransferView::loadState (const juce::ValueTree& v)
     r.back    = (bool) v.getProperty ("rampBack", d.back);
     setRamp (r);
 
-    // A project from before the store (#55) kept one frozen curve here:
+    // A project from before the store kept one frozen curve here:
     // -100..0 dB under its own keys, else (1.x's, or the full one unreadable)
     // 1.x's -60..0 dB. It becomes the first slot, once.
     std::array<float, kBins> out {};

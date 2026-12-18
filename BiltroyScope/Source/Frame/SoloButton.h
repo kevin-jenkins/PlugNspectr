@@ -10,7 +10,7 @@
 
 namespace scope
 {
-// Null's switch to hear only the difference (backlog #166): "Solo difference"
+// Null's switch to hear only the difference: "Solo difference"
 // with a headphones icon, drawn as a plain toggle (ScopeControls). While the
 // difference is heard it fills amber, the frame's "Scope is changing what you
 // hear", reads "Soloing difference" and shows a stop square. On but not heard

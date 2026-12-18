@@ -2,13 +2,13 @@
   ==============================================================================
     PnsToneSpectrum.h  —  the Tone tab's spectra: Pre, Post and, while the
     analysis channel isn't L+R, Pre's L+R spectrum as the reference that tells
-    "Pre had nothing in this channel" from a real change (#29).
+    "Pre had nothing in this channel" from a real change.
 
     The audio thread fills 2048-sample Hann frames and publishes each frame's
-    magnitudes under a lock it only ever tries (#139); the editor copies all
+    magnitudes under a lock it only ever tries; the editor copies all
     three from one moment.
 
-    One block's cost (#163): a frame's FFT is taken in steps over the blocks
+    One block's cost: a frame's FFT is taken in steps over the blocks
     after it fills (PnsPairFft.h), so the three sources' frames, which fill
     together, don't all land in one block. They stay the same stretch of
     audio while Pre arrives with Post, so Pre and Post build up together. A frame is published when its
@@ -51,7 +51,7 @@ namespace pns
         // plugin's output is invalid (or in its hold after): no frame is
         // published, Pre's included, so the views' averages and peaks hold
         // together, never NaN for good or pinned by a blow-up, and never live
-        // Pre against held Post (#138).
+        // Pre against held Post.
         void push (Source s, const float* src, int count, bool hold)
         {
             auto& accum = m_accum[s];
@@ -75,7 +75,7 @@ namespace pns
 
         // Audio thread, every block: the analysis channel now. A new channel
         // is a new signal: drop the spectra and part-filled frames of the old
-        // one, so the Tone view's averages restart from this channel only (#29).
+        // one, so the Tone view's averages restart from this channel only.
         void setChannel (int mode)
         {
             if (mode == m_mode)
@@ -89,7 +89,7 @@ namespace pns
             // The partial frames are the audio thread's own: restart them now, so no
             // frame mixes two channels. If the editor holds the lock, the change lands
             // on a later block and nothing is published until it does, rather than
-            // wait for the lock on the audio thread (#139).
+            // wait for the lock on the audio thread.
             restartFrames();
             const juce::ScopedTryLock sl (m_lock);
             m_changePending = ! sl.isLocked() || m_busyForTest;
@@ -110,10 +110,10 @@ namespace pns
             return m_mode;
         }
 
-        // The lock, so a test can hold it as the editor does (#139).
+        // The lock, so a test can hold it as the editor does.
         const juce::CriticalSection& lockForTest() const { return m_lock; }
         // Test seam: a channel change finds the lock busy, as if the editor
-        // held it, while frames still publish (#139).
+        // held it, while frames still publish.
         void setBusyForTest (bool b) { m_busyForTest = b; }
         // Points transformed so far, all three sources.
         long long transformPointsForTest() const
@@ -156,7 +156,7 @@ namespace pns
         {
             // A channel change still waiting to land, or the editor copying
             // the spectra: skip publishing this frame rather than label it
-            // wrong or wait for the lock on the audio thread (#139).
+            // wrong or wait for the lock on the audio thread.
             if (m_changePending || hold) return;
             // A NaN or Inf from the plugin, or a level so huge the FFT
             // overflows, would leave a view's average NaN for good.

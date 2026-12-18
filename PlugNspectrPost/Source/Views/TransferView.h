@@ -18,8 +18,8 @@
 #include <vector>
 
 //==============================================================================
-// Transfer view — measured dynamics transfer curve (output level vs input level)
-// (kevin-jenkins/biltroy-bench-backlog#108): level in vs out beside the gain
+// Transfer view — measured dynamics transfer curve (output level vs input level):
+// level in vs out beside the gain
 // change, over the range the ramp plays, with
 // the way up and the way down in two colours and the threshold marked.
 //==============================================================================
@@ -32,7 +32,7 @@ public:
     void paint   (juce::Graphics& g) override;
     void resized ()                   override;
     void update  ();
-    // Input level, then each curve drawn (live and stored): its output and gain (#58).
+    // Input level, then each curve drawn (live and stored): its output and gain.
     pns::exporting::Table exportTable() const override;
     PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
@@ -46,7 +46,7 @@ public:
     void setOwnMeasureShown (bool on) { m_measureBtn.setVisible (on); resized(); }
     void freezeForTest();
     // Saved state: the ramp settings. The stored curves are the processor's
-    // reference store's (#55).
+    // reference store's.
     bool hasFrozen() const { return m_slots.any(); }
     ReferenceSlots& slotsForTest() { return m_slots; }
     void saveState (juce::ValueTree& v) const;
@@ -62,13 +62,13 @@ public:
 
     // The plot's look (the Biltroy theme's).
     void setPlotStyle (const pns::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Two plots side by side over the ramp's range, under the TEST tabs' row
-    // (#119): the controls at the heights of the frame's look (#125), the row
+    // Two plots side by side over the ramp's range, under the TEST tabs' row:
+    // the controls at the heights of the frame's look, the row
     // where every TEST tab has it, so nothing moves between tabs.
     static constexpr int   kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;   // a test holds these to the theme's
     static constexpr int   kButtonW = 78, kGroupGap = 10;
 
-    // The ramp Pre plays (#69): a tone from startDb up to endDb (peak dBFS)
+    // The ramp Pre plays: a tone from startDb up to endDb (peak dBFS)
     // over `seconds`, then back to the start, at once or ramping down as long
     // when `back`. Kept to what Pre plays: -100..0 dBFS at least 1 dB apart
     // (an upside-down range is not a ramp: the default levels), 100 Hz..10 kHz,
@@ -162,7 +162,7 @@ private:
 
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
-    // #57, Scope's look only: level in vs out and the gain change, the input
+    // Zoom, Scope's look only: level in vs out and the gain change, the input
     // level shared.
     pns::plot::ZoomGroup<2> m_zoom;
     pns::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
@@ -175,7 +175,7 @@ private:
     Ramp m_ramp;
 
     juce::TextButton m_measureBtn { "Measure" };
-    ReferenceSlots   m_slots;   // the stored curves (#55)
+    ReferenceSlots   m_slots;   // the stored curves
     // Scope's toolbar: the ramp's way back and its speed, as segments.
     std::array<juce::TextButton, 2> m_wayBtn, m_speedBtn;
     void syncRampButtons();

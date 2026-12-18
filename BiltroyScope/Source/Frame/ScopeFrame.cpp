@@ -75,7 +75,7 @@ ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
 void ScopeFrame::addContent()
 {
     m_content.setLookAndFeel (&m_controlsLaf);
-    m_content.setPlotStyle (theme::plotStyle (UserSettings::palette()));   // every tab in the theme, in the user's palette (#73)
+    m_content.setPlotStyle (theme::plotStyle (UserSettings::palette()));   // every tab in the theme, in the user's palette
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
@@ -115,13 +115,13 @@ void ScopeFrame::addKnobs()
             if (auto* spec = knobSpec (j))
             {
                 // A copy runs: a set may renew the panel, and with it the
-                // function it is running in (WAVE does, #67).
+                // function it is running in (WAVE does).
                 const auto set = spec->set;
                 set (m_knobs[(size_t) j].getValue());
                 // A tab may keep the value to its rules (a ramp's start under
                 // its end): the arc shows what was kept, as the readout does.
                 // The set may have renewed the panel (WAVE names Measure's
-                // signal, #67): the knob is read again from the panel now.
+                // signal): the knob is read again from the panel now.
                 if (auto* now = knobSpec (j))
                     m_knobs[(size_t) j].setValue (now->get(), juce::dontSendNotification);
                 repaint (m_layout.dock);
@@ -152,14 +152,14 @@ void ScopeFrame::addChannelChoice()
     addAndMakeVisible (m_channel);
 }
 
-// Before | After (#54): hear everything between the two Scopes bypassed or
+// Before | After: hear everything between the two Scopes bypassed or
 // engaged, matched in loudness. Lit is the side you hear; neither lit, the comparison is off,
 // and clicking the lit side turns it off. Match is saved with the project.
 void ScopeFrame::addBeforeAfter()
 {
     m_beforeBtn.setConnectedEdges (juce::Button::ConnectedOnRight);
     m_afterBtn.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    // They span everything between the two Scopes: one plugin or a whole chain (#177).
+    // They span everything between the two Scopes: one plugin or a whole chain.
     m_beforeBtn.setTooltip ("Hear the audio before everything between the two Scopes, as it enters the first: "
                             "one plugin or a whole chain, bypassed. Click again to stop comparing.");
     m_afterBtn.setTooltip ("Hear the audio after everything between the two Scopes, as it reaches this one; "
@@ -190,7 +190,7 @@ void ScopeFrame::takeMatch()
     m_louder = text::nextLouder (m_louder, m_match);
 }
 
-// A setting only the tabs keep (#137): saved now, and the host told.
+// A setting only the tabs keep: saved now, and the host told.
 // A knob tells once, as its drag ends, not on every step of it.
 void ScopeFrame::wireEdits()
 {
@@ -221,7 +221,7 @@ void ScopeFrame::addAboutButton()
     addAndMakeVisible (*m_infoBtn);
 }
 
-// The snapshot menu (#58) and the plugin's processing cost (#72).
+// The snapshot menu and the plugin's processing cost.
 void ScopeFrame::addSnapshotAndCpu()
 {
     m_snapBtn.onClick = [this]
@@ -272,7 +272,7 @@ void ScopeFrame::addAboutInfo()
     for (int i = 0; i < 2; ++i) m_about->paletteButton (i).setLookAndFeel (&m_controlsLaf);
 }
 
-// The user's defaults (#59): this window's settings, as the project would
+// The user's defaults: this window's settings, as the project would
 // keep them, for every new Scope.
 void ScopeFrame::addAboutDefaults()
 {
@@ -291,7 +291,7 @@ void ScopeFrame::addAboutDefaults()
         b->setLookAndFeel (&m_controlsLaf);
 }
 
-// Is a newer Scope out (#172)? The process's check starts with the first
+// Is a newer Scope out? The process's check starts with the first
 // window, at most once a day for the machine; About offers the new version
 // and the About button wears a dot. The setting is the machine's.
 void ScopeFrame::addUpdateCheck()
@@ -325,7 +325,7 @@ ScopeFrame::~ScopeFrame()
     m_content.onEdited = nullptr;
     stopTimer();
     // Unseen, the monitor would go on changing what you hear with no amber
-    // to say so: it stops with the window, as the test signals do (#54).
+    // to say so: it stops with the window, as the test signals do.
     m_proc.setBeforeAfterOn (false);
     for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
     for (auto& k : m_knobs) k.setLookAndFeel (nullptr);
@@ -360,7 +360,7 @@ void ScopeFrame::showAboutForTest (bool on)
 }
 
 //==============================================================================
-// Snapshot (#58): the same for every tab; each gives its view and its table.
+// Snapshot: the same for every tab; each gives its view and its table.
 juce::Image ScopeFrame::snapshotImage()
 {
     return snapshot::capture (m_content.activeView(), colour (tk::colour::surface::window));
@@ -441,7 +441,7 @@ void ScopeFrame::applyHostState()
 {
     const auto size = m_content.applyHostState();
     // A load is a fresh session, as it is for the difference: the comparison
-    // stops, or a project with Match off would play Before at its own level (#54).
+    // stops, or a project with Match off would play Before at its own level.
     m_proc.setBeforeAfterOn (false);
     syncBeforeAfter();
     m_editPending = false;   // a drag's edit from before the load is gone with it
@@ -468,7 +468,7 @@ void ScopeFrame::applyPalette (const juce::String& name)
 
 void ScopeFrame::timerCallback()
 {
-    takeMatch();   // first: this tick's frame and line read it (#179)
+    takeMatch();   // first: this tick's frame and line read it
     if (m_content.hostStateChanged()) applyHostState();
     if (m_tick % 6 == 0) m_content.pushState (getWidth(), getHeight());   // a host save is at most 0.1 s behind
     if (m_tick % 12 == 0) updateSetupWarning();
@@ -693,7 +693,7 @@ void ScopeFrame::paint (juce::Graphics& g)
     paintDock (g);
 }
 
-// The monogram and "Scope", then the match beside its toggle (#54): how much
+// The monogram and "Scope", then the match beside its toggle: how much
 // louder After is, measured whether or not it is applied; dimmer while Match
 // is off.
 void ScopeFrame::paintTitleBar (juce::Graphics& g)
@@ -782,7 +782,7 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
     // The amber frame: a test signal or the difference is replacing the audio.
-    // The calmer Compare frame: before/after changes what you hear (#178).
+    // The calmer Compare frame: before/after changes what you hear.
     // Over About too: what you hear is still changed while it shows.
     switch (frameKind())
     {
@@ -846,7 +846,7 @@ void ScopeFrame::resized()
 }
 } // namespace scope
 
-// A setting only the tabs keep changed (#137): saved now and the host told,
+// A setting only the tabs keep changed: saved now and the host told,
 // unless the host has just loaded a state this window hasn't taken yet (the
 // next tick shows that state, and your change with it is gone). A push that
 // finds nothing new still tells: a tick's own push may have saved the change

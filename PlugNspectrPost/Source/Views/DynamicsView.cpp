@@ -54,7 +54,7 @@ void DynamicsView::scanWaveform (int samples)
 // by the measured lag so both hold the same audio. The mean feeds the
 // averages; the deepest window feeds "cut now", the lane and the peak hold,
 // so a brief grab isn't missed. A stretch that reaches invalid output holds
-// every reading where it was, the lane and its clock included (#138).
+// every reading where it was, the lane and its clock included.
 void DynamicsView::measureCut (const CaptureChunk& cap)
 {
     const double sr = m_proc.getSampleRate();
@@ -468,7 +468,7 @@ void DynamicsView::paint (juce::Graphics& g)
 
 PnsTheme::Summary DynamicsView::summary() const
 {
-    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+    if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };
     if (pns::GrStats::noLevel (m_grStats.readings().preDb))
         return { "Play some audio  -  this shows how much the plugin turns the level down." };

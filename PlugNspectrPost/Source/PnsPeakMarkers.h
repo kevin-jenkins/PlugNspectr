@@ -14,7 +14,7 @@
             content there);
       2..4  the best bins from kLowCeilHz up with kHighMinDb or more,
             kMinSpacing apart from each other and from slot 1.
-    So a plugin that changes nothing gets no markers (#158).
+    So a plugin that changes nothing gets no markers.
     Each slot keeps its last bin, even with nothing new picked, while that
     bin still qualifies for the slot: its change at kHoldShare of the slot's
     minimum or more (a marker doesn't blink at the threshold), and for the
@@ -53,7 +53,7 @@ public:
     static constexpr int   kHighSlots = kCount - 2;
     static constexpr float kNoiseFloorDb = -85.0f;
     static constexpr float kLowCeilHz = 200.0f, kLowMinDb = 2.0f;
-    static constexpr float kHighMinDb = 1.0f;   // a change the upper slots mark (#158)
+    static constexpr float kHighMinDb = 1.0f;   // a change the upper slots mark
     static constexpr float kBoostPreMaxDb = -80.0f, kBoostPostMinDb = -75.0f, kBoostMinDb = 8.0f;
     static constexpr float kScoreHysteresis = 1.20f;
     static constexpr float kHoldShare = 0.8f;            // of a slot's minimum, to keep a marked bin

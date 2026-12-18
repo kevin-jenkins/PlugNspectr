@@ -243,7 +243,7 @@ namespace pns
         {
             if (gen != m_gen.load()) return;   // reset or resized since: stale
             for (int c = 0; c < 4; ++c)
-                if (! allValid (frame[c], (size_t) m_frame.size())) return;   // #138
+                if (! allValid (frame[c], (size_t) m_frame.size())) return;
             m_worker.countFrame();
             constexpr double kDecay = 0.9;         // as EqMono
             const int N = m_frame.size(), bins = m_frame.bins();

@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsTwinTone.h
-    Pre's twin-tone stimulus for intermodulation (backlog #65): the two tones
+    Pre's twin-tone stimulus for intermodulation: the two tones
     of an IMD standard (SMPTE or CCIF, PnsImd.h) at a peak level, each made
     the way the sine is (a double phase accumulator, float samples).
 

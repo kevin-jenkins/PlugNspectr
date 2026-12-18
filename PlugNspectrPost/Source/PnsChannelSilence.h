@@ -1,7 +1,7 @@
 /*
   ==============================================================================
     PnsChannelSilence.h - whether the analysis channel is silent on the track
-    while it has audio (kevin-jenkins/biltroy-bench-backlog#164).
+    while it has audio.
 
     Side of a mono or centered track is exactly zero, and so is Left or
     Right of a hard-panned one. A tab that waits for audio would then ask for

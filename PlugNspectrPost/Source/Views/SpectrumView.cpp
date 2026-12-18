@@ -37,7 +37,7 @@ void SpectrumView::reset()
 {
     m_curves.seed (m_rawPre, m_rawPost, m_rawPreRef);
     m_toneEdge = {};
-    ++m_resetGen;   // the change pill's held sides start over (#145)
+    ++m_resetGen;   // the change pill's held sides start over
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
     m_activity.reset();
@@ -166,7 +166,7 @@ void SpectrumView::update()
     // processor has already dropped the old channel's spectra, and the long
     // averages restart from zero rather than from a frame of the old channel:
     // Pre and Post then build up together, so their ratio - all the headline
-    // reads - is right from the first fresh frame (#29).
+    // reads - is right from the first fresh frame.
     if (mode != m_lastChannelMode)
     {
         if (m_lastChannelMode >= 0)
@@ -207,7 +207,7 @@ void SpectrumView::paint (juce::Graphics& g)
     auto xToFreq = [&] (float x) -> float  { return (float) plot.xValueAt (x); };
     auto dbToY   = [&] (float db) -> float { return plot.y (db); };
     // A curve (or dot) on the floor or the top, or on a zoom's edge, keeps half
-    // its width inside the well (#153); past a zoomed edge the well clips it.
+    // its width inside the well; past a zoomed edge the well clips it.
     auto keepIn  = [&] (float db, float width) -> float
     {
         const auto& ya = plot.yAxis();
@@ -218,7 +218,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // ── Background, well and dotted grid (the shared plot component) ─────
     g.fillAll (m_style.background);
     plot.drawWell (g);
-    // Zoomed (#57), round ticks for the range shown.
+    // Zoomed, round ticks for the range shown.
     if (plot.xAxis().clamp)
         plot.drawXGrid (g, pns::plot::fixedTicks ({ 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 }, true));
     else
@@ -235,7 +235,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
     // ── Spectra ───────────────────────────────────────────────────────────
     const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // #161: zoomed, still said
+    if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // zoomed, still said
 
     const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
 
@@ -269,7 +269,7 @@ void SpectrumView::paint (juce::Graphics& g)
     // into the frequency-label strip below or the margins around the plot.
     g.saveState();
     g.reduceClipRegion (juce::Rectangle<float> (px, py, pw, ph).toNearestInt());
-    plot.clipToWell (g);   // the rounded well's corners (#153); zoomed (#57), past the ends too
+    plot.clipToWell (g);   // the rounded well's corners; zoomed, past the ends too
 
     // POST: subtle fill then its line; PRE: a fainter fill and a thin ghosted line
     if (postStarted)
@@ -372,7 +372,7 @@ void SpectrumView::paint (juce::Graphics& g)
             // Dot Y: on the Post average line, smoothed as it is drawn
             const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
             const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
-            if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it (#57)
+            if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it
 
             juce::String lbl = markerHz (displayFreq);
             // Boost markers get a "↑" indicator and a slightly wider pill
@@ -464,7 +464,7 @@ void SpectrumView::paint (juce::Graphics& g)
         }
     }
 
-    auto keepClear = m_markerBoxes;   // #161, under the hairline's tooltip
+    auto keepClear = m_markerBoxes;   // the zoom note keeps clear of the markers, under the hairline's tooltip
     keepClear.push_back (legendRect);
     m_zoom.drawNote (g, plot, keepClear);
 
@@ -477,7 +477,7 @@ void SpectrumView::paint (juce::Graphics& g)
         const float hx = m_mouseX;
 
         // Hairline — teal glow. In a rounded well it keeps inside it: clipped,
-        // and centred on the last column at the right edge (#133).
+        // and centred on the last column at the right edge.
         {
             juce::Graphics::ScopedSaveState inWell (g);
             plot.clipToWell (g);
@@ -620,7 +620,7 @@ void SpectrumView::paint (juce::Graphics& g)
 
 PnsTheme::Summary SpectrumView::summary() const
 {
-    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+    if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };
 
     if (! m_activity.warmedUp())
@@ -648,7 +648,7 @@ PnsTheme::Summary SpectrumView::summary() const
     }
 
     // Bands where Pre had (next to) nothing in this channel: the plugin
-    // created the content, so there is no tone to compare (#29).
+    // created the content, so there is no tone to compare.
     // Only ever set off L+R (toneBands needs Pre's L+R to call a band added
     // or too quiet), so the mode here is Side, L or R.
     const int mode = m_lastChannelMode;

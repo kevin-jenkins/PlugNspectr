@@ -1,9 +1,9 @@
 /*
   ==============================================================================
     PnsMomentRing.h
-    The Waveform tab's history (kevin-jenkins/biltroy-bench-backlog#103): every
+    The Waveform tab's history: every
     captured sample of the analysed Pre and Post, and of the four raw
-    channels the curve pairs (#68), in a ring counted from its last reset.
+    channels the curve pairs, in a ring counted from its last reset.
 
     A sample's index is its place in that count, so a moment keeps its name
     while the ring moves on. Silence put in for audio lost to a stall marks
