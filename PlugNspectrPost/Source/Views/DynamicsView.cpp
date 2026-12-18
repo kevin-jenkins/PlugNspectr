@@ -625,7 +625,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
         {
             g.setFont (m_style.legendFont);
             g.setColour (m_style.post);
-            g.drawText ("Readings restarted - the plugin's behaviour changed",
+            g.drawText ("Readings restarted - the plugin's behavior changed",
                         juce::roundToInt (cx + 4.0f), juce::roundToInt (cy), 320,
                         juce::roundToInt (chipH), juce::Justification::centredLeft);
         }

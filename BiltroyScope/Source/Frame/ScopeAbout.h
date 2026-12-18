@@ -104,7 +104,7 @@ public:
             b.setClickingTogglesState (true);
             b.setRadioGroupId (0x7330, juce::dontSendNotification);
             b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
-            b.setDescription ("Curve colours");   // what a screen reader hears it choose
+            b.setDescription ("Curve colors");   // what a screen reader hears it choose
             b.onClick = [this, i]
             {
                 // The one turned on, even if it already was: what the window
@@ -112,7 +112,7 @@ public:
                 if (! m_paletteBtn[(size_t) i].getToggleState()) return;
                 if (onPaletteChosen && ! onPaletteChosen (paletteChoices()[(size_t) i].name))
                 {
-                    say ("Couldn't save the colours: this window only");
+                    say ("Couldn't save the colors: this window only");
                 }
             };
             addAndMakeVisible (b);
@@ -140,7 +140,7 @@ public:
     struct PaletteChoice { const char* name; const char* label; };
     static std::array<PaletteChoice, 2> paletteChoices()
     {
-        return { { { "standard", "Standard colours" }, { "colourBlindSafe", "Colour-blind safe" } } };
+        return { { { "standard", "Standard colors" }, { "colourBlindSafe", "Color-blind safe" } } };
     }
     // Shows the palette in use, without telling anyone.
     void setPaletteName (const juce::String& name)
@@ -210,7 +210,7 @@ public:
     {
         return "Scope by Biltroy Audio. Version " + m_info.version + ". Format " + m_info.format
              + ". " + m_info.os + ". " + copyrightLine() + ". Support: " + kSupportAddress + "."
-             + " Settings: curve colours, and the defaults a new Scope opens with.";
+             + " Settings: curve colors, and the defaults a new Scope opens with.";
     }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
