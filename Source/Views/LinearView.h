@@ -30,13 +30,13 @@ class LinearView : public juce::Component,
                    public MeasureControl
 {
 public:
-    explicit LinearView (PlugNspectrPostProcessor& p);
+    explicit LinearView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then each curve's level change, phase and coherence (and stored ones).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;   // editor wires this to writeCmdBlock()
@@ -255,16 +255,16 @@ private:
     double levelTopHz() const;                // as topHz, at the family's rate
     void drawFamily (juce::Graphics& g, const pns::plot::Plot& p) const;
     void drawLevelCursor (juce::Graphics& g, const pns::plot::Plot& p) const;
-    PnsTheme::Summary levelSummary() const;
+    ViewTheme::Summary levelSummary() const;
     pns::exporting::Table levelTable() const;
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
 
-    PlugNspectrPostProcessor::MeasResult       m_meas;     // one-curve mode
-    PlugNspectrPostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
+    PostProcessor::MeasResult       m_meas;     // one-curve mode
+    PostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
     int    m_frames = 0;                       // frames behind what is shown
     double m_sampleRate = 0.0;
-    int    m_n = PlugNspectrPostProcessor::kEqFftDefault;   // FFT size of what is shown
+    int    m_n = PostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;               // the noise measurement's curves (kept while by level)
     bool   m_byLevel = false;

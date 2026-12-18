@@ -23,7 +23,7 @@ class SpectrumView : public juce::Component,
                      public pns::exporting::Source
 {
 public:
-    explicit SpectrumView (PlugNspectrPostProcessor& p);
+    explicit SpectrumView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then Pre and Post as drawn (and their averages, when shown).
     pns::exporting::Table exportTable() const override;
@@ -31,7 +31,7 @@ public:
     void update  ();
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
     void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void reset   ();   // clear rolling averages, peak-hold, and fluctuation markers
 
     enum class SmoothPreset { Fast, Medium, Slow };
@@ -45,9 +45,9 @@ public:
     void fillForTest()
     {
         auto& c = m_curves;
-        for (int k = 0; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+        for (int k = 0; k < PostProcessor::kNumSpecBins; ++k)
         {
-            const float t = (float) k / (float) PlugNspectrPostProcessor::kNumSpecBins;
+            const float t = (float) k / (float) PostProcessor::kNumSpecBins;
             c.pre[(size_t) k]     = 0.05f * (1.0f - t) + 0.002f;
             c.post[(size_t) k]    = 0.08f * (1.0f - t) * (1.0f + 0.5f * std::sin (40.0f * t)) + 0.001f;
             c.avgPre[(size_t) k]  = c.pre[(size_t) k] * 0.9f;
@@ -118,7 +118,7 @@ public:
     void addPeakMarkersForTest()
     {
         m_activity.setWarmedUpForTest();
-        const float binsPerHz = (float) PlugNspectrPostProcessor::kFftSize / 48000.0f;
+        const float binsPerHz = (float) PostProcessor::kFftSize / 48000.0f;
         for (auto [hz, boost] : { std::pair { 1000.0f, false }, std::pair { 5000.0f, true } })
         {
             const int bin = juce::roundToInt (hz * binsPerHz);
@@ -131,19 +131,19 @@ public:
     std::function<void()> onEdited;   // an option saved with the project changed
     ViewOptions& optionsForTest() { return m_options; }
 private:
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
 
     // Raw spectra from the processor
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPre  {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPost {};
+    std::array<float, PostProcessor::kNumSpecBins> m_rawPre  {};
+    std::array<float, PostProcessor::kNumSpecBins> m_rawPost {};
 
     // The display curves and the long-term averages (ToneAverager.h).
-    using Curves = pns::ToneAverager<PlugNspectrPostProcessor::kNumSpecBins>;
+    using Curves = pns::ToneAverager<PostProcessor::kNumSpecBins>;
     Curves m_curves;
 
     // Pre's L+R, raw and long-term averaged, while the channel is Side, L or R:
     // lets the headline say "content added" where Pre had nothing to compare.
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPreRef {};
+    std::array<float, PostProcessor::kNumSpecBins> m_rawPreRef {};
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
     // Per band, the two "content added" edges (with hysteresis, so they don't flip as the average drifts).
@@ -157,7 +157,7 @@ private:
     // The long-term average lines are smoothed over this many bins each side.
     static constexpr int kAvgSmoothHalf = 2;
     // One bin of an average line, smoothed as it is drawn.
-    static float smoothedAvg (const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avg, int bin);
+    static float smoothedAvg (const std::array<float, PostProcessor::kNumSpecBins>& avg, int bin);
     static float magToDb (float mag) { return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f)); }
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
 
@@ -201,7 +201,7 @@ private:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
     // ── Fluctuation markers (PeakMarkers.h) ────────────────────────────
-    pns::PeakMarkers<PlugNspectrPostProcessor::kNumSpecBins> m_markers;
+    pns::PeakMarkers<PostProcessor::kNumSpecBins> m_markers;
     void pickMarkers();
     juce::String smoothingName() const;   // the export's Smoothing row
 

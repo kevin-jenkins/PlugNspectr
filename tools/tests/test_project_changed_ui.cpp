@@ -13,7 +13,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 struct Rig
 {

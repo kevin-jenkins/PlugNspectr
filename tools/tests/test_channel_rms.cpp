@@ -6,7 +6,7 @@
 
 #include <limits>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {
@@ -52,7 +52,7 @@ TEST_CASE ("Channel: L+R (combined) / Side derivation drives RMS")
 
 // Note: there is intentionally no "preValid == false when not connected" case.
 // processBlock opens the *global* named shared memory, so that flag flips true
-// whenever a real PlugNspectrPre is live on the machine (e.g. a DAW session
+// whenever a real Pre is live on the machine (e.g. a DAW session
 // open) — it isn't hermetic. Pre-connection is integration behavior, not a unit
 // test. The derivation check above stays hermetic: postDb comes from the buffer.
 

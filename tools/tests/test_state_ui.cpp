@@ -10,7 +10,7 @@
 #include <vector>
 #include "waits.h"
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 namespace

@@ -121,28 +121,28 @@ public:
         const auto panel = panelBounds().toFloat();
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillRoundedRectangle (panel.translated (0.0f, 4.0f), 12.0f);
-        g.setColour (PnsTheme::kBgPanel.withAlpha (0.97f));
+        g.setColour (ViewTheme::kBgPanel.withAlpha (0.97f));
         g.fillRoundedRectangle (panel, 12.0f);
-        g.setColour (PnsTheme::kBorderActive);
+        g.setColour (ViewTheme::kBorderActive);
         g.drawRoundedRectangle (panel.reduced (0.5f), 12.0f, 1.0f);
 
         int y = kPillH + 8 + kPanelPad;
         for (auto& row : m_rows)
         {
-            g.setFont (PnsTheme::fontSized (10.5f, true));
-            g.setColour (PnsTheme::kTextSecondary);
+            g.setFont (ViewTheme::fontSized (10.5f, true));
+            g.setColour (ViewTheme::kTextSecondary);
             g.drawText (row.title.toUpperCase(), kPanelPad, y, getWidth() - 2 * kPanelPad, 14,
                         juce::Justification::centredLeft);
-            g.setFont (PnsTheme::fontLabel());
-            g.setColour (PnsTheme::kGridLabel);
+            g.setFont (ViewTheme::fontLabel());
+            g.setColour (ViewTheme::kGridLabel);
             g.drawText (row.hint, kPanelPad, y + 48, getWidth() - 2 * kPanelPad, 14,
                         juce::Justification::centredLeft);
             y += kRowH;
         }
         if (m_onReset)
         {
-            g.setFont (PnsTheme::fontLabel());
-            g.setColour (PnsTheme::kGridLabel);
+            g.setFont (ViewTheme::fontLabel());
+            g.setColour (ViewTheme::kGridLabel);
             g.drawText (m_resetHint, kPanelPad, y + 32, getWidth() - 2 * kPanelPad, 14,
                         juce::Justification::centredLeft);
         }
@@ -224,7 +224,7 @@ private:
     int pillWidth() const
     {
         auto& pill = const_cast<juce::TextButton&> (m_pill);   // JUCE's font query isn't const
-        return (int) PnsTheme::textWidth (pill.getLookAndFeel().getTextButtonFont (pill, kPillH), m_pill.getButtonText()) + 34;
+        return (int) ViewTheme::textWidth (pill.getLookAndFeel().getTextButtonFont (pill, kPillH), m_pill.getButtonText()) + 34;
     }
 
     juce::TextButton m_pill, m_resetBtn;

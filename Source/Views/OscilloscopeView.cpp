@@ -33,7 +33,7 @@ const char* const kDisplayValues[] { "Time", "Curve" };
 } // namespace
 
 //==============================================================================
-OscilloscopeView::OscilloscopeView (PlugNspectrPostProcessor& p, Clock clock)
+OscilloscopeView::OscilloscopeView (PostProcessor& p, Clock clock)
     : m_clock (std::move (clock)), m_proc (p)
 {
     jassert (m_clock != nullptr);
@@ -208,8 +208,8 @@ void OscilloscopeView::consumeCapture (const CaptureChunk& cap)
     };
     m_moment.push ({ cap.pre .getNumChannels() > 0 ? cap.pre .getReadPointer (0) : nullptr,
                      cap.post.getNumChannels() > 0 ? cap.post.getReadPointer (0) : nullptr,
-                     rawOf (cap.pre, PlugNspectrPostProcessor::kCapL),  rawOf (cap.pre, PlugNspectrPostProcessor::kCapR),
-                     rawOf (cap.post, PlugNspectrPostProcessor::kCapL), rawOf (cap.post, PlugNspectrPostProcessor::kCapR) },
+                     rawOf (cap.pre, PostProcessor::kCapL),  rawOf (cap.pre, PostProcessor::kCapR),
+                     rawOf (cap.post, PostProcessor::kCapL), rawOf (cap.post, PostProcessor::kCapR) },
                    cap.n, cap.elapsed);
 }
 
@@ -444,7 +444,7 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
                                          const std::vector<pns::plot::LegendItem>& legend,
                                          const juce::String& title, const juce::String& tech) const
 {
-    const auto textW = PnsTheme::textWidthExact;
+    const auto textW = ViewTheme::textWidthExact;
     const auto pr = p.rect();
     const float titleRight = p.area().getX() + 2.0f + textW (m_style.titleFont, title.toUpperCase())
                            + 8.0f + textW (m_style.titleTechFont, tech);
@@ -456,10 +456,10 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
 juce::String OscilloscopeView::idleMessage() const
 {
     return m_proc.isChannelSilent() ? pns::channelSilentText (m_proc.getChannelMode())
-                                    : juce::String (PnsNames::kOscIdle);
+                                    : juce::String (Names::kOscIdle);
 }
 
-PnsTheme::Summary OscilloscopeView::summary() const
+ViewTheme::Summary OscilloscopeView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { idleMessage() };
@@ -471,7 +471,7 @@ PnsTheme::Summary OscilloscopeView::summary() const
     // With music, a snapshot is a few random milliseconds; a steady tone makes
     // any change to the shape unmistakable, so say so until the tone is on.
     const juce::String advice = m_toneOn ? juce::String()
-        : juce::String (PnsNames::kOscToneTip);
+        : juce::String (Names::kOscToneTip);
 
     if (outputSilent())
         return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (pns::LoudestMoment::kSilentPeak)))

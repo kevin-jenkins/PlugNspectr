@@ -23,7 +23,7 @@ file(GLOB POST_VIEW_SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/Views/*.cpp")
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 # Post's engines, processor and shared-memory ABI.
-set(PNS_POST_TESTS
+set(SCOPE_POST_TESTS
     "${TESTS_DIR}/test_linear.cpp"
     "${TESTS_DIR}/test_dynamics.cpp"
     "${TESTS_DIR}/test_transfer_fit.cpp"
@@ -76,13 +76,13 @@ set(PNS_POST_TESTS
 )
 
 # Pre's stimulus generators and state.
-set(PNS_PRE_TESTS
+set(SCOPE_PRE_TESTS
     "${TESTS_DIR}/test_pre_generators.cpp"
     "${TESTS_DIR}/test_pre_state.cpp"
     "${TESTS_DIR}/test_test_waves.cpp")
 
 # Post's tabs and views, through Scope's frame.
-set(PNS_UI_TESTS
+set(SCOPE_UI_TESTS
     "${TESTS_DIR}/test_state_ui.cpp"
     "${TESTS_DIR}/test_tone_view_ui.cpp"
     "${TESTS_DIR}/test_null_view_ui.cpp"
@@ -113,7 +113,7 @@ if(APPLE)
 endif()
 set(SCOPE_DEFS
     JucePlugin_Name="Biltroy Scope"
-    PNS_REPO_ROOT="${REPO_ROOT}"
+    SCOPE_REPO_ROOT="${REPO_ROOT}"
     JUCE_STANDALONE_APPLICATION=1
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 
@@ -121,8 +121,8 @@ juce_add_console_app(PnsTestsScope PRODUCT_NAME "PnsTestsScope")
 juce_generate_juce_header(PnsTestsScope)
 target_sources(PnsTestsScope PRIVATE
     "${TESTS_DIR}/test_main.cpp"
-    ${PNS_POST_TESTS}
-    ${PNS_PRE_TESTS}
+    ${SCOPE_POST_TESTS}
+    ${SCOPE_PRE_TESTS}
     "${TESTS_DIR}/test_scope_role.cpp"
     "${TESTS_DIR}/test_scope_processor.cpp"
     "${TESTS_DIR}/test_scope_theme.cpp"
@@ -136,7 +136,7 @@ target_sources(PnsTestsScope PRIVATE
     "${SRC_DIR}/Post/PostProcessor.cpp")
 # Source/ is the one include directory: a test includes "Post/PostProcessor.h" by its path.
 target_include_directories(PnsTestsScope PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
-target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} PNS_HEADLESS_TESTS=1 PNS_TEST_PRIVATE_SEGMENTS=1)
+target_compile_definitions(PnsTestsScope PRIVATE ${SCOPE_DEFS} SCOPE_HEADLESS_TESTS=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScope)
 target_link_libraries(PnsTestsScope PRIVATE
     juce::juce_audio_utils juce::juce_dsp
@@ -147,7 +147,7 @@ juce_add_console_app(PnsTestsScopeUi PRODUCT_NAME "PnsTestsScopeUi")
 juce_generate_juce_header(PnsTestsScopeUi)
 target_sources(PnsTestsScopeUi PRIVATE
     "${TESTS_DIR}/test_main_ui.cpp"
-    ${PNS_UI_TESTS}
+    ${SCOPE_UI_TESTS}
     "${TESTS_DIR}/test_scope_editor_ui.cpp"
     "${TESTS_DIR}/test_scope_window_ui.cpp"
     "${TESTS_DIR}/test_scope_amber_ui.cpp"
@@ -184,7 +184,7 @@ target_sources(PnsTestsScopeUi PRIVATE
     "${SRC_DIR}/Post/PostTabs.cpp"
     ${POST_VIEW_SOURCES})
 target_include_directories(PnsTestsScopeUi PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
-target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 PNS_TEST_PRIVATE_SEGMENTS=1)
+target_compile_definitions(PnsTestsScopeUi PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(PnsTestsScopeUi)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/BiltroyScopeArt.cmake")
 biltroy_scope_art(PnsTestsScopeUi)
@@ -221,7 +221,7 @@ target_link_libraries(RenderHarness PRIVATE
 # ---------------------------------------------------------------------------
 # ScopeShots: the README's and the manual's screenshots. Two Scope instances
 # around a small built-in plugin, through their real processBlock, with
-# Scope's own editors. Its segment names are its own (PNS_TEST_PRIVATE_SEGMENTS),
+# Scope's own editors. Its segment names are its own (SCOPE_TEST_PRIVATE_SEGMENTS),
 # so it never meets a Scope a running host has open.
 # ---------------------------------------------------------------------------
 juce_add_console_app(ScopeShots PRODUCT_NAME "ScopeShots")
@@ -241,7 +241,7 @@ target_include_directories(ScopeShots PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
 file(STRINGS "${REPO_ROOT}/CMakeLists.txt" _scope_project REGEX "^project\\(PlugNspectr VERSION")
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" SCOPE_VERSION "${_scope_project}")
 target_compile_definitions(ScopeShots PRIVATE ${SCOPE_DEFS} JucePlugin_VersionString="${SCOPE_VERSION}"
-                           JUCE_MODAL_LOOPS_PERMITTED=1 PNS_TEST_PRIVATE_SEGMENTS=1)
+                           JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
 biltroy_theme_tokens(ScopeShots)
 biltroy_scope_art(ScopeShots)
 target_link_libraries(ScopeShots PRIVATE

@@ -22,7 +22,7 @@ static float keepInWell (const pns::plot::Plot& plot, float db, float width)
 //==============================================================================
 // SpectrumView
 //==============================================================================
-SpectrumView::SpectrumView (PlugNspectrPostProcessor& p) : m_proc (p)
+SpectrumView::SpectrumView (PostProcessor& p) : m_proc (p)
 {
     m_options.onEdited = [this] { if (onEdited) onEdited(); };
     m_options.addRow ("Smoothing", "How quickly the curves follow the music.",
@@ -144,7 +144,7 @@ void SpectrumView::mouseDoubleClick (const juce::MouseEvent& e)
 
 void SpectrumView::resized()
 {
-    m_options.place (getWidth() - PnsTheme::kPaddingMid, PnsTheme::kPaddingSmall);
+    m_options.place (getWidth() - ViewTheme::kPaddingMid, ViewTheme::kPaddingSmall);
 }
 
 void SpectrumView::setSmoothPreset (SmoothPreset p)
@@ -168,7 +168,7 @@ void SpectrumView::update()
 {
     const int mode = m_proc.getToneSpectra (m_rawPre, m_rawPost, m_rawPreRef);
     ++m_frameGen;
-    m_hasPreRef = mode != PlugNspectrPostProcessor::ChanLR;
+    m_hasPreRef = mode != PostProcessor::ChanLR;
 
     // A different analysis channel is a different signal: start the averages
     // over instead of blending two channels' readings into one headline. The
@@ -189,7 +189,7 @@ void SpectrumView::update()
 
     m_curves.add (m_rawPre, m_rawPost, m_rawPreRef, m_hasPreRef);
 
-    const auto step = m_activity.step (pns::ToneActivity::loudest (m_rawPost.data(), PlugNspectrPostProcessor::kNumSpecBins));
+    const auto step = m_activity.step (pns::ToneActivity::loudest (m_rawPost.data(), PostProcessor::kNumSpecBins));
     if (step.silenceReset) m_markers.clear();
     if (step.markersDue)   pickMarkers();
     if (m_activity.warmedUp()) m_markers.glide();
@@ -200,7 +200,7 @@ void SpectrumView::update()
 void SpectrumView::pickMarkers()
 {
     const double sr   = m_proc.getSampleRate();
-    const float  binW = (sr > 0.0) ? (float) (sr / PlugNspectrPostProcessor::kFftSize) : 1.0f;
+    const float  binW = (sr > 0.0) ? (float) (sr / PostProcessor::kFftSize) : 1.0f;
     const auto   p    = plot();
     m_markers.pick (m_curves.avgPre, m_curves.avgPost, binW, kMinFreq, kMaxFreq,
                     [&] (int k) -> float { return p.x ((float) k * binW); });
@@ -220,7 +220,7 @@ void SpectrumView::paint (juce::Graphics& g)
     const double sr = m_proc.getSampleRate();
     if (sr <= 0.0) { m_hoverPill = {}; m_zoom.drawNote (g, plot); return; }   // zoomed, still said
 
-    const float binW = (float) (sr / PlugNspectrPostProcessor::kFftSize);
+    const float binW = (float) (sr / PostProcessor::kFftSize);
 
     // Clip all curve drawing to the plot area so glow strokes don't bleed
     // into the frequency-label strip below or the margins around the plot.
@@ -273,7 +273,7 @@ void SpectrumView::drawSpectra (juce::Graphics& g, const pns::plot::Plot& plot, 
     juce::Path prePath, postPath;
     bool preStarted = false, postStarted = false;
 
-    for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+    for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
     {
         const float freq = (float) k * binW;
         if (freq < kMinFreq) continue;
@@ -316,14 +316,14 @@ void SpectrumView::drawAverages (juce::Graphics& g, const pns::plot::Plot& plot,
     constexpr float kAvgStroke = 1.5f;
 
     std::vector<juce::Point<float>> postPts, prePts;
-    postPts.reserve (PlugNspectrPostProcessor::kNumSpecBins);
-    prePts .reserve (PlugNspectrPostProcessor::kNumSpecBins);
+    postPts.reserve (PostProcessor::kNumSpecBins);
+    prePts .reserve (PostProcessor::kNumSpecBins);
 
     auto collectAvg = [&] (
-        const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avgBuf,
+        const std::array<float, PostProcessor::kNumSpecBins>& avgBuf,
         std::vector<juce::Point<float>>& pts)
     {
-        for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+        for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
         {
             const float freq = (float) k * binW;
             if (freq < kMinFreq) continue;
@@ -392,14 +392,14 @@ void SpectrumView::drawMarkers (juce::Graphics& g, const pns::plot::Plot& plot, 
     {
         if (mk.displayBin < 1.0f) continue;
         const int dispBin = juce::roundToInt (mk.displayBin);
-        if (dispBin < 1 || dispBin >= PlugNspectrPostProcessor::kNumSpecBins) continue;
+        if (dispBin < 1 || dispBin >= PostProcessor::kNumSpecBins) continue;
         const float displayFreq = mk.displayBin * binW;
         if (displayFreq < kMinFreq || displayFreq > kMaxFreq) continue;
 
         const float x = freqToX (displayFreq);
 
         // Dot Y: on the Post average line, smoothed as it is drawn
-        const int cBin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, dispBin);
+        const int cBin = juce::jlimit (1, PostProcessor::kNumSpecBins - 1, dispBin);
         const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
         if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it
 
@@ -408,7 +408,7 @@ void SpectrumView::drawMarkers (juce::Graphics& g, const pns::plot::Plot& plot, 
         if (mk.isBoost)
             lbl += juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x91"));
         // 1.x's fixed widths, wider only when the style's font needs it.
-        const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f, PnsTheme::textWidth (pillFont, lbl) + 8.0f);
+        const float markerPillW = juce::jmax (mk.isBoost ? 63.0f : 52.0f, ViewTheme::textWidth (pillFont, lbl) + 8.0f);
         layout.push_back ({ x, dotY, mk.alpha, markerPillW, lbl });
     }
 
@@ -464,18 +464,18 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const pns::p
     g.setFont (m_style.legendFont);
     constexpr float sw = 8.0f, sh = 8.0f, rowH = 13.0f;
     constexpr float kLegendW = 88.0f;
-    constexpr float kCtrlBottom = (float) (PnsTheme::kPaddingSmall + PnsTheme::kButtonHeight);
+    constexpr float kCtrlBottom = (float) (ViewTheme::kPaddingSmall + ViewTheme::kButtonHeight);
     const int   legendRows  = m_showAvg ? 4 : 2;
-    const float legendH     = (float) legendRows * rowH + (float) (PnsTheme::kPaddingSmall * 2);
-    const float legendPanelR = (float) getWidth() - (float) PnsTheme::kPaddingMid;
+    const float legendH     = (float) legendRows * rowH + (float) (ViewTheme::kPaddingSmall * 2);
+    const float legendPanelR = (float) getWidth() - (float) ViewTheme::kPaddingMid;
     const float legendPanelT = kCtrlBottom + 8.0f;
     const float legendPanelL = legendPanelR - kLegendW;
     const juce::Rectangle<float> legendRect { legendPanelL, legendPanelT, kLegendW, legendH };
     plot.drawFrostedPanel (g, legendRect);
 
     {
-        const float lx = legendPanelL + (float) PnsTheme::kPaddingSmall;
-        const float ly = legendPanelT + (float) PnsTheme::kPaddingSmall;
+        const float lx = legendPanelL + (float) ViewTheme::kPaddingSmall;
+        const float ly = legendPanelT + (float) ViewTheme::kPaddingSmall;
         auto drawLegendRow = [&] (float row, juce::Colour swatch, const char* label)
         {
             const float ry = ly + row * rowH;
@@ -528,7 +528,7 @@ void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, fl
     // Find magnitude at hairline for PRE and POST
     const float hFreq = xToFreq (hx);
     const int   hBin  = juce::jlimit (1,
-                            PlugNspectrPostProcessor::kNumSpecBins - 1,
+                            PostProcessor::kNumSpecBins - 1,
                             juce::roundToInt (hFreq / binW));
 
     const auto  levels = hoverLevels (hBin);
@@ -554,7 +554,7 @@ void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, fl
 
     auto fmtDb = [] (float db, bool valid) -> juce::String {
         if (!valid) return "---";
-        return PnsTheme::fmtDb (db);
+        return ViewTheme::fmtDb (db);
     };
 
     const juce::Font ttFont  = m_style.cursorFont;
@@ -565,7 +565,7 @@ void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, fl
     constexpr float pillPadY = 2.0f;
     const float pillH        = lineH + pillPadY * 2.0f;
 
-    auto strW = [&] (const juce::String& s) { return PnsTheme::textWidthExact (ttFont, s); };
+    auto strW = [&] (const juce::String& s) { return ViewTheme::textWidthExact (ttFont, s); };
 
     // The change pill: up (Post's colour) or down (the gain-change colour).
     // Held for this place in this signal; read again on a new frame only,
@@ -651,7 +651,7 @@ void SpectrumView::drawHover (juce::Graphics& g, const pns::plot::Plot& plot, fl
                 juce::Justification::centredLeft);
 }
 
-PnsTheme::Summary SpectrumView::summary() const
+ViewTheme::Summary SpectrumView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };
@@ -661,11 +661,11 @@ PnsTheme::Summary SpectrumView::summary() const
 
     const double sr = m_proc.getSampleRate();
     if (sr <= 0.0) return {};
-    const double binW = sr / PlugNspectrPostProcessor::kFftSize;
+    const double binW = sr / PostProcessor::kFftSize;
 
     const auto bands = pns::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
                                                  m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
-                                                 PlugNspectrPostProcessor::kNumSpecBins, binW, &m_toneEdge);
+                                                 PostProcessor::kNumSpecBins, binW, &m_toneEdge);
     juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
     bool  anyValid = false;
@@ -676,7 +676,7 @@ PnsTheme::Summary SpectrumView::summary() const
         if (! b.valid) continue;
         anyValid = true;
         if (std::abs (b.changeDb) >= 1.0f)
-            parts.add (juce::String (b.name) + " " + PnsTheme::fmtDb (b.changeDb));
+            parts.add (juce::String (b.name) + " " + ViewTheme::fmtDb (b.changeDb));
         if (std::abs (b.changeDb) > std::abs (biggest)) biggest = b.changeDb;
     }
 
@@ -685,16 +685,16 @@ PnsTheme::Summary SpectrumView::summary() const
     // Only ever set off L+R (toneBands needs Pre's L+R to call a band added
     // or too quiet), so the mode here is Side, L or R.
     const int mode = m_lastChannelMode;
-    const juce::String chan = mode == PlugNspectrPostProcessor::ChanSide ? "Side"
-                            : mode == PlugNspectrPostProcessor::ChanL    ? "L" : "R";
+    const juce::String chan = mode == PostProcessor::ChanSide ? "Side"
+                            : mode == PostProcessor::ChanL    ? "L" : "R";
     juce::String addedText;
     if (! added.isEmpty())
-        addedText = mode == PlugNspectrPostProcessor::ChanSide
+        addedText = mode == PostProcessor::ChanSide
                   ? "Creates Side content in " + added.joinIntoString (", ") + "  -  panning or widening"
                   : "Creates content on " + chan + " in " + added.joinIntoString (", ");
 
     // Hero: the biggest real change; blank when only added content is left.
-    const juce::String hero = anyValid ? PnsTheme::fmtSigned (biggest) : juce::String();
+    const juce::String hero = anyValid ? ViewTheme::fmtSigned (biggest) : juce::String();
     const juce::String unit = anyValid ? "dB" : "";
 
     if (parts.isEmpty())
@@ -718,13 +718,13 @@ pns::exporting::Table SpectrumView::exportTable() const
     pns::exporting::Table t;
     const double sr = m_proc.getSampleRate();
     if (sr <= 0.0) return t;
-    const double binW = sr / PlugNspectrPostProcessor::kFftSize;
-    t.settings = { { "FFT size", juce::String (PlugNspectrPostProcessor::kFftSize) },
+    const double binW = sr / PostProcessor::kFftSize;
+    t.settings = { { "FFT size", juce::String (PostProcessor::kFftSize) },
                    { "Sample rate (Hz)", juce::String (sr, 0) },
                    { "Smoothing", smoothingName() } };
     t.xName = "Frequency (Hz)";
     std::vector<int> bins;
-    for (int k = 1; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
+    for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
     {
         const double f = k * binW;
         if (f < kMinFreq) continue;
@@ -750,19 +750,19 @@ pns::exporting::Table SpectrumView::exportTable() const
 }
 
 //==============================================================================
-float SpectrumView::smoothedAvg (const std::array<float, PlugNspectrPostProcessor::kNumSpecBins>& avg, int bin)
+float SpectrumView::smoothedAvg (const std::array<float, PostProcessor::kNumSpecBins>& avg, int bin)
 {
     float sum = 0.0f;
     int   cnt = 0;
     for (int j = bin - kAvgSmoothHalf; j <= bin + kAvgSmoothHalf; ++j)
-        if (j >= 1 && j < PlugNspectrPostProcessor::kNumSpecBins)
+        if (j >= 1 && j < PostProcessor::kNumSpecBins)
             { sum += avg[(size_t) j]; ++cnt; }
     return cnt > 0 ? sum / (float) cnt : avg[(size_t) bin];
 }
 
 SpectrumView::HoverLevels SpectrumView::hoverLevels (int bin) const
 {
-    bin = juce::jlimit (1, PlugNspectrPostProcessor::kNumSpecBins - 1, bin);
+    bin = juce::jlimit (1, PostProcessor::kNumSpecBins - 1, bin);
     if (m_showAvg)   // the dots sit on the average lines, as drawn
         return { magToDb (smoothedAvg (m_curves.avgPre, bin)), magToDb (smoothedAvg (m_curves.avgPost, bin)) };
     return { magToDb (m_curves.pre[(size_t) bin]), magToDb (m_curves.post[(size_t) bin]) };

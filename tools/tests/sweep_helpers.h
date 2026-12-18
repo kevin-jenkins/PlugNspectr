@@ -34,9 +34,9 @@ inline double bandLimitedShaper (const pns::sweep::Plan& p, int i, double A, dou
 }
 
 // Post's processor measuring the sweep at `lengthIndex`, and Pre feeding it.
-inline std::unique_ptr<PlugNspectrPostProcessor> sweepPost (int lengthIndex, double sr = pnst::kSR)
+inline std::unique_ptr<PostProcessor> sweepPost (int lengthIndex, double sr = pnst::kSR)
 {
-    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    auto proc = std::make_unique<PostProcessor>();
     proc->setRateAndBufferSizeDetails (sr, pnst::kBlk);
     proc->prepareToPlay (sr, pnst::kBlk);
     proc->setSweepLength (lengthIndex);
@@ -51,13 +51,13 @@ struct SweepFeed
     pns::sweep::Plan plan;
     double amp = 0.5;
     int pos = 0;
-    PlugNspectrPostProcessor::PreStimulus stim { pns::StimSweep, 0, 0 };
+    PostProcessor::PreStimulus stim { pns::StimSweep, 0, 0 };
     std::function<double (double)> plugin = [] (double x) { return x; };
     // Or a device that needs the sample's place in the cycle (the
     // band-limited shaper): used instead of `plugin` when set.
     std::function<double (int index, double x)> device;
 
-    void run (PlugNspectrPostProcessor& proc, int samples, int block = pnst::kBlk)
+    void run (PostProcessor& proc, int samples, int block = pnst::kBlk)
     {
         for (int done = 0; done < samples; done += block)
         {

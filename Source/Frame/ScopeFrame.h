@@ -41,7 +41,7 @@ class ScopeFrame : public juce::Component,
                    private update::Checker::Listener
 {
 public:
-    explicit ScopeFrame (PlugNspectrPostProcessor&);
+    explicit ScopeFrame (PostProcessor&);
     ~ScopeFrame() override;
 
     void paint (juce::Graphics&) override;
@@ -162,7 +162,7 @@ private:
     void paintToolbar (juce::Graphics&, const HeadlineText&);
     void paintDock (juce::Graphics&);
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look
     FocusVisibility           m_focusCue { *this, m_controlsLaf };   // focus rings for the keyboard only
     PostTabs                  m_content;

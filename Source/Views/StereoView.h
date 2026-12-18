@@ -24,14 +24,14 @@ class StereoView : public juce::Component,
                    public pns::exporting::Source
 {
 public:
-    explicit StereoView (PlugNspectrPostProcessor& p);
+    explicit StereoView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then width and correlation, Pre and Post.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
     void consumeCapture (const CaptureChunk& cap);   // every tick; update() runs less often
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void reset   ();   // clear the averages and the goniometer trail
 
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
@@ -42,7 +42,7 @@ public:
     // trail for each.
     void fillForTest()
     {
-        const double binW = 48000.0 / (double) PlugNspectrPostProcessor::kFftSize;
+        const double binW = 48000.0 / (double) PostProcessor::kFftSize;
         for (int k = 1; k < kBins; ++k)
         {
             const double f = k * binW;
@@ -82,7 +82,7 @@ public:
     float corrForTest  (bool post, int bin) const { return (post ? m_dCorrPost  : m_dCorrPre )[(size_t) bin]; }
 
 private:
-    static constexpr int kBins = PlugNspectrPostProcessor::kNumSpecBins;
+    static constexpr int kBins = PostProcessor::kNumSpecBins;
     static constexpr float kLoHz = 20.0f, kHiHz = 20000.0f;
 
     // Goniometer trail (GonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
@@ -138,8 +138,8 @@ private:
     void  drawGonio    (juce::Graphics& g, juce::Rectangle<float> area) const;
     void  drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) const;
 
-    PlugNspectrPostProcessor& m_proc;
-    PlugNspectrPostProcessor::StereoResult m_st;
+    PostProcessor& m_proc;
+    PostProcessor::StereoResult m_st;
     pns::plot::PlotStyle m_style = scope::theme::plotStyle();
     ViewOptions m_options;   // start over
 

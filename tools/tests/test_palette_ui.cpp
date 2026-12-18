@@ -31,7 +31,7 @@ struct StandardAfter
 struct Window
 {
     // On the heap: a processor is too big for two in one test's frame.
-    std::unique_ptr<PlugNspectrPostProcessor> p = std::make_unique<PlugNspectrPostProcessor>();
+    std::unique_ptr<PostProcessor> p = std::make_unique<PostProcessor>();
     std::unique_ptr<PostUi>  ui;
     Window()
     {

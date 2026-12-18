@@ -9,7 +9,7 @@
 //==============================================================================
 // DynamicsView
 //==============================================================================
-DynamicsView::DynamicsView (PlugNspectrPostProcessor& p, Clock clock)
+DynamicsView::DynamicsView (PostProcessor& p, Clock clock)
     : m_clock (std::move (clock)), m_proc (p)
 {
     m_options.onEdited = [this] { if (onEdited) onEdited(); };
@@ -24,7 +24,7 @@ DynamicsView::DynamicsView (PlugNspectrPostProcessor& p, Clock clock)
 
 void DynamicsView::resized()
 {
-    m_options.place (getWidth() - PnsTheme::kPaddingMid, PnsTheme::kPaddingSmall);
+    m_options.place (getWidth() - ViewTheme::kPaddingMid, ViewTheme::kPaddingSmall);
 }
 
 // This tick's capture: into the history, the waveform's columns and zoom
@@ -312,7 +312,7 @@ void DynamicsView::drawReadoutChips (juce::Graphics& g, const WaveArea& wa)
     const bool  flashing = (m_clock() < m_grFlashEnd);
     const float delta    = m_grStats.readings().postDb - m_grStats.readings().preDb;
     juce::String deltaStr = pns::GrStats::noLevel (m_grStats.readings().preDb) ? juce::String ("---")
-                          : PnsTheme::fmtDb (delta);
+                          : ViewTheme::fmtDb (delta);
 
     struct Chip { const char* label; juce::String value; juce::Colour col; };
     const Chip chips[] = {
@@ -458,7 +458,7 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
         g.fillRect (px, py, pw, ph);
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
-        g.drawText (juce::String::fromUTF8 (PnsNames::kNoPreSignal),
+        g.drawText (juce::String::fromUTF8 (Names::kNoPreSignal),
                     juce::roundToInt (px), juce::roundToInt (py + ph * 0.5f - 8),
                     juce::roundToInt (pw), 16, juce::Justification::centred);
     }
@@ -479,7 +479,7 @@ void DynamicsView::paint (juce::Graphics& g)
     drawGrMeter  (g, { 0.0f, splitY + gap, W, H - splitY - gap });
 }
 
-PnsTheme::Summary DynamicsView::summary() const
+ViewTheme::Summary DynamicsView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };

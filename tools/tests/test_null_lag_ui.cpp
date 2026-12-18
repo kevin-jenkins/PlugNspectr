@@ -14,7 +14,7 @@
 #include <memory>
 #include <random>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 namespace

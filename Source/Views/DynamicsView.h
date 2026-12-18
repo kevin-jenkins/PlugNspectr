@@ -25,7 +25,7 @@ class DynamicsView : public juce::Component,
 public:
     // `clock`: ms, for the auto-restart's timing and the flashes (the real one unless a test gives its own).
     using Clock = std::function<double()>;
-    explicit DynamicsView (PlugNspectrPostProcessor& p,
+    explicit DynamicsView (PostProcessor& p,
                            Clock clock = [] { return juce::Time::getMillisecondCounterHiRes(); });
     void paint   (juce::Graphics& g) override;
     // Time to now: the level lane's Pre and Post peaks, and how much it turns down.
@@ -34,7 +34,7 @@ public:
     void update  (const CaptureChunk& cap);
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
     void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }
@@ -111,7 +111,7 @@ private:
     void measureCut (const CaptureChunk&);   // the cut over this tick's audio, into m_grStats
 
     //──────────────────────────────────────────────────────────────────────────
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
     bool                      m_preConnected     = false;
 

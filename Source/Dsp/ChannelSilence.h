@@ -38,7 +38,7 @@ public:
     static constexpr double kSilentBelowInputDb = 50.0;   // the channel this far under it is silent
     static constexpr double kHoldSeconds        = 1.0;
     static constexpr double kSmoothSeconds      = 0.3;
-    static constexpr int    kStereoMode         = 0;      // PlugNspectrPostProcessor::ChanLR (asserted there)
+    static constexpr int    kStereoMode         = 0;      // PostProcessor::ChanLR (asserted there)
 
     // One side's mean squares in a block: its loudest raw channel, and the
     // derived analysis channel.

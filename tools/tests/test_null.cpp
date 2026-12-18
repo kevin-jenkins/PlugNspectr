@@ -365,7 +365,7 @@ TEST_CASE ("Null through the processor: uses the existing alignment lag")
 
     auto run = [&] (int alignLag)
     {
-        PlugNspectrPostProcessor p;
+        PostProcessor p;
         p.prepareToPlay (pnst::kSR, 512);
         p.setTestPreActive (true);
         p.setAlignLag (alignLag);
@@ -397,12 +397,12 @@ TEST_CASE ("Null through the processor: a channel switch doesn't let the old cha
     constexpr int lag = 1000;
     const auto l = noise (48000 * 4, 13), rch = noise (48000 * 4, 14);
     const size_t n = l.size();
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     p.setTestPreActive (true);
     p.setAlignLag (lag);
     p.setNullActive (true);
-    p.setChannelMode (PlugNspectrPostProcessor::ChanL);
+    p.setChannelMode (PostProcessor::ChanL);
     juce::AudioBuffer<float> pre (2, (int) n), post (2, (int) n);
     pre.copyFrom (0, 0, l.data(), (int) n);
     pre.copyFrom (1, 0, rch.data(), (int) n);
@@ -417,7 +417,7 @@ TEST_CASE ("Null through the processor: a channel switch doesn't let the old cha
         p.injectProgramBlock (a, b);
     };
     half (0, (int) n / 2);
-    p.setChannelMode (PlugNspectrPostProcessor::ChanR);   // the ring still holds 1000 samples of L
+    p.setChannelMode (PostProcessor::ChanR);   // the ring still holds 1000 samples of L
     half ((int) n / 2, (int) n / 2);
 
     pns::NullEngine::Result r;

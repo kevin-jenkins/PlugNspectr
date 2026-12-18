@@ -48,7 +48,7 @@ void styleKnob (juce::Slider& s)
 } // namespace
 
 //==============================================================================
-ScopeFrame::ScopeFrame (PlugNspectrPostProcessor& p)
+ScopeFrame::ScopeFrame (PostProcessor& p)
     : m_proc (p), m_content (p), m_cpu (p.cpuMeter()),
       m_infoBtn (std::make_unique<AboutButton>()),
       m_about (std::make_unique<ScopeAbout>())

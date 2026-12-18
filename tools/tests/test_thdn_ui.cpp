@@ -8,7 +8,7 @@
 
 TEST_CASE ("THD+N UI: the band's segments set the processor's band")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
     HarmonicsView v (p);
     v.setBounds (0, 0, 900, 500);
@@ -43,7 +43,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
 
 TEST_CASE ("THD+N UI: the rows draw the shown band, marked at the floor")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
     HarmonicsView v (p);
     v.setBounds (0, 0, 900, 500);
@@ -51,7 +51,7 @@ TEST_CASE ("THD+N UI: the rows draw the shown band, marked at the floor")
     CHECK (v.thdnLabel().post == "---");
     CHECK (v.thdnLabel().mark.isEmpty());
 
-    PlugNspectrPostProcessor::HarmResult r;
+    PostProcessor::HarmResult r;
     for (auto* t : { &r.thdnPreBand[0], &r.thdnPostBand[0], &r.thdnPreBand[2], &r.thdnPostBand[2] })
         t->valid = true;
     r.thdnPreBand[0].db = -120.0; r.thdnPostBand[0].db = -92.04;   // far over the floor
@@ -75,11 +75,11 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
 {
     // Paused, then the host re-prepares (or the channel mode changes): the
     // processor's frames are gone, the view's reading must not be.
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
     HarmonicsView v (p);
     v.setToneActive (true);
-    PlugNspectrPostProcessor::HarmResult r;
+    PostProcessor::HarmResult r;
     r.frames = r.preFrames = 4;
     for (auto* h : { &r.pre, &r.post }) { h->amp[0] = 0.5; h->floorDb = -150.0; }   // a tone clear of its floor
     r.thdnPostBand[1].valid = true; r.thdnPostBand[1].db = -70.0;
@@ -93,7 +93,7 @@ TEST_CASE ("THD+N UI: a frozen reading survives a band change after the processo
 
 TEST_CASE ("THD+N UI: a project loaded with the view open moves the band's segments")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, pnst::kBlk);
     HarmonicsView v (p);
     v.setToneActive (true);
@@ -114,7 +114,7 @@ TEST_CASE ("THD+N UI: a project loaded with the view open moves the band's segme
 namespace
 {
 // Pre/Post frames of a 1 kHz tone (Post with a little noise) into p.
-void feedThdnFrames (PlugNspectrPostProcessor& p, int frames)
+void feedThdnFrames (PostProcessor& p, int frames)
 {
     const double hz = p.setHarmonicsTone (1000.0, -6.0, true);
     const int N = pns::analysis::harmonicsFftSize (pnst::kSR, 1000.0);
@@ -138,14 +138,14 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
 {
     // The test publishes (as the worker would), so the order is fixed: the
     // view reads the averages first, then only THD+N's generation moves.
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     CHECK_FALSE (eng.setAfterAnalyseForTest ({}));   // refused: it would race the worker
     eng.setManualAnalysisForTest();
     v.setToneActive (true);
-    feedThdnFrames (p, PlugNspectrPostProcessor::kHarmWarmup + 2);
+    feedThdnFrames (p, PostProcessor::kHarmWarmup + 2);
     v.update();
     REQUIRE (v.thdnLabel().post == "---");       // not analysed yet
     eng.analysePending();
@@ -156,13 +156,13 @@ TEST_CASE ("THD+N UI: the view picks up THD+N published after its read")
 
 TEST_CASE ("THD+N UI: a restart clears THD+N with THD, not the last run's")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 4800);
     HarmonicsView v (p);
     auto& eng = p.harmonicsEngineForTest();
     eng.setManualAnalysisForTest();
     v.setToneActive (true);
-    feedThdnFrames (p, PlugNspectrPostProcessor::kHarmWarmup + 2);
+    feedThdnFrames (p, PostProcessor::kHarmWarmup + 2);
     eng.analysePending();
     v.update();
     REQUIRE (v.thdnLabel().post != "---");

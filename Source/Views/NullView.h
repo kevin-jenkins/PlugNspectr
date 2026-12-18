@@ -26,13 +26,13 @@ class NullView : public juce::Component,
                  public pns::exporting::Source
 {
 public:
-    explicit NullView (PlugNspectrPostProcessor& p);
+    explicit NullView (PostProcessor& p);
     void paint   (juce::Graphics& g) override;
     // Frequency, then what the plugin changed (|H - g|, dB re Pre).
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
-    PnsTheme::Summary summary() const;
+    ViewTheme::Summary summary() const;
     // Under the headline: why the difference holds most of the song, when it
     // does. Empty for a deep null or while nothing is shown.
     juce::String listenNote() const;
@@ -88,7 +88,7 @@ private:
         m_depthShown = true;
     }
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::NullEngine::Result   m_res;
     pns::NullEngine::Depth    m_shownDepth = pns::NullEngine::Depth::Deep;   // the note's case, settled
     bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown

@@ -160,9 +160,9 @@ TEST_CASE ("Scope UI: leaving the Post role stops listening to the difference")
 
 TEST_CASE ("Scope UI: Post's interface names Biltroy Scope, not PlugNspectr")
 {
-    CHECK (juce::String (PnsNames::kProduct) == "Biltroy Scope");
-    CHECK (juce::String (PnsNames::kSearching).contains ("Scope"));
-    CHECK_FALSE (juce::String (PnsNames::kNeedsBoth).contains ("PlugNspectr"));
+    CHECK (juce::String (Names::kProduct) == "Biltroy Scope");
+    CHECK (juce::String (Names::kSearching).contains ("Scope"));
+    CHECK_FALSE (juce::String (Names::kNeedsBoth).contains ("PlugNspectr"));
 }
 
 TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press play")

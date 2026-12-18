@@ -8,17 +8,17 @@
 
 TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 {
-    PlugNspectrPreProcessor a;
+    PreProcessor a;
     juce::MemoryBlock mb;
     a.getStateInformation (mb);
     REQUIRE (mb.getSize() > 0);
 
     const auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
     REQUIRE (xml != nullptr);
-    CHECK (xml->hasTagName (PlugNspectrPreProcessor::kStateTag));
-    CHECK (xml->getIntAttribute ("version") == PlugNspectrPreProcessor::kStateVersion);
+    CHECK (xml->hasTagName (PreProcessor::kStateTag));
+    CHECK (xml->getIntAttribute ("version") == PreProcessor::kStateVersion);
 
-    PlugNspectrPreProcessor b;
+    PreProcessor b;
     CHECK (b.loadedStateVersion() == 0);
     b.setStateInformation (mb.getData(), (int) mb.getSize());
     CHECK (b.loadedStateVersion() == 1);
@@ -27,7 +27,7 @@ TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
     b.getStateInformation (again);
     CHECK (again == mb);
 
-    PlugNspectrPreProcessor c;
+    PreProcessor c;
     const char junk[] = "junk";
     c.setStateInformation (junk, (int) sizeof (junk));
     c.setStateInformation (nullptr, 0);
@@ -41,7 +41,7 @@ TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 // (after the editor is gone) unmaps it.
 TEST_CASE ("Pre: releaseResources keeps the IPC segment mapped")
 {
-    PlugNspectrPreProcessor p;
+    PreProcessor p;
     p.prepareToPlay (pnst::kSR, 256);
     REQUIRE (p.ipcOpenForTest());
     p.releaseResources();
@@ -52,7 +52,7 @@ TEST_CASE ("Pre: releaseResources keeps the IPC segment mapped")
 
 TEST_CASE ("Pre: the editor's link reads stay valid while the host releases and re-prepares")
 {
-    PlugNspectrPreProcessor p;
+    PreProcessor p;
     p.prepareToPlay (pnst::kSR, 256);
     std::atomic<bool> stop { false };
     std::atomic<int> reads { 0 };
@@ -89,7 +89,7 @@ TEST_CASE ("Pre: closing or releasing waits for the test-wave worker, however lo
         return state.load() >= 1;
     };
 
-    auto pre = std::make_unique<PlugNspectrPreProcessor>();
+    auto pre = std::make_unique<PreProcessor>();
     pre->setWaveBuilderHookForTest (hold);
     pre->prepareToPlay (pnst::kSR, 512);
     REQUIRE (waitHeld());

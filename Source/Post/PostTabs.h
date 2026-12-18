@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPost  -  PostTabs.h
+    Biltroy Scope  -  PostTabs.h
 
     The ten tabs' content and what drives it, apart from any window chrome: the
     views, the 60 Hz feed from the processor (capture, lag, null), the test
@@ -55,7 +55,7 @@ class PostTabs : public juce::Component,
                  public PostTabIds
 {
 public:
-    explicit PostTabs (PlugNspectrPostProcessor& p);
+    explicit PostTabs (PostProcessor& p);
     ~PostTabs() override;   // stops every test signal, the null and the gates
 
     void resized() override;   // the active view fills the component
@@ -74,8 +74,8 @@ public:
     static bool toneLevelOn (int tab);   // LEVEL does
 
     // ── What the active tab found, and how Pre and Post are lined up
-    const PnsTheme::Summary& summary() const noexcept { return m_summary; }
-    PnsTheme::Summary currentSummary() const;
+    const ViewTheme::Summary& summary() const noexcept { return m_summary; }
+    ViewTheme::Summary currentSummary() const;
     const juce::String& delayNote() const noexcept { return m_delayNote; }
 
     // ── Test signals. The tone's ranges and steps; a value is snapped to them.
@@ -216,7 +216,7 @@ private:
     void stimulusChanged();
     void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
 
     int  m_activeTab = 0;
     bool m_applying = false;   // applyHostState is setting things: no onEdited
@@ -243,7 +243,7 @@ private:
     bool     m_toneIsWave = false;
     bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
 
-    PnsTheme::Summary m_summary;
+    ViewTheme::Summary m_summary;
     juce::String      m_delayNote;
 
     CaptureChunk      m_cap;          // this tick's capture, shared by every raw-audio reader

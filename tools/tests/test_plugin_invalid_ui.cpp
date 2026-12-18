@@ -14,7 +14,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using E = PostUi;
 
 std::unique_ptr<P> prepared()
@@ -53,7 +53,7 @@ void ticks (E& e) { for (int k = 0; k < 15; ++k) e.tickForTest(); }
 bool warned (E& e)
 {
     const auto t = e.headlineText();
-    return t.setup && t.question.contains (PnsNames::kPluginOutputInvalid);
+    return t.setup && t.question.contains (Names::kPluginOutputInvalid);
 }
 } // namespace
 

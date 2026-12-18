@@ -33,7 +33,7 @@ constexpr int kAbsentTol = 8;    // a colour that must not show at all
 // The processor on the heap: two of them overflow the test thread's stack.
 struct EqRig
 {
-    std::unique_ptr<PlugNspectrPostProcessor> p = std::make_unique<PlugNspectrPostProcessor>();
+    std::unique_ptr<PostProcessor> p = std::make_unique<PostProcessor>();
     std::unique_ptr<LinearView> v;
     explicit EqRig (int curves = LinearView::CurvesOne, int w = 1000, int h = 600)
     {
@@ -180,7 +180,7 @@ TEST_CASE ("EQ curve: the readout gives level, phase and delay at the cursor's b
 
     // Nothing measured: no readout, and the message says how to start.
     EqRig empty;
-    auto p = std::make_unique<PlugNspectrPostProcessor>();
+    auto p = std::make_unique<PostProcessor>();
     p->prepareToPlay (pnst::kSR, 512);
     LinearView fresh (*p);
     fresh.setSize (1000, 600);
@@ -327,7 +327,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     // post colour is the same cyan.
     const auto img = v.createComponentSnapshot (v.getLocalBounds());
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 50000);
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine, PnsTheme::kWarn })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kGridLine, ViewTheme::kWarn })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);

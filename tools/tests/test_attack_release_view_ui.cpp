@@ -25,8 +25,8 @@ using pnst::countHue;
 namespace
 {
 namespace tk = biltroy::theme;
-using Env = PlugNspectrPostProcessor::EnvResult;
-constexpr int kBins = PlugNspectrPostProcessor::kEnvBins;
+using Env = PostProcessor::EnvResult;
+constexpr int kBins = PostProcessor::kEnvBins;
 
 // A compressor's gain reduction over the cycle: cut rising to cutDb with an
 // attack of attackMs while the level is up, then falling back with
@@ -48,7 +48,7 @@ Env envResult (float cutDb = 8.0f, float attackMs = 8.0f, float releaseMs = 140.
 
 struct EnvRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<EnvelopeView> v;
     explicit EnvRig (bool measured = true)
     {
@@ -82,8 +82,8 @@ TEST_CASE ("Attack/Rel: the window, well, gain curve, step marks and legend come
     CHECK (countHue (img, post) > 900);        // the curve across the second
     CHECK (countHue (img, marks) > 300);       // the two steps, dashed, and their names
     CHECK (countHue (img, legend) > 50);       // the legend's name and the attack's
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine,
-                      PnsTheme::kAccentPrimary })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kGridLine,
+                      ViewTheme::kAccentPrimary })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);
@@ -326,7 +326,7 @@ TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in t
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 50000);
     // Not kAccentPrimary: the theme's post colour is the same cyan. The
     // sentinel test above shows the step marks come from the style.
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kGridLine })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);

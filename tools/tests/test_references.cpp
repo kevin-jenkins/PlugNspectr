@@ -11,7 +11,7 @@
 #include <limits>
 #include <memory>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace refs = pns::refs;
 
 namespace

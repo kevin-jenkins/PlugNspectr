@@ -160,7 +160,7 @@ private:
     class Worker : public juce::Thread
     {
     public:
-        explicit Worker (SweepAnalyser& a) : juce::Thread ("PnsSweep"), m_analyser (a) {}
+        explicit Worker (SweepAnalyser& a) : juce::Thread ("Sweep"), m_analyser (a) {}
         void run() override
         {
             while (! threadShouldExit())

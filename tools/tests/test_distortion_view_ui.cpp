@@ -59,7 +59,7 @@ pns::SweepDistortion sweepResult (float worstPct = 2.0f)
 
 struct DistRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<ThdSweepView> v;
     DistRig()
     {
@@ -98,7 +98,7 @@ TEST_CASE ("Distortion: the window, well, floor, THD and its fill, the frozen cu
     // No 1.x colour in the plot (1.x's Post cyan is Scope's too, and its
     // harmonic colours are this test's sentinels: the Scope test checks those).
     const auto plotImg = img.getClippedImage (r.v->plotRectForTest().toNearestInt().expanded (40, 0));
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kGridLine })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kGridLine })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (plotImg, old) == 0);
@@ -238,7 +238,7 @@ TEST_CASE ("Distortion: the cursor reads THD in % and dB below the tone, then H2
     REQUIRE (rows.size() == 4);
     CHECK (rows[0] == "20 Hz");
     const auto thd = r.v->resultForTest().thdPct[0];
-    CHECK (rows[1] == "THD " + PnsTheme::fmtPct (thd) + " ("
+    CHECK (rows[1] == "THD " + ViewTheme::fmtPct (thd) + " ("
                       + juce::String (juce::roundToInt (20.0f * std::log10 (thd / 100.0f))) + " dB)");
     CHECK (rows[2].startsWith ("H2 "));
     CHECK (rows[3].startsWith ("H3 "));
@@ -283,8 +283,8 @@ TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in th
     CHECK (img.getPixelAt ((int) well.getX() + 20, (int) well.getBottom() - 4).getARGB() != tk::colour::surface::window);
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 100000);
     // 1.x's own: its window and cards, its H2 and H3 curves (Post's cyan is shared).
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kColorHarmLow, PnsTheme::kColorHarmHigh,
-                      PnsTheme::kBorderSubtle, PnsTheme::kGridLine })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kColorHarmLow, ViewTheme::kColorHarmHigh,
+                      ViewTheme::kBorderSubtle, ViewTheme::kGridLine })
     {
         CAPTURE (old.toDisplayString (true));
         CHECK (countExact (img, old) == 0);

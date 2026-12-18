@@ -60,7 +60,7 @@ void makeFrame (juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
 // ── Linear-measurement DSP verification ─────────────────────────────────────
 // Feed the processor known Pre/Post pairs through injectMeasurementBlock and
 // compare the measured transfer function against closed-form expectations.
-void runLinearTest (PlugNspectrPostProcessor& proc)
+void runLinearTest (PostProcessor& proc)
 {
     constexpr double sr  = kSampleRate;
     const     int    N   = proc.getEqFftSize();                       // 16384 by default
@@ -71,7 +71,7 @@ void runLinearTest (PlugNspectrPostProcessor& proc)
 
     juce::Random rng;
     std::vector<float> pre ((size_t) blk), post ((size_t) blk);
-    PlugNspectrPostProcessor::MeasResult r;
+    PostProcessor::MeasResult r;
 
     // 1) Flat gain ×0.5 (−6.02 dB), zero phase.
     proc.resetMeasurement();
@@ -142,7 +142,7 @@ void runLinearTest (PlugNspectrPostProcessor& proc)
 // ── Dynamics transfer-curve verification ────────────────────────────────────
 // Feed a static compressor (threshold -20 dB, 2:1) at swept input levels and
 // check the measured output level per input bin.
-void runDynamicsTest (PlugNspectrPostProcessor& proc)
+void runDynamicsTest (PostProcessor& proc)
 {
     constexpr double sr  = kSampleRate;
     constexpr int    blk = kBlock;
@@ -170,12 +170,12 @@ void runDynamicsTest (PlugNspectrPostProcessor& proc)
         proc.injectDynamicsBlock (pre.data(), post.data(), blk);
     }
 
-    PlugNspectrPostProcessor::DynResult d;
+    PostProcessor::DynResult d;
     proc.getDynamics (d);
     auto at = [&] (double L)
     {
-        const int b = (int) std::lround ((L - PlugNspectrPostProcessor::kDynMinDb)
-                                         / PlugNspectrPostProcessor::kDynBinW);
+        const int b = (int) std::lround ((L - PostProcessor::kDynMinDb)
+                                         / PostProcessor::kDynBinW);
         return d.valid[(size_t) b] ? d.outDb[(size_t) b] : -999.0f;
     };
     std::cout << "[comp -20dB 2:1]  out@-40=" << at (-40) << " (exp -40)"
@@ -187,7 +187,7 @@ void runDynamicsTest (PlugNspectrPostProcessor& proc)
 // ── Attack/release envelope verification ────────────────────────────────────
 // Drive a compressor (T=-20, 2:1, attack 10 ms, release 100 ms) with the level
 // step and check the measured GR-vs-time against the expected one-pole curves.
-void runEnvelopeTest (PlugNspectrPostProcessor& proc)
+void runEnvelopeTest (PostProcessor& proc)
 {
     constexpr double sr  = kSampleRate;
     constexpr int    blk = kBlock;
@@ -221,12 +221,12 @@ void runEnvelopeTest (PlugNspectrPostProcessor& proc)
         proc.injectEnvelopeBlock (pre.data(), post.data(), blk, blockStart);
     }
 
-    PlugNspectrPostProcessor::EnvResult e;
+    PostProcessor::EnvResult e;
     proc.getEnvelope (e);
     auto at = [&] (double ms)
     {
-        const int b = juce::jlimit (0, PlugNspectrPostProcessor::kEnvBins - 1,
-                                    (int) (ms / 1000.0 * PlugNspectrPostProcessor::kEnvBins));
+        const int b = juce::jlimit (0, PostProcessor::kEnvBins - 1,
+                                    (int) (ms / 1000.0 * PostProcessor::kEnvBins));
         return e.valid[(size_t) b] ? e.grDb[(size_t) b] : -999.0f;
     };
     std::cout << "[comp atk10 rel100]  GR@400ms=" << at (400) << " (exp ~5, steady)"
@@ -340,7 +340,7 @@ void applyEffect (const juce::String& fx, juce::AudioBuffer<float>& b, double sr
     }
 }
 
-int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a)
+int runProgramRender (PostProcessor& proc, const juce::StringArray& a)
 {
     if (a.size() < 8) { std::cerr << "usage: program-render <tab> <file> <effect> <seconds> <start> <out.png> [channel]\n"; return 1; }
     const juce::String tab = a[2], fx = a[4];
@@ -356,9 +356,9 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
     rd->read (&pre, 0, total, (juce::int64) (a[6].getDoubleValue() * sr), true, true);
     if (fx == "tone")
     {
-        // As PlugNspectrPre plays it: snapped to the Harmonics FFT's bin grid,
+        // As Pre plays it: snapped to the Harmonics FFT's bin grid,
         // double phase accumulator, float samples.
-        PlugNspectrPostProcessor snap;
+        PostProcessor snap;
         snap.prepareToPlay (sr, 1024);
         const double inc = juce::MathConstants<double>::twoPi * snap.harmonicsToneHz (1000.0) / sr;
         double ph = 0.0;
@@ -384,7 +384,7 @@ int runProgramRender (PlugNspectrPostProcessor& proc, const juce::StringArray& a
     proc.prepareToPlay (sr, 1024);
     proc.setTestPreActive (true);
     {   // before the editor opens, so its channel chip shows it
-        using P = PlugNspectrPostProcessor;
+        using P = PostProcessor;
         const juce::String ch = a.size() > 8 ? a[8] : juce::String ("stereo");
         proc.setChannelMode (ch == "side" ? P::ChanSide : ch == "left" ? P::ChanL : ch == "right" ? P::ChanR : P::ChanLR);
     }
@@ -440,7 +440,7 @@ bool waitForSweepResult (PostUi& e)
     return e.thdViewForTest().resultForTest().valid;
 }
 
-int runDistortionRender (PlugNspectrPostProcessor& proc, const juce::File& out)
+int runDistortionRender (PostProcessor& proc, const juce::File& out)
 {
     proc.setRateAndBufferSizeDetails (pnst::kSR, pnst::kBlk);
     proc.prepareToPlay (pnst::kSR, pnst::kBlk);
@@ -488,7 +488,7 @@ int main (int argc, char* argv[])
 
     if (argc > 1 && juce::String (argv[1]) == "program-render")
     {
-        auto procPtr = std::make_unique<PlugNspectrPostProcessor>();   // large: keep it off the stack
+        auto procPtr = std::make_unique<PostProcessor>();   // large: keep it off the stack
         auto& proc = *procPtr;
         juce::StringArray a;
         for (int i = 0; i < argc; ++i) a.add (argv[i]);
@@ -496,14 +496,14 @@ int main (int argc, char* argv[])
     }
     if (argc > 2 && juce::String (argv[1]) == "distortion-render")
     {
-        auto procPtr = std::make_unique<PlugNspectrPostProcessor>();
+        auto procPtr = std::make_unique<PostProcessor>();
         return runDistortionRender (*procPtr, juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
     }
 
     juce::File outDir = juce::File::getCurrentWorkingDirectory().getChildFile ("frames");
     outDir.createDirectory();
 
-    auto procPtr = std::make_unique<PlugNspectrPostProcessor>();   // large: keep it off the stack
+    auto procPtr = std::make_unique<PostProcessor>();   // large: keep it off the stack
     auto& proc = *procPtr;
     proc.setRateAndBufferSizeDetails (kSampleRate, kBlock);   // as a host would, so getSampleRate() is real
     proc.prepareToPlay (kSampleRate, kBlock);

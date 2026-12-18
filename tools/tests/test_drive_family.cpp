@@ -16,7 +16,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 constexpr int kLength = 0;   // the 1 s sweep
 
 // Post's response to Pre's sample x, at the sample's place `at` in the

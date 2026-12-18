@@ -28,7 +28,7 @@ juce::uint32 argb (juce::Colour c) { return c.getARGB(); }
 
 struct ToneRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<SpectrumView> v;
     ToneRig()
     {
@@ -48,12 +48,12 @@ struct ToneLegend
 {
     float left, top;
     explicit ToneLegend (int width)
-        : left ((float) width - (float) PnsTheme::kPaddingMid - 88.0f),
-          top ((float) (PnsTheme::kPaddingSmall + PnsTheme::kButtonHeight) + 8.0f) {}
+        : left ((float) width - (float) ViewTheme::kPaddingMid - 88.0f),
+          top ((float) (ViewTheme::kPaddingSmall + ViewTheme::kButtonHeight) + 8.0f) {}
     juce::Point<int> swatch (int row) const   // the middle of a row's 8 px swatch
     {
-        return { (int) (left + (float) PnsTheme::kPaddingSmall + 4.0f),
-                 (int) (top + (float) PnsTheme::kPaddingSmall + 13.0f * (float) row + 4.0f) };
+        return { (int) (left + (float) ViewTheme::kPaddingSmall + 4.0f),
+                 (int) (top + (float) ViewTheme::kPaddingSmall + 13.0f * (float) row + 4.0f) };
     }
     juce::Point<int> blank() const { return { (int) (left + 84.0f), (int) (top + 9.0f) }; }   // panel, right of the labels
 };
@@ -163,7 +163,7 @@ namespace
 {
 struct DynRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<DynamicsView> v;   // ~4.6 MB of sample ring: not on the stack
     DynRig()
     {
@@ -188,7 +188,7 @@ bool samePixels (const juce::Image& a, const juce::Image& b)
 
 TEST_CASE ("Dynamics: Start over flashes the chips for 200 ms of the view's clock")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     double nowMs = 1.0e6;
     auto v = std::make_unique<DynamicsView> (p, [&nowMs] { return nowMs; });
@@ -254,8 +254,8 @@ TEST_CASE ("Dynamics in Scope: wells, labels and chips are the theme's")
     // A readout chip, left of its text: the tooltip surface.
     CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 4 * 100 * 30);
     // No 1.x colour drawn opaque anywhere.
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kClipLine, PnsTheme::kZeroLine,
-                      PnsTheme::kBorderSubtle, PnsTheme::kColorGainRed })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kClipLine, ViewTheme::kZeroLine,
+                      ViewTheme::kBorderSubtle, ViewTheme::kColorGainRed })
         CHECK (countExact (img, old) == 0);
 }
 
@@ -280,7 +280,7 @@ namespace
 {
 struct StereoRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<StereoView> v;
     StereoRig()
     {
@@ -297,11 +297,11 @@ struct StereoRig
 
 TEST_CASE ("Stereo: update() feeds the goniometer Post and Pre, each from its own capture channels")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     StereoView v (p);
     // Post: left only. Pre: more left than right. One chunk, constant.
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     constexpr int n = 64;
     CaptureChunk c;
     c.pre .setSize (P::kCaptureChannels, n);
@@ -333,10 +333,10 @@ TEST_CASE ("Stereo: update() smooths each lane from its own measurement, Pre and
 {
     // Pre's right is minus half its left: correlation -1, width +9.5 dB.
     // Post's right is plus half: correlation +1, width -9.5 dB.
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     StereoView v (p);
-    constexpr int n = PlugNspectrPostProcessor::kFftSize;
+    constexpr int n = PostProcessor::kFftSize;
     std::vector<float> l ((size_t) n), half ((size_t) n), minusHalf ((size_t) n);
     for (int i = 0; i < n; ++i)
     {
@@ -401,7 +401,7 @@ TEST_CASE ("Stereo in Scope: wells, cursor and readouts are the theme's")
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 100000);
     // (Not kAccentPrimary, which is Scope's Post cyan too, nor kGridLine, one
     // step off the well, which antialiased edges land on.)
-    for (auto old : { PnsTheme::kBgPanel, PnsTheme::kBorderSubtle, PnsTheme::kBorderActive, PnsTheme::kWarn })
+    for (auto old : { ViewTheme::kBgPanel, ViewTheme::kBorderSubtle, ViewTheme::kBorderActive, ViewTheme::kWarn })
         CHECK (countExact (img, old) == 0);
 }
 
@@ -468,7 +468,7 @@ namespace
 {
 struct NullRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<NullView> v;
     NullRig()
     {
@@ -529,7 +529,7 @@ TEST_CASE ("Null in Scope: the theme's well and cursor, no 1.x colour")
     CHECK (img.getPixelAt (2, 2).getARGB() == tk::colour::surface::window);
     CHECK (countExact (img, juce::Colour (tk::colour::surface::plotWell)) > 300000);
     CHECK (countExact (img, juce::Colour (tk::colour::surface::tooltip)) > 2000);   // cursor box
-    for (auto old : { PnsTheme::kBgDark, PnsTheme::kBgPanel, PnsTheme::kZeroLine, PnsTheme::kBorderSubtle })
+    for (auto old : { ViewTheme::kBgDark, ViewTheme::kBgPanel, ViewTheme::kZeroLine, ViewTheme::kBorderSubtle })
         CHECK (countExact (img, old) == 0);
 }
 

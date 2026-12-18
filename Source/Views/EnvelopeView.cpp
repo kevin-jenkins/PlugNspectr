@@ -7,12 +7,12 @@
 
 namespace
 {
-using PnsTheme::textWidth;
+using ViewTheme::textWidth;
 const char* const kPostName = "Your plugin";
 } // namespace
 
 //==============================================================================
-EnvelopeView::EnvelopeView (PlugNspectrPostProcessor& p)
+EnvelopeView::EnvelopeView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), pns::refs::Tab::AttackRelease)
 {
     m_measureBtn.setClickingTogglesState (true);
@@ -382,7 +382,7 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const pns::plot::Plot& p) cons
 juce::String EnvelopeView::wellMessage() const
 {
     if (validBins() >= 2) return {};
-    return juce::String (PnsNames::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts";
+    return juce::String (Names::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts";
 }
 
 void EnvelopeView::paint (juce::Graphics& g)
@@ -425,7 +425,7 @@ void EnvelopeView::paint (juce::Graphics& g)
     }
 }
 
-PnsTheme::Summary EnvelopeView::summary() const
+ViewTheme::Summary EnvelopeView::summary() const
 {
     const auto t = times();
     if (t.nValid < 2)

@@ -21,7 +21,7 @@ double xToFreq (float x, juce::Rectangle<float> r)
 }
 } // namespace
 
-NullView::NullView (PlugNspectrPostProcessor& p) : m_proc (p)
+NullView::NullView (PostProcessor& p) : m_proc (p)
 {
     m_listenBtn.onClick = [this] { if (onListenChanged) onListenChanged(); repaint(); };
     addAndMakeVisible (m_listenBtn);
@@ -33,8 +33,8 @@ NullView::NullView (PlugNspectrPostProcessor& p) : m_proc (p)
 
 void NullView::resized()
 {
-    m_listenBtn.setBounds (getWidth() - 166, PnsTheme::kPaddingSmall, 154, PnsTheme::kButtonHeight);
-    m_resetBtn .setBounds (getWidth() - 166 - 90, PnsTheme::kPaddingSmall, 84, PnsTheme::kButtonHeight);
+    m_listenBtn.setBounds (getWidth() - 166, ViewTheme::kPaddingSmall, 154, ViewTheme::kButtonHeight);
+    m_resetBtn .setBounds (getWidth() - 166 - 90, ViewTheme::kPaddingSmall, 84, ViewTheme::kButtonHeight);
 }
 
 void NullView::update()
@@ -52,14 +52,14 @@ juce::String NullView::listenNote() const
 
 juce::Rectangle<int> NullView::noteArea() const
 {
-    const int left = PnsTheme::kPaddingSmall + 4;
-    return { left, PnsTheme::kPaddingSmall, juce::jmax (0, m_resetBtn.getX() - 8 - left), PnsTheme::kButtonHeight };
+    const int left = ViewTheme::kPaddingSmall + 4;
+    return { left, ViewTheme::kPaddingSmall, juce::jmax (0, m_resetBtn.getX() - 8 - left), ViewTheme::kButtonHeight };
 }
 
 juce::Rectangle<float> NullView::plotArea() const
 {
     auto a = getLocalBounds().toFloat().reduced (8.0f);
-    a.removeFromTop ((float) PnsTheme::kButtonHeight + 4.0f + 16.0f);
+    a.removeFromTop ((float) ViewTheme::kButtonHeight + 4.0f + 16.0f);
     constexpr float kML = 44.0f, kMR = 12.0f, kMB = 20.0f;
     return { a.getX() + kML, a.getY(), a.getWidth() - kML - kMR, a.getHeight() - kMB };
 }
@@ -223,12 +223,12 @@ void NullView::paint (juce::Graphics& g)
     }
     well.drawCursorDots (g, cx, { { inside (Y (v[k]), 3.0f), m_style.post } });
     juce::StringArray rows;
-    rows.add (PnsTheme::fmtHz (f));
+    rows.add (ViewTheme::fmtHz (f));
     rows.add (juce::String (v[k], 1) + " dB");
     well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
 }
 
-PnsTheme::Summary NullView::summary() const
+ViewTheme::Summary NullView::summary() const
 {
     if (m_proc.isChannelSilent())   // Side of a mono track, say
         return { pns::channelSilentText (m_proc.getChannelMode()) };

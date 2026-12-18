@@ -11,7 +11,7 @@
 #include <limits>
 #include <memory>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {
@@ -180,7 +180,7 @@ TEST_CASE ("State: a frozen curve holding NaN or infinity is refused")
 // As Pre, release keeps the segment mapped for the editor's reads.
 TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor's reads stay valid")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 256);
     REQUIRE (p.ipcOpenForTest());
     p.releaseResources();
@@ -203,9 +203,9 @@ TEST_CASE ("Post: releaseResources keeps the IPC segment mapped, and the editor'
 // Kept mapped, a released Post still reaches Pre, so it sends no start.
 TEST_CASE ("Post: while the host has released Post, a command starts no stimulus")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 256);
-    pns::PNS_CmdBlock start {};
+    pns::CmdBlock start {};
     start.measureActive = 1;
     start.testToneActive = 1;
     start.dynMeasureMode = pns::StimLevelRamp;

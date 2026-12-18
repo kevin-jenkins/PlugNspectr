@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPost  –  PostProcessor.cpp
+    Biltroy Scope  –  PostProcessor.cpp
   ==============================================================================
 */
 
@@ -12,7 +12,7 @@
 #include <limits>
 
 //==============================================================================
-PlugNspectrPostProcessor::PlugNspectrPostProcessor()
+PostProcessor::PostProcessor()
     : AudioProcessor (BusesProperties()
                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
@@ -23,14 +23,14 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
     m_cpuMeter.setShiftedTimelines (hostShiftsLaterInserts());
 }
 
-PlugNspectrPostProcessor::~PlugNspectrPostProcessor()
+PostProcessor::~PostProcessor()
 {
     m_eqWorker.stop();
     m_ipc.close();
 }
 
 //==============================================================================
-void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void PostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     m_ipc.open();          // create-or-open the IPC segment, off the audio thread
     m_released.store (false);
@@ -68,14 +68,14 @@ void PlugNspectrPostProcessor::prepareToPlay (double sampleRate, int samplesPerB
 // Per sample of this block's aligned Pre: is it real, and is there stale Pre
 // within one fade ahead (as far as the ring has been written: `alignLag`
 // samples past the read position)? True if every sample is real.
-bool PlugNspectrPostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
+bool PostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
 {
     const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
     return m_align.realFlags (numSmp, alignLag, fade, real, gateOk);
 }
 
-void PlugNspectrPostProcessor::releaseResources()
+void PostProcessor::releaseResources()
 {
     // The segment stays mapped: a host may call this off the message thread
     // while the editor reads the link status from it. Post's
@@ -85,7 +85,7 @@ void PlugNspectrPostProcessor::releaseResources()
     m_released.store (true);
 }
 
-bool PlugNspectrPostProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool PostProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
      && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
@@ -97,7 +97,7 @@ bool PlugNspectrPostProcessor::isBusesLayoutSupported (const BusesLayout& layout
 //==============================================================================
 //==============================================================================
 // EQ Curve FFT size: reallocate both EQ engines for n points. Message thread.
-void PlugNspectrPostProcessor::setEqFftSize (int n)
+void PostProcessor::setEqFftSize (int n)
 {
     n = juce::jlimit (kEqFftMin, kEqFftMax, juce::nextPowerOfTwo (juce::jmax (1, n)));
     if (n == m_eqFrame.size()) return;
@@ -112,7 +112,7 @@ void PlugNspectrPostProcessor::setEqFftSize (int n)
 
 //==============================================================================
 // One-curve EQ measurement (EqMono.h).
-void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
+void PostProcessor::getMeasurement (MeasResult& out) const
 {
     const int alignLag = m_alignLag.load();   // before the maths: the lag the curve was read with
     m_eqMono.read (out);
@@ -120,12 +120,12 @@ void PlugNspectrPostProcessor::getMeasurement (MeasResult& out) const
     out.sampleRate   = measSampleRate();
 }
 
-void PlugNspectrPostProcessor::resetMeasurement()
+void PostProcessor::resetMeasurement()
 {
     m_eqMono.reset();
 }
 
-void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const float* post, int n)
+void PostProcessor::injectMeasurementBlock (const float* pre, const float* post, int n)
 {
     juce::SpinLock::ScopedTryLockType resize (m_eqFrame.resizeLock());
     if (resize.isLocked()) m_eqMono.push (pre, post, n, true, m_eqMono.generation());
@@ -133,7 +133,7 @@ void PlugNspectrPostProcessor::injectMeasurementBlock (const float* pre, const f
 
 //==============================================================================
 // Two-curve EQ measurement (EqStereo.h).
-void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool midSide) const
+void PostProcessor::getStereoMeasurement (StereoMeasResult& out, bool midSide) const
 {
     const int alignLag = m_alignLag.load();   // before the maths, as getMeasurement
     m_eqStereo.read (out, midSide);
@@ -141,12 +141,12 @@ void PlugNspectrPostProcessor::getStereoMeasurement (StereoMeasResult& out, bool
     out.sampleRate   = measSampleRate();
 }
 
-void PlugNspectrPostProcessor::resetStereoMeasurement()
+void PostProcessor::resetStereoMeasurement()
 {
     m_eqStereo.reset();
 }
 
-void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
+void PostProcessor::setNoiseLevelDb (double db)
 {
     if (! m_asked.askNoiseLevel (db)) return;
     // Start the curves over rather than average two levels into one.
@@ -154,7 +154,7 @@ void PlugNspectrPostProcessor::setNoiseLevelDb (double db)
     resetStereoMeasurement();
 }
 
-void PlugNspectrPostProcessor::setChannelMode (int m)
+void PostProcessor::setChannelMode (int m)
 {
     m = juce::jlimit (0, 3, m);
     if (m_channelMode.exchange (m) == m) return;
@@ -169,7 +169,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
     clearDriveFamily();   // one family, one channel
 }
 
-void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
+void PostProcessor::injectStereoMeasurementBlock (const float* preL, const float* preR,
                                                              const float* postL, const float* postR, int n)
 {
     juce::SpinLock::ScopedTryLockType resize (m_eqFrame.resizeLock());
@@ -178,13 +178,13 @@ void PlugNspectrPostProcessor::injectStereoMeasurementBlock (const float* preL, 
 
 //==============================================================================
 // EQ worker: the frames the audio thread handed over, under the work lock.
-void PlugNspectrPostProcessor::runEqJobs()
+void PostProcessor::runEqJobs()
 {
     m_eqMono.runJob();
     m_eqStereo.runJob();
 }
 
-bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
+bool PostProcessor::waitForEqWorkerForTest (int timeoutMs)
 {
     const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
     while (m_eqMono.jobPending() || m_eqStereo.jobPending())
@@ -198,7 +198,7 @@ bool PlugNspectrPostProcessor::waitForEqWorkerForTest (int timeoutMs)
 
 //==============================================================================
 // Dynamics transfer curve (Transfer.h).
-void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
+void PostProcessor::getDynamics (DynResult& out) const
 {
     TransferResult t;
     getTransfer (t);
@@ -212,7 +212,7 @@ void PlugNspectrPostProcessor::getDynamics (DynResult& out) const
     }
 }
 
-void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
+void PostProcessor::getTransfer (TransferResult& out) const
 {
     out.sampleRate = measSampleRate();
     m_transfer.read (out);
@@ -220,35 +220,35 @@ void PlugNspectrPostProcessor::getTransfer (TransferResult& out) const
 
 // The ramp Post asks Pre for. New settings get a new stimulus id (which Pre
 // echoes) and empty the curves: Post averages again once Pre plays them.
-void PlugNspectrPostProcessor::setRamp (const pns::PNS_CmdBlock& c)
+void PostProcessor::setRamp (const pns::CmdBlock& c)
 {
     if (m_asked.askRamp (c)) resetDynamics();
 }
 
-void PlugNspectrPostProcessor::resetDynamics()
+void PostProcessor::resetDynamics()
 {
     m_transfer.reset();
 }
 
-void PlugNspectrPostProcessor::injectDynamicsBlock (const float* pre, const float* post, int n)
+void PostProcessor::injectDynamicsBlock (const float* pre, const float* post, int n)
 {   // no ramp position: AllWindows only
     m_transfer.push (pre, post, n, 0, 0, 0, true);
 }
 
 //==============================================================================
 // Attack/release envelope (Envelope.h).
-void PlugNspectrPostProcessor::getEnvelope (EnvResult& out) const
+void PostProcessor::getEnvelope (EnvResult& out) const
 {
     out.sampleRate = measSampleRate();
     m_envelope.read (out.grDb, out.valid);
 }
 
-void PlugNspectrPostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
+void PostProcessor::getEnvelopeCurve (EnvelopeCurve& out) const
 {
     m_envelope.read (out);
 }
 
-pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
+pns::EnvelopeFit PostProcessor::getEnvelopeFit() const
 {
     const double sr = measSampleRate();
     auto curve = std::make_unique<EnvelopeCurve>();   // ~40 KB: not on the stack
@@ -258,21 +258,21 @@ pns::EnvelopeFit PlugNspectrPostProcessor::getEnvelopeFit() const
     return pns::fitEnvelope (*curve, shape, sr);
 }
 
-void PlugNspectrPostProcessor::resetEnvelope()
+void PostProcessor::resetEnvelope()
 {
     m_envelope.reset();
 }
 
 // The step Post asks Pre for. New settings get a new stimulus id (which Pre
 // echoes) and empty the bins: Post averages again once Pre plays them.
-void PlugNspectrPostProcessor::setStep (const pns::PNS_CmdBlock& c)
+void PostProcessor::setStep (const pns::CmdBlock& c)
 {
     // As Pre will play them.
     const double sr = (measSampleRate() > 0.0 ? measSampleRate() : 48000.0);
     if (m_asked.askStep (c, sr)) resetEnvelope();
 }
 
-void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
+void PostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
                                                     int n, uint32_t envPosAtStart, uint32_t period)
 {
     const double sr = measSampleRate();
@@ -281,7 +281,7 @@ void PlugNspectrPostProcessor::injectEnvelopeBlock (const float* pre, const floa
 }
 
 //==============================================================================
-void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
+void PostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                              juce::MidiBuffer& /*midiMessages*/)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -329,7 +329,7 @@ void PlugNspectrPostProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 // Everything processBlock does with a Post block and the matching Pre block in
 // m_preIn: analysis channel, stereo, capture ring, spectra, measurement engines,
 // RMS. Split out so the render harness can drive it with recorded audio.
-void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
+void PostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, bool preReady, int preOffset)
 {
     const AnaBlock in = anaBlockInputs (buffer, preReady, preOffset);
     m_tone.setChannel (in.mode);   // a new channel drops the old one's spectra
@@ -352,7 +352,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
     playBeforeAfter (buffer, in);
 }
 
-PlugNspectrPostProcessor::AnaBlock PlugNspectrPostProcessor::anaBlockInputs (const juce::AudioBuffer<float>& buffer,
+PostProcessor::AnaBlock PostProcessor::anaBlockInputs (const juce::AudioBuffer<float>& buffer,
                                                                              bool preReady, int preOffset)
 {
     AnaBlock in;
@@ -372,7 +372,7 @@ PlugNspectrPostProcessor::AnaBlock PlugNspectrPostProcessor::anaBlockInputs (con
 // must agree. While Post is playing the difference, a change to either
 // is held until the difference has faded out: it replaces the difference from
 // the first sample of a block, too late for a fade that starts there to hide.
-void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
+void PostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
@@ -384,7 +384,7 @@ void PlugNspectrPostProcessor::holdModeWhileListening (AnaBlock& in)
 
 // The analysis channel (L / R / Mid / Side), derived once and fed to every
 // downstream measurement; and the stereo image analysis on the raw pairs.
-void PlugNspectrPostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const int mode = in.mode;
     auto derive = [mode] (float l, float r) -> float
@@ -425,7 +425,7 @@ void PlugNspectrPostProcessor::deriveAnalysisChannel (const juce::AudioBuffer<fl
 // carry raw L/R for the Stereo goniometer, which needs the untouched pair.
 // The ring advances by the Post count, and Pre is zero-filled past preSmp so
 // the two stay aligned.
-void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const float* post0 = (in.numCh > 0) ? buffer.getReadPointer (0) : nullptr;
     const float* post1 = (in.numCh > 1) ? buffer.getReadPointer (1) : post0;
@@ -437,7 +437,7 @@ void PlugNspectrPostProcessor::writeCaptureBlock (const juce::AudioBuffer<float>
 }
 
 // Intermodulation: the twin tone's two sides, from the Harmonics averages.
-void PlugNspectrPostProcessor::getImd (ImdResult& out) const
+void PostProcessor::getImd (ImdResult& out) const
 {
     HarmResult h;
     m_harm.read (h, measSampleRate());
@@ -446,7 +446,7 @@ void PlugNspectrPostProcessor::getImd (ImdResult& out) const
 }
 
 // Harmonics: coherent averaging, only while the test tone is on.
-void PlugNspectrPostProcessor::pushHarmonicsBlock (const AnaBlock& in)
+void PostProcessor::pushHarmonicsBlock (const AnaBlock& in)
 {
     // Pre's block missed or short: its frame grid keeps Post's clock.
     if (m_harm.measuring())
@@ -455,7 +455,7 @@ void PlugNspectrPostProcessor::pushHarmonicsBlock (const AnaBlock& in)
 
 // Pre aligned to Post for the measurement engines. Written every block, Pre
 // or not, so the ring stays on Post's clock.
-void PlugNspectrPostProcessor::alignPreBlock (const AnaBlock& in)
+void PostProcessor::alignPreBlock (const AnaBlock& in)
 {
     m_align.write (in.mode, std::exchange (m_preSeqGap, false),
                    m_anaPre.data(), in.preRaw0, in.preRaw1, in.preSmp, in.numSmp, in.alignLag,
@@ -468,7 +468,7 @@ void PlugNspectrPostProcessor::alignPreBlock (const AnaBlock& in)
 // average. Each activation is a new session (the gain is forgotten). While
 // listening fades out after the tab closes, the engine keeps running so the
 // fade has a real difference to fade.
-void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
+void PostProcessor::runNullBlock (const AnaBlock& in)
 {
     const int numSmp = in.numSmp, alignLag = in.alignLag;
     const bool active = m_nullActive.load();
@@ -488,7 +488,7 @@ void PlugNspectrPostProcessor::runNullBlock (const AnaBlock& in)
 }
 
 // With a Pre block: Pre's spectra, then the Pre -> Post measurements.
-void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     m_tone.push (pns::ToneSpectrum::Pre, m_anaPre.data(), in.preSmp, m_invalidOut.holding());
     if (in.mode != ChanLR)
@@ -534,7 +534,7 @@ void PlugNspectrPostProcessor::pushPreMeasurements (const juce::AudioBuffer<floa
 
 // The dynamics engines, gated by Pre's active stimulus mode so each only runs
 // (and interprets dynEnvPos) while its stimulus is live.
-void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
+void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 {
     const uint32_t dynMode = m_preIn.dynModeActive;
     // Pre reports the mode asked for; with the tone on it plays the tone,
@@ -626,7 +626,7 @@ void PlugNspectrPostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
 // engine records (its length, at the engine's rate); otherwise the capture
 // under way is dropped. A block whose aligned Pre isn't all real, current
 // Pre goes in as invalid, and the cycle it is in is dropped.
-void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
+void PostProcessor::pushSweepBlock (const AnaBlock& in)
 {
     const int measN = juce::jmin (in.preSmp, in.numSmp);
     const int cycle = m_sweep.cycleSamples();
@@ -642,7 +642,7 @@ void PlugNspectrPostProcessor::pushSweepBlock (const AnaBlock& in)
     m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
 }
 
-pns::PNS_CmdBlock PlugNspectrPostProcessor::withSweepCommand (pns::PNS_CmdBlock c) const
+pns::CmdBlock PostProcessor::withSweepCommand (pns::CmdBlock c) const
 {
     const bool other = c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != pns::StimOff;
     if (! m_sweepMeasuring.load() || other) return c;
@@ -665,7 +665,7 @@ static double validMeanSquare (const float* x, int n)
     return k > 0 && std::isfinite (sumSq) ? sumSq / k : -1.0;
 }
 
-void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
+void PostProcessor::updateBlockRms (const AnaBlock& in)
 {
     const double postMs = validMeanSquare (m_anaPost.data(), in.numSmp);
     if (postMs < 0.0) return;   // held: nothing valid from the plugin
@@ -701,7 +701,7 @@ static double loudestRawMeanSquare (const juce::AudioBuffer<float>& buffer, int 
     return most;
 }
 
-void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const double most = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
     if (most < 0.0) return;   // held: nothing valid from the plugin
@@ -710,7 +710,7 @@ void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<flo
 
 // Whether the analysis channel is silent while Post has audio. Read
 // before playDifference or Before/After replace Post's output.
-void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const pns::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
                                              validMeanSquare (m_anaPost.data(), in.numSmp) };
@@ -723,7 +723,7 @@ void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<flo
 
 // Pre's levels for the silent-channel check: its loudest raw channel and its
 // derived channel. False where Pre's block holds nothing valid.
-bool PlugNspectrPostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilence::Levels& out) const
+bool PostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilence::Levels& out) const
 {
     out.inputMs = juce::jmax (validMeanSquare (in.preRaw0, in.preSmp), validMeanSquare (in.preRaw1, in.preSmp));
     out.channelMs = validMeanSquare (m_anaPre.data(), in.preSmp);
@@ -732,7 +732,7 @@ bool PlugNspectrPostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilenc
 
 // Listen to the difference (Listen.h). Never in an offline
 // render: a bounce must be the track.
-void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const bool   listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
     const double sr     = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
@@ -744,7 +744,7 @@ void PlugNspectrPostProcessor::playDifference (juce::AudioBuffer<float>& buffer,
 
 // The loudness of Post's own output (before any listening) and of the
 // aligned Pre, on real Pre only.
-void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     // Play after a stop starts a new match. The one held over the stop may
     // be from other audio, or another setting of the plugin, and would turn
@@ -773,7 +773,7 @@ void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float
                          m_ba.matchInForce() ? m_ba.matchDb() : none });
 }
 
-void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     // An offline render is the track from its first sample: no fade out of
     // the monitor into it.
@@ -784,7 +784,7 @@ void PlugNspectrPostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer
                   in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listen.held());
 }
 
-void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void PostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     // Host bypass passes Post's input through. Listening starts over from
     // Post when it comes back, faded, instead of jumping to the difference.
@@ -793,13 +793,13 @@ void PlugNspectrPostProcessor::processBlockBypassed (juce::AudioBuffer<float>& b
     juce::AudioProcessor::processBlockBypassed (buffer, midi);
 }
 
-void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
+void PostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
                                                    juce::AudioBuffer<float>& post)
 {
     injectProgramBlock (pre, post, {});   // programme material, no stimulus
 }
 
-void PlugNspectrPostProcessor::injectPreBlockForTest (const juce::AudioBuffer<float>& pre,
+void PostProcessor::injectPreBlockForTest (const juce::AudioBuffer<float>& pre,
                                                       juce::AudioBuffer<float>& post, const PreStimulus& stim)
 {
     jassert (pre.getNumSamples() <= pns::kMaxSamples && post.getNumSamples() <= kAnaBlock);
@@ -817,7 +817,7 @@ void PlugNspectrPostProcessor::injectPreBlockForTest (const juce::AudioBuffer<fl
     analyseBlock (post, true, 0);
 }
 
-void PlugNspectrPostProcessor::injectPostOnlyBlockForTest (juce::AudioBuffer<float>& post)
+void PostProcessor::injectPostOnlyBlockForTest (juce::AudioBuffer<float>& post)
 {
     watchPluginOutput (post);
     for (int start = 0; start < post.getNumSamples(); start += kAnaBlock)
@@ -828,7 +828,7 @@ void PlugNspectrPostProcessor::injectPostOnlyBlockForTest (juce::AudioBuffer<flo
     }
 }
 
-void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
+void PostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
                                                    juce::AudioBuffer<float>& post, const PreStimulus& stim)
 {
     // As processBlock: one Pre block per host block (at most a payload's
@@ -860,7 +860,7 @@ void PlugNspectrPostProcessor::injectProgramBlock (const juce::AudioBuffer<float
     }
 }
 
-void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>& pre,
+void PostProcessor::injectTestCapture (const juce::AudioBuffer<float>& pre,
                                                   const juce::AudioBuffer<float>& post,
                                                   float preDb, float postDb)
 {
@@ -878,21 +878,21 @@ void PlugNspectrPostProcessor::injectTestCapture (const juce::AudioBuffer<float>
     }
 }
 
-int PlugNspectrPostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& outPre,
+int PostProcessor::getToneSpectra (std::array<float, kNumSpecBins>& outPre,
                                               std::array<float, kNumSpecBins>& outPost,
                                               std::array<float, kNumSpecBins>& outPreRef) const
 {
     return m_tone.read (outPre, outPost, outPreRef);
 }
 
-PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::getRms() const
+PostProcessor::RmsPair PostProcessor::getRms() const
 {
     return unpackRms (m_lastRms.load (std::memory_order_relaxed));
 }
 
 static_assert (std::atomic<uint64_t>::is_always_lock_free, "the audio thread publishes the levels without a lock");
 
-uint64_t PlugNspectrPostProcessor::packRms (const RmsPair& r) noexcept
+uint64_t PostProcessor::packRms (const RmsPair& r) noexcept
 {
     const float pre = r.preValid ? r.preDb : std::numeric_limits<float>::quiet_NaN();
     uint32_t a = 0, b = 0;
@@ -901,7 +901,7 @@ uint64_t PlugNspectrPostProcessor::packRms (const RmsPair& r) noexcept
     return (uint64_t) a << 32 | b;
 }
 
-PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t bits) noexcept
+PostProcessor::RmsPair PostProcessor::unpackRms (uint64_t bits) noexcept
 {
     const auto a = (uint32_t) (bits >> 32), b = (uint32_t) bits;
     RmsPair r;
@@ -913,7 +913,7 @@ PlugNspectrPostProcessor::RmsPair PlugNspectrPostProcessor::unpackRms (uint64_t 
     return r;
 }
 
-void PlugNspectrPostProcessor::injectStereoBlock (const float* preL, const float* preR,
+void PostProcessor::injectStereoBlock (const float* preL, const float* preR,
                                                   const float* postL, const float* postR,
                                                   int n)
 {
@@ -924,13 +924,13 @@ void PlugNspectrPostProcessor::injectStereoBlock (const float* preL, const float
     m_stereo.push (pns::StereoImage::Post, postL, postR, n);
 }
 
-void PlugNspectrPostProcessor::getStereo (StereoResult& out) const
+void PostProcessor::getStereo (StereoResult& out) const
 {
     m_stereo.read (out);
     out.stereoSource = m_stereoSource.load();
 }
 
-void PlugNspectrPostProcessor::resetStereo()
+void PostProcessor::resetStereo()
 {
     m_stereo.reset();
 }
@@ -939,7 +939,7 @@ void PlugNspectrPostProcessor::resetStereo()
 // Saved state. <PlugNspectrPostState version="1" channelMode=".." eqFftSize="..">
 // with the editor's tree as a <UI> child. Unknown properties and children are
 // ignored on load, and missing ones keep their defaults (State.h).
-void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
+void PostProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::ValueTree root (kStateTag);
     root.setProperty ("version",     kStateVersion,     nullptr);
@@ -955,7 +955,7 @@ void PlugNspectrPostProcessor::getStateInformation (juce::MemoryBlock& dest)
         copyXmlToBinary (*xml, dest);
 }
 
-void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
+void PostProcessor::setStateInformation (const void* data, int size)
 {
     if (data == nullptr || size <= 0) return;
     const auto xml = getXmlFromBinary (data, size);
@@ -993,17 +993,17 @@ void PlugNspectrPostProcessor::setStateInformation (const void* data, int size)
     });
 }
 
-juce::ValueTree PlugNspectrPostProcessor::getUiState() const
+juce::ValueTree PostProcessor::getUiState() const
 {
     return m_uiState.get();
 }
 
-void PlugNspectrPostProcessor::setUiState (const juce::ValueTree& ui)
+void PostProcessor::setUiState (const juce::ValueTree& ui)
 {
     m_uiState.set (ui);
 }
 
-bool PlugNspectrPostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, int gen)
+bool PostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, int gen)
 {
     if (! m_uiState.setFromEditor (ui, gen)) return false;
     // Post has no parameters, so this is how a host learns the project changed

@@ -14,7 +14,7 @@ using pnst::ScopeRig;
 
 TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the test signals")
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
@@ -65,7 +65,7 @@ TEST_CASE ("Scope UI: each channel in the menu reaches Post's analysis and the t
 
 TEST_CASE ("Scope UI: the test signals follow the channel")
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
@@ -81,7 +81,7 @@ TEST_CASE ("Scope UI: the test signals follow the channel")
 
 TEST_CASE ("Scope UI: where one channel makes no sense the chip reads Both channels and takes no input")
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();
@@ -138,7 +138,7 @@ TEST_CASE ("Scope UI: the channel chip is a menu button for keyboard and screen 
 
 TEST_CASE ("Scope UI: the channel survives save and reopen, and reads Post's saved channel")
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     juce::MemoryBlock saved;
     {
         ScopeRig r;
@@ -227,7 +227,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
 
 TEST_CASE ("Scope UI: a menu left open while the tab stops using one channel chooses nothing")
 {
-    using P = PlugNspectrPostProcessor;
+    using P = PostProcessor;
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
     auto& e = r.open();

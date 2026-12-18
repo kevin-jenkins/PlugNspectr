@@ -16,7 +16,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace we = welledge;
 
 std::unique_ptr<P> processor()

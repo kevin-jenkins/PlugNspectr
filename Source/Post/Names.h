@@ -9,7 +9,7 @@
 
 #pragma once
 
-namespace PnsNames
+namespace Names
 {
     inline constexpr const char* kProduct      = "Biltroy Scope";
     inline constexpr const char* kNeedsBoth    = "Biltroy Scope needs one instance before the plugin and one after it.";

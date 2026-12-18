@@ -28,7 +28,7 @@ juce::MouseEvent mouseAt (juce::Component& c, float x, float y)
 
 struct LinearRig
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     std::unique_ptr<LinearView> v;
     LinearRig()
     {
@@ -144,7 +144,7 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
 
 TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     auto given = scope::theme::plotStyle();   // sentinels: what a given style changes shows
     given.well = juce::Colour (0xff123456u);
@@ -277,7 +277,7 @@ TEST_CASE ("Plot geometry: the default is Tone's")
 
 TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, dots and border all follow the style")
 {
-    PlugNspectrPostProcessor p;
+    PostProcessor p;
     p.prepareToPlay (pnst::kSR, 512);
     p.setRateAndBufferSizeDetails (pnst::kSR, 512);   // Tone draws its curves only with a rate
     SpectrumView v (p);
@@ -292,13 +292,13 @@ TEST_CASE ("Plot style: Scope's Tone draws no 1.x curve colour: curves, legend, 
         for (int x = 0; x < img.getWidth(); ++x)
         {
             const auto c = img.getPixelAt (x, y);
-            oldPre  += c == PnsTheme::kColorPre  ? 1 : 0;
-            oldPost += c == PnsTheme::kColorPost ? 1 : 0;
+            oldPre  += c == ViewTheme::kColorPre  ? 1 : 0;
+            oldPost += c == ViewTheme::kColorPost ? 1 : 0;
             newPre  += c == style.pre  ? 1 : 0;
             newPost += c == style.post ? 1 : 0;
         }
     // 1.x's Post cyan and the token's are one value; Pre is where they part.
-    REQUIRE (PnsTheme::kColorPre != style.pre);
+    REQUIRE (ViewTheme::kColorPre != style.pre);
     CHECK (oldPre == 0);
     (void) oldPost;
     CHECK (newPre > 10);    // the legend swatch, at least

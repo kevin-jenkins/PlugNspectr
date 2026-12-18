@@ -343,7 +343,7 @@ private:
     class Worker : public juce::Thread
     {
     public:
-        explicit Worker (const HarmonicsEngine& e) : juce::Thread ("PnsThdn"), m_engine (e) {}
+        explicit Worker (const HarmonicsEngine& e) : juce::Thread ("Thdn"), m_engine (e) {}
         void run() override
         {
             uint64_t seen = 0;

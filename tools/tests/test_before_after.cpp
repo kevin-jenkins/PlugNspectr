@@ -23,7 +23,7 @@ constexpr double kLevelTolDb    = 0.5;    // a level after matching, dB
 constexpr double kLoudnessTolLu = 0.5;    // integrated loudness, LU
 constexpr float  kHalfGainTolDb = 0.2f;   // a gain of a half, read as -6.02 dB
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 std::vector<float> sine (size_t n, double hz, float amp, double sr = pnst::kSR)
 {

@@ -25,7 +25,7 @@ float ampDb (double a) { return (float) (20.0 * std::log10 (juce::jmax (a, 1.0e-
 } // namespace
 
 //==============================================================================
-ImdView::ImdView (PlugNspectrPostProcessor& p) : m_proc (p)
+ImdView::ImdView (PostProcessor& p) : m_proc (p)
 {
     m_zoom.setMinSpanY (kMinZoomDb);
     addAndMakeVisible (m_shapeSeg);
@@ -295,19 +295,19 @@ juce::String ImdView::wellMessage() const
     if (! toneFits())
         return juce::String (standard().name) + " needs a sample rate of 44.1 kHz or more: its highest product is past Nyquist";
     if (! hasResult())
-        return juce::String (PnsNames::kStartTone) + " - Pre plays two tones (" + standard().signal + ") through your plugin";
+        return juce::String (Names::kStartTone) + " - Pre plays two tones (" + standard().signal + ") through your plugin";
     if (m_res.frames > 0 && ! m_res.post.valid)
         return "The two tones aren't coming through your plugin clearly - there is nothing to measure against";
     return {};
 }
 
-PnsTheme::Summary ImdView::summary() const
+ViewTheme::Summary ImdView::summary() const
 {
     const juce::String name = standard().name;
     if (! toneFits())
         return { "Can't measure  -  " + name + " needs a sample rate of 44.1 kHz or more" };
     if (! hasResult())
-        return { juce::String (PnsNames::kStartToneNow) + "  -  Pre plays two tones through your plugin." };
+        return { juce::String (Names::kStartToneNow) + "  -  Pre plays two tones through your plugin." };
     if (m_res.frames == 0)
         return { "Measuring...  the first reading takes about a second." };
     const auto& r = m_res.post;

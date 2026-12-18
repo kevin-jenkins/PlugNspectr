@@ -14,7 +14,7 @@
 #include <thread>
 
 namespace an = pns::analysis;
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 namespace
 {

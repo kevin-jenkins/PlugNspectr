@@ -17,7 +17,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 constexpr int    kBlk = 512;
 const int kHold = (int) (pns::InvalidOutputWatch::kHoldSeconds * pnst::kSR);
 const uint32_t kHoldMs = (uint32_t) (pns::InvalidOutputWatch::kHoldSeconds * 1000.0);
@@ -158,7 +158,7 @@ TEST_CASE ("Plugin output: gain reduction leaves out windows holding NaN or Inf"
 
 TEST_CASE ("Plugin output: Post's processor reads the plugin's output before anything writes it")
 {
-    auto p = std::make_unique<PlugNspectrPostProcessor>();
+    auto p = std::make_unique<PostProcessor>();
     p->prepareToPlay (pnst::kSR, kBlk);
     p->setTestPreActive (true);
     auto run = [&] (int blocks, bool nan)
@@ -249,7 +249,7 @@ TEST_CASE ("Plugin output: Post's processor reads the plugin's output before any
 
 TEST_CASE ("Plugin output: the capture ring writes NaN and Inf as silence, and finite samples as they are")
 {
-    auto p = std::make_unique<PlugNspectrPostProcessor>();
+    auto p = std::make_unique<PostProcessor>();
     p->prepareToPlay (pnst::kSR, kBlk);
     juce::AudioBuffer<float> pre (3, 8), post (3, 8);
     for (int c = 0; c < 3; ++c)

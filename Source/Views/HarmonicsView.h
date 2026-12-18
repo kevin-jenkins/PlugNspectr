@@ -27,14 +27,14 @@ class HarmonicsView : public juce::Component,
                       public pns::exporting::Source
 {
 public:
-    explicit HarmonicsView (PlugNspectrPostProcessor& p);
+    explicit HarmonicsView (PostProcessor& p);
 
     void paint   (juce::Graphics& g) override;
     // Harmonic number, its frequency, then each curve's level below the tone.
     pns::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const pns::plot::PlotStyle& s);
 
     // Called by the editor when the user changes the dock's tone controls
@@ -76,7 +76,7 @@ public:
     void selectBandForTest (int band);
     struct ThdnLabel { juce::String pre, post, mark; };   // what the THD+N rows draw
     ThdnLabel       thdnLabel() const;
-    void            setResultForTest (const PlugNspectrPostProcessor::HarmResult& r) { m_res = r; repaint(); }
+    void            setResultForTest (const PostProcessor::HarmResult& r) { m_res = r; repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::Rectangle<float> titleAreaForTest() const { return titleArea(); }
     juce::Rectangle<int>   panelForTest() const { return panelBounds(); }
@@ -137,7 +137,7 @@ private:
     bool   m_harmonicsPaused = false;   // true after tone deactivated — freezes last frame
     double m_toneFreq       = 1000.0;
 
-    PlugNspectrPostProcessor::HarmResult m_res;   // latest averaged measurement
+    PostProcessor::HarmResult m_res;   // latest averaged measurement
     uint32_t m_lastGen = 0xffffffffu;             // processor generation it came from
     uint32_t m_lastThdnGen = 0xffffffffu;         // ...and THD+N's
 
@@ -254,9 +254,9 @@ private:
     void paintScan (juce::Graphics&, const pns::plot::Plot&) const;
     void drawScanPanel (juce::Graphics&, const pns::plot::Plot&) const;
     void layoutScanButton();
-    PnsTheme::Summary scanSummary() const;
+    ViewTheme::Summary scanSummary() const;
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::plot::PlotStyle   m_style = scope::theme::plotStyle();
     // THD+N band: the noise and distortion counted are those inside it.
     std::array<juce::TextButton, pns::analysis::kNumThdnBands> m_bandBtn;

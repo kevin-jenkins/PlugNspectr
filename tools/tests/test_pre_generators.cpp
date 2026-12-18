@@ -3,7 +3,7 @@
 // output buffer for each stimulus mode.
 #include "doctest.h"
 #include "helpers.h"
-#include "Pre/PreProcessor.h"   // PlugNspectrPre, by path: the Scope tests build Pre and Post together
+#include "Pre/PreProcessor.h"   // Pre, by path: the Scope tests build Pre and Post together
 #include "Engines/SweepPlan.h"
 #include "Pre/LevelRamp.h"
 
@@ -11,7 +11,7 @@
 #include <functional>
 #include <utility>
 
-using Pre = PlugNspectrPreProcessor;
+using Pre = PreProcessor;
 
 namespace
 {
@@ -56,7 +56,7 @@ TEST_CASE ("Pre: sine test tone — level and frequency")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     pre.setTestCommand (cmd);
 
@@ -75,7 +75,7 @@ TEST_CASE ("Pre: test tone at 0 dBFS plays at 0 dBFS, not the -6 dB default")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = 0.0;
     pre.setTestCommand (cmd);
 
@@ -97,7 +97,7 @@ TEST_CASE ("Pre: twin tones for IMD - the standard's two tones at the command's 
         Pre pre;
         pre.setRateAndBufferSizeDetails (pnst::kSR, t.fftSize);
         pre.prepareToPlay (pnst::kSR, t.fftSize);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
         cmd.toneShape = shape;
         pre.setTestCommand (cmd);
@@ -126,7 +126,7 @@ TEST_CASE ("Pre: CCIF at 32 kHz is silence (21 kHz can't play), and the sine sta
     Pre pre;
     pre.setRateAndBufferSizeDetails (32000.0, pnst::kBlk);
     pre.prepareToPlay (32000.0, pnst::kBlk);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.testToneActive = 1; cmd.testToneFrequency = 1000.0; cmd.testToneLevelDb = -6.0;
     cmd.toneShape = pns::ToneCcif;
     pre.setTestCommand (cmd);
@@ -138,14 +138,14 @@ TEST_CASE ("Pre: CCIF at 32 kHz is silence (21 kHz can't play), and the sine sta
     pre.setTestCommand (cmd);
     pump (pre, buf);
     CHECK (peakAbs (buf) > 0.45f);
-    CHECK (pns::PNS_CmdBlock {}.toneShape == pns::ToneSine);
+    CHECK (pns::CmdBlock {}.toneShape == pns::ToneSine);
 }
 
 TEST_CASE ("Pre: white-noise stimulus — level and bound")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.measureActive = 1;
     pre.setTestCommand (cmd);
 
@@ -169,7 +169,7 @@ TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
     {
         Pre pre;
         preparePre (pre);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.measureActive = 1;
         cmd.noiseLevelDb  = levelDb;
         pre.setTestCommand (cmd);
@@ -194,11 +194,11 @@ TEST_CASE ("Pre: the noise plays at the command's level, -48 to 0 dBFS")
 
 TEST_CASE ("Pre: the default noise level is today's, and a bad one falls back to it")
 {
-    for (const double asked : { pns::PNS_CmdBlock {}.noiseLevelDb, std::nan (""), HUGE_VAL })
+    for (const double asked : { pns::CmdBlock {}.noiseLevelDb, std::nan (""), HUGE_VAL })
     {
         Pre pre;
         preparePre (pre);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.measureActive = 1;
         cmd.noiseLevelDb  = asked;
         pre.setTestCommand (cmd);
@@ -216,7 +216,7 @@ TEST_CASE ("Pre: no noise playing reports no noise level")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.measureActive  = 1;
     cmd.testToneActive = 1;   // the tone wins over the noise
     pre.setTestCommand (cmd);
@@ -234,7 +234,7 @@ TEST_CASE ("Pre: level ramp — sweeps quiet to loud over the cycle")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = 1;
     pre.setTestCommand (cmd);
 
@@ -285,7 +285,7 @@ TEST_CASE ("Pre: the default ramp, sample for sample: up, then a hold at the bot
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
     const auto got = playRamp (pre, 17.0);
@@ -315,7 +315,7 @@ TEST_CASE ("Pre: a ramp that jumps back holds at its start level before it rises
     CHECK (pns::LevelRamp::kSettleSeconds == 2.0);
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     cmd.rampStartDb = -50.0; cmd.rampEndDb = -10.0; cmd.rampSeconds = 1.0;
     pre.setTestCommand (cmd);
@@ -341,7 +341,7 @@ TEST_CASE ("Pre: the ramp plays the command's range, tone and length, down to -1
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     cmd.rampStartDb = -100.0; cmd.rampEndDb = -20.0;
     cmd.rampToneHz  = 500.0;  cmd.rampSeconds = 2.0;  cmd.rampBack = 1;
@@ -395,7 +395,7 @@ TEST_CASE ("Pre: a new ramp setting starts the ramp again from its start")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
     playRamp (pre, pns::LevelRamp::kSettleSeconds + 3.0);   // half way up: -30 dBFS
@@ -409,7 +409,7 @@ TEST_CASE ("Pre: level step — high then low across the 1 s cycle")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = 2;
     pre.setTestCommand (cmd);
 
@@ -434,7 +434,7 @@ TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
     // old Post) must not make Pre play anything.
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimThdSweep;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, pnst::kBlk);
@@ -449,9 +449,9 @@ TEST_CASE ("Pre: the reserved stepped-sweep mode plays nothing")
 // The exponential sine sweep.
 namespace
 {
-pns::PNS_CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
+pns::CmdBlock sweepCommand (uint32_t lengthIndex, double levelDb)
 {
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode  = pns::StimSweep;
     cmd.sweepLength     = lengthIndex;
     cmd.testToneLevelDb = levelDb;
@@ -514,7 +514,7 @@ TEST_CASE ("Pre: a new sweep length starts a new cycle, and a stop parks it at t
     CHECK (playAndCompare (pre, plan2, amp, pos, 10, 512) == 0);
 
     // Stopped for a block, then armed again at the same length: from the start.
-    pns::PNS_CmdBlock stop {};
+    pns::CmdBlock stop {};
     pre.setTestCommand (stop);
     pump (pre, buf);
     pre.setTestCommand (sweepCommand (2, -6.0));
@@ -579,7 +579,7 @@ void forEachStimulus (uint32_t routing, const std::function<void (const char*, c
     {
         Pre pre;
         preparePre (pre);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.testToneActive = m.tone; cmd.measureActive = m.measure; cmd.dynMeasureMode = m.dyn;
         cmd.stimRouting = routing;
         pre.setTestCommand (cmd);
@@ -647,7 +647,7 @@ TEST_CASE ("Pre: a mono bus gets the stimulus whatever the routing")
     {
         Pre pre;
         preparePre (pre);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.testToneActive = 1; cmd.stimRouting = routing;
         pre.setTestCommand (cmd);
         juce::AudioBuffer<float> buf (1, pnst::kBlk);
@@ -662,7 +662,7 @@ TEST_CASE ("Pre: the ramp publishes where it is")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     cmd.rampSeconds = 2.0;
     cmd.rampBack = 1;
@@ -687,7 +687,7 @@ TEST_CASE ("Pre: the default step is today's, sample for sample")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelStep;
     pre.setTestCommand (cmd);
 
@@ -719,7 +719,7 @@ TEST_CASE ("Pre: a three-level step plays its levels, lengths and tone")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelStep;
     cmd.stepLevelDb[0] = -50.0; cmd.stepSeconds[0] = 0.3;
     cmd.stepLevelDb[1] =  -6.0; cmd.stepSeconds[1] = 0.2;
@@ -770,7 +770,7 @@ TEST_CASE ("Pre: a new step starts its cycle again")
 {
     Pre pre;
     preparePre (pre);
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelStep;
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, pnst::kBlk);
@@ -791,7 +791,7 @@ TEST_CASE ("Pre: the ramp starts again in its hold when the rate rises")
 {
     Pre pre;
     preparePre (pre);                                     // 48 kHz
-    pns::PNS_CmdBlock cmd {};
+    pns::CmdBlock cmd {};
     cmd.dynMeasureMode = pns::StimLevelRamp;
     pre.setTestCommand (cmd);
     playRamp (pre, pns::LevelRamp::kSettleSeconds + 5.7);   // near the top
@@ -810,7 +810,7 @@ TEST_CASE ("Pre: the step and the ramp start again when the rate drops")
         Pre pre;
         pre.setRateAndBufferSizeDetails (96000.0, pnst::kBlk);
         pre.prepareToPlay (96000.0, pnst::kBlk);
-        pns::PNS_CmdBlock cmd {};
+        pns::CmdBlock cmd {};
         cmd.dynMeasureMode = (uint32_t) mode;
         cmd.stepLevelDb[2] = 0.0;                         // unused (two levels)
         cmd.rampSeconds = 1.0;

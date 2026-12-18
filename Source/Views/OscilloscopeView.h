@@ -29,7 +29,7 @@ class OscilloscopeView : public juce::Component,
 public:
     // The clock, in ms, paces the look-back's scan; tests pass their own.
     using Clock = std::function<double()>;
-    explicit OscilloscopeView (PlugNspectrPostProcessor& p,
+    explicit OscilloscopeView (PostProcessor& p,
                                Clock clock = &juce::Time::getMillisecondCounterHiRes);
     void paint   (juce::Graphics& g) override;
     // The shown moment: time, then the samples into and out of the plugin.
@@ -77,7 +77,7 @@ public:
     }
     void consumeCapture (const CaptureChunk& cap);   // every tick, whichever tab shows
     void setToneActive (bool on) { m_toneOn = on; }   // steers the headline's advice
-    PnsTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
 
     // The window's lengths, shortest first, and the one a new window opens on.
     static constexpr int    kNumWindows = 3;
@@ -220,7 +220,7 @@ private:
     juce::Rectangle<float> titleRow() const;
     pns::plot::Plot plot() const;
 
-    PlugNspectrPostProcessor& m_proc;
+    PostProcessor& m_proc;
     pns::plot::PlotStyle      m_style = scope::theme::plotStyle();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeView)
 };

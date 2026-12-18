@@ -14,7 +14,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 std::unique_ptr<P> prepared (bool preActive = true)
 {
@@ -42,7 +42,7 @@ struct WaveRig
     PostTabs& tabs() { return e->contentForTest(); }
     juce::Slider& waveKnob() { return e->knobForTest (0); }
     void measure (bool on) { e->measureButtonForTest().onClick(); e->tickForTest(); (void) on; }
-    const pns::PNS_CmdBlock& cmd() { return p->lastCommandForTest(); }
+    const pns::CmdBlock& cmd() { return p->lastCommandForTest(); }
     std::unique_ptr<P> p;
     std::unique_ptr<PostUi> e;
 };

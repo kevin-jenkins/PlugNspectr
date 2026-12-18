@@ -16,7 +16,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace as = pns::aliasscan;
 const double kPi = 3.14159265358979323846;
 

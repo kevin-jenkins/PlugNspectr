@@ -15,7 +15,7 @@
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 
 std::vector<float> noise (int n, unsigned seed, float amp = 0.25f)
 {

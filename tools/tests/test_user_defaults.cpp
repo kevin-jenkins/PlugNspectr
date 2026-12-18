@@ -31,14 +31,14 @@ struct OwnFile
     const juce::File& file() const { return temp.getFile(); }
 };
 
-juce::String tabOf (const PlugNspectrPostProcessor& p) { return p.getUiState()["tab"].toString(); }
+juce::String tabOf (const PostProcessor& p) { return p.getUiState()["tab"].toString(); }
 
 // A Post set up away from every factory value this test reads, with a
 // stored curve on the EQ tab.
-void setUp (PlugNspectrPostProcessor& p)
+void setUp (PostProcessor& p)
 {
     p.setChannelMode (2);
-    p.setEqFftSize (PlugNspectrPostProcessor::kEqFftDefault * 2);
+    p.setEqFftSize (PostProcessor::kEqFftDefault * 2);
     juce::ValueTree ui ("UI");
     ui.setProperty ("tab", "harmonics", nullptr);
     ui.setProperty ("toneHz", 440.0, nullptr);
@@ -60,7 +60,7 @@ TEST_CASE ("Defaults: with none saved, a new Scope opens with the factory settin
 {
     OwnFile f;
     CHECK_FALSE (UserSettings::hasDefaults());
-    auto factory_ = std::make_unique<PlugNspectrPostProcessor>(); auto& factory = *factory_;
+    auto factory_ = std::make_unique<PostProcessor>(); auto& factory = *factory_;
     auto s_ = std::make_unique<BiltroyScopeProcessor>(); auto& s = *s_;
     CHECK (s.postProcessor().getChannelMode() == factory.getChannelMode());
     CHECK (s.postProcessor().getEqFftSize() == factory.getEqFftSize());
@@ -70,7 +70,7 @@ TEST_CASE ("Defaults: with none saved, a new Scope opens with the factory settin
 TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored curves")
 {
     OwnFile f;
-    auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
     setUp (mine);
     REQUIRE (UserSettings::saveDefaults (stateOf (mine)));
     CHECK (f.file().existsAsFile());
@@ -78,14 +78,14 @@ TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored cur
     // The file keeps Post's state as a project does, less the curves.
     const auto saved = UserSettings::defaults();
     REQUIRE (saved != nullptr);
-    CHECK (saved->hasTagName (PlugNspectrPostProcessor::kStateTag));
+    CHECK (saved->hasTagName (PostProcessor::kStateTag));
     CHECK (saved->getChildByName ("References") == nullptr);
     CHECK (saved->getChildByName ("UI") != nullptr);
 
     auto s_ = std::make_unique<BiltroyScopeProcessor>(); auto& s = *s_;
     auto& post = s.postProcessor();
     CHECK (post.getChannelMode() == 2);
-    CHECK (post.getEqFftSize() == PlugNspectrPostProcessor::kEqFftDefault * 2);
+    CHECK (post.getEqFftSize() == PostProcessor::kEqFftDefault * 2);
     CHECK (tabOf (post) == "harmonics");
     CHECK ((double) post.getUiState()["toneHz"] == doctest::Approx (440.0));
     CHECK (post.references().count (pns::refs::Tab::Eq) == 0);
@@ -96,7 +96,7 @@ TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored cur
 TEST_CASE ("Defaults: a project's own state wins over them")
 {
     OwnFile f;
-    auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
     setUp (mine);
     REQUIRE (UserSettings::saveDefaults (stateOf (mine)));
 
@@ -114,7 +114,7 @@ TEST_CASE ("Defaults: a project's own state wins over them")
     auto s_ = std::make_unique<BiltroyScopeProcessor>(); auto& s = *s_;
     REQUIRE (s.postProcessor().getChannelMode() == 2);   // the defaults, until
     s.setStateInformation (project.getData(), (int) project.getSize());
-    auto factory_ = std::make_unique<PlugNspectrPostProcessor>(); auto& factory = *factory_;
+    auto factory_ = std::make_unique<PostProcessor>(); auto& factory = *factory_;
     CHECK (s.postProcessor().getChannelMode() == factory.getChannelMode());
     CHECK (s.postProcessor().getEqFftSize() == factory.getEqFftSize());
     CHECK (tabOf (s.postProcessor()) == "null");
@@ -123,14 +123,14 @@ TEST_CASE ("Defaults: a project's own state wins over them")
 TEST_CASE ("Defaults: reset, a new Scope opens with the factory settings again")
 {
     OwnFile f;
-    auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
     setUp (mine);
     REQUIRE (UserSettings::saveDefaults (stateOf (mine)));
     UserSettings::setPaletteName ("colourBlindSafe");
     REQUIRE (UserSettings::resetDefaults());
     CHECK_FALSE (UserSettings::hasDefaults());
     CHECK (UserSettings::paletteName() == "colourBlindSafe");   // the palette is its own choice
-    auto factory_ = std::make_unique<PlugNspectrPostProcessor>(); auto& factory = *factory_;
+    auto factory_ = std::make_unique<PostProcessor>(); auto& factory = *factory_;
     auto s_ = std::make_unique<BiltroyScopeProcessor>(); auto& s = *s_;
     CHECK (s.postProcessor().getChannelMode() == factory.getChannelMode());
     CHECK (tabOf (s.postProcessor()) == tabOf (factory));
@@ -138,7 +138,7 @@ TEST_CASE ("Defaults: reset, a new Scope opens with the factory settings again")
 
 TEST_CASE ("Defaults: a corrupt or foreign file means the factory settings, and saving mends it")
 {
-    auto factory_ = std::make_unique<PlugNspectrPostProcessor>(); auto& factory = *factory_;
+    auto factory_ = std::make_unique<PostProcessor>(); auto& factory = *factory_;
     SUBCASE ("not XML")
     {
         OwnFile f;
@@ -148,7 +148,7 @@ TEST_CASE ("Defaults: a corrupt or foreign file means the factory settings, and 
         auto s_ = std::make_unique<BiltroyScopeProcessor>(); auto& s = *s_;
         CHECK (s.postProcessor().getChannelMode() == factory.getChannelMode());
 
-        auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+        auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
         setUp (mine);
         CHECK (UserSettings::saveDefaults (stateOf (mine)));
         auto after_ = std::make_unique<BiltroyScopeProcessor>(); auto& after = *after_;
@@ -179,7 +179,7 @@ TEST_CASE ("Defaults: a corrupt or foreign file means the factory settings, and 
     SUBCASE ("Post's state from a newer build: what this one knows is used")
     {
         OwnFile f;
-        auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+        auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
         setUp (mine);
         auto xml = juce::AudioProcessor::getXmlFromBinary (stateOf (mine).getData(), (int) stateOf (mine).getSize());
         REQUIRE (xml != nullptr);
@@ -222,7 +222,7 @@ TEST_CASE ("Defaults: the file is the user's, in the documented place")
 TEST_CASE ("Defaults: a file another program holds open is never overwritten, so one setting can't wipe the other")
 {
     OwnFile f;
-    auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
     setUp (mine);
     REQUIRE (UserSettings::saveDefaults (stateOf (mine)));
     REQUIRE (UserSettings::setPaletteName ("colourBlindSafe"));
@@ -247,7 +247,7 @@ TEST_CASE ("Defaults: a file another program holds open is never overwritten, so
 TEST_CASE ("Defaults: each setting keeps the other")
 {
     OwnFile f;
-    auto mine_ = std::make_unique<PlugNspectrPostProcessor>(); auto& mine = *mine_;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
     setUp (mine);
     REQUIRE (UserSettings::setPaletteName ("colourBlindSafe"));
     REQUIRE (UserSettings::saveDefaults (stateOf (mine)));

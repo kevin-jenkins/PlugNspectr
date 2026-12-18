@@ -1,6 +1,6 @@
 /*
   ==============================================================================
-    PlugNspectrPre  –  PreProcessor.h
+    Biltroy Scope  –  PreProcessor.h
 
     Biltroy Scope's Pre role: passes the audio through *before* the plugin
     under analysis. On every processBlock it publishes the audio to Scope's
@@ -20,12 +20,12 @@
 #include "TwinTone.h"
 #include "TestWave.h"
 
-class PlugNspectrPreProcessor  : public juce::AudioProcessor
+class PreProcessor  : public juce::AudioProcessor
 {
 public:
     //==========================================================================
-    PlugNspectrPreProcessor();
-    ~PlugNspectrPreProcessor() override;
+    PreProcessor();
+    ~PreProcessor() override;
 
     //==========================================================================
     void prepareToPlay   (double sampleRate, int samplesPerBlock) override;
@@ -100,7 +100,7 @@ public:
 
     // Test seam — feed a command directly so the stimulus generators can be
     // driven without any shared memory (used by the unit tests).
-    void setTestCommand (const pns::PNS_CmdBlock& c) { m_cmd = c; m_testCmd = true; }
+    void setTestCommand (const pns::CmdBlock& c) { m_cmd = c; m_testCmd = true; }
     // What the last block published as its cycle position (dynEnvPos).
     uint32_t publishedPositionForTest() const { return m_dynEnvBlockStart; }
     // And the sweep length it reports with it (sweepLength).
@@ -114,7 +114,7 @@ public:
 private:
     //==========================================================================
     pns::Transport     m_ipc;            // single cross-platform IPC segment
-    pns::PNS_CmdBlock  m_cmd;            // latest command snapshot (read each block)
+    pns::CmdBlock  m_cmd;            // latest command snapshot (read each block)
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
@@ -195,5 +195,5 @@ private:
     int    m_sweepLengthPlaying = -1;
     double m_sweepLevelPlaying  = 0.0;   // dBFS
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlugNspectrPreProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreProcessor)
 };

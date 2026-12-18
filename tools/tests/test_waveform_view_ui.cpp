@@ -22,7 +22,7 @@ using pnst::countNear;
 
 namespace
 {
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 using V = OscilloscopeView;
 using Setting = BiltroyScopeProcessor::RoleSetting;
 namespace tk = biltroy::theme;
@@ -386,7 +386,7 @@ TEST_CASE ("Waveform: the plot draws in Scope's plot style, with the output's pe
         CHECK (dashes > pr.getWidth() / 5);
     }
     // Nothing of the old 1.x look.
-    CHECK (countNear (img, PnsTheme::kBgDark, 0) == 0);
+    CHECK (countNear (img, ViewTheme::kBgDark, 0) == 0);
     // No stray stroke between the two lines (a dashed path's sub-paths are not joined).
     // Traces held at +0.5, so nothing but a stray stroke could cross +-0.25.
     const int n = (int) (pnst::kSR * r.v->windowMs() / 1000.0);
@@ -452,7 +452,7 @@ TEST_CASE ("Waveform: level-matched, Post is drawn at Pre's loudness and so is i
 TEST_CASE ("Waveform: the verdicts keep today's wording")
 {
     ViewRig r;
-    CHECK (r.v->summary().text == PnsNames::kOscIdle);
+    CHECK (r.v->summary().text == Names::kOscIdle);
     clippedSnapshot (*r.v, 0.4f);
     CHECK (r.v->summary().text.startsWith ("Flat tops  -  hard clipping squares off the peaks"));
     clippedSnapshot (*r.v, 1.0f);   // no clipping under 1: the same shape, louder or not
@@ -567,9 +567,9 @@ TEST_CASE ("Waveform: a project saved with the old settings pill keeps its choic
     CHECK (r.v->windowMs() == 20);
 }
 
-TEST_CASE ("Waveform: render the Scope tab for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Waveform: render the Scope tab for a look (SCOPE_RENDER_DIR)")
 {
-    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("SCOPE_RENDER_DIR", {});
     if (dir.isEmpty()) return;
     pnst::ScopeRig r;
     auto& v = openScope (r);
@@ -824,7 +824,7 @@ TEST_CASE ("Waveform curve: the delay comes from the alignment, checked on the m
         CHECK (worstFrom (r.v->curvePoints(), saturate) / std::tanh (3.0 * 0.8) > 0.01);   // the pairing isn't moved
         CHECK (r.v->thinnerTrimForTest() == 10);
         CHECK (r.v->curveNote().contains ("trim +10"));
-        CHECK (r.v->curveNote().endsWith (PnsNames::kCurveThinnerWhy));
+        CHECK (r.v->curveNote().endsWith (Names::kCurveThinnerWhy));
         CHECK (hiddenByNote (*r.v) == 0);   // in a corner the curve doesn't cross
         // Trimmed there, the curve is the saturator's and the note goes.
         r.v->trimSliderForTest().setValue (10.0, juce::sendNotificationSync);
@@ -861,7 +861,7 @@ TEST_CASE ("Waveform curve: the delay comes from the alignment, checked on the m
         // A trim set two short of it: the note weighs it against the trim, not the plugin.
         r.v->trimSliderForTest().setValue (5.0, juce::sendNotificationSync);
         CHECK (r.v->thinnerTrimForTest() == 7);
-        CHECK (r.v->curveNote() == juce::String (PnsNames::kCurveThinnerAt) + "+7" + PnsNames::kCurveThinnerThanSet);
+        CHECK (r.v->curveNote() == juce::String (Names::kCurveThinnerAt) + "+7" + Names::kCurveThinnerThanSet);
         r.v->trimSliderForTest().setValue (7.0, juce::sendNotificationSync);
         CHECK (worstFrom (r.v->curvePoints(), [] (float x) { return -std::tanh (3.0f * x); }) / std::tanh (3.0 * 0.8) <= 0.01);
     }
@@ -931,13 +931,13 @@ TEST_CASE ("Waveform curve: until the plugin's delay is confirmed it says so, an
     r.v->update();
     showCurve (*r.v);
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    CHECK (r.v->curveMessage() == Names::kCurveWaiting);
     // A kept delay being confirmed (a reopened window): the time view uses it, the curve doesn't.
     r.v->setLagSamples (300, true, false);
     r.v->update();
     CHECK (r.v->hasSnapshot());
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    CHECK (r.v->curveMessage() == Names::kCurveWaiting);
     // Confirmed: audio heard before then isn't paired with it...
     r.v->setLagSamples (300, true, true);
     r.v->update();
@@ -960,7 +960,7 @@ TEST_CASE ("Waveform curve: a silenced output says so, as the time view and the 
     r.v->update();
     REQUIRE (r.v->hasSnapshot());
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kCurveSilent);
+    CHECK (r.v->curveMessage() == Names::kCurveSilent);
 }
 
 TEST_CASE ("Waveform curve: output past full scale widens the axes instead of drawing a clip")
@@ -1011,7 +1011,7 @@ TEST_CASE ("Waveform curve: before any audio it asks for some, as over time")
 {
     ViewRig r;
     showCurve (*r.v);
-    CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
+    CHECK (r.v->curveMessage() == Names::kOscIdle);
 }
 
 TEST_CASE ("Waveform curve: the trim moves the pairing, and the window chosen sets the samples")
@@ -1131,7 +1131,7 @@ TEST_CASE ("Waveform curve: a moment held over time, then shown as the curve, is
     click (r.v->freezeButtonForTest());             // held as it is
     showCurve (*r.v);
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kCurveFound);
+    CHECK (r.v->curveMessage() == Names::kCurveFound);
 }
 
 TEST_CASE ("Waveform curve: the title says when the moment is held from earlier, as over time")
@@ -1160,7 +1160,7 @@ TEST_CASE ("Waveform curve: no input to pair says so")
     r.v->update();
     showCurve (*r.v);
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kCurveNoInput);
+    CHECK (r.v->curveMessage() == Names::kCurveNoInput);
 }
 
 TEST_CASE ("Waveform curve: a delay found with nothing heard since says so")
@@ -1172,14 +1172,14 @@ TEST_CASE ("Waveform curve: a delay found with nothing heard since says so")
     r.feed (a.pre, a.post);
     r.v->update();   // the delay unknown, the output playing: nothing held yet
     showCurve (*r.v);
-    CHECK (r.v->curveMessage() == PnsNames::kCurveWaiting);
+    CHECK (r.v->curveMessage() == Names::kCurveWaiting);
     r.v->setLagSamples (0, true);   // found
     r.v->update();                  // the moment before it isn't the curve's
     r.feed (quietPre, quietPre);    // and nothing since
     r.v->rescanNowForTest();
     r.v->update();
     CHECK_FALSE (r.v->curveReady());
-    CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
+    CHECK (r.v->curveMessage() == Names::kOscIdle);
 }
 
 TEST_CASE ("Waveform curve: zoom stays with the time display; the curve exports its pairs")
@@ -1214,9 +1214,9 @@ TEST_CASE ("Waveform curve: zoom stays with the time display; the curve exports 
     CHECK (setting ("Samples per point") == "1");
 }
 
-TEST_CASE ("Waveform curve: render a saturator's curve for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Waveform curve: render a saturator's curve for a look (SCOPE_RENDER_DIR)")
 {
-    const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("SCOPE_RENDER_DIR", {});
     if (dir.isEmpty()) return;
     ViewRig r;
     r.v->setLagSamples (300, true);

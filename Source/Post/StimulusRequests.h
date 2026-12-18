@@ -36,7 +36,7 @@ namespace pns
 
         // The ramp (the command's ramp fields). New settings get a new
         // stimulus id, which Pre echoes. True if they are new.
-        bool askRamp (const PNS_CmdBlock& c)
+        bool askRamp (const CmdBlock& c)
         {
             const bool same = c.rampStartDb == m_rampAsked.rampStartDb && c.rampEndDb == m_rampAsked.rampEndDb
                            && c.rampToneHz  == m_rampAsked.rampToneHz  && c.rampSeconds == m_rampAsked.rampSeconds
@@ -51,7 +51,7 @@ namespace pns
         // The same for the Attack/Release step (the command's step fields), as
         // Pre will play them at `sr`, so settings that play the same (a NaN, or
         // two values past a limit) are no change.
-        bool askStep (const PNS_CmdBlock& c, double sr)
+        bool askStep (const CmdBlock& c, double sr)
         {
             const auto asked = StepShape::of (c.stepLevelDb, c.stepSeconds, c.stepToneHz, sr);
             const auto now   = StepShape::of (m_stepAsked.stepLevelDb, m_stepAsked.stepSeconds, m_stepAsked.stepToneHz, sr);
@@ -63,8 +63,8 @@ namespace pns
         }
 
         // Message thread.
-        const PNS_CmdBlock& rampAsked() const { return m_rampAsked; }
-        const PNS_CmdBlock& stepAsked() const { return m_stepAsked; }
+        const CmdBlock& rampAsked() const { return m_rampAsked; }
+        const CmdBlock& stepAsked() const { return m_stepAsked; }
 
         // Any thread.
         uint32_t stimulusId() const    { return m_stimulusId.load(); }
@@ -74,8 +74,8 @@ namespace pns
         uint32_t noiseLevelGen() const { return m_noiseLevelGen.load(); }
 
     private:
-        PNS_CmdBlock          m_rampAsked;   // message thread
-        PNS_CmdBlock          m_stepAsked;   // message thread
+        CmdBlock          m_rampAsked;   // message thread
+        CmdBlock          m_stepAsked;   // message thread
         std::atomic<uint32_t> m_stimulusId { 0 };   // bumped on new ramp or step settings
         std::atomic<double>   m_stepToneHz { StepShape {}.toneHz };   // the step's tone, for the audio thread
         std::atomic<bool>     m_rampBack { false };   // the ramp comes back down (else it holds at the bottom)

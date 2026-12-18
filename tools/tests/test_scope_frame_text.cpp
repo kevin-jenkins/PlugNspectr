@@ -45,13 +45,13 @@ juce::String question (const Monitor& m) { return headline (facts (m)).question;
 TEST_CASE ("Scope frame text: the setup problem to fix first")
 {
     auto f = everyProblem();
-    CHECK (setupWarning (f) == PnsNames::kVersionClash);
+    CHECK (setupWarning (f) == Names::kVersionClash);
     f.versionClash = false;
-    CHECK (setupWarning (f) == PnsNames::kTwoPres);
+    CHECK (setupWarning (f) == Names::kTwoPres);
     f.secondPre = false;
     CHECK (setupWarning (f) == "The host buffer is over 32768 samples, so part of each block isn't analyzed. Use a smaller buffer.");
     f.hostBlockTooLarge = false;
-    CHECK (setupWarning (f) == PnsNames::kPluginOutputInvalid);
+    CHECK (setupWarning (f) == Names::kPluginOutputInvalid);
     f.pluginOutputInvalid = false;
     CHECK (setupWarning (f).isEmpty());
 }
@@ -60,7 +60,7 @@ TEST_CASE ("Scope frame text: a version clash isn't told before the host gives a
 {
     auto f = everyProblem();
     f.prepared = false;
-    CHECK (setupWarning (f) == PnsNames::kTwoPres);
+    CHECK (setupWarning (f) == Names::kTwoPres);
 }
 
 TEST_CASE ("Scope frame text: the match to 0.1 dB, never -0.0, and none from NaN")
@@ -153,9 +153,9 @@ TEST_CASE ("Scope frame text: the question line")
     SUBCASE ("a setup problem first, not amber")
     {
         auto f = facts (beforeAfter (true, 1.0f, 1.0f));
-        f.setupWarning = PnsNames::kTwoPres;
+        f.setupWarning = Names::kTwoPres;
         const auto t = headline (f);
-        CHECK (t.question == bullet() + "Check your setup" + dot + PnsNames::kTwoPres);
+        CHECK (t.question == bullet() + "Check your setup" + dot + Names::kTwoPres);
         CHECK (t.setup);
         CHECK_FALSE (t.warn);
     }
@@ -242,7 +242,7 @@ TEST_CASE ("Scope frame text: the verdict splits into finding and subline, and t
     CHECK (t.heroLabel == "CUT");
     CHECK (t.heroValue == "4.2");
     CHECK (t.heroUnit == "dB");
-    CHECK (t.status == PnsNames::kSearching);
+    CHECK (t.status == Names::kSearching);
     f.monitor.preActive = true;
     CHECK (headline (f).status == "Plugin delay 64 samples");
 }

@@ -19,7 +19,7 @@ TEST_CASE ("Transport: command round-trips intact")
     pns::Transport tx;
     tx.openForTest (mem.get());
 
-    pns::PNS_CmdBlock c;
+    pns::CmdBlock c;
     c.testToneActive    = 1u;
     c.testToneFrequency = 440.0;
     c.measureActive     = 0u;
@@ -28,7 +28,7 @@ TEST_CASE ("Transport: command round-trips intact")
     c.sweepLength       = 2u;
     tx.writeCommand (c);
 
-    pns::PNS_CmdBlock out;
+    pns::CmdBlock out;
     REQUIRE (tx.readCommand (out));
     CHECK (out.testToneActive    == 1u);
     CHECK (out.testToneFrequency == doctest::Approx (440.0));
@@ -70,7 +70,7 @@ TEST_CASE ("Transport: concurrent command writer/reader never tears")
     {
         for (uint32_t v = 1; ! stop.load (std::memory_order_relaxed); ++v)
         {
-            pns::PNS_CmdBlock c;
+            pns::CmdBlock c;
             c.testToneActive    = v & 1u;
             c.testToneFrequency = (double) v;
             c.measureActive     = v & 1u;
@@ -80,7 +80,7 @@ TEST_CASE ("Transport: concurrent command writer/reader never tears")
         }
     });
 
-    pns::PNS_CmdBlock out;
+    pns::CmdBlock out;
     for (int i = 0; i < 300000; ++i)
     {
         if (! tx.readCommand (out)) continue;

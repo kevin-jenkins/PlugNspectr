@@ -1,6 +1,6 @@
 // Harmonics measurement: deep noise floor and known harmonic levels.
 //
-// The tone is made the way PlugNspectrPre makes it (double phase accumulator,
+// The tone is made the way Pre makes it (double phase accumulator,
 // float samples), run through a known "plugin" (pure gain, polynomial, hard
 // clipper) and fed to Post's Harmonics engine. Reference levels come from
 // closed forms or from a direct, rectangular-window DFT of the same samples.
@@ -14,7 +14,7 @@
 #include <memory>
 #include <vector>
 
-using P = PlugNspectrPostProcessor;
+using P = PostProcessor;
 namespace an = pns::analysis;
 
 namespace
@@ -57,7 +57,7 @@ Run runTone (double sr, double requestedHz, double levelDb, int frames,
         const int n = (int) std::min<long> (4800, total - done);
         for (int i = 0; i < n; ++i)
         {
-            phase += inc;                                    // as PlugNspectrPre does
+            phase += inc;                                    // as Pre does
             if (phase > 2.0 * kPi) phase -= 2.0 * kPi;
             pre [(size_t) i] = amp * (float) std::sin (phase);
             post[(size_t) i] = plugin (pre[(size_t) i]) + (noise ? noise() : 0.0f);
