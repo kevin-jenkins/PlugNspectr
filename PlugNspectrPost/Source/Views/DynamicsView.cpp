@@ -183,6 +183,11 @@ void DynamicsView::update (const CaptureChunk& cap)
                 m_waveSilenceCount = 0;
             }
         }
+        // Never past the edges: audio louder than the scale was set for
+        // (a quiet start, then the band comes in) widens it at once, as far
+        // as full scale. It narrows again only when it re-arms after silence.
+        if (winPeak * m_waveScale > 1.0f)
+            m_waveScale = juce::jlimit (1.0f, 64.0f, 0.65f / winPeak);
     }
 
     // ── Delay-aligned GR + rolling average + smoothed RMS volume ─────────
@@ -289,11 +294,21 @@ void DynamicsView::update (const CaptureChunk& cap)
         // 1/30 s of audio holding the deepest cut in it, so the lane spans
         // exactly 3 s and the hold decays at the same rate at any buffer size.
         m_grDeepest = juce::jmin (m_grDeepest, rms.preValid ? deepestGr : 0.0f);
+        m_grHeard   = m_grHeard || (rms.preValid && audible);
         m_grClock  += capN;
         const int perPoint = juce::jmax (1, (int) (juce::jmax (1.0, sr) / kGrRateHz));
         // One update can cover several points (big host blocks); they all
         // hold this update's measurement — it's the only one there is for them.
-        const float point = juce::jlimit (-24.0f, 0.0f, m_grDeepest);
+        // A point with nothing to measure (Pre silent, or away) keeps the last
+        // one for up to half a second: a gap between notes is not a release.
+        // Longer, it reads 0.
+        float point = juce::jlimit (-24.0f, 0.0f, m_grDeepest);
+        if (const int due = m_grClock / perPoint; due > 0)
+        {
+            if (m_grHeard)                                   m_grUnheard = 0;
+            else if ((m_grUnheard += due) <= kGrRateHz / 2)  point = m_grLastPoint;
+            m_grLastPoint = point;
+        }
         bool emitted = false;
         while (m_grClock >= perPoint)
         {
@@ -313,7 +328,7 @@ void DynamicsView::update (const CaptureChunk& cap)
                 recent = juce::jmin (recent, m_gr[(size_t) ((m_grPos - k + kGrLen) % kGrLen)]);
             m_instantGr = recent;
         }
-        if (emitted) m_grDeepest = 0.0f;
+        if (emitted) { m_grDeepest = 0.0f; m_grHeard = false; }
     }
 }
 
@@ -339,6 +354,7 @@ void DynamicsView::resetReadings()
     m_grPos      = 0;
     m_grClock    = 0;
     m_grDeepest  = 0.0f;
+    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f;
     m_shiftSinceMs = 0.0;
     // m_fastGr is kept: it already reflects the new state.
 }
@@ -376,6 +392,7 @@ void DynamicsView::reset()
     m_grPos = 0;
     m_grClock   = 0;
     m_grDeepest = 0.0f;
+    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f;
 
     // Brief flash for feedback (same as the old double-click).
     m_grFlashEnd = juce::Time::getMillisecondCounterHiRes() + 200.0;
@@ -399,6 +416,13 @@ void DynamicsView::mouseExit (const juce::MouseEvent&)
         m_mouseOverReadout = false;
         repaint();
     }
+}
+
+// The waveform's top and bottom edges in dBFS, from the scale.
+juce::String DynamicsView::edgeLabel() const
+{
+    const float edgeDb = 20.0f * std::log10 (juce::jmax (1.0f / m_waveScale, 1.0e-6f));
+    return juce::String (juce::roundToInt (edgeDb)) + " dB";
 }
 
 //──────────────────────────────────────────────────────────────────────────────
@@ -448,8 +472,7 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
     // ── Y axis labels ─────────────────────────────────────────────────────
     // The top/bottom edges represent amplitude 1/scale — show it in dBFS so the
     // current auto-zoom level is legible (0 dB when not zoomed).
-    const float edgeDb = 20.0f * std::log10 (juce::jmax (1.0f / scale, 1.0e-6f));
-    const juce::String edgeLbl = juce::String (juce::roundToInt (edgeDb)) + " dB";
+    const juce::String edgeLbl = edgeLabel();
     g.setFont (m_style.tickFont);
     g.setColour (m_style.tickLabel);
     g.drawText (edgeLbl, juce::roundToInt (area.getX()), juce::roundToInt (py) - 6,

@@ -749,6 +749,7 @@ private:
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
+    juce::int64                   m_baStopped = 0;         // audio thread: samples the transport has been stopped for
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
