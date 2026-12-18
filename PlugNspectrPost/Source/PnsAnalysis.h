@@ -30,11 +30,12 @@ namespace pns::analysis
     //
     // Per window: Pre below -60 dBFS is "not audible" and skipped; otherwise
     // min (0, post - pre) dB with a 0.2 dB dead band so float noise on identical
-    // signals reads as 0. Both are measured over the same samples: those where
-    // Pre is not in a run of kGapRun or more exact zeros. Such a run is Pre
-    // missing (the host ran Post before Pre wrote its block, and the capture
-    // holds silence there) or digital silence: neither says what the plugin
-    // did. A window with less than a quarter of its samples left is skipped. The result carries the mean over audible windows (for
+    // signals reads as 0. A run of kGapRun or more exact zeros in Pre where
+    // Post plays is Pre missing (the host ran Post before Pre wrote its block,
+    // and the capture holds silence there): such a window is measured over its
+    // other samples only, and skipped if under a quarter of it is left. Where
+    // Post is silent too, the zeros are real silence and the window counts
+    // whole, as any other. The result carries the mean over audible windows (for
     // averages) and the deepest one (for peaks), so a limiter grabbing for a few
     // milliseconds anywhere in the stretch is seen.
     //==========================================================================
@@ -67,18 +68,21 @@ namespace pns::analysis
         for (int end = n; ; )
         {
             const int start = std::max (0, end - window), stop = start + window;
-            double ep = 0.0, eq = 0.0;
+            double ep = 0.0, eq = 0.0, eqGap = 0.0;
             int k = 0;
             for (int i = start; i < stop; ++i)
             {
-                if (! real[(size_t) i]) continue;
-                ep += (double) pre[i]  * pre[i];
-                eq += (double) post[i] * post[i];
+                const double q = (double) post[i] * post[i];
+                if (! real[(size_t) i]) { eqGap += q; continue; }
+                ep += (double) pre[i] * pre[i];
+                eq += q;
                 ++k;
             }
-            const double preRms  = k > 0 ? std::sqrt (ep / k) : 0.0;
-            const double postRms = k > 0 ? std::sqrt (eq / k) : 0.0;
-            if (k * 4 >= window && preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
+            const bool   missing = k < window && std::sqrt (eqGap / (window - k)) >= 1.0e-3;
+            const int    over    = missing ? k : window;
+            const double preRms  = over > 0 ? std::sqrt (ep / over) : 0.0;
+            const double postRms = over > 0 ? std::sqrt ((missing ? eq : eq + eqGap) / over) : 0.0;
+            if ((! missing || k * 4 >= window) && preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
             {
                 float gr = (float) (20.0 * std::log10 (std::max (postRms, 1.0e-6) / preRms));
                 gr = gr > -0.2f ? 0.0f : gr;

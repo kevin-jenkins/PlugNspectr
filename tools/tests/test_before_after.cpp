@@ -964,3 +964,20 @@ TEST_CASE ("Before/after: play after a stop starts a new match, and After isn't 
     // And what Dynamics reads as Post's level is the plugin's output, not the monitor's.
     CHECK (std::abs (p->getRms().postDb - 20.0f * std::log10 (rmsOf (post, n - 512, n))) < 0.1f);
 }
+
+TEST_CASE ("Before/after: one stopped block, as at a loop, keeps the match")
+{
+    const size_t n = 48000 * 8, blip = blockAt (5);
+    const auto x = programme (n, 29);
+    const auto post = scaled (x, 7.943f);   // +18 dB
+    auto p = monitoringProcessor();
+    p->setBeforeAfterOn (true);
+    float before = 0.0f;
+    run (*p, x, post, [&] (size_t s) {
+        if (s == blip) REQUIRE (p->getLoudnessMatchDb (before));
+        p->setTestTransportPlaying (s != blip);
+    });
+    float after = 0.0f;
+    CHECK (p->getLoudnessMatchDb (after));
+    CHECK (after == doctest::Approx (before).epsilon (0.02));
+}

@@ -1350,10 +1350,18 @@ void PlugNspectrPostProcessor::measureBeforeAfter (const juce::AudioBuffer<float
     // Play after a stop starts a new match. The one held over the stop may
     // be from other audio, or another setting of the plugin, and would turn
     // After down until a new one formed. Before stays silent meanwhile, and
-    // the gains start at 1 rather than gliding up from the old match.
-    const bool playing = m_transportPlaying.load();
-    if (playing && ! m_baWasPlaying) m_ba.forgetMatch();
-    m_baWasPlaying = playing;
+    // After starts at its own level rather than gliding up from the old match.
+    // Only a stop of a quarter of a second or more: a host that reports one
+    // stopped block at a loop or a locate keeps its match.
+    if (! m_transportPlaying.load())
+        m_baStopped += (juce::int64) in.numSmp;
+    else
+    {
+        const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+        if (m_baStopped > 0 && m_baStopped >= (juce::int64) (0.25 * sr))
+            m_ba.forgetMatch();
+        m_baStopped = 0;
+    }
 
     const int n = in.numSmp, outCh = buffer.getNumChannels();
     if (n <= 0 || outCh <= 0) return;

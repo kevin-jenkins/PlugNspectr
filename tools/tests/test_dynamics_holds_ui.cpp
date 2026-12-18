@@ -198,3 +198,21 @@ TEST_CASE ("Dynamics: music louder than the scale was set for widens it at once,
     CHECK (v->edgeLabel() == juce::String (juce::roundToInt (edgeDb)) + " dB");
     CHECK (edgeDb >= 20.0f * std::log10 (0.2f) - 0.01f);   // the top is at or above the loud part's peak
 }
+
+TEST_CASE ("Dynamics: a hit just after digital silence is measured, a stretch of Pre missing is not")
+{
+    // One 30 ms window: 25 ms of zeros, then 5 ms of a hit turned down 6 dB.
+    std::vector<float> pre (1440, 0.0f), post (1440, 0.0f);
+    for (int i = 1200; i < 1440; ++i)
+    {
+        pre[(size_t) i]  = 0.5f * (float) std::sin (0.2 * i);
+        post[(size_t) i] = 0.5f * pre[(size_t) i];
+    }
+    const auto hit = pns::analysis::gainReduction (pre.data(), post.data(), 1440, 1440);
+    CHECK (hit.audible);
+    CHECK (hit.minDb == doctest::Approx (-6.02f).epsilon (0.01));
+
+    // The same, but Post plays through the zeros: Pre was missing there.
+    for (int i = 0; i < 1200; ++i) post[(size_t) i] = 0.25f * (float) std::sin (0.2 * i);
+    CHECK_FALSE (pns::analysis::gainReduction (pre.data(), post.data(), 1440, 1440).audible);
+}
