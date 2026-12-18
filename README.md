@@ -1,4 +1,4 @@
-# PlugNspectr
+# Biltroy Scope
 ### by Biltroy Audio
 
 [![Latest release](https://img.shields.io/github/v/release/kevin-jenkins/PlugNspectr?sort=semver)](https://github.com/kevin-jenkins/PlugNspectr/releases/latest)
@@ -6,12 +6,12 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-lightgrey)
 ![Format](https://img.shields.io/badge/format-VST3%20%C2%B7%20AU%20%C2%B7%20AAX-9cf)
 
-> A two-plugin signal-chain analyzer for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
-> Insert Pre and Post around any plugin — or a whole chain — to see exactly what it's doing to your audio.
+> A signal-chain analyzer that runs as one plugin, for Windows (VST3 + AAX) and macOS (VST3 + AU + AAX).
+> Put one Scope before any plugin — or a whole chain — and one after it, to see exactly what it's doing to your audio.
 
-> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. The tabs and controls below are Scope's, where Pre and Post are the names of its two roles; the install steps are still 1.3.0's. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
+> **Biltroy Scope replaces PlugNspectr Pre and Post.** Scope is one plugin: put it before and after the plugin you want to see, and it takes the Pre or Post role from its place in the chain. This repository now builds Scope only. PlugNspectr 1.3.0 stays on the [releases page](https://github.com/kevin-jenkins/PlugNspectr/releases/tag/v1.3.0) for projects that use it. Below, Pre and Post are the names of Scope's two roles: the Scope before your plugin and the Scope after it. Scope's manual is at [biltroyaudio.com/scope/manual](https://www.biltroyaudio.com/scope/manual).
 
-<img src="docs/screenshots/spectrum-hero.png" width="900" alt="PlugNspectr Post — the Tone tab comparing a mix before and after an EQ" />
+<img src="docs/screenshots/spectrum-hero.png" width="900" alt="Biltroy Scope — the Tone tab comparing a mix before and after an EQ" />
 
 ---
 
@@ -27,12 +27,16 @@
   - [Before / After](#before--after)
   - [Measurement Safety](#measurement-safety)
   - [Cursor Readouts, Zoom & Stored Curves](#cursor-readouts-zoom--stored-curves)
+  - [Snapshot: PNG, Clipboard and CSV](#snapshot-png-clipboard-and-csv)
   - [Plugin CPU](#plugin-cpu)
+  - [Saved With Your Project](#saved-with-your-project)
+  - [Your Own Defaults and Colors](#your-own-defaults-and-colors)
 - [Live Analysis Tabs](#live-analysis-tabs)
   - [Tone](#tone-tab)
   - [Dynamics](#dynamics-tab)
   - [Waveform](#waveform-tab)
   - [Stereo](#stereo-tab)
+  - [Null](#null-tab)
 - [Measurement Tabs](#measurement-tabs)
   - [Harmonics](#harmonics-tab)
   - [EQ Curve](#eq-curve-tab)
@@ -42,6 +46,7 @@
   - [Distortion](#distortion-tab)
 - [Test Signal Controls](#test-signal-controls)
 - [Tips and Best Practices](#tips-and-best-practices)
+- [Known Limits](#known-limits)
 - [Building from Source](#building-from-source)
 - [Architecture](#architecture)
 - [Roadmap](#roadmap)
@@ -50,21 +55,21 @@
 
 ## Overview
 
-PlugNspectr is a **before/after signal analyzer** that reveals exactly how any plugin — or any span of your chain — is affecting your audio. Unlike standalone analyzers, it works directly inside your DAW in real time: no test exports, no switching windows.
+Biltroy Scope is a **before/after signal analyzer** that reveals exactly how any plugin — or any span of your chain — is affecting your audio. Unlike standalone analyzers, it works directly inside your DAW in real time: no test exports, no switching windows.
 
-It consists of two companion VST3 plugins:
+It is one plugin that you insert twice, and each copy takes one of two roles:
 
-| Plugin | Role |
-|---|---|
-| **PlugNspectr Pre** | Insert before the plugin(s) you want to analyze. Captures the unprocessed reference signal and generates test stimuli on request. |
-| **PlugNspectr Post** | Insert after. Hosts the analysis UI and compares the reference (Pre) signal against the processed (Post) signal. |
+| Role | Where | What it does |
+|---|---|---|
+| **Pre** | The Scope before the plugin(s) you want to analyze | Captures the unprocessed reference signal and plays test signals on request. |
+| **Post** | The Scope after them | Hosts the analysis UI and compares the reference (Pre) signal against the processed (Post) signal. |
 
-Both communicate via lock-free named shared memory (Windows file mapping / POSIX `shm`), passing audio between them in real time with minimal latency impact.
+Each Scope's role switch is **Auto** by default: the two Scopes work out which is first from the order your host runs them in. You can also set **Pre** or **Post** by hand. The two copies talk through lock-free named shared memory (Windows file mapping / POSIX `shm`), passing audio between them in real time with minimal latency impact.
 
 Two complementary kinds of analysis:
 
 - **Live analysis** — driven by your actual program material as it plays (Tone, Dynamics, Waveform, Stereo).
-- **Measurement** — Post commands Pre to inject a controlled stimulus (sine, noise, level ramp/step, swept tone) and measures the plugin's exact response: frequency/phase, compression transfer, attack/release, and distortion. Because the stimulus runs through the *real* chain in your DAW, you measure the plugin exactly as it's configured in your session.
+- **Measurement** — the Scope after your plugin asks the one before it to inject a controlled stimulus (sine, noise, level ramp/step, swept tone) and measures the plugin's exact response: frequency/phase, compression transfer, attack/release, and distortion. Because the stimulus runs through the *real* chain in your DAW, you measure the plugin exactly as it's configured in your session.
 
 ---
 
@@ -98,16 +103,17 @@ Then rescan plugins in your DAW (restart Logic). Scope appears under **Biltroy A
 
 ## How It Works
 
-PlugNspectr uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Pre and Post plugins in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
+Scope uses a single **named shared-memory segment** (`BiltroyScopeIPC7`, ending in its layout version) to pass audio between the Scope before your plugin and the Scope after it in real time, with a small command channel inside it so Post can ask Pre to generate test stimuli. The segment is portable — Windows file mapping or POSIX `shm` — and all synchronization is **lock-free** (a seqlock-guarded payload plus atomic heartbeats), so the audio thread never blocks.
 
-- **PlugNspectrPre** captures each audio block in its `processBlock()` and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, Pre replaces the signal with the requested stimulus so it passes through the plugin under analysis.
-- **PlugNspectrPost** reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
+- **Finding the roles.** With the role switch on **Auto**, the two Scopes watch the order your host runs them in while audio plays, and the first becomes Pre and the second Post. Until they know, both pass your audio through untouched and their windows say what they're waiting for. Where the host doesn't show the order (some hosts, or the two Scopes on different tracks), set the roles by hand with each Scope's role switch.
+- **Pre** (the Scope before your plugin) captures each audio block and writes it to shared memory with a heartbeat timestamp. When a measurement is armed, it replaces the signal with the requested stimulus so it passes through the plugin under analysis. Its window shows what it's sending; the results show in the other Scope.
+- **Post** (the Scope after your plugin) reads the Pre signal each block alongside its own input (the processed signal), and performs all FFT analysis, dynamics measurement, and visualization using both.
 - If no Pre heartbeat is detected within 500 ms, Post shows a setup-guidance overlay.
 - Post only analyzes new Pre audio. If Pre stops writing (bypassed, or the track stops), Post doesn't reuse its last block.
 - Host buffers up to 32,768 samples go across whole, so large buffers and offline renders get the full signal. Anything bigger shows a setup warning in Post.
-- **One Pre/Post pair at a time.** The first Pre you load owns the connection. A second Pre goes idle: audio passes through it unchanged and it ignores the test tone. Its window says "PlugNspectr Pre is idle," and Post shows **● CHECK YOUR SETUP** above the headline until you remove one.
+- **One pair at a time.** Only one Scope pair runs in a project. Any further Scope goes idle: audio passes through it unchanged, and its window says it's not in use until you remove it.
 
-> **Important:** Both plugins must be on the **same audio track or bus**, and you can only use one pair at a time. To analyze a different track, move the pair there.
+> **Important:** Both Scopes must be on the **same audio track or bus**, and you can only use one pair at a time. To analyze a different track, move the pair there.
 
 ---
 
@@ -118,11 +124,11 @@ The correct insert order is:
 ```
 Audio Signal
      ↓
-[ PlugNspectr Pre ]        ← Insert here first
+[ Biltroy Scope ]          ← Insert here first (Pre)
      ↓
 [ Plugin Under Analysis ]  ← The plugin (or chain) you want to inspect
      ↓
-[ PlugNspectr Post ]       ← Insert here last
+[ Biltroy Scope ]          ← Insert here last (Post)
      ↓
 Audio Output
 ```
@@ -130,25 +136,27 @@ Audio Output
 ### Step by Step in Cubase
 
 1. Open the **Insert FX** chain for your track or bus
-2. Add **PlugNspectr Pre** as insert slot 1
-3. Add the **plugin you want to analyze** as insert slot 2 (or several plugins — Pre/Post can wrap a whole span)
-4. Add **PlugNspectr Post** as insert slot 3
-5. Open **PlugNspectr Post** — the UI activates automatically when audio plays
+2. Add **Biltroy Scope** as insert slot 1
+3. Add the **plugin you want to analyze** as insert slot 2 (or several plugins — the two Scopes can wrap a whole span)
+4. Add **Biltroy Scope** again as insert slot 3
+5. Press play: the two Scopes take their roles. Open the **Scope after your plugin** to see the results
+
+The same steps work in any host: one Scope first, your plugin, one Scope last, on the same track. In Pro Tools the roles are set at the first Play.
 
 <img width="163" height="418" alt="Insert chain in Cubase" src="https://github.com/user-attachments/assets/0360b39d-8661-48d5-8fb4-18b862d39d9f" />
 
-> **Tip:** PlugNspectr works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
+> **Tip:** Scope works on any track type — audio tracks, instrument tracks, group buses, and the master bus.
 
-### Adding Both Plugins at Once (FX Chain Preset)
+### Adding Both Scopes at Once (FX Chain Preset)
 
-A plugin can't insert its companion automatically — the DAW controls the insert chain. To add Pre and Post together in one step, save them as a **Cubase FX Chain Preset**:
+A plugin can't insert a second copy of itself — the DAW controls the insert chain. To add both Scopes in one step, save them as a **Cubase FX Chain Preset**:
 
-1. Set up the chain once — **Pre** → plugin under analysis → **Post**
+1. Set up the chain once — **Scope** → plugin under analysis → **Scope**
 2. In the **Inserts** rack header, open the preset menu and choose **Save FX Chain Preset…**
-3. Name it, e.g. `PlugNspectr Pre+Post`
+3. Name it, e.g. `Biltroy Scope pair`
 4. On any future track, load that preset to drop both inserts at once
 
-> **Tip:** Save a version with only **Pre → Post** (no middle plugin) — loading it gives you the empty analyzer pair, ready for you to drop a plugin into the slot between them.
+> **Tip:** Save a version with only **Scope → Scope** (no middle plugin) — loading it gives you the empty analyzer pair, ready for you to drop a plugin into the slot between them.
 
 ---
 
@@ -195,7 +203,7 @@ The comparison never plays in an offline render, and the Null tab's **Listen to 
 
 ### Measurement Safety
 
-The measurement tabs replace your audio with a test signal — dangerous on a master bus. PlugNspectr makes this impossible to miss:
+The measurement tabs replace your audio with a test signal — dangerous on a master bus. Scope makes this impossible to miss:
 
 - An **amber border** frames the whole window and the question line above the headline turns **amber** ("TEST SIGNAL PLAYING · your audio is replaced…") whenever any stimulus is active. The same goes for the Null tab's difference and for [Before / After](#before--after) whenever it changes what you hear: Before playing, or After turned down to match.
 - The dock's **Measure** button turns solid amber while a test signal plays.
@@ -227,7 +235,7 @@ What it counts: anything else your host runs between the two Scopes counts too (
 
 ### Saved With Your Project
 
-PlugNspectr remembers how you left it. Save the project, reopen it, and Post comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
+Scope remembers how you left it. Save the project, reopen it, and the Scope after your plugin comes back on the same tab with the same analysis channel, test-tone frequency and level, view options (smoothing, history, zoom), EQ Curve mode and resolution, window size, and every tab's **stored** curves, names and all (a project from an older version brings its one frozen curve in as the first). Test signals are never restored: a reopened project always starts with your own audio, and you press Measure again yourself.
 
 ### Your Own Defaults and Colors
 
@@ -419,7 +427,7 @@ The full **linear transfer function** of the plugin, measured with a white-noise
 - **Level change (dB)** — the exact frequency response (boosts/cuts), beyond what the Tone tab's averaging can show.
 - **Phase shift (degrees)** — phase response, with bulk latency de-rotated out.
 
-Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay PlugNspectr has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
+Over the plots, **Plugin delay** reports the measured Pre→Post delay in samples / ms, which the phase has lined up. That includes any delay Scope has already lined up for (see [Plugin Delay](#plugin-delay)). Hover for the cursor readout: the frequency, then the level, phase and **delay** (group delay, frequency-dependent) at the hairline, or `---` where the curve is too noisy to trust. **+ Store curve** keeps the curves dashed to A/B against another plugin or setting.
 
 **One curve · L / R · M / S · By level** picks one curve (on the analysis channel), two, or a curve per drive level (below). For two, Pre plays separate noise on L and R, and Post solves the plugin's whole stereo response from it in one go. **L / R** draws the left and right curves; **M / S** the mid and side curves, so an M/S EQ's side boost shows on Side while Mid stays flat. Both show the **crosstalk** each way (L > R and R > L, or Mid > Side and Side > Mid), as the median from 100 Hz to 10 kHz. Two-curve mode needs a stereo track.
 
@@ -455,7 +463,7 @@ Lined up for plugin delay, so lookahead doesn't show up as a fake spike at each 
 
 ### Plugin Delay
 
-Lots of plugins delay the audio: lookahead limiters, linear-phase EQs, oversampling saturators. Cubase keeps that delay even when the plugin is bypassed. If PlugNspectr compared Pre and Post sample for sample, a delayed Post would look like a different signal.
+Lots of plugins delay the audio: lookahead limiters, linear-phase EQs, oversampling saturators. Cubase keeps that delay even when the plugin is bypassed. If Scope compared Pre and Post sample for sample, a delayed Post would look like a different signal.
 
 So Post measures the delay from the audio itself, to the sample, and lines Pre up with Post before it compares them. That happens on **Dynamics**, **Waveform**, **Null**, **EQ Curve**, **Compression** and **Attack / Release**. It keeps measuring twice a second while audio plays. A plugin that shifts phase, such as an EQ, scatters each measurement a few samples around the true delay, so Post lines up with the value it measures most often and only changes it when that changes: a jump (a plugin swapped, its latency changed) within a couple of seconds, a shift of a few samples within several seconds. On Dynamics, Waveform, Compression and Attack / Release, the detail line under the headline tells you what it did:
 
@@ -498,11 +506,11 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 ## Tips and Best Practices
 
 ### General
-- Insert Pre **before** the plugin and Post **after** — order matters; both on the **same track/bus**.
-- Use **one Pre/Post pair** in the project. If Post says **● CHECK YOUR SETUP**, read the message: it's either a second Pre or a buffer bigger than 32,768 samples.
+- Insert one Scope **before** the plugin and one **after** — both on the **same track/bus**.
+- Use **one Scope pair** in the project. If the Scope after your plugin says **● CHECK YOUR SETUP**, read the message: it's either another Scope or a buffer bigger than 32,768 samples.
 - **Live** tabs need audio playing. **Measurement** tabs generate their own stimulus, but the transport must be running (audio has to flow through the chain) — and they auto-stop when you leave the tab or stop playback.
 - Use the analysis-channel selector (**L+R · L · R · Side**) to check the whole signal, one side, or the stereo difference (works on every tab but Stereo).
-- Save the Pre/Post pair as an **FX Chain Preset** to add both inserts at once.
+- Save the Scope pair as an **FX Chain Preset** to add both inserts at once.
 
 ### Live tabs
 - **Tone:** use **Slow** smoothing for subtle EQ coloration; let audio run 10+ seconds before reading the averages and variance markers.
@@ -515,6 +523,15 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 - Use **+ Store curve** to A/B two plugins (or two settings) on EQ Curve, Compression, Attack / Release, Distortion and Harmonics.
 - Use the title bar's camera to save a graph as a PNG, copy it, or export its numbers as CSV.
 - **Harmonics:** start with the default 1 kHz tone for comparable readings; lower the frequency to inspect higher harmonics on plugins that generate many overtones.
+
+---
+
+## Known Limits
+
+- **Cubase: with a plugin that adds latency ahead of the Scope after it, set the roles by hand** (each Scope's role switch: **Pre** before, **Post** after). Plugin CPU won't show in that chain.
+- **Pro Tools: the two Scopes take their roles at the first Play**, because Pro Tools gives plugins no clock while stopped. They keep them after Stop, and the role switch sets them by hand at any time.
+- **Audio Unit (Logic, GarageBand): closing a project may not ask you to save Scope's settings.** A change to a setting that isn't an automatable parameter (the analysis channel, the role, stored curves, the test tone and view options) doesn't mark the project as changed, so save before closing. VST3 hosts aren't affected.
+- **Invalid samples from earlier in the chain are blamed on your plugin.** NaN that reaches the Scope before your plugin from a plugin ahead of it raises the warning as if your plugin made it.
 
 ---
 
@@ -655,15 +672,15 @@ Releases are tagged only from a `main` commit whose batch check passed: the rele
 
 ## License
 
-PlugNspectr is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License v3.0** as published by the Free Software Foundation.
+Biltroy Scope is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License v3.0** as published by the Free Software Foundation.
 
 See [LICENSE](LICENSE) for the full license text.
 
-PlugNspectr is built with the [JUCE](https://juce.com) framework, whose modules are used here under their **AGPLv3** open-source option — which is why this project is AGPLv3 rather than GPLv3. JUCE is © Raw Material Software Limited.
+Biltroy Scope is built with the [JUCE](https://juce.com) framework, whose modules are used here under their **AGPLv3** open-source option — which is why this project is AGPLv3 rather than GPLv3. JUCE is © Raw Material Software Limited.
 
 © 2026 Biltroy Audio
 
 ---
 
-*PlugNspectr is developed by Biltroy Audio using JUCE and C++.*
+*Biltroy Scope is developed by Biltroy Audio using JUCE and C++.*
 *Built with ❤️ for mixing / mastering engineers and producers who want to measure and see what their plugins are actually doing.*
