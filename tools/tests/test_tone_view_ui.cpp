@@ -73,6 +73,21 @@ TEST_CASE ("Tone view: silence long enough to start over takes the markers away 
     CHECK (view.markerCountForTest() == 0);
 }
 
+TEST_CASE ("Tone view: a plugin that changes nothing gets no peak markers (#158)")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    view.setSize (900, 500);
+    headlineAfter (*proc, view, 6.0, false, 7);   // Post the same as Pre, past the warm-up and a pick
+    CHECK (view.markerCountForTest() == 0);
+    // The same run with Post changed does get them: the pick ran.
+    auto changed = preparedProc();
+    SpectrumView seen (*changed);
+    seen.setSize (900, 500);
+    headlineAfter (*changed, seen, 6.0, true, 7);
+    CHECK (seen.markerCountForTest() > 0);
+}
+
 TEST_CASE ("Tone view: a new channel starts the long average from zero, not from a frame (#29, #144)")
 {
     auto proc = preparedProc();
