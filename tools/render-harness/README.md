@@ -6,7 +6,7 @@ them are in [tools/tests/README.md](../tests/README.md).
 
 ```powershell
 cmake -S tools/render-harness -B tools/render-harness/build -DJUCE_DIR="C:/Program Files/JUCE"
-cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi RenderHarness
+cmake --build tools/render-harness/build --config Release --target PnsTestsScope PnsTestsScopeUi RenderHarness ScopeShots
 ```
 
 ## RenderHarness
@@ -29,6 +29,28 @@ are written to `./frames`.
 ```powershell
 & tools\render-harness\build\RenderHarness_artefacts\Release\RenderHarness.exe linear
 ```
+
+## ScopeShots
+
+The screenshots for the README and the manual. Unlike RenderHarness it runs
+Scope as a host does: one Scope before a small built-in "plugin" and one after
+it, each through its real `processBlock`, with a play head that says the
+transport is running. The two take their roles by themselves, Pre plays the
+test signals the Post window asks for, and every plot is what the engines
+measured. The windows are Scope's own editors at their default size, in the
+standard colors, driven by clicking their buttons. Its segment names are its
+own, so it never meets a Scope a running host has open.
+
+```powershell
+& tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe <mix.flac> <guitar.wav> <out folder> [shot ...]
+```
+
+With no shot names it renders them all, one PNG each: `tone`, `dynamics`,
+`waveform`, `out-vs-in`, `stereo`, `null`, `harmonics`, `smpte`, `eq-curve`,
+`stored-curves`, `measuring-amber`, `by-level`, `compression`,
+`attack-release`, `distortion`, `pre-panel`, `about`, `social` (1200 x 630), and
+`hero-tone`, `hero-dynamics`, `hero-null`, `hero-stereo` at 2x. The mix is read
+from 95 s in, the guitar from 20 s.
 
 The PlugNspectr 1.x Post standalone app went with the 1.x plugins
 (kevin-jenkins/biltroy-bench-backlog#118).
