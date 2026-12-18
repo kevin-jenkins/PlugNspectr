@@ -448,145 +448,159 @@ float TransferView::cursorInputDb() const
 
 float TransferView::cursorInputDbForTest() const { return cursorInputDb(); }
 
+// The step's multiples: 0 dB is one whenever it is in range.
+std::vector<scope::plot::Tick> TransferView::ticksFor (const Range& r)
+{
+    std::vector<scope::plot::Tick> t;
+    for (float v = std::ceil (r.lo / r.step - 0.001f) * r.step; v <= r.hi + 0.01f; v += r.step)
+        t.push_back ({ (double) v, r.step < 1.0f ? scope::plot::valueLabel (v, r.step) : dbText (v) });   // a zoomed 0.5 dB step
+    return t;
+}
+
+// Zoomed, round steps for the range shown.
+std::vector<scope::plot::Tick> TransferView::ticksOn (const scope::plot::Axis& a, const Range& r)
+{
+    if (a.clamp) return ticksFor (r);
+    const float span = (float) std::abs (a.hi - a.lo);
+    const Range z { (float) juce::jmin (a.lo, a.hi), (float) juce::jmax (a.lo, a.hi),
+                    gridStep (span, { 0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 10.0f, 20.0f }) };
+    return ticksFor (z);
+}
+
+// One curve over the input range: the output level, or (gain) out minus in.
+// A curve clamped to the axis's ends stays half the wider stroke (live or
+// stored) inside the well, drawn whole on the floor or the top.
+juce::Path TransferView::curvePath (const scope::plot::Plot& p, const std::array<float, kBins>& out,
+                                    const std::array<bool, kBins>& valid, bool gain, const Range& in) const
+{
+    const float inset = juce::jmax (m_style.postStroke, m_style.referenceStroke);
+    juce::Path path;
+    bool started = false;
+    const auto& ya = p.yAxis();
+    for (int b = 0; b < kBins; ++b)
+    {
+        const float x = binDb (b);
+        if (! valid[(size_t) b] || x < in.lo || x > in.hi) continue;
+        const float v = gain ? out[(size_t) b] - x : out[(size_t) b];
+        const float px = p.x (x), py = ya.clamp ? p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset)
+                                                : p.y (v);   // zoomed: past the ends, the well clips it
+        if (! started) { path.startNewSubPath (px, py); started = true; }
+        else             path.lineTo (px, py);
+    }
+    return path;
+}
+
+namespace
+{
+constexpr const char* kGainTitle = "Gain change";
+constexpr const char* kGainTech  = "dB, out minus in";
+}
+
 void TransferView::paintScope (juce::Graphics& g)
 {
     const auto lp = levelPlot(), gp = gainPlot();
     if (! lp.isValid() || ! gp.isValid()) return;
-    const auto in = inRange();
-    const auto f  = fit();
-
-    auto ticksFor = [] (const Range& r)   // the step's multiples: 0 dB is one whenever it is in range
-    {
-        std::vector<scope::plot::Tick> t;
-        for (float v = std::ceil (r.lo / r.step - 0.001f) * r.step; v <= r.hi + 0.01f; v += r.step)
-            t.push_back ({ (double) v, r.step < 1.0f ? scope::plot::valueLabel (v, r.step) : dbText (v) });   // a zoomed 0.5 dB step
-        return t;
-    };
-    // Zoomed, round steps for the range shown.
-    auto ticksOn = [&] (const scope::plot::Axis& a, const Range& r)
-    {
-        if (a.clamp) return ticksFor (r);
-        const float span = (float) std::abs (a.hi - a.lo);
-        const Range z { (float) juce::jmin (a.lo, a.hi), (float) juce::jmax (a.lo, a.hi),
-                        gridStep (span, { 0.5f, 1.0f, 2.0f, 3.0f, 5.0f, 10.0f, 20.0f }) };
-        return ticksFor (z);
-    };
-    const auto inTicks = ticksOn (lp.xAxis(), in);
-    const auto lyTicks = ticksOn (lp.yAxis(), in);
-    const auto grTicks = ticksOn (gp.yAxis(), gainRange());
-    const auto gxTicks = ticksOn (gp.xAxis(), in);
-
-    const auto series = shownSeries();
-    const auto storedNow = stored();
-
-    // A curve clamped to the axis's ends stays half the wider stroke (live or
-    // stored) inside the well, drawn whole on the floor or the top.
-    const float inset = juce::jmax (m_style.postStroke, m_style.referenceStroke);
-    auto pathOf = [&] (const scope::plot::Plot& p, const std::array<float, kBins>& out,
-                       const std::array<bool, kBins>& valid, bool gain)
-    {
-        juce::Path path;
-        bool started = false;
-        const auto& ya = p.yAxis();
-        for (int b = 0; b < kBins; ++b)
-        {
-            const float x = binDb (b);
-            if (! valid[(size_t) b] || x < in.lo || x > in.hi) continue;
-            const float v = gain ? out[(size_t) b] - x : out[(size_t) b];
-            const float px = p.x (x), py = ya.clamp ? p.yInWell (p.y (juce::jlimit ((float) ya.lo, (float) ya.hi, v)), inset)
-                                                    : p.y (v);   // zoomed: past the ends, the well clips it
-            if (! started) { path.startNewSubPath (px, py); started = true; }
-            else             path.lineTo (px, py);
-        }
-        return path;
-    };
 
     // One legend for both plots, in the gain plot's header (or its well, if
     // the header is too narrow for it beside the title).
-    const auto legend = legendItems (series);
+    const auto series = shownSeries();
+    const ScopePass pass { inRange(), fit(), series, stored(), legendItems (series) };
+    drawPlot (g, lp, false, pass, "Level in vs out", "dBFS");
+    drawPlot (g, gp, true,  pass, kGainTitle, kGainTech);
+    drawSharedLegend (g, gp, pass.legend);
+    drawCursor (g, lp, gp, pass.series);
+    if (series.empty()) drawMeasurePrompt (g);
+}
 
-    auto drawOne = [&] (const scope::plot::Plot& p, bool gain, const juce::String& title, const juce::String& tech)
+// One plot: its title, well and grid, the curves (Pre's unity line on the
+// level plot), the threshold mark and the zoom band and note.
+void TransferView::drawPlot (juce::Graphics& g, const scope::plot::Plot& p, bool gain, const ScopePass& pass,
+                             const juce::String& title, const juce::String& tech)
+{
+    const auto& in = pass.in;
+    p.drawTitle (g, title, tech);
+    p.drawWell (g);
+    p.drawYGrid (g, ticksOn (p.yAxis(), gain ? gainRange() : in));
+    p.drawXGrid (g, ticksOn (p.xAxis(), in));
+
     {
-        p.drawTitle (g, title, tech);
-        p.drawWell (g);
-        p.drawYGrid (g, gain ? grTicks : lyTicks);
-        p.drawXGrid (g, gain ? gxTicks : inTicks);
-
+        // Curves keep half a stroke inside the well (curvePath), and its rounded
+        // corners trim them and the unity line, which runs corner to corner.
+        juce::Graphics::ScopedSaveState inWell (g);
+        p.clipToWell (g);
+        if (! gain)
         {
-            // Curves keep half a stroke inside the well (pathOf), and its rounded
-            // corners trim them and the unity line, which runs corner to corner.
-            juce::Graphics::ScopedSaveState inWell (g);
-            p.clipToWell (g);
-            if (! gain)
-            {
-                juce::Path unity;
-                unity.startNewSubPath (p.x (in.lo), p.y (in.lo));
-                unity.lineTo (p.x (in.hi), p.y (in.hi));
-                p.strokeReference (g, unity);
-            }
-            // Stored curves offset as the live one is, so they coincide at an edge.
-            for (const auto& s : storedNow)
-                p.strokeReference (g, pathOf (p, s.out, s.valid, gain), m_style.reference, s.dash);
-            for (const auto& s : series)
-                p.strokeLine (g, pathOf (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain), s.colour,
-                              m_style.postStroke, m_style.glow);
+            juce::Path unity;
+            unity.startNewSubPath (p.x (in.lo), p.y (in.lo));
+            unity.lineTo (p.x (in.hi), p.y (in.hi));
+            p.strokeReference (g, unity);
         }
-        if (f.compresses)   // named once, where the curve leaves the top of the well clear
-            p.drawMark (g, f.kneeDb, gain ? juce::String() : "Threshold " + dbText (f.kneeDb) + " dB");
-        m_zoom.drawBand (g, gain ? 1 : 0, p);
-        // The zoom note keeps clear of the gain plot's legend, which falls back into its well when the header has no room.
-        m_zoom.drawNote (g, gain ? 1 : 0, p, { gain ? p.legendBounds (legend) : juce::Rectangle<float>() });
-    };
-    const juce::String gainTitle = "Gain change", gainTech = "dB, out minus in";
-    drawOne (lp, false, "Level in vs out", "dBFS");
-    drawOne (gp, true,  gainTitle, gainTech);
-
-    if (! legend.empty())
-    {
-        const auto textW = ViewTheme::textWidthExact;
-        // drawTitle's layout: 2 px in, the plain name, 8 px, the technical term.
-        const float titleRight = gp.area().getX() + 2.0f + textW (m_style.titleFont, gainTitle.toUpperCase())
-                               + 8.0f + textW (m_style.titleTechFont, gainTech);
-        const juce::Rectangle<float> header (gp.rect().getX(), gp.area().getY(), gp.rect().getWidth(), 14.0f);
-        if (gp.legendWidth (legend) + 16.0f <= header.getRight() - titleRight) gp.drawLegend (g, legend, header);
-        else                                                                   gp.drawLegend (g, legend);
+        // Stored curves offset as the live one is, so they coincide at an edge.
+        for (const auto& s : pass.stored)
+            p.strokeReference (g, curvePath (p, s.out, s.valid, gain, in), m_style.reference, s.dash);
+        for (const auto& s : pass.series)
+            p.strokeLine (g, curvePath (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain, in), s.colour,
+                          m_style.postStroke, m_style.glow);
     }
+    if (pass.fit.compresses)   // named once, where the curve leaves the top of the well clear
+        p.drawMark (g, pass.fit.kneeDb, gain ? juce::String() : "Threshold " + dbText (pass.fit.kneeDb) + " dB");
+    m_zoom.drawBand (g, gain ? 1 : 0, p);
+    // The zoom note keeps clear of the gain plot's legend, which falls back into its well when the header has no room.
+    m_zoom.drawNote (g, gain ? 1 : 0, p, { gain ? p.legendBounds (pass.legend) : juce::Rectangle<float>() });
+}
 
-    // Cursor: one input level, on both plots; the readout on the gain plot,
-    // the wider of the two.
-    if (! series.empty() && m_cursor.x >= 0.0f)
+// The legend, in the gain plot's header beside its title, or in its well
+// when the header is too narrow.
+void TransferView::drawSharedLegend (juce::Graphics& g, const scope::plot::Plot& gp,
+                                     const std::vector<scope::plot::LegendItem>& legend) const
+{
+    if (legend.empty()) return;
+    const auto textW = ViewTheme::textWidthExact;
+    // drawTitle's layout: 2 px in, the plain name, 8 px, the technical term.
+    const float titleRight = gp.area().getX() + 2.0f + textW (m_style.titleFont, juce::String (kGainTitle).toUpperCase())
+                           + 8.0f + textW (m_style.titleTechFont, kGainTech);
+    const juce::Rectangle<float> header (gp.rect().getX(), gp.area().getY(), gp.rect().getWidth(), 14.0f);
+    if (gp.legendWidth (legend) + 16.0f <= header.getRight() - titleRight) gp.drawLegend (g, legend, header);
+    else                                                                   gp.drawLegend (g, legend);
+}
+
+// Cursor: one input level, on both plots; the readout on the gain plot,
+// the wider of the two.
+void TransferView::drawCursor (juce::Graphics& g, const scope::plot::Plot& lp, const scope::plot::Plot& gp,
+                               const std::vector<Series>& series) const
+{
+    if (series.empty() || m_cursor.x < 0.0f) return;
+    const float inDb = cursorInputDb();
+    const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - Engine::kMinDb) / Engine::kBinW));
+
+    juce::StringArray rows;
+    rows.add (juce::String (inDb, 1) + " dB in");
+    std::vector<scope::plot::Plot::CursorDot> lDots, gDots;
+    for (const auto& s : series)
     {
-        const float inDb = cursorInputDb();
-        const int b = juce::jlimit (0, kBins - 1, (int) std::lround ((inDb - Engine::kMinDb) / Engine::kBinW));
-
-        juce::StringArray rows;
-        rows.add (juce::String (inDb, 1) + " dB in");
-        std::vector<scope::plot::Plot::CursorDot> lDots, gDots;
-        for (const auto& s : series)
-        {
-            if (! m_tr.valid[s.curve][(size_t) b]) continue;
-            const float out = m_tr.outDb[s.curve][(size_t) b];
-            const juce::String tag = s.shortName.isEmpty() ? juce::String() : s.shortName + "  ";
-            rows.add (tag + juce::String (out, 1) + " dB out, " + juce::String (out - inDb, 1) + " dB");
-            const float w = scope::plot::Plot::kCursorDot;   // whole, inside the well, over the curve there
-            lDots.push_back ({ lp.yInWell (lp.y (juce::jlimit ((float) lp.yAxis().lo, (float) lp.yAxis().hi, out)), w), s.colour });
-            gDots.push_back ({ gp.yInWell (gp.y (juce::jlimit ((float) gp.yAxis().lo, (float) gp.yAxis().hi, out - inDb)), w), s.colour });
-        }
-        const float gx = gp.x (inDb);
-        lp.drawCursorLine (g, lp.x (inDb), lDots);
-        gp.drawCursorLine (g, gx, gDots);
-        if (rows.size() > 1)
-            gp.drawCursorBox (g, gx, gp.rect().getY() + 30.0f, 188.0f, rows, m_cursor.locked, gp.rect().getRight());
+        if (! m_tr.valid[s.curve][(size_t) b]) continue;
+        const float out = m_tr.outDb[s.curve][(size_t) b];
+        const juce::String tag = s.shortName.isEmpty() ? juce::String() : s.shortName + "  ";
+        rows.add (tag + juce::String (out, 1) + " dB out, " + juce::String (out - inDb, 1) + " dB");
+        const float w = scope::plot::Plot::kCursorDot;   // whole, inside the well, over the curve there
+        lDots.push_back ({ lp.yInWell (lp.y (juce::jlimit ((float) lp.yAxis().lo, (float) lp.yAxis().hi, out)), w), s.colour });
+        gDots.push_back ({ gp.yInWell (gp.y (juce::jlimit ((float) gp.yAxis().lo, (float) gp.yAxis().hi, out - inDb)), w), s.colour });
     }
+    const float gx = gp.x (inDb);
+    lp.drawCursorLine (g, lp.x (inDb), lDots);
+    gp.drawCursorLine (g, gx, gDots);
+    if (rows.size() > 1)
+        gp.drawCursorBox (g, gx, gp.rect().getY() + 30.0f, 188.0f, rows, m_cursor.locked, gp.rect().getRight());
+}
 
-    if (series.empty())
-    {
-        g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
-        g.setColour (m_style.legendText);
-        g.drawText (juce::String (Names::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
-                        + " dBFS to map how hard your plugin compresses",
-                    getLocalBounds().reduced (20), juce::Justification::centred);
-    }
+// Before any measurement: what Measure does, across the view.
+void TransferView::drawMeasurePrompt (juce::Graphics& g) const
+{
+    g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
+    g.setColour (m_style.legendText);
+    g.drawText (juce::String (Names::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
+                    + " dBFS to map how hard your plugin compresses",
+                getLocalBounds().reduced (20), juce::Justification::centred);
 }
 
 //==============================================================================
