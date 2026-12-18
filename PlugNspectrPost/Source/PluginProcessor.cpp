@@ -156,6 +156,7 @@ void PlugNspectrPostProcessor::setChannelMode (int m)
 {
     m = juce::jlimit (0, 3, m);
     if (m_channelMode.exchange (m) == m) return;
+    m_silentChannel.store (kNoSilentChannel);   // the old channel's finding, even with no audio running (#164)
     // The derived signal changed: restart what averages it, rather than
     // blending two channels' readings (the two-curve EQ reads raw L/R).
     resetHarmonics();
@@ -674,11 +675,22 @@ void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<flo
 // before playDifference or Before/After replace Post's output.
 void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    const double input   = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
-    const double channel = validMeanSquare (m_anaPost.data(), in.numSmp);
-    if (input < 0.0 || channel < 0.0) return;   // held: nothing valid from the plugin (#138)
-    m_channelSilence.push (input, channel, in.numSmp, getSampleRate(), in.mode);
-    m_channelSilent.store (m_channelSilence.silent());
+    const pns::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
+                                             validMeanSquare (m_anaPost.data(), in.numSmp) };
+    if (post.inputMs < 0.0 || post.channelMs < 0.0) return;   // held: nothing valid from the plugin (#138)
+    pns::ChannelSilence::Levels pre;
+    const bool hasPre = in.preSmp > 0 && preLevels (in, pre);
+    m_channelSilence.push (post, hasPre ? &pre : nullptr, in.numSmp, getSampleRate(), in.mode);
+    m_silentChannel.store (m_channelSilence.silent() ? m_channelSilence.mode() : kNoSilentChannel);
+}
+
+// Pre's levels for the silent-channel check: its loudest raw channel and its
+// derived channel. False where Pre's block holds nothing valid.
+bool PlugNspectrPostProcessor::preLevels (const AnaBlock& in, pns::ChannelSilence::Levels& out) const
+{
+    out.inputMs = juce::jmax (validMeanSquare (in.preRaw0, in.preSmp), validMeanSquare (in.preRaw1, in.preSmp));
+    out.channelMs = validMeanSquare (m_anaPre.data(), in.preSmp);
+    return out.inputMs >= 0.0 && out.channelMs >= 0.0;
 }
 
 // Listen to the difference (backlog #53; PnsListen.h). Never in an offline

@@ -196,10 +196,12 @@ public:
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
-    // The analysis channel (Side, L or R) has been silent for a second while
-    // Post has audio: a mono track on Side, or a hard-panned one on the empty
-    // side (#164; PnsChannelSilence.h). Every tab waiting for audio says so.
-    bool isChannelSilent() const { return m_channelSilent.load(); }
+    // The chosen channel (Side, L or R) has been silent on the track for a
+    // second while it has audio: a mono track on Side, or a hard-panned one on
+    // the empty side (#164; PnsChannelSilence.h). Only for the channel chosen
+    // now: a change clears it, whether or not audio is being analysed. Every
+    // tab waiting for audio says so.
+    bool isChannelSilent() const { return m_silentChannel.load() == getChannelMode(); }
 
     //==========================================================================
     // Stereo image analysis — what the plugin does to the stereo field
@@ -355,6 +357,7 @@ public:
     // Signal all analysis runs on: 0 = L+R, (L+R)/2;  1 = Side, (L-R)/2;
     // 2 = L only;  3 = R only. (0 and 1 keep their numbers from 1.x.)
     enum ChannelMode { ChanLR = 0, ChanSide = 1, ChanL = 2, ChanR = 3 };
+    static_assert (ChanLR == pns::ChannelSilence::kStereoMode, "ChannelSilence names Stereo by its number");
     // A change restarts the averaging engines that read the derived signal,
     // so they never blend two channels' readings.
     void setChannelMode (int m);
@@ -676,6 +679,7 @@ private:
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
     void updateChannelSilence (const juce::AudioBuffer<float>&, const AnaBlock&);
+    bool preLevels (const AnaBlock&, pns::ChannelSilence::Levels&) const;
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
 
     //==========================================================================
@@ -757,7 +761,8 @@ private:
     pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (PnsToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
     pns::ChannelSilence                  m_channelSilence;   // audio thread only
-    std::atomic<bool>                    m_channelSilent { false };
+    std::atomic<int>                     m_silentChannel { kNoSilentChannel };   // the mode found silent, or none
+    static constexpr int                 kNoSilentChannel = -1;
 
     //==========================================================================
     // Stereo engine (PnsStereoImage.h). Gated by m_stereoActive: it costs

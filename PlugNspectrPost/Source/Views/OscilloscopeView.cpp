@@ -1,5 +1,6 @@
 #include "../PnsNames.h"
 #include "OscilloscopeView.h"
+#include "ChannelSilentText.h"
 
 #include <algorithm>
 #include <cmath>
@@ -623,6 +624,8 @@ void OscilloscopeView::drawHeaderLegend (juce::Graphics& g, const pns::plot::Plo
 
 PnsTheme::Summary OscilloscopeView::summary() const
 {
+    if (m_proc.isChannelSilent())   // Side of a mono track, say (#164)
+        return { pns::channelSilentText (m_proc.getChannelMode()) };
     if (! m_hasDisplay)   // audio, but the delay not yet known: say what it waits for
         return { m_ringAvail > 0 && ! m_aligned ? juce::String ("Lining up Pre and Post first")
                                                 : juce::String (PnsNames::kOscIdle) };

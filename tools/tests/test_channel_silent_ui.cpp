@@ -45,9 +45,9 @@ juce::String headlineOn (int tab, int mode, float left, float right)
 }
 } // namespace
 
-TEST_CASE ("Channel silent UI: Null and Dynamics say Side is silent on a mono track, not 'Play some audio'")
+TEST_CASE ("Channel silent UI: Null, Dynamics and Waveform say Side is silent on a mono track, not 'Play some audio'")
 {
-    for (int tab : { (int) E::TabNull, (int) E::TabDynamics })
+    for (int tab : { (int) E::TabNull, (int) E::TabDynamics, (int) E::TabOscilloscope })
     {
         const auto text = headlineOn (tab, P::ChanSide, 1.0f, 1.0f);
         INFO ("tab " << tab << ": " << text);

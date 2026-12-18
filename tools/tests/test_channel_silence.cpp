@@ -17,14 +17,16 @@ constexpr double kSr  = 48000.0;
 constexpr int    kBlk = 4800;   // 0.1 s
 constexpr double kLoudMs = 0.01;   // -20 dBFS
 
-// `blocks` blocks of 0.1 s with the given mean squares.
+// `blocks` blocks of 0.1 s with the given mean squares for Post, and no Pre.
 void feed (ChannelSilence& s, int blocks, double inputMs, double channelMs, int mode)
 {
-    for (int b = 0; b < blocks; ++b) s.push (inputMs, channelMs, kBlk, kSr, mode);
+    for (int b = 0; b < blocks; ++b) s.push ({ inputMs, channelMs }, nullptr, kBlk, kSr, mode);
 }
 
-// Noise through the processor: `left` and `right` scale L and R of both Pre and Post.
-void feedNoise (P& p, double seconds, float left, float right, unsigned seed)
+// Noise through the processor: `left` and `right` scale L and R of both Pre
+// and Post. With `preStereo`, Pre's R is noise of its own (a track with Side)
+// while Post keeps its scaled mono, as a plugin that sums to mono makes it.
+void feedNoise (P& p, double seconds, float left, float right, unsigned seed, bool preStereo = false)
 {
     juce::AudioBuffer<float> pre (2, kBlk), post (2, kBlk);
     juce::Random rng ((juce::int64) seed);
@@ -33,7 +35,8 @@ void feedNoise (P& p, double seconds, float left, float right, unsigned seed)
         for (int i = 0; i < kBlk; ++i)
         {
             const float x = 0.5f * (rng.nextFloat() - 0.5f);
-            pre.setSample  (0, i, left * x); pre.setSample  (1, i, right * x);
+            const float y = 0.5f * (rng.nextFloat() - 0.5f);
+            pre.setSample  (0, i, left * x); pre.setSample  (1, i, preStereo ? y : right * x);
             post.setSample (0, i, left * x); post.setSample (1, i, right * x);
         }
         p.injectProgramBlock (pre, post);
@@ -98,7 +101,19 @@ TEST_CASE ("Channel silence: a faint bursty trace on the channel still reads sil
 {
     // A plugin in the chain leaving about -60 dB on Side one block in five.
     ChannelSilence s;
-    for (int b = 0; b < 30; ++b) s.push (kLoudMs, (b % 5 == 0) ? kLoudMs * 1.0e-6 : 0.0, kBlk, kSr, P::ChanSide);
+    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, (b % 5 == 0) ? kLoudMs * 1.0e-6 : 0.0 }, nullptr, kBlk, kSr, P::ChanSide);
+    CHECK (s.silent());
+}
+
+TEST_CASE ("Channel silence: where Pre has the channel and Post doesn't, the plugin removed it: not silent")
+{
+    ChannelSilence s;
+    const ChannelSilence::Levels pre { kLoudMs, kLoudMs * 0.1 };   // the track has Side
+    for (int b = 0; b < 30; ++b) s.push ({ kLoudMs, 0.0 }, &pre, kBlk, kSr, P::ChanSide);
+    CHECK_FALSE (s.silent());
+
+    const ChannelSilence::Levels preMono { kLoudMs, 0.0 };         // the track is mono: once the smoothed Side has decayed
+    for (int b = 0; b < 45; ++b) s.push ({ kLoudMs, 0.0 }, &preMono, kBlk, kSr, P::ChanSide);
     CHECK (s.silent());
 }
 
@@ -131,5 +146,23 @@ TEST_CASE ("Processor: the flag clears once the chosen channel has audio again")
     REQUIRE (p->isChannelSilent());
     p->setChannelMode (P::ChanL);
     feedNoise (*p, 0.1, 1.0f, 1.0f, 6);
+    CHECK_FALSE (p->isChannelSilent());
+}
+
+TEST_CASE ("Processor: a plugin that sums a stereo track to mono doesn't make Side read silent")
+{
+    auto p = prepared (P::ChanSide);
+    feedNoise (*p, 2.0, 1.0f, 1.0f, 7, true);   // Pre has Side; Post is mono
+    CHECK_FALSE (p->isChannelSilent());
+}
+
+TEST_CASE ("Processor: a change of channel clears the flag with no audio running, and it doesn't come back by itself")
+{
+    auto p = prepared (P::ChanSide);
+    feedNoise (*p, 2.0, 1.0f, 1.0f, 8);
+    REQUIRE (p->isChannelSilent());
+    p->setChannelMode (P::ChanLR);   // the host has stopped calling processBlock
+    CHECK_FALSE (p->isChannelSilent());
+    p->setChannelMode (P::ChanSide);
     CHECK_FALSE (p->isChannelSilent());
 }
