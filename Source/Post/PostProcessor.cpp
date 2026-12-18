@@ -5,6 +5,7 @@
 */
 
 #include "PostProcessor.h"
+#include "ProjectChanged.h"
 
 #include <algorithm>
 #include <cstring>
@@ -18,7 +19,7 @@ PostProcessor::PostProcessor()
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     // A stored, cleared or renamed curve is a change to the project.
-    m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
+    m_refs.onChanged = [this] { updateHostDisplay (scope::projectChanged (wrapperType)); };
     setEqFftSize (kEqFftDefault);
     m_cpuMeter.setShiftedTimelines (hostShiftsLaterInserts());
 }
@@ -1008,6 +1009,6 @@ bool PostProcessor::setUiStateFromEditor (const juce::ValueTree& ui, int gen)
     if (! m_uiState.setFromEditor (ui, gen)) return false;
     // Post has no parameters, so this is how a host learns the project changed
     // (VST3: setDirty). Without it a freeze could be lost with no save prompt.
-    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    updateHostDisplay (scope::projectChanged (wrapperType));
     return true;
 }
