@@ -124,7 +124,7 @@ flowchart TB
 
 ## Build from source
 
-You need [JUCE](https://juce.com) 8.x (used under its AGPLv3 option), CMake 3.22 or later, and
+You need [JUCE](https://juce.com) 8 (CI builds with 8.0.12; used under its AGPLv3 option), CMake 3.22 or later, and
 Visual Studio 2022 or later (C++ desktop development and the Windows 10/11 SDK) on Windows, or
 Xcode 15 or later on macOS.
 
@@ -132,7 +132,7 @@ The top-level `CMakeLists.txt` builds Biltroy Scope for the current OS: VST3 and
 and AU on macOS, where the binary is universal (arm64 and x86_64).
 
 ```bash
-cmake -B build -DJUCE_DIR="/path/to/JUCE"
+cmake -B build -DJUCE_DIR="/path/to/JUCE" -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 # -> build/BiltroyScope_artefacts/Release/{VST3,AAX,AU}/...
 ```
