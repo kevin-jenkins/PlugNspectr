@@ -703,7 +703,7 @@ juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) con
         }
         return s + unit;
     };
-    const juce::String fStr = (f >= 1000.0) ? juce::String (f / 1000.0, 2) + " kHz" : juce::String ((int) f) + " Hz";
+    const juce::String fStr = PnsTheme::fmtHzCursor (f);
     juce::StringArray rows;
     rows.add (fStr + (nCurves == 2 ? "  (" + curveName (0) + " / " + curveName (1) + ")" : juce::String()));
     rows.add ("level " + both (QMag,    1, " dB"));
@@ -875,7 +875,7 @@ PnsTheme::Summary LinearView::summary() const
         s << "  -  delays audio by " << m_latSamples << " samples";
     const bool boost = best >= 0.0f;
     return { s, false, boost ? "Biggest boost" : "Biggest cut",
-             (best >= 0.0f ? "+" : "") + juce::String (best, 1), "dB" };
+             PnsTheme::fmtSigned (best), "dB" };
 }
 
 //==============================================================================
@@ -1087,7 +1087,7 @@ juce::StringArray LinearView::levelReadout (double hz) const
     const auto k = levelPoint (hz);
     const double f = m_family.freqHz[k];
     juce::StringArray rows;
-    rows.add (f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String ((int) f) + " Hz");
+    rows.add (PnsTheme::fmtHzCursor (f));
     for (int i = (int) m_family.curves.size() - 1; i >= 0; --i)   // loudest first, as it lies on top
         rows.add (levelName (m_family.curves[(size_t) i].levelDb) + "  "
                   + (levelRead (i, k) ? juce::String (m_family.curves[(size_t) i].gainDb[k], 1) + " dB" : juce::String ("---")));

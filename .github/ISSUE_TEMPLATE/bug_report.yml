@@ -1,0 +1,72 @@
+name: Bug report
+description: Scope shows something wrong, crashes, or doesn't work in your host.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Scope's behavior depends on how your host runs the two Scopes,
+        so the host, OS and format below matter. For a security problem, follow SECURITY.md instead.
+  - type: input
+    id: host
+    attributes:
+      label: Host and version
+      description: The DAW or host you use, with its version.
+      placeholder: Cubase 15.0.10, Reaper 7.28, Logic Pro 11.1, Pro Tools 2025.6
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: OS and version, and the Mac's chip if you're on macOS.
+      placeholder: Windows 11 24H2, macOS 15.2 on Apple Silicon
+    validations:
+      required: true
+  - type: input
+    id: scope-version
+    attributes:
+      label: Scope version
+      description: In Scope's About box (the ⓘ at the top right).
+      placeholder: 2.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Plugin format
+      options:
+        - VST3
+        - AU
+        - AAX
+    validations:
+      required: true
+  - type: input
+    id: tab
+    attributes:
+      label: Tab and plugin under test
+      description: Which Scope tab, and the plugin (or chain) between the two Scopes, if it matters.
+      placeholder: EQ Curve, M / S mode, with a linear-phase EQ between the Scopes
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From a new project, what do you do to see the problem?
+      placeholder: |
+        1. Insert Scope, a plugin, then Scope on a stereo audio track.
+        2. Press play and open the second Scope.
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened
+      description: Screenshots help; the camera button in Scope's title bar saves the graph as a PNG or its numbers as CSV.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Sample rate, buffer size, crash logs, or whether it worked in an earlier version.
