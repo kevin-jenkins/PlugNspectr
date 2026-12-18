@@ -1,7 +1,7 @@
 # Publish downloads: a published Scope release's files to download.biltroyaudio.com.
 #
-# When Kevin publishes a v<version> release here (the draft that mixalyze's Scope release
-# makes, notes written), this copies its three files to the R2 bucket biltroy-downloads:
+# When a v<version> release is published here (the release draft, with its notes written),
+# this copies its three files to the R2 bucket biltroy-downloads:
 #
 #   scope/<version>/BiltroyScope-<version>-macOS.pkg
 #   scope/<version>/BiltroyScope-<version>-macOS.zip
@@ -79,7 +79,7 @@ jobs:
       DOWNLOAD_HOST: https://download.biltroyaudio.com
       SITE: https://biltroyaudio.com
       # R2 speaks the S3 API. The AWS CLI's newer default checksums are not all accepted
-      # there, so they are sent only when an operation needs one (as Mixalyze's release).
+      # there, so they are sent only when an operation needs one.
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto

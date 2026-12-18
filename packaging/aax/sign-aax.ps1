@@ -16,7 +16,7 @@
 # which is why the build itself needs none of this). The signature is "Signing Only": nobody
 # needs an iLok or a license to RUN the plug-in; only signing needs one.
 #
-# NEEDS, ON THIS MACHINE (docs/aax-signing.md has the one-time setup):
+# NEEDS, ON THIS MACHINE (docs/aax-signing.md lists the signing settings):
 #   - Scope's wrap configuration synced to wraptool (`wraptool sync`);
 #   - the iLok USB with the PACE Tools / Eden Tools / PACE Central Access licenses and the
 #     signing certificate (iLok License Manager > the iLok > Synchronize puts it there);
@@ -219,7 +219,7 @@ try {
         --in $bundle
     if ($LASTEXITCODE -ne 0) {
         Fail ("wraptool sign failed (exit $LASTEXITCODE); nothing was replaced. Is the iLok plugged in? Is az " +
-              "still signed in (az login)? A missing certificate or password: docs/aax-signing.md, one-time setup.")
+              "still signed in (az login)? Is the signing certificate on the iLok, and wraptool's password stored?")
     }
 
     # --- check both signatures -------------------------------------------------------------

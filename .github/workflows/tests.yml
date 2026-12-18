@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      # Same JUCE as the release builds (C:\Program Files\JUCE on Kevin's machine).
+      # Same JUCE as the release builds.
       JUCE_REF: "8.0.12"
     steps:
       - name: Checkout repo

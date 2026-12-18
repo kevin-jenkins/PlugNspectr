@@ -8,7 +8,7 @@
 #                             --key-id <XXXXXXXXXX> --issuer <uuid>
 #
 # Result: dist/aax/Biltroy Scope.aaxplugin, replaced only after every check passes (a
-# failed run leaves the previous one). docs/aax-signing.md has the one-time setup.
+# failed run leaves the previous one). docs/aax-signing.md lists the signing settings.
 # packaging/make-release-macos.sh then puts it in the .pkg with AAX_BUNDLE=<that path>.
 #
 # NON-INTERACTIVE (nobody at the Mac): with
@@ -275,7 +275,7 @@ echo "Signing $built ($VERSION, $sha) as \"$identity\" and PACE account $ACCOUNT
 "$WRAPTOOL" sign --verbose --account "$ACCOUNT" --wcguid "$WRAP_CONFIG" \
     --signid "$identity" --keychain "$keychain" --extrasigningoptions="--options runtime --timestamp" \
     --in "$unsigned" --out "$bundle" \
-    || die "wraptool sign failed. Is the iLok plugged in and synchronized? Is wraptool's password stored (docs/aax-signing.md)?"
+    || die "wraptool sign failed. Is the iLok plugged in and synchronized? Is wraptool's password stored (wraptool sync)?"
 # Nothing needs the key after this: gone before the notarization wait.
 drop_keychain
 
