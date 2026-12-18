@@ -339,11 +339,18 @@ void ImdView::paint (juce::Graphics& g)
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
         g.drawFittedText (msg, p.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
-        if (! hasResult() || m_res.frames == 0 || ! toneFits()) { drawBadge (g); return; }
+        if (! hasResult() || m_res.frames == 0 || ! toneFits())
+        {
+            m_zoom.drawNote (g, p);   // #161: zoomed with nothing to show yet, still said
+            drawBadge (g);
+            return;
+        }
     }
     drawSpectra (g, p);
     drawProducts (g, p);
-    p.drawLegend (g, { { kPreName, m_style.pre }, { kPostName, m_style.post } });
+    const std::vector<pns::plot::LegendItem> legend { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    p.drawLegend (g, legend);
+    m_zoom.drawNote (g, p, { p.legendBounds (legend) });   // #161
     drawBadge (g);
     drawReadouts (g, p);
 }

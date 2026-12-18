@@ -13,6 +13,7 @@
 #include "Views/NullView.h"
 #include "Views/StereoView.h"
 #include "Views/ImdView.h"
+#include "Views/TransferView.h"
 #include "Theme/ScopePlotStyle.h"
 
 #include <cmath>
@@ -579,4 +580,178 @@ TEST_CASE ("Zoom (#57): the IMD view zooms, labels its zoomed axis, and a new st
     v->mouseWheelMove (mouseAt (*v, well.getCentreX(), well.getCentreY()), notches (3.0f));
     v->mouseDoubleClick (mouseAt (*v, well.getCentreX(), well.getCentreY(), 2));
     CHECK_FALSE (v->zoomForTest().zoomed());
+}
+
+//==============================================================================
+// The zoomed note (#161): every graph that zooms says so, and how to go back.
+namespace
+{
+// The note's panel is drawn: its left edge shows against the well beside it.
+bool notePanelDrawn (const juce::Image& img, juce::Rectangle<float> box)
+{
+    int differ = 0, rows = 0;
+    for (int y = (int) box.getY() + 4; y < (int) box.getBottom() - 4; ++y, ++rows)
+        differ += img.getPixelAt ((int) box.getX() + 3, y) != img.getPixelAt ((int) box.getX() - 3, y) ? 1 : 0;
+    return rows > 0 && differ * 2 > rows;
+}
+
+// Wheel in at `at`, draw: the note inside `inside`, drawn. Double-click: gone.
+void checkZoomNote (juce::Component& v, const pns::plot::Zoom& zoom, juce::Point<float> at,
+                    juce::Rectangle<float> inside)
+{
+    REQUIRE_FALSE (zoom.zoomed());
+    (void) v.createComponentSnapshot (v.getLocalBounds());
+    CHECK (zoom.noteBox().isEmpty());
+    v.mouseWheelMove (mouseAt (v, at.x, at.y), notches (3.0f));
+    REQUIRE (zoom.zoomed());
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    const auto box = zoom.noteBox();
+    REQUIRE_FALSE (box.isEmpty());
+    CHECK (inside.contains (box));
+    CHECK (box.getBottom() > inside.getCentreY());   // bottom left, as Harmonics had it
+    CHECK (box.getX() < inside.getCentreX());
+    CHECK (notePanelDrawn (img, box));
+    v.mouseDoubleClick (mouseAt (v, at.x, at.y, 2));
+    CHECK_FALSE (zoom.zoomed());
+    (void) v.createComponentSnapshot (v.getLocalBounds());
+    CHECK (zoom.noteBox().isEmpty());
+}
+} // namespace
+
+TEST_CASE ("Zoom note (#161): bottom left in the well, up past what it must keep clear of, only while zoomed")
+{
+    Bare b;
+    Zoom z;
+    const auto flat = b.plot (z);
+    CHECK (flat.zoomNoteBox ({}).isEmpty());   // not zoomed: no note
+    z.setY (std::make_pair (-40.0, -20.0));
+    const auto p = b.plot (z);
+    const auto well = p.rect();
+    const auto box = p.zoomNoteBox ({});
+    CHECK (well.contains (box));
+    CHECK (box.getX() == doctest::Approx (well.getX() + 8.0f));
+    CHECK (box.getBottom() == doctest::Approx (well.getBottom() - 8.0f));
+    // Two labels stacked where it starts: above both.
+    const juce::Rectangle<float> low (well.getX(), well.getBottom() - 20.0f, 120.0f, 14.0f);
+    const juce::Rectangle<float> high (well.getX() + 30.0f, low.getY() - 16.0f, 60.0f, 14.0f);
+    const auto moved = p.zoomNoteBox ({ low, high });
+    CHECK_FALSE (moved.intersects (low));
+    CHECK_FALSE (moved.intersects (high));
+    CHECK (moved.getBottom() <= high.getY());
+    // No room above (a label the well's whole height): where it started.
+    const auto start = p.zoomNoteBox ({ well });
+    CHECK (start == box);
+}
+
+TEST_CASE ("Zoom note (#161): every graph that zooms shows it while zoomed and drops it on a double-click")
+{
+    auto proc = std::make_unique<PlugNspectrPostProcessor>();
+    auto& p = *proc;
+    p.setRateAndBufferSizeDetails (48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    const auto style = scope::theme::plotStyle();
+    SUBCASE ("Distortion")
+    {
+        DistRig r;
+        const auto well = r.v->plotRectForTest();
+        checkZoomNote (*r.v, r.v->zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("EQ curve: each panel zoomed in frequency says so")
+    {
+        auto owned = std::make_unique<LinearView> (p);
+        auto& v = *owned;
+        v.setSize (1000, 600);
+        v.fillForTest (48000.0, 32768);
+        const auto mag = v.magPlotRectForTest(), phase = v.phasePlotRectForTest();
+        checkZoomNote (v, v.zoomForTest (0), mag.getCentre(), mag);
+        v.mouseWheelMove (mouseAt (v, mag.getCentreX(), mag.getCentreY()), notches (3.0f));
+        (void) v.createComponentSnapshot (v.getLocalBounds());
+        CHECK (phase.contains (v.zoomForTest (1).noteBox()));   // the shared frequency zoom: both panels
+    }
+    SUBCASE ("Harmonics")
+    {
+        auto owned = std::make_unique<HarmonicsView> (p);
+        auto& v = *owned;
+        v.setSize (1000, 500);
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Attack/Rel")
+    {
+        auto owned = std::make_unique<EnvelopeView> (p);
+        auto& v = *owned;
+        v.setSize (1000, 500);
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Tone")
+    {
+        auto owned = std::make_unique<SpectrumView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1000, 500);
+        v.fillForTest();
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Waveform")
+    {
+        auto owned = std::make_unique<OscilloscopeView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1000, 500);
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Null")
+    {
+        auto owned = std::make_unique<NullView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1000, 500);
+        pns::NullEngine::Result res {};
+        res.sampleRate = 48000.0;
+        res.relativeDb.assign (pns::NullEngine::kFftSize / 2 + 1, -60.0f);
+        v.setResultForTest (res);
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Stereo: once, in the lower lane")
+    {
+        auto owned = std::make_unique<StereoView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1100, 600);
+        (void) v.createComponentSnapshot (v.getLocalBounds());   // places the lanes
+        const auto upper = v.laneAreaForTest (0), lower = v.laneAreaForTest (1);
+        checkZoomNote (v, v.zoomForTest(), upper.getCentre(), lower);
+        // Not in the upper lane too: the same place there shows the well.
+        v.mouseWheelMove (mouseAt (v, upper.getCentreX(), upper.getCentreY()), notches (3.0f));
+        const auto img = v.createComponentSnapshot (v.getLocalBounds());
+        const auto box = v.zoomForTest().noteBox();
+        REQUIRE (notePanelDrawn (img, box));
+        CHECK_FALSE (notePanelDrawn (img, box.translated (0.0f, upper.getBottom() - lower.getBottom())));
+    }
+    SUBCASE ("IMD")
+    {
+        auto owned = std::make_unique<ImdView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1000, 500);
+        v.setShape (pns::ToneSmpte);
+        const auto well = v.plotRectForTest();
+        checkZoomNote (v, v.zoomForTest(), well.getCentre(), well);
+    }
+    SUBCASE ("Compression: each plot zoomed in input says so")
+    {
+        auto owned = std::make_unique<TransferView> (p);
+        auto& v = *owned;
+        v.setPlotStyle (style);
+        v.setSize (1100, 520);
+        const auto level = v.levelPlotRectForTest(), gain = v.gainPlotRectForTest();
+        checkZoomNote (v, v.zoomForTest (1), gain.getCentre(), gain);
+        v.mouseWheelMove (mouseAt (v, gain.getCentreX(), gain.getCentreY()), notches (3.0f));
+        (void) v.createComponentSnapshot (v.getLocalBounds());
+        CHECK (level.contains (v.zoomForTest (0).noteBox()));
+    }
 }

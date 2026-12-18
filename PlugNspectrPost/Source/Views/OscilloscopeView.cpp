@@ -291,6 +291,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
         g.setColour (m_style.legendText);
         g.drawText (idleMessage(), p.rect().toNearestInt(), juce::Justification::centred);
     }
+    m_zoom.drawNote (g, p, { p.legendBounds (legendItems()) });   // #161: the legend, when it falls back into the well
 }
 
 // Amplitude ticks: ±range, its halves and 0, the edges labelled but unlined (a

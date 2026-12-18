@@ -509,6 +509,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         drawFamily (g, p);
         m_zoom.drawBand (g, (size_t) panel, p);
         p.drawLegend (g, levelLegend());
+        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()) });   // #161
         return;
     }
 
@@ -590,6 +591,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
 
     m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
+    m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });   // #161
 }
 
 // The panel's round step, doubled until the labels have room (the phase

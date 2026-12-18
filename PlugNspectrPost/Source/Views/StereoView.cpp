@@ -270,6 +270,9 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         lane.strokePost (g, pPost);
     m_zoom.drawBand (g, lane);
     g.restoreState();
+    // #161: once, in the lower lane (the upper carries the key), over its low tag.
+    if (! spec.legend)
+        m_zoom.drawNote (g, lane, { { plot.getX() + 6.0f, plot.getBottom() - 14.0f, 140.0f, 12.0f } });
 
     // Cursor readout: the line keeps to the well itself (drawCursorLine), and
     // the dot and box are drawn whole over it. — frequency → value for both signals.

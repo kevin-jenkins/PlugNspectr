@@ -461,6 +461,8 @@ void SpectrumView::paint (juce::Graphics& g)
         }
     }
 
+    m_zoom.drawNote (g, plot, { legendRect });   // #161, under the hairline's tooltip
+
     // ── Interactive frequency hairline — drawn last so it's always on top ─
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
