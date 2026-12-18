@@ -1,4 +1,4 @@
-// The shared segment's name carries the layout version (backlog #83).
+// The shared segment's name carries the layout version.
 //
 // A segment left behind by an older build keeps its old magic. On macOS a
 // POSIX segment outlives the host, so if a new build used the same name it
@@ -9,7 +9,7 @@
 //
 // Each test writes only to segments it created itself, under names a current
 // build never opens, so a DAW running PlugNspectr meanwhile is not disturbed.
-// Test builds name every segment for their process and test case (#150), so
+// Test builds name every segment for their process and test case, so
 // no plugin running on the machine, nor a run killed earlier, shares one:
 // what each case finds is only what it planted. Heartbeats are on a clock of
 // the test's own, not the wall clock a busy machine stalls.
@@ -91,7 +91,7 @@ TEST_CASE ("Segment name: the name and the magic both come from the layout versi
 }
 
 // macOS caps shared memory names at 31 bytes, the '/' and the NUL included
-// (PSHMNAMLEN); a longer one fails to open. Test builds add a suffix (#150).
+// (PSHMNAMLEN); a longer one fails to open. Test builds add a suffix.
 TEST_CASE ("Segment name: test builds' names stay inside macOS's limit")
 {
     constexpr juce::uint64 kMacMaxPid = 99999;   // kern.maxproc's pid range

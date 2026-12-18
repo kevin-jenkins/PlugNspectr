@@ -1,4 +1,4 @@
-// LagTracker (#154): the delay estimate runs on the tracker's own worker,
+// LagTracker: the delay estimate runs on the tracker's own worker,
 // never on the thread calling update() (the editor's tick, on the message
 // thread), and an answer for audio from before the tracking started over is
 // dropped.
@@ -66,7 +66,7 @@ struct Feed
 };
 } // namespace
 
-TEST_CASE ("Delay estimate (#154): update hands the estimate to a worker and returns; the answer is applied on a later tick")
+TEST_CASE ("Delay estimate: update hands the estimate to a worker and returns; the answer is applied on a later tick")
 {
     Feed f (300);
     f.hold = true;   // the worker stays inside its estimate
@@ -85,7 +85,7 @@ TEST_CASE ("Delay estimate (#154): update hands the estimate to a worker and ret
     CHECK (f.t.lagSamples() == 300);
 }
 
-TEST_CASE ("Delay estimate (#154): the answer is the same as when the estimate ran inline")
+TEST_CASE ("Delay estimate: the answer is the same as when the estimate ran inline")
 {
     // Waiting for each estimate makes the timing the old inline one; the
     // estimate itself is the same function on the same window.
@@ -101,7 +101,7 @@ TEST_CASE ("Delay estimate (#154): the answer is the same as when the estimate r
     }
 }
 
-TEST_CASE ("Delay estimate (#154): an answer for audio from before a reconfirm is dropped")
+TEST_CASE ("Delay estimate: an answer for audio from before a reconfirm is dropped")
 {
     Feed f (300);
     f.lockOn();
@@ -119,7 +119,7 @@ TEST_CASE ("Delay estimate (#154): an answer for audio from before a reconfirm i
     CHECK (f.t.lagSamples() == 300);
 }
 
-TEST_CASE ("Delay estimate (#154): an answer for the old sample rate is dropped")
+TEST_CASE ("Delay estimate: an answer for the old sample rate is dropped")
 {
     Feed f (300);
     f.lockOn();
@@ -135,7 +135,7 @@ TEST_CASE ("Delay estimate (#154): an answer for the old sample rate is dropped"
     CHECK_FALSE (f.t.aligning());
 }
 
-TEST_CASE ("Delay estimate (#154): a first estimate still out when the window closes doesn't lock the reopened one")
+TEST_CASE ("Delay estimate: a first estimate still out when the window closes doesn't lock the reopened one")
 {
     // Nothing kept yet: the answer from the old window's audio would lock
     // the new one, Null Listen and all, with no fresh measurement.
@@ -151,7 +151,7 @@ TEST_CASE ("Delay estimate (#154): a first estimate still out when the window cl
     CHECK_FALSE (f.t.locked());
 }
 
-TEST_CASE ("Delay estimate (#154): an answer for the old rate that finished before the rate change is dropped too")
+TEST_CASE ("Delay estimate: an answer for the old rate that finished before the rate change is dropped too")
 {
     Feed f (300);
     f.hold = true;
@@ -164,7 +164,7 @@ TEST_CASE ("Delay estimate (#154): an answer for the old rate that finished befo
     CHECK (f.t.lagSamples() == 0);     // never applied
 }
 
-// kevin-jenkins/biltroy-bench-backlog#169: the Attack/Release step through a
+// The Attack/Release step through a
 // compressor that adds no delay read 22 samples at 44.1 kHz, half a cycle of
 // its 1 kHz tone. While the step plays, the tracker finds the delay from
 // its edges.
@@ -183,7 +183,7 @@ void feedStep (pns::LagTracker& t, int lag, double sr, double seconds)
 }
 } // namespace
 
-TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the plugin's, not half a cycle (#169)")
+TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the plugin's, not half a cycle")
 {
     for (int lag : { 0, 64 })
     {
@@ -202,7 +202,7 @@ TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the pl
     CHECK (blind.lagSamples() != 0);
 }
 
-TEST_CASE ("LagTracker: the step starting drops what was heard before it (#169)")
+TEST_CASE ("LagTracker: the step starting drops what was heard before it")
 {
     Feed f (0, 10.0);
     f.t.setWaitForEstimateForTest (true);
@@ -217,7 +217,7 @@ TEST_CASE ("LagTracker: the step starting drops what was heard before it (#169)"
     CHECK (f.t.lagSamples() == 0);   // kept meanwhile
 }
 
-TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it (#169)")
+TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it")
 {
     // A low tone through a compressor: once, this locked about 250 ms out
     // over the right lag.

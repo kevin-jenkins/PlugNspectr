@@ -1,4 +1,4 @@
-// The Waveform tab in Scope (kevin-jenkins/biltroy-bench-backlog#103): the
+// The Waveform tab in Scope: the
 // loudest moment of the last 2 seconds, going in and coming out, with the
 // output's peak marked; the window's length, level matching and Freeze in the
 // toolbar; drawn with the shared plot in Scope's plot style.
@@ -125,7 +125,7 @@ void clippedSnapshot (V& v, float ceiling)
 }
 } // namespace
 
-TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the last 2 s, Pre lined up by the plugin's delay")
+TEST_CASE ("Waveform: the window centres on Post's loudest peak of the last 2 s, Pre lined up by the plugin's delay")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -152,7 +152,7 @@ TEST_CASE ("Waveform (#103): the window centres on Post's loudest peak of the la
     CHECK (s.heroValue == juce::String (juce::Decibels::gainToDecibels (0.6f), 1));
 }
 
-TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it until let go")
+TEST_CASE ("Waveform: silence keeps the last picture; Freeze holds it until let go")
 {
     ViewRig r;
     const int second = (int) pnst::kSR;
@@ -188,7 +188,7 @@ TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it unt
     CHECK (r.v->shownForTest (true) == now);
 }
 
-TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own clock has passed")
+TEST_CASE ("Waveform: the view looks again once a refresh of its own clock has passed")
 {
     double nowMs = 1000.0;
     P p;
@@ -225,7 +225,7 @@ TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own cloc
 }
 
 #if ! JUCE_DEBUG   // the empty clock is a jassert in a debug build
-TEST_CASE ("Waveform (#103): given no clock, the view runs on the real one instead of failing in its timer")
+TEST_CASE ("Waveform: given no clock, the view runs on the real one instead of failing in its timer")
 {
     P p;
     p.setRateAndBufferSizeDetails (pnst::kSR, 512);
@@ -248,7 +248,7 @@ TEST_CASE ("Waveform (#103): given no clock, the view runs on the real one inste
 }
 #endif
 
-TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen or not, after any silence")
+TEST_CASE ("Waveform: a new window length shows the same moment, frozen or not, after any silence")
 {
     // Munger: freeze, stop, wait past the look-back, then zoom: the picture stayed.
     for (const bool frozen : { true, false })
@@ -280,7 +280,7 @@ TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen o
     }
 }
 
-TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and none off the tab on show")
+TEST_CASE ("Waveform: no picture until the plugin's delay is known, and none off the tab on show")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
@@ -298,7 +298,7 @@ TEST_CASE ("Waveform (#103): no picture until the plugin's delay is known, and n
     CHECK (r.v->hasSnapshot());
 }
 
-TEST_CASE ("Waveform (#103): a new sample rate starts again: no moment cut at the wrong rate")
+TEST_CASE ("Waveform: a new sample rate starts again: no moment cut at the wrong rate")
 {
     ViewRig r;
     auto a = tone ((int) pnst::kSR, 0, { { (int) pnst::kSR / 2, 0.5f } });
@@ -310,7 +310,7 @@ TEST_CASE ("Waveform (#103): a new sample rate starts again: no moment cut at th
     CHECK_FALSE (r.v->hasSnapshot());
 }
 
-TEST_CASE ("Waveform (#103): audio lost to a stall goes in as silence, so Pre stays lined up with Post")
+TEST_CASE ("Waveform: audio lost to a stall goes in as silence, so Pre stays lined up with Post")
 {
     ViewRig r;
     constexpr int kLag = 400, kBurst = 24000;
@@ -334,7 +334,7 @@ TEST_CASE ("Waveform (#103): audio lost to a stall goes in as silence, so Pre st
     CHECK (argMaxAbs (pre)  == (int) pre.size() / 2);
 }
 
-TEST_CASE ("Waveform (#103): a one-sample click is drawn, at 100 ms in the smallest window")
+TEST_CASE ("Waveform: a one-sample click is drawn, at 100 ms in the smallest window")
 {
     ViewRig r;
     r.v->setSize (944, 400);
@@ -363,7 +363,7 @@ TEST_CASE ("Waveform (#103): a one-sample click is drawn, at 100 ms in the small
     CHECK (clicks == 3);
 }
 
-TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the output's peak marked")
+TEST_CASE ("Waveform: the plot draws in Scope's plot style, with the output's peak marked")
 {
     ViewRig r;
     const auto st = scope::theme::plotStyle();
@@ -407,7 +407,7 @@ TEST_CASE ("Waveform (#103): the plot draws in Scope's plot style, with the outp
     }
 }
 
-TEST_CASE ("Waveform (#103): no grid line at the well's edges: its rounded corners stay round, nothing outside it")
+TEST_CASE ("Waveform: no grid line at the well's edges: its rounded corners stay round, nothing outside it")
 {
     ViewRig r;
     const auto st = scope::theme::plotStyle();
@@ -436,7 +436,7 @@ TEST_CASE ("Waveform (#103): no grid line at the well's edges: its rounded corne
     CHECK (label > 0);
 }
 
-TEST_CASE ("Waveform (#103): level-matched, Post is drawn at Pre's loudness and so is its peak line")
+TEST_CASE ("Waveform: level-matched, Post is drawn at Pre's loudness and so is its peak line")
 {
     ViewRig r;
     clippedSnapshot (*r.v, 0.4f);
@@ -449,7 +449,7 @@ TEST_CASE ("Waveform (#103): level-matched, Post is drawn at Pre's loudness and 
     CHECK (r.v->summary().heroValue == juce::String (juce::Decibels::gainToDecibels (0.4f), 1));
 }
 
-TEST_CASE ("Waveform (#103): the verdicts keep today's wording")
+TEST_CASE ("Waveform: the verdicts keep today's wording")
 {
     ViewRig r;
     CHECK (r.v->summary().text == PnsNames::kOscIdle);
@@ -459,7 +459,7 @@ TEST_CASE ("Waveform (#103): the verdicts keep today's wording")
     CHECK (r.v->summary().text.startsWith ("Shape unchanged"));
 }
 
-TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's look")
+TEST_CASE ("Waveform: the toolbar is the TEST tabs' row, in the frame's look")
 {
     pnst::ScopeRig r;
     auto& v = openScope (r);
@@ -505,7 +505,7 @@ TEST_CASE ("Waveform (#103): the toolbar is the TEST tabs' row, in the frame's l
     CHECK (v.plotAreaForTest().getY() == distTop);
 }
 
-TEST_CASE ("Waveform (#103): the plot and toolbar fit the window at its smallest and largest")
+TEST_CASE ("Waveform: the plot and toolbar fit the window at its smallest and largest")
 {
     pnst::ScopeRig r;
     auto& v = openScope (r);
@@ -524,7 +524,7 @@ TEST_CASE ("Waveform (#103): the plot and toolbar fit the window at its smallest
     }
 }
 
-TEST_CASE ("Waveform (#103): the window and level matching survive save and reopen; Freeze does not")
+TEST_CASE ("Waveform: the window and level matching survive save and reopen; Freeze does not")
 {
     juce::MemoryBlock blob;
     {
@@ -548,7 +548,7 @@ TEST_CASE ("Waveform (#103): the window and level matching survive save and reop
     CHECK (v.levelButtonForTest (1).getToggleState());
 }
 
-TEST_CASE ("Waveform (#103): a project saved with the old settings pill keeps its choice")
+TEST_CASE ("Waveform: a project saved with the old settings pill keeps its choice")
 {
     ViewRig r;
     juce::ValueTree t ("Waveform");
@@ -567,7 +567,7 @@ TEST_CASE ("Waveform (#103): a project saved with the old settings pill keeps it
     CHECK (r.v->windowMs() == 20);
 }
 
-TEST_CASE ("Waveform (#103): render the Scope tab for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Waveform: render the Scope tab for a look (PNS_RENDER_DIR)")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
     if (dir.isEmpty()) return;
@@ -612,7 +612,7 @@ void nextTick (V& v)
     click (v.freezeButtonForTest());
 }
 
-TEST_CASE ("Waveform (#135): a plugin that silences a loud input shows the input's loudest moment, and says the output is silent")
+TEST_CASE ("Waveform: a plugin that silences a loud input shows the input's loudest moment, and says the output is silent")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -624,7 +624,7 @@ TEST_CASE ("Waveform (#135): a plugin that silences a loud input shows the input
     checkInputMoment (*r.v);
 }
 
-TEST_CASE ("Waveform (#135): silent from the start, so no delay is ever found: the input's moment all the same")
+TEST_CASE ("Waveform: silent from the start, so no delay is ever found: the input's moment all the same")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);   // a mute: the delay can't be found
@@ -635,7 +635,7 @@ TEST_CASE ("Waveform (#135): silent from the start, so no delay is ever found: t
     checkInputMoment (*r.v);
 }
 
-TEST_CASE ("Waveform (#135): with audio out and the delay unknown, it still waits for the delay")
+TEST_CASE ("Waveform: with audio out and the delay unknown, it still waits for the delay")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
@@ -646,7 +646,7 @@ TEST_CASE ("Waveform (#135): with audio out and the delay unknown, it still wait
     CHECK (r.v->summary().text == "Lining up Pre and Post first");
 }
 
-TEST_CASE ("Waveform (#135): the gate closing replaces a loud picture; a quiet input turned down a little keeps it")
+TEST_CASE ("Waveform: the gate closing replaces a loud picture; a quiet input turned down a little keeps it")
 {
     ViewRig r;
     const int second = (int) pnst::kSR;
@@ -683,7 +683,7 @@ void rawOutput (P& p, float level)
     p.injectProgramBlock (pre, post);
 }
 
-TEST_CASE ("Waveform (#135): an empty analysis channel while the plugin plays is not a silent output, gaps and all")
+TEST_CASE ("Waveform: an empty analysis channel while the plugin plays is not a silent output, gaps and all")
 {
     ViewRig r;
     const auto a = closedGate (0);
@@ -703,7 +703,7 @@ TEST_CASE ("Waveform (#135): an empty analysis channel while the plugin plays is
     CHECK_FALSE (r.v->hasSnapshot());
 }
 
-TEST_CASE ("Waveform (#135): unmuted before the delay is found, the silent moment gives way to lining up")
+TEST_CASE ("Waveform: unmuted before the delay is found, the silent moment gives way to lining up")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
@@ -720,7 +720,7 @@ TEST_CASE ("Waveform (#135): unmuted before the delay is found, the silent momen
     CHECK (r.v->summary().text == "Lining up Pre and Post first");
 }
 
-TEST_CASE ("Waveform (#135): a silenced output's residue is drawn as played, not matched to the input's loudness")
+TEST_CASE ("Waveform: a silenced output's residue is drawn as played, not matched to the input's loudness")
 {
     ViewRig r;
     auto a = closedGate (0);
@@ -733,7 +733,7 @@ TEST_CASE ("Waveform (#135): a silenced output's residue is drawn as played, not
     CHECK (r.v->postGainForTest() == 1.0f);
 }
 
-TEST_CASE ("Waveform (#138): a runaway level from the plugin is not the peak, and diagnoses no clipping")
+TEST_CASE ("Waveform: a runaway level from the plugin is not the peak, and diagnoses no clipping")
 {
     ViewRig r;
     const int total = (int) (pnst::kSR * 3.0);
@@ -749,7 +749,7 @@ TEST_CASE ("Waveform (#138): a runaway level from the plugin is not the peak, an
     CHECK_FALSE (s.text.containsIgnoreCase ("clipping"));
 }
 
-// The curve (#68): out of the plugin against into it, sample by sample, Pre
+// The curve: out of the plugin against into it, sample by sample, Pre
 // lined up by the plugin's delay from the existing alignment.
 namespace
 {
@@ -784,7 +784,7 @@ Audio closedGateCurve()
 }
 } // namespace
 
-TEST_CASE ("Waveform curve (#68): a tanh saturator draws tanh within 1 %, paired by the plugin's delay")
+TEST_CASE ("Waveform curve: a tanh saturator draws tanh within 1 %, paired by the plugin's delay")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -809,7 +809,7 @@ long hiddenByNote (const OscilloscopeView& v)
     return n;
 }
 
-TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on the moment itself")
+TEST_CASE ("Waveform curve: the delay comes from the alignment, checked on the moment itself")
 {
     constexpr int kLag = 300;
     const auto a = shaped ((int) (pnst::kSR * 1.0), kLag, 0.8f, saturate);
@@ -867,7 +867,7 @@ TEST_CASE ("Waveform curve (#68): the delay comes from the alignment, checked on
     }
 }
 
-TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, with nothing suggested")
+TEST_CASE ("Waveform curve: a filter's loop is drawn as a loop, with nothing suggested")
 {
     ViewRig r;
     constexpr int kLag = 64;
@@ -886,7 +886,7 @@ TEST_CASE ("Waveform curve (#68): a filter's loop is drawn as a loop, with nothi
     CHECK (worstFrom (r.v->curvePoints(), unity) > 0.1);   // spread, as memory draws
 }
 
-TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight 45-degree line")
+TEST_CASE ("Waveform curve: a plugin that changes nothing draws a straight 45-degree line")
 {
     ViewRig r;
     constexpr int kLag = 64;
@@ -920,7 +920,7 @@ TEST_CASE ("Waveform curve (#68): a plugin that changes nothing draws a straight
     CHECK (onLine >= 13);
 }
 
-TEST_CASE ("Waveform curve (#68): until the plugin's delay is confirmed it says so, and draws nothing")
+TEST_CASE ("Waveform curve: until the plugin's delay is confirmed it says so, and draws nothing")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
@@ -950,7 +950,7 @@ TEST_CASE ("Waveform curve (#68): until the plugin's delay is confirmed it says 
     CHECK (r.v->curveMessage().isEmpty());
 }
 
-TEST_CASE ("Waveform curve (#68): a silenced output says so, as the time view and the headline do")
+TEST_CASE ("Waveform curve: a silenced output says so, as the time view and the headline do")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);   // a mute: the delay can't be found
@@ -963,7 +963,7 @@ TEST_CASE ("Waveform curve (#68): a silenced output says so, as the time view an
     CHECK (r.v->curveMessage() == PnsNames::kCurveSilent);
 }
 
-TEST_CASE ("Waveform curve (#68): output past full scale widens the axes instead of drawing a clip")
+TEST_CASE ("Waveform curve: output past full scale widens the axes instead of drawing a clip")
 {
     ViewRig r;
     constexpr int kLag = 64;
@@ -980,7 +980,7 @@ TEST_CASE ("Waveform curve (#68): output past full scale widens the axes instead
     CHECK (r.v->curvePlotRectForTest().contains (top));
 }
 
-TEST_CASE ("Waveform curve (#68): nothing is paired across audio lost to a stall")
+TEST_CASE ("Waveform curve: nothing is paired across audio lost to a stall")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -1007,14 +1007,14 @@ TEST_CASE ("Waveform curve (#68): nothing is paired across audio lost to a stall
     CHECK (worstFrom (r.v->curvePoints(), saturate) < 0.01);
 }
 
-TEST_CASE ("Waveform curve (#68): before any audio it asks for some, as over time")
+TEST_CASE ("Waveform curve: before any audio it asks for some, as over time")
 {
     ViewRig r;
     showCurve (*r.v);
     CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
 }
 
-TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window chosen sets the samples")
+TEST_CASE ("Waveform curve: the trim moves the pairing, and the window chosen sets the samples")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -1034,7 +1034,7 @@ TEST_CASE ("Waveform curve (#68): the trim moves the pairing, and the window cho
     CHECK (r.v->curvePoints().size() < longer);
 }
 
-TEST_CASE ("Waveform curve (#68): the toolbar swaps the levels for the trim, in the same row and look")
+TEST_CASE ("Waveform curve: the toolbar swaps the levels for the trim, in the same row and look")
 {
     pnst::ScopeRig r;
     auto& v = openScope (r);
@@ -1072,7 +1072,7 @@ TEST_CASE ("Waveform curve (#68): the toolbar swaps the levels for the trim, in 
     CHECK (v.levelButtonForTest (0).isVisible());
 }
 
-TEST_CASE ("Waveform curve (#68): the display survives save and reopen; the trim, for one delay found, doesn't")
+TEST_CASE ("Waveform curve: the display survives save and reopen; the trim, for one delay found, doesn't")
 {
     juce::MemoryBlock blob;
     {
@@ -1093,7 +1093,7 @@ TEST_CASE ("Waveform curve (#68): the display survives save and reopen; the trim
     CHECK (v.trimSliderForTest().getValue() == 0.0);
 }
 
-TEST_CASE ("Waveform curve (#68): a new delay found clears the trim set for the old one")
+TEST_CASE ("Waveform curve: a new delay found clears the trim set for the old one")
 {
     ViewRig r;
     r.v->setLagSamples (297, true);
@@ -1108,7 +1108,7 @@ TEST_CASE ("Waveform curve (#68): a new delay found clears the trim set for the 
     CHECK (r.v->trimSliderForTest().getValue() == 0.0);
 }
 
-TEST_CASE ("Waveform curve (#68): a moment held over time, then shown as the curve, isn't paired across a stall")
+TEST_CASE ("Waveform curve: a moment held over time, then shown as the curve, isn't paired across a stall")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -1134,7 +1134,7 @@ TEST_CASE ("Waveform curve (#68): a moment held over time, then shown as the cur
     CHECK (r.v->curveMessage() == PnsNames::kCurveFound);
 }
 
-TEST_CASE ("Waveform curve (#68): the title says when the moment is held from earlier, as over time")
+TEST_CASE ("Waveform curve: the title says when the moment is held from earlier, as over time")
 {
     ViewRig r;
     r.v->setLagSamples (300, true);
@@ -1150,7 +1150,7 @@ TEST_CASE ("Waveform curve (#68): the title says when the moment is held from ea
     CHECK (r.v->curveTitleTechForTest().contains ("held: quiet since"));
 }
 
-TEST_CASE ("Waveform curve (#68): no input to pair says so")
+TEST_CASE ("Waveform curve: no input to pair says so")
 {
     ViewRig r;
     r.v->setLagSamples (0, true);
@@ -1163,7 +1163,7 @@ TEST_CASE ("Waveform curve (#68): no input to pair says so")
     CHECK (r.v->curveMessage() == PnsNames::kCurveNoInput);
 }
 
-TEST_CASE ("Waveform curve (#68): a delay found with nothing heard since says so")
+TEST_CASE ("Waveform curve: a delay found with nothing heard since says so")
 {
     ViewRig r;
     r.v->setLagSamples (0, false);
@@ -1182,7 +1182,7 @@ TEST_CASE ("Waveform curve (#68): a delay found with nothing heard since says so
     CHECK (r.v->curveMessage() == PnsNames::kOscIdle);
 }
 
-TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve exports its pairs")
+TEST_CASE ("Waveform curve: zoom stays with the time display; the curve exports its pairs")
 {
     ViewRig r;
     constexpr int kLag = 300;
@@ -1214,7 +1214,7 @@ TEST_CASE ("Waveform curve (#68): zoom stays with the time display; the curve ex
     CHECK (setting ("Samples per point") == "1");
 }
 
-TEST_CASE ("Waveform curve (#68): render a saturator's curve for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Waveform curve: render a saturator's curve for a look (PNS_RENDER_DIR)")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
     if (dir.isEmpty()) return;

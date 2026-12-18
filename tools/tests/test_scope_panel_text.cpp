@@ -1,4 +1,4 @@
-// What Scope's small window says (kevin-jenkins/biltroy-bench-backlog#148):
+// What Scope's small window says:
 // for a Pre, whether it is linked and what it sends; for a Scope that hasn't
 // found its place yet, or a third one, why. From the facts alone, no window.
 

@@ -1,4 +1,4 @@
-// Spectrum bins onto pixel columns (#144): power-averaged per column, the
+// Spectrum bins onto pixel columns: power-averaged per column, the
 // band's ends kept, a point per column the bins reach.
 
 #include "doctest.h"

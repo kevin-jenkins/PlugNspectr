@@ -1,4 +1,4 @@
-// Is a newer Scope out? (kevin-jenkins/biltroy-bench-backlog#172): the feed's
+// Is a newer Scope out?: the feed's
 // parse, the version compare, and the once-a-day check with its cache in the
 // user's settings file. The network is a fake: nothing here goes online. The
 // About side is in test_update_check_ui.cpp.
@@ -73,7 +73,7 @@ constexpr juce::int64 kDay = update::kCheckEveryMs;
 constexpr juce::int64 kT0  = 1766000000000;   // a December 2025 time, in ms
 } // namespace
 
-TEST_CASE ("Update check (#172): a version is three plain numbers, as the feed writes them")
+TEST_CASE ("Update check: a version is three plain numbers, as the feed writes them")
 {
     for (const char* ok : { "2.0.0", "2.0.1", "10.20.30", "0.0.0", "9999.0.1" })
     {
@@ -89,7 +89,7 @@ TEST_CASE ("Update check (#172): a version is three plain numbers, as the feed w
     CHECK (Version::parse ("2.10.3")->toString() == "2.10.3");
 }
 
-TEST_CASE ("Update check (#172): versions compare by number, not by text")
+TEST_CASE ("Update check: versions compare by number, not by text")
 {
     auto v = [] (const char* s) { return *Version::parse (s); };
     CHECK (v ("2.0.0") < v ("2.0.1"));
@@ -102,7 +102,7 @@ TEST_CASE ("Update check (#172): versions compare by number, not by text")
     CHECK (v ("2.0.0") == v ("2.0.0"));
 }
 
-TEST_CASE ("Update check (#172): the real latest.json gives its version")
+TEST_CASE ("Update check: the real latest.json gives its version")
 {
     const auto v = update::parseFeed (kRealFeed);
     REQUIRE (v.has_value());
@@ -112,7 +112,7 @@ TEST_CASE ("Update check (#172): the real latest.json gives its version")
     CHECK (update::parseFeed (R"({"version":"3.1.4"})")->toString() == "3.1.4");
 }
 
-TEST_CASE ("Update check (#172): anything that isn't a feed gives nothing")
+TEST_CASE ("Update check: anything that isn't a feed gives nothing")
 {
     for (const char* bad : { "", "not json", "<html><body>502 Bad Gateway</body></html>", "[]", "\"2.0.1\"", "2.0.1",
                              "{}", R"({"version":2})", R"({"version":null})", R"({"version":"v2.0.1"})",
@@ -142,7 +142,7 @@ TEST_CASE ("Update check (#172): anything that isn't a feed gives nothing")
     CHECK (update::parseFeed (R"({"notes":"[[[[[[[[[[{{{{{{{{{{ \"[[[[[[[[[[","version":"2.0.1"})") == Version { 2, 0, 1 });
 }
 
-TEST_CASE ("Update check (#172): only a newer release is offered")
+TEST_CASE ("Update check: only a newer release is offered")
 {
     CHECK (update::newerThan ("2.0.1", "2.0.0") == "2.0.1");
     CHECK (update::newerThan ("2.1.0", "2.0.9") == "2.1.0");
@@ -153,7 +153,7 @@ TEST_CASE ("Update check (#172): only a newer release is offered")
     CHECK (update::newerThan ("junk", "2.0.0").isEmpty());
 }
 
-TEST_CASE ("Update check (#172): on by default, and the setting is the machine's file")
+TEST_CASE ("Update check: on by default, and the setting is the machine's file")
 {
     OwnFile own;
     CHECK (UserSettings::updateCheckOn());
@@ -167,7 +167,7 @@ TEST_CASE ("Update check (#172): on by default, and the setting is the machine's
     CHECK (UserSettings::updateCheckOn());
 }
 
-TEST_CASE ("Update check (#172): one request a day for the machine, the answer kept for every window")
+TEST_CASE ("Update check: one request a day for the machine, the answer kept for every window")
 {
     OwnFile own;
     FakeNet net;
@@ -187,7 +187,7 @@ TEST_CASE ("Update check (#172): one request a day for the machine, the answer k
     CHECK (net.calls == 2);
 }
 
-TEST_CASE ("Update check (#172): a failed or bad answer changes nothing, and waits a day")
+TEST_CASE ("Update check: a failed or bad answer changes nothing, and waits a day")
 {
     OwnFile own;
     FakeNet net;
@@ -206,7 +206,7 @@ TEST_CASE ("Update check (#172): a failed or bad answer changes nothing, and wai
     CHECK (UserSettings::latestVersion() == "2.0.1");
 }
 
-TEST_CASE ("Update check (#172): with the check off, no request and nothing offered")
+TEST_CASE ("Update check: with the check off, no request and nothing offered")
 {
     OwnFile own;
     FakeNet net;
@@ -218,7 +218,7 @@ TEST_CASE ("Update check (#172): with the check off, no request and nothing offe
     CHECK_FALSE (UserSettings::claimUpdateCheck (kT0 + 5 * kDay, kDay));
 }
 
-TEST_CASE ("Update check (#172): a clock set back doesn't stop the checks for good")
+TEST_CASE ("Update check: a clock set back doesn't stop the checks for good")
 {
     OwnFile own;
     FakeNet net;
@@ -231,7 +231,7 @@ TEST_CASE ("Update check (#172): a clock set back doesn't stop the checks for go
     CHECK (net.calls == 2);
 }
 
-TEST_CASE ("Update check (#172): only one of two Scopes opening together claims the check")
+TEST_CASE ("Update check: only one of two Scopes opening together claims the check")
 {
     OwnFile own;
     CHECK (UserSettings::claimUpdateCheck (kT0, kDay));
@@ -239,7 +239,7 @@ TEST_CASE ("Update check (#172): only one of two Scopes opening together claims 
     CHECK_FALSE (UserSettings::claimUpdateCheck (kT0 + 10, kDay));
 }
 
-TEST_CASE ("Update check (#172): the feed address is the one the release writes, with nothing added")
+TEST_CASE ("Update check: the feed address is the one the release writes, with nothing added")
 {
     const juce::URL u (update::kFeedUrl);
     CHECK (u.getScheme() == "https");
@@ -249,12 +249,12 @@ TEST_CASE ("Update check (#172): the feed address is the one the release writes,
     CHECK_FALSE (juce::String (update::kFeedUrl).containsAnyOf ("?#"));
 }
 
-TEST_CASE ("Update check (#172): closing the last Scope window mid-request cancels it at once")
+TEST_CASE ("Update check: closing the last Scope window mid-request cancels it at once")
 {
     // The real request, to a local server that takes the connection, reads
     // the GET and never answers. Closing must end it at once, well inside the
     // 5 s timeout, and wait for the thread rather than kill it (a killed
-    // thread can freeze the host: backlog #160).
+    // thread can freeze the host).
     OwnFile own;
     juce::StreamingSocket server;
     REQUIRE (server.createListener (0, "127.0.0.1"));

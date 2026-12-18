@@ -1,4 +1,4 @@
-// The Waveform tab's curve (kevin-jenkins/biltroy-bench-backlog#68) through
+// The Waveform tab's curve through
 // the real editor's delay tracking: music on two different channels, through
 // a saturator with a delay, draws the saturator's curve once the LagTracker
 // has confirmed the delay, and not before, nor after the window reopens
@@ -87,7 +87,7 @@ struct Rig
 };
 } // namespace
 
-TEST_CASE ("Waveform curve (#68): stereo music through a saturator draws its curve within 1 %, once the delay is locked")
+TEST_CASE ("Waveform curve: stereo music through a saturator draws its curve within 1 %, once the delay is locked")
 {
     Rig r;
     r.play (0.0, 8.0);
@@ -98,7 +98,7 @@ TEST_CASE ("Waveform curve (#68): stereo music through a saturator draws its cur
     CHECK (r.worst() / std::tanh (3.0 * 0.6) <= 0.01);   // the analysis channel's mix would stray by far more
 }
 
-TEST_CASE ("Waveform curve (#68): reopened, the kept delay isn't trusted until it is confirmed again")
+TEST_CASE ("Waveform curve: reopened, the kept delay isn't trusted until it is confirmed again")
 {
     Rig r;
     r.play (0.0, 8.0);
@@ -115,7 +115,7 @@ TEST_CASE ("Waveform curve (#68): reopened, the kept delay isn't trusted until i
     CHECK (r.worst() / std::tanh (3.0 * 0.6) <= 0.01);
 }
 
-TEST_CASE ("Waveform curve (#68): when the plugin's delay changes mid-play, no curve drawn by the old one goes unflagged")
+TEST_CASE ("Waveform curve: when the plugin's delay changes mid-play, no curve drawn by the old one goes unflagged")
 {
     // Each under the hold's jump band, so the tracker takes seconds to follow;
     // a change just after an estimate and one just before it.

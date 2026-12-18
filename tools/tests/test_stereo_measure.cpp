@@ -1,5 +1,5 @@
 // Two-curve EQ measurement: L/R and Mid/Side responses and crosstalk from one
-// run of independent stereo noise (kevin-jenkins/biltroy-bench-backlog#11).
+// run of independent stereo noise.
 #include "doctest.h"
 #include "helpers.h"
 #include "PluginProcessor.h"
@@ -246,7 +246,7 @@ TEST_CASE ("Channel selector: a change restarts the averages that read it")
     CHECK (m.frames == 0);
 }
 
-// A NaN or Inf from the plugin (#138): the two-curve average leaves its frame
+// A NaN or Inf from the plugin: the two-curve average leaves its frame
 // out instead of staying NaN for good.
 TEST_CASE ("Stereo EQ: a non-finite Post sample doesn't poison the average")
 {

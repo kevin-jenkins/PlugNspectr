@@ -180,7 +180,7 @@ TEST_CASE ("Linear: 10000-sample chain delay measures cleanly once aligned")
     CHECK (aligned.latencySamples + aligned.alignSamples == 10000);
 }
 
-// The EQ Curve's noise level (kevin-jenkins/biltroy-bench-backlog#56). A
+// The EQ Curve's noise level. A
 // dynamic EQ changes shape with level, so a new level restarts the average
 // instead of mixing two levels into one curve. Blocks Pre played before it
 // took the new level, and the aligned Pre's tail at the old level, stay out.
@@ -357,7 +357,7 @@ TEST_CASE ("Noise level match: what waits and what doesn't")
     }
 }
 
-// A NaN or Inf from the plugin (#138): its frame is left out of the average,
+// A NaN or Inf from the plugin: its frame is left out of the average,
 // which otherwise stays NaN for good (decay * NaN is NaN).
 TEST_CASE ("Linear: a non-finite Post sample doesn't poison the average")
 {
@@ -405,7 +405,7 @@ void programBlock (P& proc, juce::Random& rng)
 }
 } // namespace
 
-// The audio thread never waits for the EQ worker or a reader (#139): with
+// The audio thread never waits for the EQ worker or a reader: with
 // every lock they take held elsewhere, the live path keeps running, both EQ
 // engines measuring.
 TEST_CASE ("Linear: the audio thread never waits on the EQ engines' locks")
@@ -449,7 +449,7 @@ TEST_CASE ("Linear: the audio thread never waits on the EQ engines' locks")
 }
 
 // The audio thread, the EQ worker and a UI reading, resizing and resetting,
-// all at once for seconds (#139). Every reading is one moment's: its bins
+// all at once for seconds. Every reading is one moment's: its bins
 // match its FFT size, its rate is the one prepared, and wherever it has
 // averaged it reads Post = Pre / 2.
 TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn reading")
@@ -509,8 +509,8 @@ TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn 
     CHECK (withStereo > 10);
 }
 
-// A resize landing while resetStereoMeasurement sizes its new accumulator
-// (#139): what it swaps in is the new size, or the worker would write past it.
+// A resize landing while resetStereoMeasurement sizes its new accumulator:
+// what it swaps in is the new size, or the worker would write past it.
 TEST_CASE ("Linear: a stereo reset racing a resize sizes its accumulator for the new FFT")
 {
     auto proc = std::make_unique<P>();

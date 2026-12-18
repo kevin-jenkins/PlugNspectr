@@ -101,7 +101,7 @@ TEST_CASE ("Transport: heartbeats drive Pre/Post liveness independently")
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
     tx.openForTest (mem.get());
-    uint32_t now = 100000u;   // the test's clock, which no stall moves (#150)
+    uint32_t now = 100000u;   // the test's clock, which no stall moves
     tx.setClockForTest (&now);
 
     // Fresh segment: heartbeats are 0, i.e. "ages ago" — neither side is alive.
@@ -172,7 +172,7 @@ TEST_CASE ("Transport: only one Pre owns the segment; a second is turned away")
     auto mem = std::make_unique<pns::SharedHeader>();
     pns::Transport tx;
     tx.openForTest (mem.get());
-    uint32_t now = 100000u;   // the test's clock: A stays live however long the thread stalls (#150)
+    uint32_t now = 100000u;   // the test's clock: A stays live however long the thread stalls
     tx.setClockForTest (&now);
 
     constexpr uint32_t a = 11u, b = 22u;
@@ -197,7 +197,7 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
     pns::Transport tx;
     tx.openForTest (mem.get());
 
-    uint32_t now = 100000u;   // the test's clock (#150)
+    uint32_t now = 100000u;   // the test's clock
     tx.setClockForTest (&now);
 
     REQUIRE (tx.claimPre (11u, 500));
@@ -207,7 +207,7 @@ TEST_CASE ("Transport: a Pre that stops is replaced after the timeout")
     CHECK (tx.claimPre (22u, 500));
 }
 
-TEST_CASE ("Transport: a segment its creator never stamped is stamped by the next to open it (#141)")
+TEST_CASE ("Transport: a segment its creator never stamped is stamped by the next to open it")
 {
     // The creator made the segment and died (or stalled) before stamping it.
     pns::SharedRegion planted;
@@ -220,7 +220,7 @@ TEST_CASE ("Transport: a segment its creator never stamped is stamped by the nex
     CHECK (ph->magic.load() == pns::kMagic);
 }
 
-TEST_CASE ("Transport: a segment with another magic is closed at once, and the next open tries it again (#141)")
+TEST_CASE ("Transport: a segment with another magic is closed at once, and the next open tries it again")
 {
     pns::SharedRegion planted;
     REQUIRE (planted.open (sizeof (pns::SharedHeader), pns::kSegmentName));

@@ -1,4 +1,4 @@
-// The EQ curve by drive level (kevin-jenkins/biltroy-bench-backlog#62),
+// The EQ curve by drive level,
 // through the real editor: what Measure sends Pre at each level, the family
 // read back and drawn in the palette's level colours (the colour-blind-safe
 // ones too), the dock's TOP and STEP and the view's count, what survives
@@ -94,8 +94,8 @@ Device dynamicLows()
 // Pre plays one whole cycle at the level Post's last command asked for,
 // through `device`; then the editor's timer runs until the family has filed
 // it, and the editor ticks twice more, so its view has read it and sent Pre
-// the next level however late the timer runs on a busy machine
-// (kevin-jenkins/biltroy-bench-backlog#150). Returns the level played.
+// the next level however late the timer runs on a busy machine.
+// Returns the level played.
 float playNext (P& p, E& e, const Device& device)
 {
     const auto c = p.lastCommandForTest();
@@ -138,7 +138,7 @@ struct StandardAfter
 };
 } // namespace
 
-TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in turn, without the noise, only while the tab shows")
+TEST_CASE ("EQ curve by level: Measure plays the sweep at each level in turn, without the noise, only while the tab shows")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -209,7 +209,7 @@ TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in tu
     CHECK (eq (*e).sizeButtonForTest (0).isVisible());
 }
 
-TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every level; a level-dependent one distinct curves, each in its level's colour")
+TEST_CASE ("EQ curve by level: a linear EQ draws the same curve at every level; a level-dependent one distinct curves, each in its level's colour")
 {
     StandardAfter guard;
     auto p = prepared();
@@ -279,7 +279,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
     CHECK (t.columns.size() == 3);
 }
 
-TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's count set the levels, saved with the project")
+TEST_CASE ("EQ curve by level: the dock's TOP and STEP and the view's count set the levels, saved with the project")
 {
     auto p = prepared();
     {
@@ -348,7 +348,7 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
     CHECK (q->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
 
-TEST_CASE ("EQ curve by level (#62): the Distortion tab's Measure takes the sweep back; the EQ curve's Measure follows the sweep stopping")
+TEST_CASE ("EQ curve by level: the Distortion tab's Measure takes the sweep back; the EQ curve's Measure follows the sweep stopping")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -385,7 +385,7 @@ TEST_CASE ("EQ curve by level (#62): the Distortion tab's Measure takes the swee
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
 
-TEST_CASE ("EQ curve by level (#62): closing the editor stops the sweep and turns the family off")
+TEST_CASE ("EQ curve by level: closing the editor stops the sweep and turns the family off")
 {
     auto p = prepared();
     {
@@ -399,7 +399,7 @@ TEST_CASE ("EQ curve by level (#62): closing the editor stops the sweep and turn
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
 
-TEST_CASE ("EQ curve by level (#62): nothing heard at a level says so, and the levels read are still drawn")
+TEST_CASE ("EQ curve by level: nothing heard at a level says so, and the levels read are still drawn")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -413,7 +413,7 @@ TEST_CASE ("EQ curve by level (#62): nothing heard at a level says so, and the l
     CHECK (eq (*e).readoutForTest (1000.0)[3].endsWith ("---"));   // -30 dBFS: no point
 }
 
-TEST_CASE ("EQ curve by level (#62): a level-only change, as a compressor's, is the overall level changing, not the tone")
+TEST_CASE ("EQ curve by level: a level-only change, as a compressor's, is the overall level changing, not the tone")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -461,7 +461,7 @@ void checkHeadlineFits (E& e, const juce::String& finding)
 }
 } // namespace
 
-TEST_CASE ("EQ curve by level (#167): every headline fits at the default and the smallest window")
+TEST_CASE ("EQ curve by level: every headline fits at the default and the smallest window")
 {
     for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { tk::size::windowMinW, tk::size::windowMinH } })
     {
@@ -499,7 +499,7 @@ TEST_CASE ("EQ curve by level (#167): every headline fits at the default and the
     }
 }
 
-TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded while the Distortion tab measures, leaves nothing playing")
+TEST_CASE ("EQ curve by level: a project saved mid-measurement, loaded while the Distortion tab measures, leaves nothing playing")
 {
     auto p = prepared();
     // A project saved with the family on.
@@ -528,7 +528,7 @@ TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded whi
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
 
-TEST_CASE ("EQ curve by level (#62): another analysis channel starts the curves over")
+TEST_CASE ("EQ curve by level: another analysis channel starts the curves over")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -552,7 +552,7 @@ TEST_CASE ("EQ curve by level (#62): another analysis channel starts the curves 
     CHECK (eq (*e).statusForTest().contains ("0 of 3"));
 }
 
-TEST_CASE ("EQ curve by level (#62): a project's levels are its own: the step asked for before it is forgotten")
+TEST_CASE ("EQ curve by level: a project's levels are its own: the step asked for before it is forgotten")
 {
     auto p = prepared();
     p->setDriveLevels ({ -24.0f, -18.0f, -12.0f });
@@ -570,7 +570,7 @@ TEST_CASE ("EQ curve by level (#62): a project's levels are its own: the step as
     CHECK (p->getDriveLevels() == std::vector<float> { -22.0f, -16.0f, -10.0f });
 }
 
-TEST_CASE ("EQ curve by level (#62): picking By level while the noise measures hands Measure to the sweep")
+TEST_CASE ("EQ curve by level: picking By level while the noise measures hands Measure to the sweep")
 {
     auto p = prepared();
     auto e = openPostUi (*p);
@@ -587,7 +587,7 @@ TEST_CASE ("EQ curve by level (#62): picking By level while the noise measures h
     CHECK (p->isSweepMeasuring());
 }
 
-TEST_CASE ("EQ curve by level (#62): a level's curve on the level axis's top or floor runs inside the well, whole (#153)")
+TEST_CASE ("EQ curve by level: a level's curve on the level axis's top or floor runs inside the well, whole")
 {
     for (const bool top : { true, false })
     {

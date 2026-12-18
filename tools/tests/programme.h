@@ -1,5 +1,5 @@
-// A synthetic mix for the delay tests (kevin-jenkins/biltroy-bench-backlog#89,
-// #90), and the render harness's "eq" to put it through.
+// A synthetic mix for the delay tests (an EQ that never settles, and a filter's
+// low-frequency phase shift), and the render harness's "eq" to put it through.
 #pragma once
 #include "helpers.h"
 

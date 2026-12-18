@@ -1,4 +1,4 @@
-// Pre's square, saw and triangle test waves (#67): band-limited, at the
+// Pre's square, saw and triangle test waves: band-limited, at the
 // level asked for, and read by the Waveform tab's shape verdict as a sine is.
 #include "doctest.h"
 #include "helpers.h"
@@ -72,7 +72,7 @@ float peakOf (const std::vector<float>& x)
 }
 } // namespace
 
-TEST_CASE ("Test waves (#67): nothing past Nyquist folds back, to -100 dB, at 44.1, 48 and 96 kHz")
+TEST_CASE ("Test waves: nothing past Nyquist folds back, to -100 dB, at 44.1, 48 and 96 kHz")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (uint32_t shape : kWaves)
@@ -86,7 +86,7 @@ TEST_CASE ("Test waves (#67): nothing past Nyquist folds back, to -100 dB, at 44
             }
 }
 
-TEST_CASE ("Test waves (#67): the series has every harmonic its table holds, and none past them")
+TEST_CASE ("Test waves: the series has every harmonic its table holds, and none past them")
 {
     // The table's own spectrum: harmonic k as the series has it, scaled.
     for (uint32_t shape : kWaves)
@@ -114,7 +114,7 @@ TEST_CASE ("Test waves (#67): the series has every harmonic its table holds, and
     }
 }
 
-TEST_CASE ("Test waves (#67): each peaks at LEVEL, and never over it")
+TEST_CASE ("Test waves: each peaks at LEVEL, and never over it")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (uint32_t shape : kWaves)
@@ -132,7 +132,7 @@ TEST_CASE ("Test waves (#67): each peaks at LEVEL, and never over it")
                 }
 }
 
-TEST_CASE ("Test waves (#67): Pre plays the wave the command asks for, at its tone and level, at any rate")
+TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and level, at any rate")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (uint32_t shape : kWaves)
@@ -168,7 +168,7 @@ TEST_CASE ("Test waves (#67): Pre plays the wave the command asks for, at its to
         }
 }
 
-TEST_CASE ("Test waves (#67): a shape Pre doesn't know plays the sine, and a stop starts the next wave at phase 0")
+TEST_CASE ("Test waves: a shape Pre doesn't know plays the sine, and a stop starts the next wave at phase 0")
 {
     PlugNspectrPreProcessor pre;
     pre.setRateAndBufferSizeDetails (48000.0, 512);
@@ -196,7 +196,7 @@ TEST_CASE ("Test waves (#67): a shape Pre doesn't know plays the sine, and a sto
     pre.releaseResources();
 }
 
-TEST_CASE ("Test waves (#67): the tables' harmonics: a ladder one step under what fits")
+TEST_CASE ("Test waves: the tables' harmonics: a ladder one step under what fits")
 {
     using G = pns::TestWaveGenerator;
     CHECK (G::tableHarmonics (0) == 0);
@@ -213,7 +213,7 @@ TEST_CASE ("Test waves (#67): the tables' harmonics: a ladder one step under wha
     CHECK (G::tableHarmonics (23) == 20);
 }
 
-TEST_CASE ("Test waves (#67): while a new table is made, what plays is still band-limited")
+TEST_CASE ("Test waves: while a new table is made, what plays is still band-limited")
 {
     const double sr = 48000.0;
     Wave w;
@@ -317,7 +317,7 @@ DragResult drag (double sr, int n, double step, double from, double to, bool zer
     return r;
 }
 
-TEST_CASE ("Test waves (#67): a drag of TONE upward plays the wave with most of its harmonics, at any buffer")
+TEST_CASE ("Test waves: a drag of TONE upward plays the wave with most of its harmonics, at any buffer")
 {
     for (double sr : { 48000.0, 96000.0 })
         for (int n : { 32, 64, 512 })
@@ -347,7 +347,7 @@ TEST_CASE ("Test waves (#67): a drag of TONE upward plays the wave with most of 
             }
 }
 
-TEST_CASE ("Test waves (#67): one leap of TONE keeps at least half what fits, never a sine for long")
+TEST_CASE ("Test waves: one leap of TONE keeps at least half what fits, never a sine for long")
 {
     // 100 to 200 Hz at once: the leap itself bridges until its table is in,
     // then the wave, holding at least half the harmonics while the hold lasts.
@@ -373,7 +373,7 @@ TEST_CASE ("Test waves (#67): one leap of TONE keeps at least half what fits, ne
     }
 }
 
-TEST_CASE ("Test waves (#67): a turn of TONE plays the wave all the way, never a sine")
+TEST_CASE ("Test waves: a turn of TONE plays the wave all the way, never a sine")
 {
     // 1 Hz a block, 100 to 600 Hz and back, with a table made after each
     // block (Pre's worker looks every 5 ms; a block at 48 kHz is 10.7 ms).
@@ -399,7 +399,7 @@ TEST_CASE ("Test waves (#67): a turn of TONE plays the wave all the way, never a
     }
 }
 
-TEST_CASE ("Test waves (#67): the worker never writes the table playing, and the peak never passes LEVEL")
+TEST_CASE ("Test waves: the worker never writes the table playing, and the peak never passes LEVEL")
 {
     // The worker making tables flat out while the audio thread changes the
     // wave and its tone every block: a table written as it plays would be
@@ -424,7 +424,7 @@ TEST_CASE ("Test waves (#67): the worker never writes the table playing, and the
     CHECK (worst <= 0.5f * 1.0001f);
 }
 
-TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for the next")
+TEST_CASE ("Test waves: a sine between two waves leaves nothing behind for the next")
 {
     // A saw at 100 Hz, the sine at 1 kHz, then a square at 1 kHz: the square
     // is the square at 1 kHz, not a step down from the saw's 100 Hz, and it
@@ -456,7 +456,7 @@ TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for
 // The Waveform tab's verdict reads Pre's shape against Post's. On a wave it
 // must say what it says on a sine: unchanged for a clean plugin, flat tops
 // for a hard clipper, rounder peaks for a soft one.
-TEST_CASE ("Test waves (#67): the Waveform tab's shape verdict reads each wave as it reads a sine")
+TEST_CASE ("Test waves: the Waveform tab's shape verdict reads each wave as it reads a sine")
 {
     using pns::analysis::ShapeChange;
     const double sr = 48000.0;

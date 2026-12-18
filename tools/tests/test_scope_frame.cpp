@@ -1,4 +1,4 @@
-// Scope's window frame (kevin-jenkins/biltroy-bench-backlog#93): where the
+// Scope's window frame: where the
 // title bar, headline, toolbar, plot area and dock go, at every window size.
 
 #include "doctest.h"
@@ -50,7 +50,7 @@ std::vector<Rect> groupParents (const Layout& L, Rect window)
 }
 } // namespace
 
-TEST_CASE ("Scope frame: nothing overlaps, nothing leaves its band, at every window size (#93)")
+TEST_CASE ("Scope frame: nothing overlaps, nothing leaves its band, at every window size")
 {
     for (const auto& [w, h] : kSizes)
     {
@@ -78,7 +78,7 @@ TEST_CASE ("Scope frame: nothing overlaps, nothing leaves its band, at every win
     }
 }
 
-TEST_CASE ("Scope frame: at the design size every band sits where the mockup puts it (#93)")
+TEST_CASE ("Scope frame: at the design size every band sits where the mockup puts it")
 {
     const auto L = layoutFor (tk::size::windowW, tk::size::windowH);
     CHECK (L.titleBar == Rect (0, 0, 1280, tk::size::titleBar));
@@ -97,7 +97,7 @@ TEST_CASE ("Scope frame: at the design size every band sits where the mockup put
     CHECK (L.about.getRight() == 1280 - tk::size::margin);
 }
 
-TEST_CASE ("Scope frame: only the plot area takes the extra space (#93)")
+TEST_CASE ("Scope frame: only the plot area takes the extra space")
 {
     const auto base = layoutFor (tk::size::windowW, tk::size::windowH);
     for (const auto& [w, h] : kSizes)
@@ -118,22 +118,22 @@ TEST_CASE ("Scope frame: only the plot area takes the extra space (#93)")
     }
 }
 
-TEST_CASE ("Scope frame: at the smallest window, text still has room (#93)")
+TEST_CASE ("Scope frame: at the smallest window, text still has room")
 {
     const auto L = layoutFor (tk::size::windowMinW, tk::size::windowMinH);
     CHECK (L.finding.getWidth() >= 560);          // a one-line finding at 30 px
     CHECK (L.plot.getHeight()   >= 280);          // a plot you can still read
-    // Three knob columns (Waveform's test wave, #67) leave the tabs 46 px
+    // Three knob columns (Waveform's test wave) leave the tabs 46 px
     // each, split evenly. The real frame splits by each label's width, so
     // "Compression" gets more and every label fits at 75 % or more: the UI
     // test with real fonts checks that.
     for (const auto& t : L.tab)
         CHECK (t.getWidth() >= 46);
     CHECK (L.logo.getRight() < L.channels.getX());
-    CHECK (L.logo.getRight() + 12 <= L.before.getX());   // before/after clear of the logo (#54)
+    CHECK (L.logo.getRight() + 12 <= L.before.getX());   // before/after clear of the logo
 }
 
-TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs right of it (#93)")
+TEST_CASE ("Scope frame: the LISTEN tabs sit left of the divider, the TEST tabs right of it")
 {
     for (const auto& [w, h] : kSizes)
     {

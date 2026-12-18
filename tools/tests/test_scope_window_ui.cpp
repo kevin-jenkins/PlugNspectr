@@ -21,7 +21,7 @@ using pnst::rendersSomething;
 using pnst::textWidth;
 
 //==============================================================================
-// The window frame (kevin-jenkins/biltroy-bench-backlog#93)
+// The window frame
 namespace
 {
 // Every control on show in the Post window, in the window's coordinates.
@@ -34,7 +34,7 @@ std::vector<juce::Component*> shownControls (BiltroyScopeEditor& e)
 }
 } // namespace
 
-TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: nothing overlaps or clips (#93)")
+TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: nothing overlaps or clips")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -55,7 +55,7 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
 
             // Each tab lives in the plot area, and nothing of its own reaches out of it.
             CHECK (f.contentForTest().getBounds() == f.layoutForTest().plot);
-            // ...and draws its own controls in the Scope look (#125).
+            // ...and draws its own controls in the Scope look.
             for (auto* v : f.contentForTest().getChildren())
             {
                 CHECK (dynamic_cast<scope::ControlsLookAndFeel*> (&v->getLookAndFeel()) != nullptr);
@@ -111,7 +111,7 @@ TEST_CASE ("Scope UI: the frame fits at 960 x 600, 1280 x 800 and 2560 x 1600: n
     }
 }
 
-TEST_CASE ("Scope UI: at the smallest window, with three knob columns, every tab label fits at 75 % or more (#93, #67)")
+TEST_CASE ("Scope UI: at the smallest window, with three knob columns, every tab label fits at 75 % or more")
 {
     namespace tk = biltroy::theme;
     ScopeRig r;
@@ -132,7 +132,7 @@ TEST_CASE ("Scope UI: at the smallest window, with three knob columns, every tab
     }
 }
 
-TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by one scale (#93)")
+TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by one scale")
 {
     namespace tk = biltroy::theme;
     // Platform-independent: tabs far narrower than any window gives them, so
@@ -175,7 +175,7 @@ TEST_CASE ("Scope UI: a dock too narrow for its labels shrinks every label by on
     }
 }
 
-TEST_CASE ("Scope UI: painting leaves the title bar where the layout put it (#148)")
+TEST_CASE ("Scope UI: painting leaves the title bar where the layout put it")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);
@@ -189,7 +189,7 @@ TEST_CASE ("Scope UI: painting leaves the title bar where the layout put it (#14
     CHECK (f.layoutForTest().titleBar == bar);
 }
 
-TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
+TEST_CASE ("Scope UI: the window size survives save and reopen")
 {
     juce::MemoryBlock saved;
     {
@@ -217,7 +217,7 @@ TEST_CASE ("Scope UI: the window size survives save and reopen (#93)")
     CHECK (e.getHeight() == 640);
 }
 
-TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's window size (#93)")
+TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's window size")
 {
     juce::MemoryBlock saved;
     {
@@ -239,7 +239,7 @@ TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's
     CHECK (e.getHeight() == 600);
 }
 
-TEST_CASE ("Scope UI: nothing is clickable over About: the role switch hides while it shows (#93)")
+TEST_CASE ("Scope UI: nothing is clickable over About: the role switch hides while it shows")
 {
     ScopeRig r;
     r.p.setRoleSetting (Setting::Post);

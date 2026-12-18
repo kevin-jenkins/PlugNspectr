@@ -1,4 +1,4 @@
-// The exponential sine sweep (backlog #60): the plan, the sweep itself, and
+// The exponential sine sweep: the plan, the sweep itself, and
 // what the engine (PnsSweep.h) reads from known systems, against closed
 // forms; then the engine in Post's processor, fed as Pre feeds it.
 

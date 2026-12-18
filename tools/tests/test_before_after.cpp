@@ -1,4 +1,4 @@
-// Loudness-matched before/after (kevin-jenkins/biltroy-bench-backlog#54):
+// Loudness-matched before/after:
 // the short-term loudness meter, the match, and the monitor through Post's
 // processor.
 #include "doctest.h"

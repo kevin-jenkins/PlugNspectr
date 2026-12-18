@@ -1,7 +1,7 @@
-// The Compression tab in Scope (kevin-jenkins/biltroy-bench-backlog#108, with
-// #69's ramp): level in vs out beside the gain change over the ramp's range,
-// the ways up and down in two colours, the ramp's settings sent to Pre and
-// saved with the project. PlugNspectr Post keeps 1.x's one square plot.
+// The Compression tab in Scope, with its editable ramp: level in vs out beside
+// the gain change over the ramp's range, the ways up and down in two colours,
+// the ramp's settings sent to Pre and saved with the project. PlugNspectr Post
+// keeps 1.x's one square plot.
 
 #include "doctest.h"
 #include "ScopeProcessor.h"
@@ -56,7 +56,7 @@ int countColour (const juce::Image& img, juce::Colour c, juce::Rectangle<int> in
 }
 } // namespace
 
-TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain change")
+TEST_CASE ("Compression: Scope shows level in vs out beside the gain change")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -74,7 +74,7 @@ TEST_CASE ("Compression (#108): Scope shows level in vs out beside the gain chan
     }
 }
 
-TEST_CASE ("Compression (#108): the plots span the RMS levels the ramp fills, out to 5 dB")
+TEST_CASE ("Compression: the plots span the RMS levels the ramp fills, out to 5 dB")
 {
     // A sine's RMS is 3 dB under the peak the ramp is set in.
     P p;
@@ -88,7 +88,7 @@ TEST_CASE ("Compression (#108): the plots span the RMS levels the ramp fills, ou
     CHECK (v.inputRangeForTest() == juce::Range<float> (-50.0f, -40.0f));
 }
 
-TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one way, in Post's alone")
+TEST_CASE ("Compression: the ways up and down draw in two colours; one way, in Post's alone")
 {
     P p;
     p.prepareToPlay (48000.0, 512);
@@ -122,7 +122,7 @@ TEST_CASE ("Compression (#108): the ways up and down draw in two colours; one wa
     CHECK (countColour (img, s.postAverage, v.getLocalBounds()) == 0);
 }
 
-TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hysteresis when the ways differ")
+TEST_CASE ("Compression: the finding names the knee and ratio, and hysteresis when the ways differ")
 {
     P p;
     p.prepareToPlay (48000.0, 512);
@@ -153,7 +153,7 @@ TEST_CASE ("Compression (#108): the finding names the knee and ratio, and hyster
     CHECK (f.hystToDb < -40.0f);
 }
 
-TEST_CASE ("Compression (#69): the ramp's settings are kept to what Pre plays")
+TEST_CASE ("Compression: the ramp's settings are kept to what Pre plays")
 {
     using R = TransferView::Ramp;
     auto s = TransferView::sanitize ({ -140.0, 12.0, 20.0, 600.0, true });
@@ -175,7 +175,7 @@ TEST_CASE ("Compression (#69): the ramp's settings are kept to what Pre plays")
     CHECK (s == R {});
 }
 
-TEST_CASE ("Compression (#69): Measure sends the ramp's settings to Pre, and new ones go at once")
+TEST_CASE ("Compression: Measure sends the ramp's settings to Pre, and new ones go at once")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -200,7 +200,7 @@ TEST_CASE ("Compression (#69): Measure sends the ramp's settings to Pre, and new
     CHECK (post.lastCommandForTest().dynMeasureMode == 0u);
 }
 
-TEST_CASE ("Compression (#69): the ramp's settings survive save and reopen")
+TEST_CASE ("Compression: the ramp's settings survive save and reopen")
 {
     juce::MemoryBlock blob;
     {
@@ -215,7 +215,7 @@ TEST_CASE ("Compression (#69): the ramp's settings survive save and reopen")
     CHECK (got == TransferView::Ramp { -84.0, -3.0, 2000.0, 20.0, true });
 }
 
-TEST_CASE ("Compression (#108, #55): a frozen curve saved by 1.x (-60..0 dB) comes in as the first slot, in place")
+TEST_CASE ("Compression: a frozen curve saved by 1.x (-60..0 dB) comes in as the first slot, in place")
 {
     auto pp = std::make_unique<P>();   // on the heap: two processors overflow the test thread's stack
     auto& p = *pp;
@@ -262,7 +262,7 @@ TEST_CASE ("Compression (#108, #55): a frozen curve saved by 1.x (-60..0 dB) com
     CHECK_FALSE (w.hasFrozen());
 }
 
-TEST_CASE ("Compression (#108): render the Scope tab for a look (PNS_RENDER_DIR)")
+TEST_CASE ("Compression: render the Scope tab for a look (PNS_RENDER_DIR)")
 {
     const auto dir = juce::SystemStats::getEnvironmentVariable ("PNS_RENDER_DIR", {});
     if (dir.isEmpty()) return;
@@ -290,7 +290,7 @@ TEST_CASE ("Compression (#108): render the Scope tab for a look (PNS_RENDER_DIR)
 }
 
 //==============================================================================
-// Review fixes (#108)
+// Edge cases: the readings, the gain plot's ticks, saved ramps and the cursor
 namespace
 {
 constexpr double kSineRms = 3.0103;   // a sine's RMS under its peak: the ramp is set in peak dBFS, the bins are RMS
@@ -381,7 +381,7 @@ TEST_CASE ("Compression review: curves are read over the ramp they were measured
     CHECK (s.v->fitForTest().measured);
 }
 
-TEST_CASE ("Compression review (#55): an older project's whole -100..0 dB curve comes in, and 1.x's slice when it's unreadable")
+TEST_CASE ("Compression review: an older project's whole -100..0 dB curve comes in, and 1.x's slice when it's unreadable")
 {
     ScopeView s;
     std::array<float, E::kBins> out {};
@@ -458,9 +458,9 @@ TEST_CASE ("Compression review: a stored curve alone still gets its legend")
 }
 
 //==============================================================================
-// The ramp's controls (#69): FROM and TONE in the dock, the way back and the
+// The ramp's controls: FROM and TONE in the dock, the way back and the
 // speed in the tab's toolbar. The defaults are today's ramp.
-TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the ramp")
+TEST_CASE ("Compression: the dock's knobs are FROM and TONE, and turn the ramp")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -489,7 +489,7 @@ TEST_CASE ("Compression (#69): the dock's knobs are FROM and TONE, and turn the 
     tv.setMeasureForTest (false);
 }
 
-TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the defaults are today's ramp")
+TEST_CASE ("Compression: the toolbar sets the way back and the speed; the defaults are today's ramp")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -510,7 +510,7 @@ TEST_CASE ("Compression (#69): the toolbar sets the way back and the speed; the 
     CHECK (tv.wayForTest() == 0);
 }
 
-TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
+TEST_CASE ("Compression: the toolbar's labels fit their segments")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -525,7 +525,7 @@ TEST_CASE ("Compression (#69): the toolbar's labels fit their segments")
     }
 }
 
-TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's look (#119, #125)")
+TEST_CASE ("Compression: the toolbar is the TEST tabs' row, in the frame's look")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -559,7 +559,7 @@ TEST_CASE ("Compression (#69): the toolbar is the TEST tabs' row, in the frame's
     CHECK (tv.levelPlotAreaForTest().getY() == distTop);
 }
 
-TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over the whole range")
+TEST_CASE ("Compression: the dock's readouts fit beside their knobs, over the whole range")
 {
     namespace tk = biltroy::theme;
     pnst::ScopeRig r;
@@ -578,7 +578,7 @@ TEST_CASE ("Compression (#69): the dock's readouts fit beside their knobs, over 
         }
 }
 
-TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, never resetting it")
+TEST_CASE ("Compression review: FROM stops 1 dB under the ramp's end, never resetting it")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -595,7 +595,7 @@ TEST_CASE ("Compression review (#69): FROM stops 1 dB under the ramp's end, neve
     CHECK (tv.ramp() == TransferView::Ramp { -70.0, -50.0, 1000.0, 6.0, false });
 }
 
-TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when the ramp narrows")
+TEST_CASE ("Compression review: a stored curve keeps its whole range when the ramp narrows")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -608,7 +608,7 @@ TEST_CASE ("Compression review (#69): a stored curve keeps its whole range when 
     CHECK (tv.inputRangeForTest().getStart() <= -63.0f);
 }
 
-TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group that toggles on click")
+TEST_CASE ("Compression review: the toolbar's segments are a radio group that toggles on click")
 {
     pnst::ScopeRig r;
     auto& tv = openTransfer (r);
@@ -619,7 +619,7 @@ TEST_CASE ("Compression review (#69): the toolbar's segments are a radio group t
     }
 }
 
-TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under the ramp, not a knee there")
+TEST_CASE ("Compression: the finding names a gate or a noise floor under the ramp, not a knee there")
 {
     ScopeView s;
     s.v->setRamp ({ -97.0, 0.0, 1000.0, 6.0, false });   // RMS -100..-3
@@ -643,7 +643,7 @@ TEST_CASE ("Compression (#121): the finding names a gate or a noise floor under 
     CHECK (s.v->summary().text == "Starts compressing near -19 dB  -  ratio about 4.0:1  -  expanding below -50 dB");
 }
 
-TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is drawn whole, inside the well (#134)")
+TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is drawn whole, inside the well")
 {
     namespace we = welledge;
     P p;
@@ -707,7 +707,7 @@ TEST_CASE ("Compression in Scope: a curve on the gain plot's floor or top is dra
     check (comp (-20.0, 4.0), false);
 }
 
-TEST_CASE ("Compression (#57): the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
+TEST_CASE ("Compression: the two plots zoom on one input range; each its own level; the cursor reads the zoomed input")
 {
     P p;
     p.prepareToPlay (48000.0, 512);

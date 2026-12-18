@@ -1,4 +1,4 @@
-// The Stereo tab's goniometer trail (#144): the rotation, the ring in time
+// The Stereo tab's goniometer trail: the rotation, the ring in time
 // order, the decimation, and the auto-gain that follows a decaying peak.
 
 #include "doctest.h"
@@ -116,7 +116,7 @@ TEST_CASE ("goniometer trail: the gain eases towards filling the square and hold
     }
 }
 
-TEST_CASE ("goniometer trail: a sample that isn't a number is held as silence, so the gain never freezes (#159)")
+TEST_CASE ("goniometer trail: a sample that isn't a number is held as silence, so the gain never freezes")
 {
     const float inf = std::numeric_limits<float>::infinity(), nan = std::numeric_limits<float>::quiet_NaN();
     for (float bad : { inf, -inf, nan })
@@ -146,7 +146,7 @@ TEST_CASE ("goniometer trail: a sample that isn't a number is held as silence, s
     }
 }
 
-TEST_CASE ("goniometer trail: a runaway finite sample recovers like any transient (#159)")
+TEST_CASE ("goniometer trail: a runaway finite sample recovers like any transient")
 {
     Trail t;
     const float runaway[] = { std::numeric_limits<float>::max() }, quiet[] = { 0.45f }, z[] = { 0.0f };

@@ -177,7 +177,7 @@ TEST_CASE ("Stereo: band-limited widener — width rises only above the corner")
     CHECK (wHigh > wLow + 15.0f);         // and clearly separated
 }
 
-// A NaN or Inf from the plugin (#138): the stereo averages, per band and
+// A NaN or Inf from the plugin: the stereo averages, per band and
 // broadband, leave it out instead of staying NaN for good. Post is
 // anti-phase, so a poisoned average shows: the readouts fall back to +1.
 TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
@@ -202,7 +202,7 @@ TEST_CASE ("Stereo: a non-finite Post sample doesn't poison the readouts")
     CHECK (r.bbCorrPost < -0.99f);
 }
 
-// The audio thread never waits for a reader (#139): with the lock held by a
+// The audio thread never waits for a reader: with the lock held by a
 // reader, frames keep accumulating; they are published by the first frame
 // after it lets go, none lost.
 TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
@@ -240,7 +240,7 @@ TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
     CHECK (proc.stereoFramesPublishedForTest() == 10);   // the next one brings all of them
 }
 
-// A reset landing while the audio thread is finishing a frame (#139): the
+// A reset landing while the audio thread is finishing a frame: the
 // sums it is about to publish began before the reset, so they aren't.
 TEST_CASE ("Stereo: sums begun before a reset are never published after it")
 {
@@ -256,7 +256,7 @@ TEST_CASE ("Stereo: sums begun before a reset are never published after it")
     CHECK (proc.stereoFramesPublishedForTest() == 1);   // counted from the reset
 }
 
-// A reset in the middle of a frame (#139): the next frame is all audio from
+// A reset in the middle of a frame: the next frame is all audio from
 // after it. Loud and wide before, silent after: the first frame published
 // after the reset holds no energy, so no bin reads valid.
 TEST_CASE ("Stereo: a reset forgets the half-filled frame")
@@ -278,7 +278,7 @@ TEST_CASE ("Stereo: a reset forgets the half-filled frame")
 }
 
 // An audio-thread writer, a UI reader and resets hammering the engine for
-// seconds (#139). R is always half of L, at a level that changes block to
+// seconds. R is always half of L, at a level that changes block to
 // block: a consistent snapshot reads correlation +1 and a width of
 // 20 log10 (1/3) dB everywhere; one mixed from two moments doesn't.
 TEST_CASE ("Stereo: a reader racing the writer and resets never sees a torn snapshot")

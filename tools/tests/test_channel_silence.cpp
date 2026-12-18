@@ -1,4 +1,4 @@
-// The analysis channel silent while Post has audio (kevin-jenkins/biltroy-bench-backlog#164):
+// The analysis channel silent while Post has audio:
 // Side of a mono track, or the empty side of a hard-panned one. The rule on
 // its own (PnsChannelSilence.h), then the processor's flag on real blocks.
 #include "doctest.h"

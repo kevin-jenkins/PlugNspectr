@@ -1,4 +1,4 @@
-// THD+N readout in the Harmonics view (kevin-jenkins/biltroy-bench-backlog#64):
+// THD+N readout in the Harmonics view:
 // the band's segments set the band the processor reads, and a reading within 6 dB of
 // the floor is marked.
 #include "doctest.h"

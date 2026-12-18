@@ -1,4 +1,4 @@
-// The waiting tabs say the chosen channel is silent (kevin-jenkins/biltroy-bench-backlog#164),
+// The waiting tabs say the chosen channel is silent,
 // through the real editor, instead of asking for audio that is playing.
 #include "doctest.h"
 #include "helpers.h"

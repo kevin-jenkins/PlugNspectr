@@ -1,4 +1,4 @@
-// Saved state (kevin-jenkins/biltroy-bench-backlog#13), Pre: a versioned,
+// Saved state, Pre: a versioned,
 // empty state that round-trips, and foreign data that is ignored.
 #include "doctest.h"
 #include <atomic>
@@ -34,11 +34,11 @@ TEST_CASE ("Pre state: versioned, round-trips, ignores foreign data")
 }
 
 //==============================================================================
-// #127: a host may call releaseResources() off the message thread while the
+// A host may call releaseResources() off the message thread while the
 // editor reads the link status. Unmapping the segment there let the editor
 // read unmapped memory, so release keeps the mapping; only the destructor
 // (after the editor is gone) unmaps it.
-TEST_CASE ("Pre (#127): releaseResources keeps the IPC segment mapped")
+TEST_CASE ("Pre: releaseResources keeps the IPC segment mapped")
 {
     PlugNspectrPreProcessor p;
     p.prepareToPlay (48000.0, 256);
@@ -49,7 +49,7 @@ TEST_CASE ("Pre (#127): releaseResources keeps the IPC segment mapped")
     CHECK (p.ipcOpenForTest());
 }
 
-TEST_CASE ("Pre (#127): the editor's link reads stay valid while the host releases and re-prepares")
+TEST_CASE ("Pre: the editor's link reads stay valid while the host releases and re-prepares")
 {
     PlugNspectrPreProcessor p;
     p.prepareToPlay (48000.0, 256);
@@ -70,9 +70,9 @@ TEST_CASE ("Pre (#127): the editor's link reads stay valid while the host releas
 // Stopping the test-wave worker waits for it, however long the wave in hand
 // takes. A stop on a timeout kills the thread (TerminateThread), which can
 // leave the loader lock or the heap locked and the host hung as the project
-// closes or Scope is removed (#183, #160). The hook holds the worker longer
+// closes or Scope is removed. The hook holds the worker longer
 // than the old 1 s timeout, as a busy machine can.
-TEST_CASE ("Pre: closing or releasing waits for the test-wave worker, however long it takes, and never kills it (#183)")
+TEST_CASE ("Pre: closing or releasing waits for the test-wave worker, however long it takes, and never kills it")
 {
     static constexpr int kOutlastMs = 1500;
     std::atomic<int> state { 0 };   // 0 not yet, 1 held, 2 let go

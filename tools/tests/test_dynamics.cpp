@@ -62,9 +62,9 @@ TEST_CASE ("Dynamics: 2:1 compressor (T=-20) transfer points")
     CHECK (std::abs (at (-4)  - (-12.0f)) < 0.7f);   // 16 dB over → 8 dB out → -12
 }
 
-// The ramp can reach -100 dBFS and come back down (kevin-jenkins/biltroy-
-// bench-backlog#69). Post keeps the rising and falling halves apart, so a gate
-// or expander with hysteresis shows both of its thresholds.
+// The ramp can reach -100 dBFS and come back down. Post keeps the rising and
+// falling halves apart, so a gate or expander with hysteresis shows both of its
+// thresholds.
 namespace
 {
 // A tone ramping between lowDb and highDb (RMS), `seconds` each way, `cycles`
@@ -194,7 +194,7 @@ TEST_CASE ("Compression: today's ramp, which only rises, leaves the falling curv
 
 // Up only, a compressor is still releasing from the top when the ramp
 // starts again at the bottom, and the rise read that as expansion at the
-// low end (#168). Pre now holds at the bottom first (kSettleSeconds), and
+// low end. Pre now holds at the bottom first (kSettleSeconds), and
 // Post leaves the hold out: the low end reads 1:1.
 namespace
 {
@@ -739,7 +739,7 @@ TEST_CASE ("Compression: the audio before the ramp isn't on its curves")
     CHECK (topOf (r, P::Rising) < -40.0);                   // the noise (-20 dB) is not on it
 }
 
-// A runaway level from the plugin (backlog #138), finite but far past any
+// A runaway level from the plugin, finite but far past any
 // real gain: its windows are no point, not a point 400 dB up for the
 // average to take its time over.
 TEST_CASE ("Compression: windows holding a runaway level are left out")

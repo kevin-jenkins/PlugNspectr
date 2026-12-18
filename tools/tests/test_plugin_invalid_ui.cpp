@@ -1,4 +1,4 @@
-// The plugin under test putting out NaN or Inf (kevin-jenkins/biltroy-bench-backlog#138):
+// The plugin under test putting out NaN or Inf:
 // Scope's headline says so on every tab while it lasts, as a setup problem,
 // so a curve held at the last good measurement isn't taken for a live one.
 
@@ -57,7 +57,7 @@ bool warned (E& e)
 }
 } // namespace
 
-TEST_CASE ("Plugin output UI (#138): the headline says the plugin is outputting NaN or Inf, on every tab, and clears when it stops")
+TEST_CASE ("Plugin output UI: the headline says the plugin is outputting NaN or Inf, on every tab, and clears when it stops")
 {
     auto p = prepared();
     static uint32_t now = 1000;
@@ -140,7 +140,7 @@ struct DynFeed
 };
 } // namespace
 
-TEST_CASE ("Plugin output UI (#138): Dynamics' readings hold while the plugin puts out NaN or a runaway level, past the 30 s average")
+TEST_CASE ("Plugin output UI: Dynamics' readings hold while the plugin puts out NaN or a runaway level, past the 30 s average")
 {
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
     {
@@ -160,7 +160,7 @@ TEST_CASE ("Plugin output UI (#138): Dynamics' readings hold while the plugin pu
     }
 }
 
-TEST_CASE ("Plugin output UI (#138): Dynamics drained late, after the warning has cleared, still doesn't read the bad stretch as a cut")
+TEST_CASE ("Plugin output UI: Dynamics drained late, after the warning has cleared, still doesn't read the bad stretch as a cut")
 {
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
     {
@@ -179,7 +179,7 @@ TEST_CASE ("Plugin output UI (#138): Dynamics drained late, after the warning ha
     }
 }
 
-TEST_CASE ("Plugin output UI (#138): after the plugin is prepared again, Dynamics reads its new audio")
+TEST_CASE ("Plugin output UI: after the plugin is prepared again, Dynamics reads its new audio")
 {
     // The ring counts from 0 again: where the last bad sample went in the
     // old count must not hold the readings for that long.
@@ -195,7 +195,7 @@ TEST_CASE ("Plugin output UI (#138): after the plugin is prepared again, Dynamic
     CHECK (f.v->cutNowForTest() < -11.0f);
 }
 
-TEST_CASE ("Plugin output UI (#138): a runaway level while Dynamics calibrates its scale doesn't set it")
+TEST_CASE ("Plugin output UI: a runaway level while Dynamics calibrates its scale doesn't set it")
 {
     // The same programme with and without half a second of 1e20 early in the
     // two seconds of calibration: the scale it locks to is the same.

@@ -69,5 +69,4 @@ thin. The test run uses it as a smoke test (`social` and `pre-panel`, checked
 for their size and that they aren't blank), so the program builds and runs
 between releases.
 
-The PlugNspectr 1.x Post standalone app went with the 1.x plugins
-(kevin-jenkins/biltroy-bench-backlog#118).
+The PlugNspectr 1.x Post standalone app went with the 1.x plugins.

@@ -15,8 +15,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/../../theme/BiltroyTheme.cmake")
 set(TESTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../tests")
 
 # ---------------------------------------------------------------------------
-# The test suites (doctest). The PlugNspectr 1.x plugins are retired
-# (kevin-jenkins/biltroy-bench-backlog#118): every case runs in the Scope
+# The test suites (doctest). The PlugNspectr 1.x plugins are retired:
+# every case runs in the Scope
 # build below, which is the only build that ships.
 # ---------------------------------------------------------------------------
 file(GLOB POST_VIEW_SOURCES CONFIGURE_DEPENDS "${POST_DIR}/Source/Views/*.cpp")
@@ -99,7 +99,7 @@ set(PNS_UI_TESTS
 )
 
 # ---------------------------------------------------------------------------
-# Biltroy Scope (backlog #77): the suites. The Post and Pre cases above, built
+# Biltroy Scope: the suites. The Post and Pre cases above, built
 # the way the Scope plugin builds those sources (its own IPC segment, entry
 # points off, Pre and Post in one binary), plus the role detection and the
 # wrapper. The UI target also builds Scope's editor and frame, which the

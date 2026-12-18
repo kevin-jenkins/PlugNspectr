@@ -1,5 +1,5 @@
 // How a colour looks with protanopia or deuteranopia, and how far apart two
-// colours look (kevin-jenkins/biltroy-bench-backlog#73).
+// colours look.
 //
 // The simulation is Machado, Oliveira and Fernandes (2009) at full severity,
 // applied in linear sRGB. The distance is CIEDE2000 in CIELAB (D65). About

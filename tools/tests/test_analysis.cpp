@@ -84,7 +84,8 @@ TEST_CASE ("Analysis: no confident latency from silence, a steady tone, or too l
     CHECK (an::estimateLag (pre.data(), pre.data(), n / 2, kSR) == -1);
 }
 
-// kevin-jenkins/biltroy-bench-backlog#89: the lag the views line up with.
+// The lag the views line up with: it must settle on an EQ, not wander and
+// restart the null each time.
 namespace
 {
 int feedAll (an::LagHold& h, std::initializer_list<int> estimates)
@@ -180,7 +181,7 @@ TEST_CASE ("Analysis: LagHold's bands are times, so an EQ's scatter at 96 kHz do
     CHECK (feedAll (h48, { 202, 202, 202 }) == 202);
 }
 
-// kevin-jenkins/biltroy-bench-backlog#90: a filter's low-frequency phase
+// A filter's low-frequency phase
 // shift must not move the estimates. A mix through each EQ, estimated every
 // kLagEstimateIntervalMs for a minute as the Null tab does, through a LagHold.
 namespace
@@ -349,7 +350,7 @@ int wrongEstimates (const LagRun& run, int truth)
 }
 }
 
-TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't move the held delay (#116)")
+TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't move the held delay")
 {
     // A held note fills the coarse pass's 1.5 s window. Its peaks, read in
     // 1 ms bins, beat against the bins into a ripple that matched at many
@@ -370,7 +371,7 @@ TEST_CASE ("Analysis: notes held for seconds between bursts of the mix don't mov
         }
 }
 
-TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple (#116)")
+TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay estimates ripple")
 {
     // A 6.7 Hz tremolo is a real envelope that repeats; a 49 Hz sub's
     // half-cycles repeat every 10 ms. Both locked whole periods off. (From
@@ -396,7 +397,7 @@ TEST_CASE ("Analysis: a held note's tremolo and a mix's sub don't make the delay
     }
 }
 
-TEST_CASE ("Analysis: one element repeating every 16th still gives the delay (#116)")
+TEST_CASE ("Analysis: one element repeating every 16th still gives the delay")
 {
     // A soloed gated pad, arpeggio or click track repeats exactly within the
     // coarse search: each repeat matches nearly as well as the true lag,
@@ -423,7 +424,7 @@ TEST_CASE ("Analysis: one element repeating every 16th still gives the delay (#1
     }
 }
 
-TEST_CASE ("Analysis: drums through saturation, a doubler or a chorus still give the delay (#116)")
+TEST_CASE ("Analysis: drums through saturation, a doubler or a chorus still give the delay")
 {
     // Each moves the centre of a hit's energy later, which a smoothed
     // envelope follows past the fine pass's reach; the hit's onset doesn't move.
@@ -451,7 +452,7 @@ TEST_CASE ("Analysis: drums through saturation, a doubler or a chorus still give
     }
 }
 
-TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay (#116)")
+TEST_CASE ("Analysis: a fast limiter and a quiet mix still give the delay")
 {
     // Smoothed energy can't see through a limiter that releases in tens of
     // milliseconds, and its spread is smaller than the peaks' at any level:
@@ -602,7 +603,7 @@ TEST_CASE ("Analysis: waveform shape changes are named correctly")
     CHECK (through ([] (float v) { return v * v * v; }) == an::ShapeChange::Sharper);   // expander-like
 }
 
-// kevin-jenkins/biltroy-bench-backlog#169: the Attack/Release step (a 1 kHz
+// The Attack/Release step (a 1 kHz
 // tone stepping between -10 and -40 dBFS every half second) through a
 // compressor. The tone alone is the same half a period off, inverted: the
 // delay must still read the plugin's, not half a period.
@@ -630,7 +631,7 @@ LagRun stepLagOverTime (const std::vector<float>& pre, const std::vector<float>&
     return run;
 }
 
-TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the compressor's delay, not half a period (#169)")
+TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the compressor's delay, not half a period")
 {
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (int latency : { 0, 1, 64, 1000 })
@@ -645,7 +646,7 @@ TEST_CASE ("Analysis: the Attack/Release step through a compressor reads the com
         }
 }
 
-TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or only changes its level (#169)")
+TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or only changes its level")
 {
     const double sr = 48000.0;
     const auto pre = levelStep ((int) (10.0 * sr), sr);
@@ -657,7 +658,7 @@ TEST_CASE ("Analysis: the step's delay through a plugin that flips the tone, or 
     CHECK (an::stepLag (pre.data(), quieter.data(), need, sr, 1000.0) == 64);
 }
 
-TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too small (#169)")
+TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too small")
 {
     const double sr = 48000.0;
     const int need = an::requiredLagSamples (sr);
@@ -669,7 +670,7 @@ TEST_CASE ("Analysis: no step delay from a steady tone, silence, or a step too s
     CHECK (an::stepLag (small.data(), small.data(), need, sr, 1000.0) == -1);
 }
 
-// What the step's delay must survive (#169): every estimate the plugin's
+// What the step's delay must survive: every estimate the plugin's
 // delay or none, never a steady stretch of tone or the step's next cycle.
 // mustAnswer: and at least one.
 void checkStepRun (const std::vector<float>& pre, const std::vector<float>& post, double sr, int latency,
@@ -681,7 +682,7 @@ void checkStepRun (const std::vector<float>& pre, const std::vector<float>& post
     if (mustAnswer) CHECK (run.held == latency);
 }
 
-TEST_CASE ("Analysis: the step's delay at other tones, through compressors fast and slow (#169)")
+TEST_CASE ("Analysis: the step's delay at other tones, through compressors fast and slow")
 {
     // Under 500 Hz a compressor's gain moves too much within a period to
     // time the edge, and no delay is read (once it locked about 250 ms out).
@@ -699,7 +700,7 @@ TEST_CASE ("Analysis: the step's delay at other tones, through compressors fast 
                 }
 }
 
-TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, either way (#169)")
+TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, either way")
 {
     // A cycle within the search: no answer, since a delay a cycle out
     // matches as well as the truth (once, a plugin delay of 6000 read 1200).
@@ -718,7 +719,7 @@ TEST_CASE ("Analysis: a short step cycle doesn't read as a cycle of delay, eithe
 
 // A gate's or an expander's gain swings as the step's edge passes: the delay
 // can't be told from the opening, and none is given (once it read up to 3 ms).
-TEST_CASE ("Analysis: no wrong step delay through a gate or an expander opening after the edge (#169)")
+TEST_CASE ("Analysis: no wrong step delay through a gate or an expander opening after the edge")
 {
     for (double sr : { 44100.0, 48000.0 })
         for (int latency : { 0, 64 })
@@ -735,7 +736,7 @@ TEST_CASE ("Analysis: no wrong step delay through a gate or an expander opening 
         }
 }
 
-TEST_CASE ("Analysis: a step of three levels reads the delay at both rises, and none inside the middle level (#169)")
+TEST_CASE ("Analysis: a step of three levels reads the delay at both rises, and none inside the middle level")
 {
     for (double sr : { 44100.0, 48000.0 })
         for (int latency : { 0, 64 })
@@ -747,7 +748,7 @@ TEST_CASE ("Analysis: a step of three levels reads the delay at both rises, and 
         }
 }
 
-TEST_CASE ("Analysis: a gap in Pre's capture during the step is no edge (#169)")
+TEST_CASE ("Analysis: a gap in Pre's capture during the step is no edge")
 {
     for (double sr : { 44100.0, 48000.0 })
     {

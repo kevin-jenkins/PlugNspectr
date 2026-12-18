@@ -1,8 +1,8 @@
 #pragma once
-// Lines on the edges of a rounded plot well (kevin-jenkins/biltroy-bench-
-// backlog#133): in Scope's style the well's right and bottom edges are
-// exclusive, so a gridline or cursor on them belongs on the last column or
-// row inside, and nothing of them belongs outside the well or in its corners.
+// Lines on the edges of a rounded plot well: in Scope's style the well's right
+// and bottom edges are exclusive, so a gridline or cursor on them belongs on
+// the last column or row inside, and nothing of them belongs outside the well
+// or in its corners.
 
 #include <JuceHeader.h>
 #include <functional>

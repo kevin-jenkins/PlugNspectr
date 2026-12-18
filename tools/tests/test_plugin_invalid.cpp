@@ -1,4 +1,4 @@
-// The plugin under test putting out NaN or Inf (kevin-jenkins/biltroy-bench-backlog#138):
+// The plugin under test putting out NaN or Inf:
 // the averages hold at the last good measurement, and Post says so while it
 // lasts.
 #include "doctest.h"
@@ -36,7 +36,7 @@ void pushBlock (pns::InvalidOutputWatch& w, uint32_t nowMs, int at = -1,
 }
 } // namespace
 
-TEST_CASE ("Plugin output (#138): a NaN or Inf sets the warning, and it clears after the hold")
+TEST_CASE ("Plugin output: a NaN or Inf sets the warning, and it clears after the hold")
 {
     const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
     for (float bad : { nan, inf, -inf })
@@ -62,7 +62,7 @@ TEST_CASE ("Plugin output (#138): a NaN or Inf sets the warning, and it clears a
         }
 }
 
-TEST_CASE ("Plugin output (#138): the warning clears when the host stops calling, not stuck on")
+TEST_CASE ("Plugin output: the warning clears when the host stops calling, not stuck on")
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
@@ -79,7 +79,7 @@ TEST_CASE ("Plugin output (#138): the warning clears when the host stops calling
     CHECK_FALSE (v.recent (0xFFFFFF00u + kHoldMs + 10u));
 }
 
-TEST_CASE ("Plugin output (#138): a plugin that keeps putting out NaN keeps the warning on")
+TEST_CASE ("Plugin output: a plugin that keeps putting out NaN keeps the warning on")
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
@@ -91,7 +91,7 @@ TEST_CASE ("Plugin output (#138): a plugin that keeps putting out NaN keeps the 
     }
 }
 
-TEST_CASE ("Plugin output (#138): a value too large for the analysis counts as invalid")
+TEST_CASE ("Plugin output: a value too large for the analysis counts as invalid")
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
@@ -101,7 +101,7 @@ TEST_CASE ("Plugin output (#138): a value too large for the analysis counts as i
     CHECK (w.recent (0));
 }
 
-TEST_CASE ("Plugin output (#138): a host calling in blocks longer than the hold neither hides it nor makes it blink")
+TEST_CASE ("Plugin output: a host calling in blocks longer than the hold neither hides it nor makes it blink")
 {
     // 32768 samples at 48 kHz is 683 ms, over kHoldSeconds.
     const int big = 32768;
@@ -129,7 +129,7 @@ TEST_CASE ("Plugin output (#138): a host calling in blocks longer than the hold 
     CHECK_FALSE (w.recent (t + 1366));
 }
 
-TEST_CASE ("Plugin output (#138): a reader whose clock is behind the audio thread's stamp sees it on")
+TEST_CASE ("Plugin output: a reader whose clock is behind the audio thread's stamp sees it on")
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
@@ -137,7 +137,7 @@ TEST_CASE ("Plugin output (#138): a reader whose clock is behind the audio threa
     CHECK (w.recent (2000));   // read its clock a moment before the block was stamped
 }
 
-TEST_CASE ("Plugin output (#138): an old stamp is old however long ago, not on again after 25 days")
+TEST_CASE ("Plugin output: an old stamp is old however long ago, not on again after 25 days")
 {
     pns::InvalidOutputWatch w;
     w.prepare (kSr);
@@ -147,7 +147,7 @@ TEST_CASE ("Plugin output (#138): an old stamp is old however long ago, not on a
     CHECK (w.recent (0xFFFFFF00u));   // a reader whose clock is a little behind the stamp
 }
 
-TEST_CASE ("Plugin output (#138): gain reduction leaves out windows holding NaN or Inf")
+TEST_CASE ("Plugin output: gain reduction leaves out windows holding NaN or Inf")
 {
     std::vector<float> pre (4096, 0.5f), post (4096, 0.25f);
     post[100] = std::numeric_limits<float>::quiet_NaN();
@@ -158,7 +158,7 @@ TEST_CASE ("Plugin output (#138): gain reduction leaves out windows holding NaN 
     CHECK (gr.meanDb == doctest::Approx (-6.02).epsilon (0.01));
 }
 
-TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output before anything writes it")
+TEST_CASE ("Plugin output: Post's processor reads the plugin's output before anything writes it")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
     p->prepareToPlay (kSr, kBlk);
@@ -249,7 +249,7 @@ TEST_CASE ("Plugin output (#138): Post's processor reads the plugin's output bef
     CHECK_FALSE (p->pluginOutputInvalid());
 }
 
-TEST_CASE ("Plugin output (#138): the capture ring writes NaN and Inf as silence, and finite samples as they are")
+TEST_CASE ("Plugin output: the capture ring writes NaN and Inf as silence, and finite samples as they are")
 {
     auto p = std::make_unique<PlugNspectrPostProcessor>();
     p->prepareToPlay (kSr, kBlk);
@@ -279,7 +279,7 @@ TEST_CASE ("Plugin output (#138): the capture ring writes NaN and Inf as silence
     CHECK (p->captureInvalidEnd() == 14);  // clean samples leave it where it was
 }
 
-TEST_CASE ("Plugin output (#138): through the THD sweep, a cycle holding NaN or a runaway level is never filed")
+TEST_CASE ("Plugin output: through the THD sweep, a cycle holding NaN or a runaway level is never filed")
 {
     for (float bad : { std::numeric_limits<float>::quiet_NaN(), 1.0e20f })
     {

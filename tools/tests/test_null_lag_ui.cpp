@@ -1,4 +1,4 @@
-// Null tab against a phase-shifting plugin (kevin-jenkins/biltroy-bench-backlog#89),
+// Null tab against a phase-shifting plugin,
 // through the real editor's delay tracking: an EQ scatters each delay
 // estimate around the true delay, and that scatter must not keep restarting
 // the null or leave it lined up off the true delay. A real change of delay
@@ -50,7 +50,7 @@ struct Rig
         p.setTestPreActive (true);
         // Audio here runs far faster than real time: wait for each delay
         // estimate the tick hands to its worker, as real time leaves it the
-        // time to finish (#154).
+        // time to finish.
         p.lagTracker().setWaitForEstimateForTest (true);
         e = openPostUi (p);
         e->selectTabForTest (E::TabNull);
@@ -164,7 +164,7 @@ TEST_CASE ("Null tab: a real change in the plugin's delay re-aligns within three
     CHECK (rig.e->summaryForTest().heroLabel == "Null depth");
 }
 
-// kevin-jenkins/biltroy-bench-backlog#91: the delay doesn't change when a
+// The plugin's delay doesn't change when a
 // window opens, so the held lag carries across editor sessions.
 TEST_CASE ("Null tab: closing and reopening the window keeps the lag and the null's average")
 {

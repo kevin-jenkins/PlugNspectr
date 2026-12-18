@@ -1,4 +1,4 @@
-// Reference curves on every TEST tab (kevin-jenkins/biltroy-bench-backlog#55):
+// Reference curves on every TEST tab:
 // one shared control, the same place on each tab, four named slots that are
 // stored, renamed and cleared there, and that come back with the project.
 
@@ -71,7 +71,7 @@ struct Rig
 };
 } // namespace
 
-TEST_CASE ("References (#55): every TEST tab has the same Store, at the same place, in the window's look")
+TEST_CASE ("References: every TEST tab has the same Store, at the same place, in the window's look")
 {
     Rig r;
     juce::Rectangle<int> first;
@@ -94,7 +94,7 @@ TEST_CASE ("References (#55): every TEST tab has the same Store, at the same pla
     }
 }
 
-TEST_CASE ("References (#55): four slots fill, Store goes, and the menu renames and clears them")
+TEST_CASE ("References: four slots fill, Store goes, and the menu renames and clears them")
 {
     Rig r;
     auto& s = r.tabs().thdView().slotsForTest();
@@ -149,7 +149,7 @@ TEST_CASE ("References (#55): four slots fill, Store goes, and the menu renames 
     CHECK (r.store().count (refs::Tab::Distortion) == 0);
 }
 
-TEST_CASE ("References (#55): each tab's four named curves come back with the project, editor closed and reopened")
+TEST_CASE ("References: each tab's four named curves come back with the project, editor closed and reopened")
 {
     juce::MemoryBlock blob;
     std::map<int, juce::StringArray> names;
@@ -182,7 +182,7 @@ TEST_CASE ("References (#55): each tab's four named curves come back with the pr
     }
 }
 
-TEST_CASE ("References (#55): a host load with the editor open shows the project's curves")
+TEST_CASE ("References: a host load with the editor open shows the project's curves")
 {
     juce::MemoryBlock blob;
     {
@@ -200,7 +200,7 @@ TEST_CASE ("References (#55): a host load with the editor open shows the project
     CHECK (s.slots().size() == 1u);
 }
 
-TEST_CASE ("References (#55): storing, renaming and clearing a curve tell the host the project changed")
+TEST_CASE ("References: storing, renaming and clearing a curve tell the host the project changed")
 {
     struct Watch : juce::AudioProcessorListener
     {
@@ -233,7 +233,7 @@ TEST_CASE ("References (#55): storing, renaming and clearing a curve tell the ho
     r.p->removeListener (&watch);
 }
 
-TEST_CASE ("References (#55): a host load while the menu or a rename is open leaves the new project's curves alone")
+TEST_CASE ("References: a host load while the menu or a rename is open leaves the new project's curves alone")
 {
     // The project the host loads: two curves on Distortion.
     juce::MemoryBlock blob;
@@ -271,7 +271,7 @@ TEST_CASE ("References (#55): a host load while the menu or a rename is open lea
     CHECK (r.store().slot (refs::Tab::Distortion, 1)->name == "Theirs B");
 }
 
-TEST_CASE ("References (#55): a slot a tab can't draw is counted and can be cleared, but isn't named in the legend")
+TEST_CASE ("References: a slot a tab can't draw is counted and can be cleared, but isn't named in the legend")
 {
     Rig r;
     auto& v = r.tabs().thdView();
@@ -283,7 +283,7 @@ TEST_CASE ("References (#55): a slot a tab can't draw is counted and can be clea
     CHECK (r.store().count (refs::Tab::Distortion) == 0);
 }
 
-TEST_CASE ("References (#55): storing a curve while a name is being typed keeps the name")
+TEST_CASE ("References: storing a curve while a name is being typed keeps the name")
 {
     Rig r;
     auto& s = r.tabs().thdView().slotsForTest();

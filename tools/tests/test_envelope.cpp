@@ -71,7 +71,7 @@ TEST_CASE ("Envelope: attack 10 ms / release 100 ms GR-vs-time")
     CHECK (at (10) > at (600));
 }
 
-// The step is editable (kevin-jenkins/biltroy-bench-backlog#70): levels,
+// The step is editable: levels,
 // lengths and tone, two levels or three. Post times each level change.
 namespace
 {
@@ -557,7 +557,7 @@ TEST_CASE ("Envelope: the step starting again skips its first cycle")
     CHECK (r.grDb[100] == doctest::Approx (6.02).epsilon (0.02));   // 0.4 s: still the kept curve
 }
 
-// A runaway level from the plugin (backlog #138), finite but far past any
+// A runaway level from the plugin, finite but far past any
 // real gain: its windows are left out, never a gain reduction of -400 dB.
 TEST_CASE ("Envelope: windows holding a runaway level are left out")
 {
