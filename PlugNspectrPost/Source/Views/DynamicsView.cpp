@@ -231,19 +231,8 @@ void DynamicsView::update (const CaptureChunk& cap)
         // where it was, the lane and its clock included (#138). By position
         // in the ring, not by the warning, so a late drain is caught too.
         const uint64_t reach = (uint64_t) len + (uint64_t) m_lagSamples;
-        const uint64_t oldest = cap.endPos > reach ? cap.endPos - reach : 0;
-        if (m_proc.captureInvalidEnd() > oldest)
+        if (m_proc.captureInvalidEnd() > (cap.endPos > reach ? cap.endPos - reach : 0))
             return;
-        // Likewise a block the host ran before Pre wrote its own: Pre there
-        // is silence, so the window would read Post as louder than Pre. Only
-        // for a moment: a Pre that stays away reads as one, not held.
-        if (m_proc.capturePreMissingEnd() <= oldest)
-            m_preMissingHeld = 0;
-        else if (m_preMissingHeld < (juce::int64) (0.5 * juce::jmax (1.0, sr)))
-        {
-            m_preMissingHeld += capN;
-            return;
-        }
 
         if (rms.preValid)
         {
@@ -365,7 +354,7 @@ void DynamicsView::resetReadings()
     m_grPos      = 0;
     m_grClock    = 0;
     m_grDeepest  = 0.0f;
-    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f; m_preMissingHeld = 0;
+    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f;
     m_shiftSinceMs = 0.0;
     // m_fastGr is kept: it already reflects the new state.
 }
@@ -403,7 +392,7 @@ void DynamicsView::reset()
     m_grPos = 0;
     m_grClock   = 0;
     m_grDeepest = 0.0f;
-    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f; m_preMissingHeld = 0;
+    m_grHeard = false; m_grUnheard = 0; m_grLastPoint = 0.0f;
 
     // Brief flash for feedback (same as the old double-click).
     m_grFlashEnd = juce::Time::getMillisecondCounterHiRes() + 200.0;

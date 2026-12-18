@@ -30,7 +30,11 @@ namespace pns::analysis
     //
     // Per window: Pre below -60 dBFS is "not audible" and skipped; otherwise
     // min (0, post - pre) dB with a 0.2 dB dead band so float noise on identical
-    // signals reads as 0. The result carries the mean over audible windows (for
+    // signals reads as 0. Both are measured over the same samples: those where
+    // Pre is not in a run of kGapRun or more exact zeros. Such a run is Pre
+    // missing (the host ran Post before Pre wrote its block, and the capture
+    // holds silence there) or digital silence: neither says what the plugin
+    // did. A window with less than a quarter of its samples left is skipped. The result carries the mean over audible windows (for
     // averages) and the deepest one (for peaks), so a limiter grabbing for a few
     // milliseconds anywhere in the stretch is seen.
     //==========================================================================
@@ -41,11 +45,21 @@ namespace pns::analysis
         float minDb   = 0.0f;   // ≤ 0, the deepest window
     };
 
+    constexpr int kGapRun = 32;
+
     inline GainReduction gainReduction (const float* pre, const float* post, int n, int window)
     {
         GainReduction out;
         if (n <= 0) return out;
         window = std::max (1, std::min (window, n));
+        std::vector<uint8_t> real ((size_t) n, 1);
+        for (int i = 0; i < n; )
+        {
+            int j = i;
+            while (j < n && pre[j] == 0.0f) ++j;
+            if (j - i >= kGapRun) std::fill (real.begin() + i, real.begin() + j, (uint8_t) 0);
+            i = std::max (j, i + 1);
+        }
         double sum = 0.0; int count = 0;
         // Windows step back from the newest sample; if they don't divide n, one
         // last window is pinned to the oldest sample (overlapping its neighbour)
@@ -54,13 +68,17 @@ namespace pns::analysis
         {
             const int start = std::max (0, end - window), stop = start + window;
             double ep = 0.0, eq = 0.0;
+            int k = 0;
             for (int i = start; i < stop; ++i)
             {
+                if (! real[(size_t) i]) continue;
                 ep += (double) pre[i]  * pre[i];
                 eq += (double) post[i] * post[i];
+                ++k;
             }
-            const double preRms = std::sqrt (ep / window), postRms = std::sqrt (eq / window);
-            if (preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
+            const double preRms  = k > 0 ? std::sqrt (ep / k) : 0.0;
+            const double postRms = k > 0 ? std::sqrt (eq / k) : 0.0;
+            if (k * 4 >= window && preRms >= 1.0e-3 && std::isfinite (preRms) && std::isfinite (postRms))   // a NaN or Inf: left out (#138)
             {
                 float gr = (float) (20.0 * std::log10 (std::max (postRms, 1.0e-6) / preRms));
                 gr = gr > -0.2f ? 0.0f : gr;

@@ -120,6 +120,15 @@ TEST_CASE ("Dynamics: a Post block the host ran before Pre's doesn't read as the
     CHECK (std::abs (missing.v->avgGrForTest() - paired.v->avgGrForTest()) < 0.3f);
 }
 
+TEST_CASE ("Dynamics: half of Post's blocks without Pre still read the cut")
+{
+    Plucks paired, missing;
+    paired.play (8.0, 0, 0.0);
+    missing.play (8.0, 2, 0.0);
+    CHECK (highest (missing.lane()) < -1.0);
+    CHECK (std::abs (missing.v->avgGrForTest() - paired.v->avgGrForTest()) < 0.3f);
+}
+
 TEST_CASE ("Dynamics: a short silence in Pre keeps the cut, a long one reads 0")
 {
     Plucks gaps;
@@ -146,7 +155,7 @@ TEST_CASE ("Dynamics: Pre that stops arriving altogether reads as no cut, not he
 {
     Plucks gone;
     gone.play (4.0, 0, 0.0);
-    gone.play (2.0, 1, 0.0);   // every Post block without Pre
+    gone.play (1.2, 1, 0.0);   // every Post block without Pre
     CHECK (gone.v->cutNowForTest() == 0.0f);
 }
 

@@ -166,7 +166,6 @@ private:
     bool  m_grHeard = false;      // something was measured since the last history point
     int   m_grUnheard = 0;        // history points in a row with nothing measured
     float m_grLastPoint = 0.0f;   // the last history point written
-    juce::int64 m_preMissingHeld = 0;   // samples held in a row over Pre missing from the capture
 
     std::array<float, kGrLen> m_gr {};
     int                       m_grPos = 0;

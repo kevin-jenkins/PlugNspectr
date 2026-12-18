@@ -959,7 +959,7 @@ TEST_CASE ("Before/after: play after a stop starts a new match, and After isn't 
     // Before the stop, After is turned down by the match.
     CHECK (rmsOf (out, stopAt - 48000, stopAt) == doctest::Approx (rmsOf (x, stopAt - 48000, stopAt)).epsilon (0.03).scale (0.0));
     // From the first moments of play, After is the plugin's output as it is.
-    const size_t a0 = playAt + kSettle, a1 = playAt + 48000;
+    const size_t a0 = playAt + 512, a1 = playAt + 4800;   // the first 100 ms, past the first block
     CHECK (rmsOf (out, a0, a1) == doctest::Approx (rmsOf (post, a0, a1)).epsilon (0.01).scale (0.0));
     // And what Dynamics reads as Post's level is the plugin's output, not the monitor's.
     CHECK (std::abs (p->getRms().postDb - 20.0f * std::log10 (rmsOf (post, n - 512, n))) < 0.1f);

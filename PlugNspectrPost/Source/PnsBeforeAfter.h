@@ -67,9 +67,11 @@ public:
         m_preGain = m_postGain = 1.0f;
     }
 
-    // A new session: the match is measured afresh.
+    // A new session: the match is measured afresh, and no gain from the old
+    // one lingers (it would glide back to 1 over the first notes).
     void forgetMatch()
     {
+        m_preGain = m_postGain = 1.0f;
         m_pre.reset();
         m_post.reset();
         m_matchValid = m_hasMatch = false;
