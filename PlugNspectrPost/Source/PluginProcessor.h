@@ -516,6 +516,14 @@ public:
     {
         m_cpuMeter.onPostBlock (m_ipc.readPreEnd(), start);
     }
+    // Cubase and Nuendo hand a later insert the timeline position of the
+    // audio it receives, behind the earlier insert's by the latency between
+    // them (#162). Only there may one host time pair shifted timelines.
+    static bool hostShiftsLaterInserts()
+    {
+        const juce::PluginHostType host;
+        return host.isCubase() || host.isNuendo();
+    }
     pns::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
     const pns::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
 

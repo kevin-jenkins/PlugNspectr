@@ -20,6 +20,7 @@ PlugNspectrPostProcessor::PlugNspectrPostProcessor()
     // A stored, cleared or renamed curve is a change to the project.
     m_refs.onChanged = [this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); };
     setEqFftSize (kEqFftDefault);
+    m_cpuMeter.setShiftedTimelines (hostShiftsLaterInserts());
 }
 
 PlugNspectrPostProcessor::~PlugNspectrPostProcessor()

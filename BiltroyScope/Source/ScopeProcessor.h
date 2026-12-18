@@ -23,6 +23,8 @@
 #include "../../PlugNspectrPost/Source/PluginProcessor.h"
 #include "ScopeRole.h"
 
+#include <optional>
+
 class BiltroyScopeProcessor : public juce::AudioProcessor
 {
 public:
@@ -91,17 +93,24 @@ public:
 
     // Test seams: detection over caller-owned memory instead of the named
     // segment, and the clock and cycle stamp a block uses.
+    // A host that shifts later inserts' timelines back (#162), for the role
+    // detector and the CPU meter both.
+    void setShiftedTimelinesForTest (bool on) { m_detect.setShiftedTimelines (on); m_post->cpuMeter().setShiftedTimelines (on); }
     void attachRoleForTest (scope::RoleShared* shared) { m_roleRegion.close(); m_detect.attach (shared); m_roleAttachedForTest = true; }
     // Whether detection has a role segment to share.
     bool roleSegmentOpenForTest() const { return m_detect.attached(); }
     // The block clock a test sets; the IPC's heartbeats run on it too (#150).
     void setBlockClockForTest (uint32_t nowMs, uint64_t stamp);
+    // The block clock, and what the host's play head says about the block,
+    // read the way a real play head is (#162).
+    void setBlockPositionForTest (uint32_t nowMs, const juce::AudioPlayHead::PositionInfo& pos);
     // The clock and thread the plugin's processing time is read on (#72).
     // The clock must outlive this processor.
     void setCpuClockForTest (const pns::cpu::Clock& c) { m_cpuClock = &c; }
 
 private:
     scope::Role onBlock();   // stamps this block; returns activeRole()
+    void        readPosition (const juce::AudioPlayHead::PositionInfo&, uint64_t& stamp, uint64_t& check);
     void        leaveRole (scope::Role now, juce::AudioBuffer<float>&);
     void        fadeOutPost (juce::AudioBuffer<float>&);
     void        forwardContext (juce::AudioProcessor& inner);
@@ -128,6 +137,7 @@ private:
     bool     m_testClock = false;
     uint32_t m_testNowMs = 0;
     uint64_t m_testStamp = 0;
+    std::optional<juce::AudioPlayHead::PositionInfo> m_testPosition;   // set: read it, not m_testStamp
 
     // The plugin's processing time (#72): Pre stamps the end of its block,
     // Post reads it at the start of its own, both on this clock, with the
