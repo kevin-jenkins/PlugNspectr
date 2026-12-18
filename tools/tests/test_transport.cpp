@@ -3,6 +3,7 @@
 // (writeBlock/readBlock); this covers the Post->Pre command channel and the
 // Pre/Post liveness logic. All over heap memory via Transport::openForTest, so
 // no named OS segment is opened.
+#include <algorithm>
 #include "doctest.h"
 #include "SharedMemoryBlock.h"
 
@@ -228,9 +229,16 @@ TEST_CASE ("Transport: a segment with another magic is closed at once, and the n
     ph->magic.store (0xdeadbeefu);
 
     pns::SharedRegion r;
-    const double t0 = juce::Time::getMillisecondCounterHiRes();
-    CHECK (pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic) == nullptr);
-    CHECK (juce::Time::getMillisecondCounterHiRes() - t0 < 100.0);   // no 200 ms wait for a stamp
+    // No 200 ms wait for a stamp. The quickest of five opens: a wait would
+    // make every one slow, where a busy machine only delays some.
+    double quickest = 1.0e9;
+    for (int i = 0; i < 5; ++i)
+    {
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        CHECK (pns::openStamped<pns::SharedHeader> (r, pns::kSegmentName, pns::kMagic) == nullptr);
+        quickest = std::min (quickest, juce::Time::getMillisecondCounterHiRes() - t0);
+    }
+    CHECK (quickest < 100.0);
     CHECK (r.data() == nullptr);                 // closed, so the next open starts afresh
     CHECK (ph->magic.load() == 0xdeadbeefu);     // and never restamped
 

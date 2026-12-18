@@ -112,6 +112,7 @@ public:
     bool     waveLagShown() const noexcept
     { return m_toneActive && m_toneIsWave && ! m_lagTracker.locked() && m_waveLag.lag() >= 0; }
     const pns::LagTracker& lagTrackerForTest() const noexcept { return m_lagTracker; }
+    pns::LagTracker&       lagTrackerForTest() noexcept       { return m_lagTracker; }
     static juce::String waveName (uint32_t shape);
     // ── A TEST tab's test-signal panel, as Scope's dock shows it: the signal
     // its Measure plays, and up to kMaxTestKnobs knobs, laid out right to left

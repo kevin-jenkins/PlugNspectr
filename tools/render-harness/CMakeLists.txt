@@ -33,6 +33,8 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_shared_abi.cpp"
     "${TESTS_DIR}/test_cpu_meter.cpp"
     "${TESTS_DIR}/test_waveshaper.cpp"
+    "${TESTS_DIR}/test_loudest_moment.cpp"
+    "${TESTS_DIR}/test_moment_ring.cpp"
     "${TESTS_DIR}/test_segment_name.cpp"
     "${TESTS_DIR}/test_seqlock.cpp"
     "${TESTS_DIR}/test_transport.cpp"
@@ -53,6 +55,7 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_state.cpp"
     "${TESTS_DIR}/test_references.cpp"
     "${TESTS_DIR}/test_null.cpp"
+    "${TESTS_DIR}/test_fft_spread.cpp"
     "${TESTS_DIR}/test_sweep.cpp"
     "${TESTS_DIR}/test_sweep_distortion.cpp"
     "${TESTS_DIR}/test_drive_family.cpp"
@@ -68,6 +71,9 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_wave_scale.cpp"
     "${TESTS_DIR}/test_gr_stats.cpp"
     "${TESTS_DIR}/test_cut_window.cpp"
+    "${TESTS_DIR}/test_tone_averager.cpp"
+    "${TESTS_DIR}/test_tone_activity.cpp"
+    "${TESTS_DIR}/test_peak_markers.cpp"
 )
 
 # Pre's stimulus generators and state.

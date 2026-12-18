@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include "waits.h"
 
 using P = PlugNspectrPostProcessor;
 using E = PostUi;
@@ -34,7 +35,10 @@ std::unique_ptr<P> prepared()
     p->setSweepLength (0);   // the 1 s sweep: the quickest to play
     return p;
 }
-void runTimer (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+void runTimer (int ms) { pnst::pumpMessages (ms); }
+// Lets what was posted run, then ticks the editor's timer: a fixed wait can
+// see no tick at all on a busy machine.
+void settle (E& e) { runTimer (50); for (int i = 0; i < 3; ++i) e.tickForTest(); }
 juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
 
 // A click as the user makes it (toggle, then onClick), now: triggerClick
@@ -101,7 +105,7 @@ float playNext (P& p, E& e, const Device& device)
     feed.device = [&device, &feed] (int at, double x) { return device (at, x, feed.amp); };
     const auto before = p.driveFamilyGeneration();
     feed.run (p, feed.plan.cycleSamples + pnst::kBlk);
-    for (int i = 0; i < 100 && p.driveFamilyGeneration() == before; ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! (p.driveFamilyGeneration() == before); }, [] { runTimer (50); });
     REQUIRE (p.driveFamilyGeneration() != before);
     // Two ticks: the first sends Pre the next level, and the views update on
     // every other tick (PostTabs::tick), so one of the two reads the family.
@@ -175,7 +179,7 @@ TEST_CASE ("EQ curve by level (#62): Measure plays the sweep at each level in tu
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
-    runTimer (150);
+    settle (*e);
     CHECK (eq (*e).legendForTest().size() == 3);
     CHECK (e->summaryForTest().text.startsWith ("The same curve at every level"));
 
@@ -249,7 +253,7 @@ TEST_CASE ("EQ curve by level (#62): a linear EQ draws the same curve at every l
 
     // In the colour-blind-safe palette, its own ramp.
     UserSettings::setPaletteName ("colourBlindSafe");
-    runTimer (100);
+    settle (*e);
     checkColours (tk::palette::colourBlindSafe);
     UserSettings::setPaletteName ("standard");
 
@@ -289,7 +293,7 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         e->knobForTest (1).setValue (-10.0, juce::sendNotificationSync);
         CHECK (p->getDriveLevels() == std::vector<float> { -34.0f, -22.0f, -10.0f });
         CHECK (p->lastCommandForTest().testToneLevelDb == doctest::Approx (-34.0));
-        runTimer (150);
+        settle (*e);
         CHECK (eq (*e).legendForTest()[2].name == "-10 dBFS");
         // STEP.
         e->knobForTest (2).setValue (6.0, juce::sendNotificationSync);
@@ -307,7 +311,7 @@ TEST_CASE ("EQ curve by level (#62): the dock's TOP and STEP and the view's coun
         click (eq (*e).countButtonForTest (1));
         CHECK (p->getDriveLevels() == std::vector<float> { -59.5f, -43.0f, -26.5f, -10.0f });
         // Four colours: the ramp's ends, and the steps nearest a third and two thirds along.
-        runTimer (150);
+        settle (*e);
         const auto& d = tk::palette::standard;
         CHECK (eq (*e).levelColourForTest (0) == juce::Colour (d.level1));
         CHECK (eq (*e).levelColourForTest (1) == juce::Colour (d.level2));
@@ -353,7 +357,7 @@ TEST_CASE ("EQ curve by level (#62): the Distortion tab's Measure takes the swee
     p->setDriveFamilyOn (true);
     p->setSweepMeasuring (true);
     e->selectTabForTest (E::TabThd);
-    runTimer (150);
+    settle (*e);
     auto& thd = e->thdViewForTest();
     CHECK_FALSE (thd.isMeasureActive());
     CHECK (thd.statusForTest().contains ("busy measuring drive levels"));
@@ -374,7 +378,7 @@ TEST_CASE ("EQ curve by level (#62): the Distortion tab's Measure takes the swee
     pressMeasure (*e);
     REQUIRE (eq (*e).isMeasureActive());
     p->setSweepMeasuring (false);
-    for (int i = 0; i < 20 && eq (*e).isMeasureActive(); ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! (eq (*e).isMeasureActive()); }, [] { runTimer (50); });
     CHECK_FALSE (eq (*e).isMeasureActive());
     CHECK_FALSE (e->measureButtonForTest().getToggleState());
     CHECK_FALSE (p->isDriveFamilyOn());
@@ -452,7 +456,7 @@ TEST_CASE ("EQ curve by level (#62): a project saved mid-measurement, loaded whi
     // The host loads it (an undo, a preset): the family comes back on with
     // the sweep running, and no view owns them.
     p->setStateInformation (saved.getData(), (int) saved.getSize());
-    for (int i = 0; i < 40 && (p->isSweepMeasuring() || p->isDriveFamilyOn()); ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! ((p->isSweepMeasuring() || p->isDriveFamilyOn())); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK_FALSE (p->isDriveFamilyOn());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
@@ -501,8 +505,8 @@ TEST_CASE ("EQ curve by level (#62): a project's levels are its own: the step as
     byLevel (*e);
     e->knobForTest (2).setValue (20.0, juce::sendNotificationSync);   // closes up to 20 at -6: {-46, -26, -6}
     p->setStateInformation (project.getData(), (int) project.getSize());
-    for (int i = 0; i < 20 && p->getDriveLevels().front() != -24.0f; ++i) runTimer (50);
-    runTimer (150);
+    pnst::waitUntil ([&] { return ! (p->getDriveLevels().front() != -24.0f); }, [] { runTimer (50); });
+    settle (*e);
     REQUIRE (p->getDriveLevels() == std::vector<float> { -24.0f, -18.0f, -12.0f });
     byLevel (*e);   // the project was saved showing one curve
     e->knobForTest (1).setValue (-10.0, juce::sendNotificationSync);
@@ -521,7 +525,7 @@ TEST_CASE ("EQ curve by level (#62): picking By level while the noise measures h
     CHECK (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().measureActive == 0u);
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimSweep);
-    runTimer (200);   // the view's tick doesn't take it for a sweep stopped elsewhere
+    settle (*e);   // the view's tick doesn't take it for a sweep stopped elsewhere
     CHECK (eq (*e).isMeasureActive());
     CHECK (p->isSweepMeasuring());
 }

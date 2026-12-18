@@ -38,6 +38,16 @@
     forgets the gain, so a new session never plays the previous chain's
     gain; reset() and a lag change restart the average but keep it.
 
+    Each frame's transform is spread over the blocks after the one that
+    completes it (#163): Pre and Post share one complex FFT, split into four
+    quarter-size FFTs and a combine (PnsPairFft.h), then a step that takes
+    the frame into the gains and the average. A block takes steps in
+    proportion to its length, so a frame is done before the next one fills;
+    a small block takes one, about a quarter of one 8192-point FFT where it
+    used to take two whole ones. The reading follows a few blocks later.
+    Post goes in at Pre's level and is scaled back after: in a shared FFT
+    the louder signal's rounding lands in both spectra.
+
     Threads: push() on the audio thread (owns the frame buffers, m_pos and
     every reset); getResult() and reset() from any thread. The audio thread
     only try-locks; the reader copies under the lock and computes outside it.
@@ -47,6 +57,7 @@
 
 #include <JuceHeader.h>
 #include "PnsInvalidOutput.h"
+#include "PnsPairFft.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -95,8 +106,6 @@ public:
     {
         m_pre.resize ((size_t) kFftSize, 0.0f);
         m_post.resize ((size_t) kFftSize, 0.0f);
-        m_work.resize ((size_t) (2 * kFftSize), 0.0f);
-        m_workPost.resize ((size_t) (2 * kFftSize), 0.0f);
         m_win.resize ((size_t) kFftSize);
         double winPow = 0.0;
         for (int i = 0; i < kFftSize; ++i)
@@ -154,6 +163,7 @@ public:
         // old gain for a block.
         if (m_forgetGain.exchange (false))
         {
+            dropFrame();   // taken before the gain was forgotten
             m_fitted.store (false);
             m_gainLive.store (1.0);
             m_gainOut = 1.0f;
@@ -168,6 +178,7 @@ public:
             if (sl.isLocked())
             {
                 clearLocked();
+                dropFrame();   // taken before the reset, or at the old lag
                 m_lag = alignLag;
                 m_pos = 0;
                 m_dirty = 0;
@@ -182,6 +193,9 @@ public:
         // Every frame that overlaps this block is dropped: frames ending up to
         // kFftSize - 1 samples after its last sample.
         if (! valid) m_dirty = kFftSize + n;
+
+        // The frame in hand, spread over this block (#163).
+        advanceFrame (stepsFor (n));
 
         const float g1 = (float) m_gainLive.load();
         const bool  live = ! lagJump && m_fitted.load();
@@ -203,7 +217,11 @@ public:
             if (m_dirty > 0) --m_dirty;
             if (++m_pos == kFftSize)
             {
-                if (accumulate && m_dirty == 0) analyseFrame();
+                if (accumulate && m_dirty == 0)
+                {
+                    advanceFrame (kSteps);   // a block longer than a hop: finish the last one first
+                    captureFrame();
+                }
                 std::copy (m_pre.begin() + kHop,  m_pre.end(),  m_pre.begin());
                 std::copy (m_post.begin() + kHop, m_post.end(), m_post.begin());
                 m_pos = kFftSize - kHop;
@@ -212,6 +230,9 @@ public:
         m_gainOut = g1;
         return live;
     }
+
+    // Test seam: points the audio thread has transformed so far.
+    long long transformPointsForTest() const { return m_pair.pointsForTest(); }
 
     // Any thread.
     void getResult (Result& out) const
@@ -313,11 +334,6 @@ private:
         out.nullDepthDb  = toDb (resBand / postBand);
     }
 
-    static bool allFinite (const std::vector<float>& v)
-    {
-        return std::all_of (v.begin(), v.end(), [] (float x) { return std::isfinite (x); });
-    }
-
     static double toDb (double p) { return p > 0.0 ? juce::jmax (kFloorDb, 10.0 * std::log10 (p)) : kFloorDb; }
 
     // Band power (sum of one-sided bins) to the time signal's mean square:
@@ -351,40 +367,76 @@ private:
         m_frames = 0;
     }
 
-    void analyseFrame()
+    // Steps a frame takes: the transform's, then the one into the average.
+    static constexpr int kSteps = StagedPairFft::kStages + 1;
+
+    // Steps for a block of n samples: enough that a frame is done within a
+    // hop, at least one.
+    static int stepsFor (int n) { return juce::jmax (1, (kSteps * n + kHop - 1) / kHop); }
+
+    void dropFrame() { m_pair.cancel(); m_framePending = false; }
+
+    // A frame has just filled: check it and hand it to the transform.
+    void captureFrame()
     {
         // NaN, Inf or a runaway level from the plugin: the frame is left out
         // of the listening gain and the average alike (#138).
         if (! allValid (m_pre.data(), (size_t) kFftSize) || ! allValid (m_post.data(), (size_t) kFftSize)) return;
-        double msPre = 0.0, msPost = 0.0;
+        double msPre = 0.0, ePre = 0.0, ePost = 0.0;
         for (int i = 0; i < kFftSize; ++i)
         {
-            msPre  += (double) m_pre[(size_t) i]  * m_pre[(size_t) i];
-            msPost += (double) m_post[(size_t) i] * m_post[(size_t) i];
-            m_work[(size_t) i]     = m_pre[(size_t) i]  * m_win[(size_t) i];
-            m_workPost[(size_t) i] = m_post[(size_t) i] * m_win[(size_t) i];
+            const double p = m_pre[(size_t) i], w = m_win[(size_t) i], q = m_post[(size_t) i] * w;
+            msPre += p * p;
+            ePre  += p * w * p * w;
+            ePost += q * q;
         }
         if (msPre / kFftSize < kSilence) return;   // Pre silent: transport stopped, hold the reading
+        // Post at Pre's level in the transform: its rounding error goes with
+        // the louder of the two, so a quieter Post would carry Pre's error
+        // and a louder one swamp Pre with its own. Undone in analyseSpectrum.
+        const double scale = ePost > 0.0 ? std::sqrt (ePre / ePost) : 1.0;
+        // A Post all but silent next to Pre: a scale past float's range would
+        // leave the frame Inf; unscaled, it only loses precision it hardly has.
+        m_postScale = scale > 1.0e-30 && scale < 1.0e30 ? (float) scale : 1.0f;
+        Cf* z = m_pair.input();
+        for (int i = 0; i < kFftSize; ++i)
+            z[i] = Cf (m_pre[(size_t) i] * m_win[(size_t) i], m_post[(size_t) i] * m_win[(size_t) i] * m_postScale);
+        m_pair.start();
+        m_framePending = true;
+    }
 
-        std::fill (m_work.begin() + kFftSize, m_work.end(), 0.0f);
-        std::fill (m_workPost.begin() + kFftSize, m_workPost.end(), 0.0f);
-        m_fft.performRealOnlyForwardTransform (m_work.data(), true);
-        m_fft.performRealOnlyForwardTransform (m_workPost.data(), true);
+    void advanceFrame (int steps)
+    {
+        for (; steps > 0 && m_framePending; --steps)
+        {
+            if (m_pair.stagesLeft() > 0) { m_pair.step(); continue; }
+            m_framePending = false;
+            if (! m_resetPending.load()) analyseSpectrum();
+        }
+    }
+
+    // The frame's spectra into the listening gain and the average.
+    void analyseSpectrum()
+    {
+        const Cf* z = m_pair.result();
         // A NaN or Inf from the plugin, or a level so huge the float FFT
         // overflows (#138): leave the frame out of the listening gain and the
         // average alike, or it stays in both for good.
-        if (! allFinite (m_work) || ! allFinite (m_workPost)) return;
+        for (int i = 0; i < kFftSize; ++i)
+            if (! std::isfinite (z[i].real()) || ! std::isfinite (z[i].imag())) return;
 
         // The listening gain: this frame's band sums, averaged over only a
         // few frames, so it re-fits quickly when the plugin changes.
         // Before the try-lock: a frame the reader makes us skip must still
         // update it. (m_sr only changes in prepare, with audio stopped.)
         const auto [k0, k1] = bandBins (m_sr);
+        const double unscale = 1.0 / (double) m_postScale;
         double fxy = 0.0, fxx = 0.0;
+        double xr, xi, yr, yi;
         for (int k = k0; k <= k1; ++k)
         {
-            const double xr = m_work[(size_t) (2 * k)],     xi = m_work[(size_t) (2 * k + 1)];
-            const double yr = m_workPost[(size_t) (2 * k)], yi = m_workPost[(size_t) (2 * k + 1)];
+            unpackPair (z, kFftSize, k, xr, xi, yr, yi);
+            yr *= unscale; yi *= unscale;
             fxy += xr * yr + xi * yi;
             fxx += xr * xr + xi * xi;
         }
@@ -405,17 +457,19 @@ private:
         const double a = 1.0 / juce::jmin (m_frames, kMaxAvgFrames);
         for (int k = 0; k < kNumBins; ++k)
         {
-            const double xr = m_work[(size_t) (2 * k)],     xi = m_work[(size_t) (2 * k + 1)];
-            const double yr = m_workPost[(size_t) (2 * k)], yi = m_workPost[(size_t) (2 * k + 1)];
+            unpackPair (z, kFftSize, k, xr, xi, yr, yi);
+            yr *= unscale; yi *= unscale;
             m_pxx[(size_t) k] += a * (xr * xr + xi * xi - m_pxx[(size_t) k]);
             m_pyy[(size_t) k] += a * (yr * yr + yi * yi - m_pyy[(size_t) k]);
             m_rxy[(size_t) k] += a * (xr * yr + xi * yi - m_rxy[(size_t) k]);
         }
     }
 
-    juce::dsp::FFT      m_fft { kFftOrder };
     // Audio thread only:
-    std::vector<float>  m_pre, m_post, m_work, m_workPost, m_win;
+    StagedPairFft       m_pair { kFftOrder };
+    bool                m_framePending = false;   // a frame in m_pair, or waiting for the average
+    float               m_postScale = 1.0f;       // Post's scale in m_pair's input
+    std::vector<float>  m_pre, m_post, m_win;
     int                 m_pos = 0;
     int                 m_dirty = 0;           // samples until a frame may be used again
     float               m_gainOut = 1.0f;      // gain at the end of the last block's difference

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include "waits.h"
 
 namespace
 {
@@ -101,7 +102,7 @@ Audio tone (int samples, int lag, std::initializer_list<std::pair<int, float>> b
 void click (juce::Button& b)
 {
     b.triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
 }
 
 int argMaxAbs (const std::vector<float>& v)
@@ -211,6 +212,66 @@ TEST_CASE ("Waveform (#103): silence keeps the last picture; Freeze holds it unt
     r.v->update();
     CHECK (r.v->shownForTest (true) == now);
 }
+
+TEST_CASE ("Waveform (#103): the view looks again once a refresh of its own clock has passed")
+{
+    double nowMs = 1000.0;
+    P p;
+    p.setRateAndBufferSizeDetails (kSr, 512);
+    p.prepareToPlay (kSr, 512);
+    V v (p, [&] { return nowMs; });
+    v.setSize (1264, 520);
+    v.setVisible (true);
+    v.setLagSamples (0, true);
+    auto feed = [&] (float peak)
+    {
+        const auto a = tone ((int) kSr, 0, { { (int) kSr / 2, peak } });
+        CaptureChunk c;
+        c.pre .setSize (1, (int) kSr);
+        c.post.setSize (1, (int) kSr);
+        c.pre .copyFrom (0, 0, a.pre.data(),  (int) kSr);
+        c.post.copyFrom (0, 0, a.post.data(), (int) kSr);
+        c.n = (int) kSr;
+        c.elapsed = (uint64_t) kSr;
+        v.consumeCapture (c);
+    };
+    auto shownPeak = [&] { const auto s = v.shownForTest (true); return s.empty() ? 0.0f : s[(size_t) argMaxAbs (s)]; };
+
+    feed (0.5f);
+    v.update();
+    REQUIRE (shownPeak() == doctest::Approx (0.5f));
+    feed (0.7f);
+    nowMs += pns::LoudestMoment::kRefreshMs - 1.0;
+    v.update();
+    CHECK (shownPeak() == doctest::Approx (0.5f));   // not yet
+    nowMs += 1.0;
+    v.update();
+    CHECK (shownPeak() == doctest::Approx (0.7f));
+}
+
+#if ! JUCE_DEBUG   // the empty clock is a jassert in a debug build
+TEST_CASE ("Waveform (#103): given no clock, the view runs on the real one instead of failing in its timer")
+{
+    P p;
+    p.setRateAndBufferSizeDetails (kSr, 512);
+    p.prepareToPlay (kSr, 512);
+    V v (p, V::Clock {});
+    v.setSize (1264, 520);
+    v.setVisible (true);
+    v.setLagSamples (0, true);
+    const auto a = tone ((int) kSr, 0, { { (int) kSr / 2, 0.5f } });
+    CaptureChunk c;
+    c.pre .setSize (1, (int) kSr);
+    c.post.setSize (1, (int) kSr);
+    c.pre .copyFrom (0, 0, a.pre.data(),  (int) kSr);
+    c.post.copyFrom (0, 0, a.post.data(), (int) kSr);
+    c.n = (int) kSr;
+    c.elapsed = (uint64_t) kSr;
+    v.consumeCapture (c);
+    CHECK_NOTHROW (v.update());
+    CHECK (v.hasSnapshot());
+}
+#endif
 
 TEST_CASE ("Waveform (#103): a new window length shows the same moment, frozen or not, after any silence")
 {

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <thread>
 #include <vector>
+#include "waits.h"
 
 namespace
 {
@@ -49,8 +50,7 @@ struct Feed
     // Waits (bounded) for the worker to have run `n` estimates in all.
     void waitForEstimates (int n)
     {
-        for (int i = 0; i < 20000 && t.estimatesForTest() < n; ++i)
-            std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        pnst::waitUntil ([&] { return t.estimatesForTest() >= n; });
         REQUIRE (t.estimatesForTest() >= n);
     }
     // Ticks, letting each estimate finish, until the lag locks.

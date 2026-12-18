@@ -1,10 +1,14 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <numeric>
 #include "ExportTable.h"
 #include "../PlugNspectrTheme.h"
 #include "../PluginProcessor.h"
 #include "../PnsAnalysis.h"
+#include "../PnsPeakMarkers.h"
+#include "../PnsToneActivity.h"
+#include "../PnsToneAverager.h"
 #include "ViewOptions.h"
 #include "Plot.h"
 #include "../../../BiltroyScope/Source/Theme/ScopePlotStyle.h"
@@ -40,21 +44,27 @@ public:
     // if they had been measured, so a render is the same every time.
     void fillForTest()
     {
+        auto& c = m_curves;
         for (int k = 0; k < PlugNspectrPostProcessor::kNumSpecBins; ++k)
         {
             const float t = (float) k / (float) PlugNspectrPostProcessor::kNumSpecBins;
-            m_pre[(size_t) k]     = 0.05f * (1.0f - t) + 0.002f;
-            m_post[(size_t) k]    = 0.08f * (1.0f - t) * (1.0f + 0.5f * std::sin (40.0f * t)) + 0.001f;
-            m_avgPre[(size_t) k]  = m_pre[(size_t) k] * 0.9f;
-            m_avgPost[(size_t) k] = m_post[(size_t) k] * 0.9f;
+            c.pre[(size_t) k]     = 0.05f * (1.0f - t) + 0.002f;
+            c.post[(size_t) k]    = 0.08f * (1.0f - t) * (1.0f + 0.5f * std::sin (40.0f * t)) + 0.001f;
+            c.avgPre[(size_t) k]  = c.pre[(size_t) k] * 0.9f;
+            c.avgPost[(size_t) k] = c.post[(size_t) k] * 0.9f;
         }
         repaint();
     }
+    // Test seams: the markers shown, and Post's long-term and display
+    // averages summed over the bins.
+    int   markerCountForTest() const { return (int) m_markers.markers().size(); }
+    float avgPostSumForTest() const  { return std::accumulate (m_curves.avgPost.begin(), m_curves.avgPost.end(), 0.0f); }
+    float postSumForTest() const     { return std::accumulate (m_curves.post.begin(), m_curves.post.end(), 0.0f); }
     // Test seam: every curve flat at one magnitude (one past the axis's end
     // clamps to it).
     void fillFlatForTest (float mag)
     {
-        m_pre.fill (mag); m_post.fill (mag); m_avgPre.fill (mag); m_avgPost.fill (mag);
+        m_curves.pre.fill (mag); m_curves.post.fill (mag); m_curves.avgPre.fill (mag); m_curves.avgPost.fill (mag);
         repaint();
     }
     // Test seam: the hairline locked at x.
@@ -95,7 +105,7 @@ public:
     Pill hoverPillForTest() const { return m_hoverPill; }
     void fillLevelsForTest (float preMag, float postMag)
     {
-        m_pre.fill (preMag); m_avgPre.fill (preMag); m_post.fill (postMag); m_avgPost.fill (postMag);
+        m_curves.pre.fill (preMag); m_curves.avgPre.fill (preMag); m_curves.post.fill (postMag); m_curves.avgPost.fill (postMag);
         ++m_frameGen;   // a new frame, as update() reads one
         repaint();
     }
@@ -106,12 +116,12 @@ public:
     // marker near 5 kHz fully shown, so their stems, dots and pills draw.
     void addPeakMarkersForTest()
     {
-        m_warmupN = kWarmupFrames;
+        m_activity.setWarmedUpForTest();
         const float binsPerHz = (float) PlugNspectrPostProcessor::kFftSize / 48000.0f;
         for (auto [hz, boost] : { std::pair { 1000.0f, false }, std::pair { 5000.0f, true } })
         {
             const int bin = juce::roundToInt (hz * binsPerHz);
-            m_peakMarkers.push_back ({ bin, (float) bin, 1.0f, true, 1.0f, boost });
+            m_markers.markersForTest().push_back ({ bin, (float) bin, 1.0f, true, 1.0f, boost });
         }
         repaint();
     }
@@ -126,29 +136,21 @@ private:
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPre  {};
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPost {};
 
-    // EMA-smoothed display buffers
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_pre  {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_post {};
-
-
-    float m_decay = 0.85f;
-
-    // Long-term rolling averages — PRE and POST (slow EMA, ~300-frame time constant)
-    // Approximated as decay = (300-1)/300 ≈ 0.9967 per frame.
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPre  {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPost {};
-    static constexpr float kAvgDecay = 299.0f / 300.0f;
+    // The display curves and the long-term averages (PnsToneAverager.h).
+    using Curves = pns::ToneAverager<PlugNspectrPostProcessor::kNumSpecBins>;
+    Curves m_curves;
 
     // Pre's L+R, raw and long-term averaged, while the channel is Side, L or R:
     // lets the headline say "content added" where Pre had nothing to compare.
     std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_rawPreRef {};
-    std::array<float, PlugNspectrPostProcessor::kNumSpecBins> m_avgPreRef {};
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
     // Per band, the two "content added" edges (with hysteresis: backlog #52).
     // Cleared with the averages.
     // Mutable: summary() is const and is where the bands are read.
     mutable pns::analysis::ToneEdgeState m_toneEdge;
+    // Silence, the warm-up and the markers' cadence (PnsToneActivity.h).
+    pns::ToneActivity m_activity;
 
     bool m_showAvg = true;
     // The long-term average lines are smoothed over this many bins each side.
@@ -189,33 +191,11 @@ private:
     void mouseWheelMove   (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
-    // ── Fluctuation markers ────────────────────────────────────────────────
-    static constexpr int   kMarkerUpdateFrames = 150;           // 5 s update cadence at 30 fps
-    static constexpr int   kWarmupFrames       = 90;            // 3 s warmup — nothing shown until elapsed
-    static constexpr int   kSilenceFrames      = 90;            // 3 s silence triggers full warmup reset
-    static constexpr int   kNumPeakMarkers     = 5;
-    static constexpr float kMarkerFadeInRate   = 1.0f / 15.0f;  // 0.5 s fade-in at 30 fps
-    static constexpr float kMarkerFadeOutRate  = 1.0f / 30.0f;  // 1 s fade-out at 30 fps
-    static constexpr float kLerpRate           = 0.05f;         // ~2 s exponential lerp to new position
-    static constexpr float kScoreHysteresis    = 1.20f;         // new bin needs 20% higher score to displace
-    // Screen-space spacing: 80 px general; 40 px below 100 Hz (log scale compresses low end)
-    static constexpr float kMinPixelSpacing    = 80.0f;
-    static constexpr float kMinPixelSpacingLo  = 40.0f;         // used when freq < 100 Hz
+    // ── Fluctuation markers (PnsPeakMarkers.h) ────────────────────────────
+    pns::PeakMarkers<PlugNspectrPostProcessor::kNumSpecBins> m_markers;
+    void pickMarkers();
+    juce::String smoothingName() const;   // the export's Smoothing row
 
-    int m_markerN  = 0;  // frame counter for 5-second recalc cadence
-    int m_warmupN  = 0;  // non-silent frames accumulated; gates display until kWarmupFrames
-    int m_silenceN = 0;  // consecutive silent frames; triggers reset at kSilenceFrames
-
-    struct PeakMarkerState
-    {
-        int   bin;         // target bin (from selection)
-        float displayBin;  // current rendered position (lerps toward bin each frame)
-        float alpha;
-        bool  fadingIn;
-        float score;       // deviation score at bin — used for 20% hysteresis
-        bool  isBoost;     // true when Post has signal but Pre dropped out (plugin adding content)
-    };
-    std::vector<PeakMarkerState>       m_peakMarkers;
     // The change pill (#145): its sides held between readings of one place
     // in one signal (the bin, the curves read, the channel, since a reset),
     // read again only on a new frame.
@@ -230,7 +210,6 @@ private:
     int      m_frameGen = 0;     // frames read by update()
     int      m_pillFrame = -1;   // the frame the pill was last read on
     int      m_resetGen = 0;     // reset()s, Start over and channel changes among them
-    std::array<int,   kNumPeakMarkers> m_topBins   { -1,-1,-1,-1,-1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectrumView)
 };
