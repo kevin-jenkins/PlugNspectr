@@ -27,6 +27,7 @@
 #include "PnsInvalidOutput.h"
 #include "PnsCaptureRing.h"
 #include "PnsToneSpectrum.h"
+#include "PnsChannelSilence.h"
 #include "PnsAlignRing.h"
 #include "PnsPostState.h"
 #include "PnsStereoImage.h"
@@ -195,6 +196,10 @@ public:
     // RMS (dB) of Post's loudest raw channel in the last block, whatever the
     // analysis channel: audio is arriving even when Side, L or R is empty.
     float getPostInputDb() const { return m_postInputDb.load(); }
+    // The analysis channel (Side, L or R) has been silent for a second while
+    // Post has audio: a mono track on Side, or a hard-panned one on the empty
+    // side (#164; PnsChannelSilence.h). Every tab waiting for audio says so.
+    bool isChannelSilent() const { return m_channelSilent.load(); }
 
     //==========================================================================
     // Stereo image analysis — what the plugin does to the stereo field
@@ -670,6 +675,7 @@ private:
     void pushSweepBlock (const AnaBlock&);
     void updateBlockRms (const AnaBlock&);
     void updatePostInputLevel (const juce::AudioBuffer<float>&, const AnaBlock&);
+    void updateChannelSilence (const juce::AudioBuffer<float>&, const AnaBlock&);
     void playDifference (juce::AudioBuffer<float>&, const AnaBlock&);
 
     //==========================================================================
@@ -750,6 +756,8 @@ private:
     //==========================================================================
     pns::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (PnsToneSpectrum.h)
     std::atomic<float>                   m_postInputDb { -120.0f };
+    pns::ChannelSilence                  m_channelSilence;   // audio thread only
+    std::atomic<bool>                    m_channelSilent { false };
 
     //==========================================================================
     // Stereo engine (PnsStereoImage.h). Gated by m_stereoActive: it costs

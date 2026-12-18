@@ -341,6 +341,7 @@ void PlugNspectrPostProcessor::analyseBlock (juce::AudioBuffer<float>& buffer, b
         pushPreMeasurements (buffer, in);
     updateBlockRms (in);
     updatePostInputLevel (buffer, in);
+    updateChannelSilence (buffer, in);
     measureBeforeAfter (buffer, in);
     playDifference (buffer, in);   // after everything above has read Post's own audio
     playBeforeAfter (buffer, in);
@@ -654,13 +655,30 @@ void PlugNspectrPostProcessor::updateBlockRms (const AnaBlock& in)
 
 // Post's level before the channel is derived: the loudest of its raw
 // channels. Lets the Tone view tell "Side is empty" from "no audio".
+static double loudestRawMeanSquare (const juce::AudioBuffer<float>& buffer, int numCh, int numSmp)
+{
+    double most = -1.0;   // -1: no channel valid
+    for (int c = 0; c < numCh; ++c)
+        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), numSmp));
+    return most;
+}
+
 void PlugNspectrPostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    double most = -1.0;
-    for (int c = 0; c < in.numCh; ++c)
-        most = juce::jmax (most, validMeanSquare (buffer.getReadPointer (c), in.numSmp));
+    const double most = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
     if (most < 0.0) return;   // held: nothing valid from the plugin (#138)
     m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
+}
+
+// Whether the analysis channel is silent while Post has audio (#164). Read
+// before playDifference or Before/After replace Post's output.
+void PlugNspectrPostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
+{
+    const double input   = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
+    const double channel = validMeanSquare (m_anaPost.data(), in.numSmp);
+    if (input < 0.0 || channel < 0.0) return;   // held: nothing valid from the plugin (#138)
+    m_channelSilence.push (input, channel, in.numSmp, getSampleRate(), in.mode);
+    m_channelSilent.store (m_channelSilence.silent());
 }
 
 // Listen to the difference (backlog #53; PnsListen.h). Never in an offline
