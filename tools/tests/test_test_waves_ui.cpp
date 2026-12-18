@@ -10,6 +10,7 @@
 #include <numeric>
 #include <memory>
 #include <utility>
+#include "waits.h"
 
 namespace
 {
@@ -28,6 +29,13 @@ struct WaveRig
 {
     explicit WaveRig (bool preActive = true) : p (prepared (preActive)), e (openPostUi (*p))
     {
+        open();
+    }
+    // Each estimate its time, as real time gives it: fed as fast as the test
+    // can, a busy machine's worker would fall behind the audio (#183).
+    void open()
+    {
+        tabs().lagTrackerForTest().setWaitForEstimateForTest (true);
         e->selectTabForTest (PostTabs::TabOscilloscope);
         e->tickForTest();
     }
@@ -447,13 +455,12 @@ TEST_CASE ("Test waves in Scope's window (#67): reopened, with a kept delay not 
     REQUIRE (r.tabs().lagTrackerForTest().locked());
     r.e.reset();
     r.e = openPostUi (*r.p);   // the window reopens: the kept delay waits for music to confirm it
-    r.e->selectTabForTest (PostTabs::TabOscilloscope);
-    r.e->tickForTest();
+    r.open();
     REQUIRE_FALSE (r.tabs().lagTrackerForTest().locked());
     REQUIRE (r.tabs().lagTrackerForTest().aligning());
     auto& v = r.tabs().oscilloscopeView();
     v.displayButtonForTest (1).triggerClick();   // Out vs in
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     REQUIRE ((int) v.display() == 1);
     r.tabs().setWave (pns::ToneSaw);
     r.tabs().setWaveFreq (440.0);

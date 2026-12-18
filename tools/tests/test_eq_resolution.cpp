@@ -11,6 +11,7 @@
 #include <thread>
 #include <memory>
 #include <vector>
+#include "waits.h"
 
 using P = PlugNspectrPostProcessor;
 
@@ -235,7 +236,7 @@ TEST_CASE ("Wake semaphore (#156): a post never blocks, is kept for the next wai
     pns::WakeSemaphore v;
     std::atomic<bool> inWait { false }, woke { false };
     std::thread waiter ([&] { inWait = true; woke = v.wait (60000); });
-    for (int i = 0; i < 2000 && ! inWait.load(); ++i) std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    pnst::waitUntil ([&] { return inWait.load(); });
     v.post();
     waiter.join();               // a post that didn't wake it would hold this for a minute
     CHECK (woke.load());
@@ -264,6 +265,10 @@ TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes t
     std::atomic<bool> hold { true };
     std::atomic<int>  held { 0 };
     auto proc = std::make_unique<P>();
+    // Let it go however the case ends: the worker is stopped by waiting for
+    // it, so a failed REQUIRE below must not leave it held. Declared after
+    // proc, so it runs first.
+    const juce::ErasedScopeGuard letGo ([&] { hold = false; });
     proc->setEqWorkerHookForTest ([&]
     {
         ++held;
@@ -279,8 +284,7 @@ TEST_CASE ("EQ worker (#156): held at work, it holds up no callback, and takes t
     // which stays held. Every callback returns; that frame waits in its
     // slot, and the three after it are dropped without a post.
     feedLive (*proc, 4);
-    for (int i = 0; i < 2000 && held.load() == 0; ++i)
-        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    pnst::waitUntil ([&] { return held.load() > 0; });
     REQUIRE (held.load() > 0);
     CHECK (proc->eqFramesOnWorkerForTest() == 0);
     CHECK (proc->eqWakePostsForTest() == 1);

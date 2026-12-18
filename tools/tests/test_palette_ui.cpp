@@ -12,6 +12,7 @@ using scope::ScopeAbout;
 
 #include <cmath>
 #include <vector>
+#include "waits.h"
 
 namespace tk = biltroy::theme;
 using scope::UserSettings;
@@ -115,7 +116,7 @@ TEST_CASE ("Palette (#73): every open window follows a change, About included")
     StandardAfter guard;
     Window one, two;
     one.about().paletteButton (1).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     for (auto* w : { &one, &two })
     {
         CHECK (w->about().paletteButton (1).getToggleState());
@@ -124,7 +125,7 @@ TEST_CASE ("Palette (#73): every open window follows a change, About included")
         CHECK (w->count (tk::palette::standard.post) == 0);
     }
     two.about().paletteButton (0).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     for (auto* w : { &one, &two })
     {
         CHECK (w->about().paletteButton (0).getToggleState());
@@ -145,7 +146,7 @@ TEST_CASE ("Palette (#73): clicking the choice About shows saves it, even if it 
     }
     REQUIRE (w.about().paletteButton (0).getToggleState());
     w.about().paletteButton (0).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (UserSettings::paletteName() == "standard");
 }
 
@@ -179,7 +180,7 @@ TEST_CASE ("Defaults (#59): Save as default waits for a project the host just lo
     CHECK (w.about().noteForTest() == "Couldn't save the default settings");
     w.ui->tickForTest();   // shown
     w.about().saveDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (UserSettings::hasDefaults());
     UserSettings::resetDefaults();
 }
@@ -193,7 +194,7 @@ TEST_CASE ("Palette (#73): a palette that can't be saved changes this window onl
     const auto before = UserSettings::file();
     UserSettings::setFileForTest (blocker.getFile().getChildFile ("Biltroy Scope.settings"));
     one.about().paletteButton (1).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     UserSettings::setFileForTest (before);
     CHECK (one.about().noteForTest() == "Couldn't save the colors: this window only");
     CHECK (one.count (tk::palette::colourBlindSafe.post) > 100);
@@ -209,7 +210,7 @@ TEST_CASE ("Palette (#73): choosing colour-blind safe redraws at once and is the
         Window w;
         auto& a = w.about();
         a.paletteButton (1).triggerClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        pnst::pumpMessages (20);
         CHECK (a.paletteButton (1).getToggleState());
         CHECK_FALSE (a.paletteButton (0).getToggleState());
         CHECK (w.count (tk::palette::colourBlindSafe.post) > 100);
@@ -226,7 +227,7 @@ TEST_CASE ("Palette (#73): choosing colour-blind safe redraws at once and is the
         CHECK (w.count (tk::palette::colourBlindSafe.post) > 100);
         // And back.
         w.about().paletteButton (0).triggerClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        pnst::pumpMessages (20);
         CHECK (w.count (tk::palette::standard.post) > 100);
         CHECK (UserSettings::paletteName() == "standard");
     }
@@ -272,7 +273,7 @@ TEST_CASE ("Defaults (#59): About saves this window's settings as the default, w
     w.ui->freezeTransferForTest();
     REQUIRE (w.ui->transferFrozenForTest());
     a.saveDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (a.noteForTest() == "Saved: a new Scope opens like this one");
     const auto saved = UserSettings::defaults();
     REQUIRE (saved != nullptr);
@@ -289,7 +290,7 @@ TEST_CASE ("Defaults (#59): About saves this window's settings as the default, w
     CHECK (pxml->getChildByName ("References") != nullptr);
 
     a.resetDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (a.noteForTest() == "A new Scope opens with the factory settings");
     CHECK_FALSE (UserSettings::hasDefaults());
 }
@@ -305,10 +306,10 @@ TEST_CASE ("Defaults (#59): About says so when the default can't be saved")
     const auto before = UserSettings::file();
     UserSettings::setFileForTest (blocker.getFile().getChildFile ("Biltroy Scope.settings"));
     a.saveDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (a.noteForTest() == "Couldn't save the default settings");
     a.resetDefaultsButton().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
     CHECK (a.noteForTest() == "Couldn't reset the default settings");
     UserSettings::setFileForTest (before);
 }

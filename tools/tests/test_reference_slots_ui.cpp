@@ -18,6 +18,7 @@
 
 #include <cstring>
 #include <memory>
+#include "waits.h"
 
 namespace
 {
@@ -194,8 +195,8 @@ TEST_CASE ("References (#55): a host load with the editor open shows the project
     auto& s = r.tabs().linearView().slotsForTest();
     CHECK (s.slots().empty());
     r.p->setStateInformation (blob.getData(), (int) blob.getSize());
-    for (int i = 0; i < 40 && s.slots().empty(); ++i)   // the editor's timer picks it up
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::waitUntil ([&] { return ! s.slots().empty(); },   // the editor's timer picks it up
+                     [] { pnst::pumpMessages (50); });
     CHECK (s.slots().size() == 1u);
 }
 

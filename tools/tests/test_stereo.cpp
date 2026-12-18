@@ -227,7 +227,9 @@ TEST_CASE ("Stereo: the audio thread never waits for a reader holding the lock")
         for (int i = 0; i < 8; ++i) proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), P::kFftSize);
         done = true;
     });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    // Blocked on the held lock it would never finish, so the guard is only a
+    // guard: on a busy machine the thread may take seconds to be scheduled.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (pnst::kWorkerWaitMs);
     while (! done && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     CHECK (done.load());   // eight frames finished while the reader held the lock
     release = true;

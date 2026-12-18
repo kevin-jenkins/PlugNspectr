@@ -13,6 +13,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "waits.h"
 
 namespace
 {
@@ -149,11 +150,8 @@ TEST_CASE ("Test waves (#67): Pre plays the wave the command asks for, at its to
             juce::MidiBuffer midi;
             // Its worker makes the table off the audio thread: silence until
             // it's in, then the whole wave from the next block.
-            for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i)
-            {
-                pre.processBlock (buf, midi);
-                juce::Thread::sleep (2);
-            }
+            pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; },
+                             [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
             using G = pns::TestWaveGenerator;
             REQUIRE (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (cmd.testToneFrequency, sr)));
             while ((int) x.size() < kN)
@@ -184,7 +182,7 @@ TEST_CASE ("Test waves (#67): a shape Pre doesn't know plays the sine, and a sto
     CHECK (buf.getSample (0, 11) == doctest::Approx (0.501187 * std::sin (2.0 * 3.14159265358979 * 1000.0 * 12 / 48000.0)).epsilon (1.0e-4));
     cmd.toneShape = pns::ToneSquare;
     pre.setTestCommand (cmd);
-    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
     REQUIRE (pre.testWaveHarmonicsForTest() > 0);
     cmd.testToneActive = 0;
     pre.setTestCommand (cmd);
@@ -440,7 +438,7 @@ TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for
     pre.setTestCommand (cmd);
     juce::AudioBuffer<float> buf (1, 512);
     juce::MidiBuffer midi;
-    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
     REQUIRE (pre.testWaveHarmonicsForTest() > 0);
     cmd.toneShape = pns::ToneSine; cmd.testToneFrequency = 1000.0;
     pre.setTestCommand (cmd);
@@ -450,7 +448,7 @@ TEST_CASE ("Test waves (#67): a sine between two waves leaves nothing behind for
     pre.processBlock (buf, midi);
     CHECK (pre.testWaveHarmonicsForTest() == 0);    // from the sine: its fundamental bridges, no gap
     CHECK (std::abs (buf.getSample (0, 300)) > 0.0f);
-    for (int i = 0; i < 400 && pre.testWaveHarmonicsForTest() <= 0; ++i) { pre.processBlock (buf, midi); juce::Thread::sleep (2); }
+    pnst::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
     CHECK (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (1000.0, 48000.0)));
     pre.releaseResources();
 }

@@ -255,3 +255,19 @@ TEST_CASE ("Defaults (#59): each setting keeps the other")
     REQUIRE (UserSettings::setPaletteName ("standard"));
     CHECK (UserSettings::hasDefaults());
 }
+
+// Test runs side by side never share the settings lock with each other, or
+// with a Scope in a host (#183): the run's own file, set before anything else,
+// gives it a lock of its own, whatever a test later does with the file.
+TEST_CASE ("Settings (#183): a test run's settings lock is its own, not the user's")
+{
+    CHECK (UserSettings::lockNameForTest().startsWith ("BiltroyScopeUserSettings-"));
+    CHECK (UserSettings::lockNameForTest() != "BiltroyScopeUserSettings");
+}
+
+// The user's lock keeps its name: every installed Scope, of any version,
+// takes this one to change the user's settings.
+TEST_CASE ("Settings (#183): with no test file, the lock is the one every installed Scope takes")
+{
+    CHECK (UserSettings::lockNameFor (juce::File()) == "BiltroyScopeUserSettings");
+}

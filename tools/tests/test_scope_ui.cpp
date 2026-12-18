@@ -20,6 +20,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "waits.h"
 
 using scope::Role;
 using Setting = BiltroyScopeProcessor::RoleSetting;
@@ -181,7 +182,7 @@ TEST_CASE ("Scope UI: a role picked from the menu survives a refresh before its 
     // does; the editor's timer can tick in between (#141).
     e.roleBoxForTest().setSelectedId (2, juce::sendNotificationAsync);   // Pre
     e.refreshForTest();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK (r.p.roleSetting() == Setting::Pre);
     CHECK (e.roleBoxForTest().getSelectedId() == 2);
     CHECK (watch.changes == 1);
@@ -500,14 +501,14 @@ TEST_CASE ("Scope UI: nothing is clickable over About: the role switch hides whi
     REQUIRE (e.frameForTest() != nullptr);
     CHECK (e.roleBoxForTest().isVisible());
     e.frameForTest()->showAboutForTest (true);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK_FALSE (e.roleBoxForTest().isVisible());
     e.frameForTest()->showAboutForTest (false);
     CHECK (e.roleBoxForTest().isVisible());
 
     // Leaving Post with About open brings the switch back on the small panel.
     e.frameForTest()->showAboutForTest (true);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     r.p.setRoleSetting (Setting::Pre);
     e.refreshForTest();
     CHECK (e.roleBoxForTest().isVisible());
@@ -529,7 +530,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK_FALSE (f.headlineText().warn);
 
     f.measureButtonForTest().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     REQUIRE (f.contentForTest().isStimulusActive());
     CHECK (f.measureButtonForTest().getToggleState());
     CHECK (edge() == tk::colour::accent::warning);
@@ -538,7 +539,7 @@ TEST_CASE ("Scope UI: a test signal puts the amber frame round the window and th
     CHECK (f.headlineText().question.contains ("your audio is replaced until you stop or leave this tab"));
 
     f.measureButtonForTest().triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK_FALSE (f.contentForTest().isStimulusActive());
     CHECK (edge() != tk::colour::accent::warning);
 }
@@ -553,7 +554,7 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     auto& f = *e.frameForTest();
 
     f.tabForTest (PostTabIds::TabStereo).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK (f.contentForTest().activeTab() == PostTabIds::TabStereo);
     CHECK (f.headlineText().question.startsWith ("LISTEN"));
     for (int i = 0; i < PostTabIds::TabCount; ++i)
@@ -568,7 +569,7 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
 
     // A TEST tab says so, and shows its knobs and Measure.
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK (f.headlineText().question.startsWith ("TEST"));
     CHECK (f.knobForTest (1).isVisible());   // TONE
     CHECK (f.knobForTest (2).isVisible());   // LEVEL, beside Measure
@@ -1261,7 +1262,7 @@ TEST_CASE ("Scope UI: the warning stays over About while the audio is replaced (
     f.measureButtonForTest().onClick();
     f.tickForTest();
     f.showAboutForTest (true);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK (edgeOf (e) == tk::colour::accent::warning);
     f.showAboutForTest (false);
 }
@@ -2096,7 +2097,7 @@ TEST_CASE ("Scope UI: a knob turned past what its tab keeps shows the kept value
     REQUIRE (e.frameForTest() != nullptr);
     auto& f = *e.frameForTest();
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     auto& panel = f.testPanelForTest();
     REQUIRE (! panel.knobs.empty());
     // The knob beside Measure: a tab that holds it at most 1000.
@@ -2123,7 +2124,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
 
     chip.choose (3);   // Right
     juce::PopupMenu::dismissAllActiveMenus();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     // Visible desktop windows other than the editor: the menu, when it's up.
     auto visibleMenus = [&e]
     {
@@ -2158,7 +2159,7 @@ TEST_CASE ("Scope UI: the channel menu opens, starts on the current channel, and
     // At once, not on the menu's own timer: by then it has drawn with a
     // look that's gone.
     CHECK (visibleMenus() == baseline);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    pnst::pumpMessages (100);
     CHECK_FALSE (juce::PopupMenu::dismissAllActiveMenus());
 }
 
