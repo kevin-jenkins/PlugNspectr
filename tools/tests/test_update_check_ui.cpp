@@ -11,6 +11,8 @@
 #include "Frame/ScopeAbout.h"
 
 #include <thread>
+#include "waits.h"
+#include "real_update_check.h"
 
 using scope::ScopeAbout;
 using scope::UserSettings;
@@ -218,32 +220,36 @@ TEST_CASE ("Update check: the real check, on its own thread, reaches About throu
 {
     // The real fetch, from a local server that serves a 2.0.1 feed once.
     Server settings (std::nullopt);
-    update::Checker::fetchForTest() = nullptr;
     juce::StreamingSocket listener;
     REQUIRE (listener.createListener (0, "127.0.0.1"));
-    update::Checker::feedUrlForTest() = "http://127.0.0.1:" + juce::String (listener.getBoundPort()) + "/scope/latest.json";
+    const pnst::RealUpdateCheck real (listener.getBoundPort());
+    // Waits on the connection and the request, not a fixed time: on a busy
+    // machine either can be seconds coming.
     std::thread serve ([&listener]
     {
-        if (listener.waitUntilReady (true, 5000) != 1) return;
+        if (listener.waitUntilReady (true, pnst::kWorkerWaitMs) != 1) return;
         std::unique_ptr<juce::StreamingSocket> c (listener.waitForNextConnection());
-        if (c == nullptr || c->waitUntilReady (true, 5000) != 1) return;
-        char req[1024];
-        c->read (req, (int) sizeof (req), false);
+        if (c == nullptr) return;
+        juce::String req;   // the whole request, however it arrives
+        while (! req.contains ("\r\n\r\n") && c->waitUntilReady (true, pnst::kWorkerWaitMs) == 1)
+        {
+            char part[1024] = {};
+            const int got = c->read (part, (int) sizeof (part) - 1, false);
+            if (got <= 0) return;
+            req += juce::String (part, (size_t) got);
+        }
         const juce::String body = R"({"version":"2.0.1","files":[]})";
         const auto reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + juce::String (body.length())
                          + "\r\nConnection: close\r\n\r\n" + body;
         c->write (reply.toRawUTF8(), (int) reply.getNumBytesAsUTF8());
         c->waitUntilReady (true, 2000);   // until the client has read it and closed
     });
+    struct Join { std::thread& t; ~Join() { if (t.joinable()) t.join(); } } joinServe { serve };   // however the case ends
 
     {
         Window w;
-        for (int i = 0; i < 100 && ! w.button().hasDot(); ++i)
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
-        CHECK (w.button().hasDot());
+        CHECK (pnst::waitUntil ([&] { return w.button().hasDot(); }, [] { pnst::pumpMessages (20); }));
         CHECK (w.about().newVersion() == "2.0.1");
         CHECK (UserSettings::latestVersion() == "2.0.1");   // kept, on the message thread
     }
-    serve.join();
-    update::Checker::feedUrlForTest() = {};
 }

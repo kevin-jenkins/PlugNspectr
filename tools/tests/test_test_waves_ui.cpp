@@ -347,7 +347,7 @@ void playThrough (WaveRig& r, uint32_t shape, double hz, double db, int delay, d
 // delay tracker can find the delay from it.
 void playMusic (WaveRig& r, int delay, double seconds)
 {
-    const int tick = 800;
+    const int tick = 800;   // the music's tick, in samples
     juce::Random rng (7);
     std::vector<float> history ((size_t) delay, 0.0f);
     for (int t = 0; t < (int) (seconds * 48000.0 / tick); ++t)
@@ -368,6 +368,27 @@ void playMusic (WaveRig& r, int delay, double seconds)
     }
 }
 } // namespace
+
+TEST_CASE ("Test waves in Scope's window: the rig finds the delay from music however slow the tracker's worker is")
+{
+    // A busy machine can leave the worker behind the music, which the test
+    // feeds far faster than real time: a slow worker stands in for it. The
+    // rig waits for each estimate, so the delay locks all the same, and every
+    // estimate that falls due runs: the first once the window is full (at a
+    // tick's end), then one every interval.
+    WaveRig r;
+    r.tabs().lagTrackerForTest().setEstimateHookForTest ([] { juce::Thread::sleep (300); });
+    const double seconds = 6.0;
+    playMusic (r, 200, seconds);
+    REQUIRE (r.tabs().lagTrackerForTest().locked());
+    CHECK (r.tabs().lagTrackerForTest().lagSamples() == 200);
+    const int tick = 800;   // playMusic's
+    const int fed = (int) (seconds * pnst::kSR / tick) * tick;
+    const int firstDue = (pns::analysis::requiredLagSamples (pnst::kSR) + tick - 1) / tick * tick;
+    const int interval = (int) (pnst::kSR * pns::analysis::kLagEstimateIntervalMs * 1.0e-3);
+    REQUIRE (interval % tick == 0);   // else each estimate falls due a part-tick late
+    CHECK (r.tabs().lagTrackerForTest().estimatesForTest() == 1 + (fed - firstDue) / interval);
+}
 
 TEST_CASE ("Test waves in Scope's window: a delay found from music before the wave stays, and the wave is shown by it")
 {
