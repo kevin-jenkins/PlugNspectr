@@ -64,6 +64,10 @@ set(PNS_POST_TESTS
     "${TESTS_DIR}/test_octave_smooth.cpp"
     "${TESTS_DIR}/test_gonio_trail.cpp"
     "${TESTS_DIR}/test_power_columns.cpp"
+    "${TESTS_DIR}/test_wave_history.cpp"
+    "${TESTS_DIR}/test_wave_scale.cpp"
+    "${TESTS_DIR}/test_gr_stats.cpp"
+    "${TESTS_DIR}/test_cut_window.cpp"
 )
 
 # Pre's stimulus generators and state.
