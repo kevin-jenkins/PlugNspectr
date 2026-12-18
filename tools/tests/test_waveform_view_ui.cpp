@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include "waits.h"
 
 namespace
 {
@@ -101,7 +102,7 @@ Audio tone (int samples, int lag, std::initializer_list<std::pair<int, float>> b
 void click (juce::Button& b)
 {
     b.triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    pnst::pumpMessages (20);
 }
 
 int argMaxAbs (const std::vector<float>& v)

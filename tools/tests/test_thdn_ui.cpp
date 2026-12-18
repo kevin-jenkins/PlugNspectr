@@ -5,6 +5,7 @@
 #include "helpers.h"
 #include "PluginProcessor.h"
 #include "Views/HarmonicsView.h"
+#include "waits.h"
 
 TEST_CASE ("THD+N UI: the band's segments set the processor's band")
 {
@@ -32,7 +33,7 @@ TEST_CASE ("THD+N UI: the band's segments set the processor's band")
         if (b > 0) CHECK (v.bandButtonForTest (b).getX() == v.bandButtonForTest (b - 1).getRight());
     }
     v.bandButtonForTest (2).triggerClick();
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::pumpMessages (50);
     CHECK (p.thdnBand() == 2);
     CHECK (v.shownBandForTest() == 2);
     CHECK_FALSE (v.bandButtonForTest (0).getToggleState());

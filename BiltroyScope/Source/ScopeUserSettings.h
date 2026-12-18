@@ -126,13 +126,34 @@ public:
         if (fileOverride() != juce::File()) return fileOverride();
         return options().getDefaultFile();
     }
-    static void setFileForTest (const juce::File& f) { fileOverride() = f; }
+    // A test run's own file. The first call also fixes the run's lock to one
+    // of its own (see lock()), whatever a test does with the file later.
+    static void setFileForTest (const juce::File& f) { fileOverride() = f; lock(); }
+    static const juce::String& lockNameForTest() { lock(); return lockName(); }
 
 private:
     static constexpr const char* kPostStateTag  = "PlugNspectrPostState";
     static constexpr const char* kReferencesTag = "References";
 
-    static juce::InterProcessLock& lock() { static juce::InterProcessLock l ("BiltroyScopeUserSettings"); return l; }
+    // One lock per settings file, machine-wide: every Scope shares the user's.
+    // A test run's own file gets a lock of its own, named on the first use
+    // (setFileForTest makes that the first), so test runs side by side never
+    // wait on each other or on a Scope in a host.
+    static juce::String& lockName() { static juce::String n; return n; }
+    static juce::InterProcessLock& lock()
+    {
+        static juce::InterProcessLock l ([] { return lockName() = lockNameFor (fileOverride()); }());
+        return l;
+    }
+public:
+    // The lock's name for a settings file: the user's (none given) is the one
+    // every installed Scope takes, so it never changes.
+    static juce::String lockNameFor (const juce::File& testFile)
+    {
+        return testFile == juce::File() ? juce::String ("BiltroyScopeUserSettings")
+                                        : "BiltroyScopeUserSettings-" + juce::String::toHexString (testFile.getFullPathName().hashCode64());
+    }
+private:
 
     // Loads, changes and saves the file under the lock, so no other Scope's
     // change lands between. Refuses (false, nothing written) a file that is

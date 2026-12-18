@@ -431,7 +431,9 @@ TEST_CASE ("Linear: the audio thread never waits on the EQ engines' locks")
         for (int b = 0; b < 20; ++b) programBlock (*proc, rng);   // several frames of each engine
         done = true;
     });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    // Blocked on the held lock it would never finish, so the guard is only a
+    // guard: on a busy machine the thread may take seconds to be scheduled.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (pnst::kWorkerWaitMs);
     while (! done && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     CHECK (done.load());
     release = true;
@@ -465,8 +467,12 @@ TEST_CASE ("Linear: a reader racing the live path and resizes never sees a torn 
     });
     int reads = 0, bad = 0, withData = 0, withStereo = 0;
     const int k = pnst::binAt (1000.0, N);
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
-    while (std::chrono::steady_clock::now() < end)
+    // Three seconds of racing, and on until the engines have published enough
+    // to check, however slowly a busy machine runs the worker.
+    const auto start = std::chrono::steady_clock::now();
+    const auto end = start + std::chrono::seconds (3), cap = start + std::chrono::milliseconds (pnst::kWorkerWaitMs);
+    while (std::chrono::steady_clock::now() < cap
+           && (std::chrono::steady_clock::now() < end || withData <= 10 || withStereo <= 10))
     {
         if (reads % 40 == 39)  proc->setEqFftSize (proc->getEqFftSize() == N ? 2 * N : N);
         if (reads % 25 == 24)  proc->resetMeasurement();

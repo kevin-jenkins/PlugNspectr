@@ -331,7 +331,9 @@ TEST_CASE ("Capture ring: the writer laps a reader stopped mid-read without wait
         for (int64_t w = before; w < before + kRing + 2 * kStep; w += kStep) writeChunk (proc, w, kStep, kStep);
         writerDone = true;
     });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds (2);
+    // Blocked on the held lock it would never finish, so the guard is only a
+    // guard: on a busy machine the thread may take seconds to be scheduled.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds (pnst::kWorkerWaitMs);
     while (! writerDone && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
     CHECK (writerDone.load());   // it lapped the ring while the reader held its read
     release = true;
@@ -386,8 +388,12 @@ TEST_CASE ("Capture ring: a reader racing the writer never returns a torn or ove
     juce::AudioBuffer<float> outPre, outPost;
     int64_t reads = 0, samples = 0, bad = 0, lostReads = 0;
     std::mt19937 rng (11);
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds (3);
-    while (std::chrono::steady_clock::now() < end)
+    // Three seconds of racing, and on until the writer has overtaken a read,
+    // however a busy machine schedules the two.
+    const auto start = std::chrono::steady_clock::now();
+    const auto end = start + std::chrono::seconds (3), cap = start + std::chrono::milliseconds (pnst::kWorkerWaitMs);
+    while (std::chrono::steady_clock::now() < cap
+           && (std::chrono::steady_clock::now() < end || reads <= 20 || lostReads == 0))
     {
         const uint64_t before = pos;
         const int n = proc.readCaptureSince (pos, outPre, outPost);

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include "waits.h"
 
 using P = PlugNspectrPostProcessor;
 using E = PostUi;
@@ -27,7 +28,10 @@ std::unique_ptr<P> prepared()
     return p;
 }
 std::unique_ptr<E> openEditor (P& p) { return openPostUi (p); }
-void runTimer (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+void runTimer (int ms) { pnst::pumpMessages (ms); }
+// Lets what was posted run, then ticks the editor's timer: a fixed wait can
+// see no tick at all on a busy machine.
+void settle (E& e) { runTimer (50); for (int i = 0; i < 3; ++i) e.tickForTest(); }
 juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
 
 // The Distortion tab showing, Measure on.
@@ -87,18 +91,19 @@ std::function<double (int, double)> noise (double rms, juce::int64 seed)
     return [rng, rms] (int, double) { return rms * std::sqrt (3.0) * (2.0 * rng->nextDouble() - 1.0); };
 }
 
-// Pumps the editor's timer until the processor has analysed another capture.
-bool waitForCapture (P& p, uint32_t before)
+// Pumps the editor's timer until the processor has analysed another capture,
+// then ticks the editor so its views show it.
+bool waitForCapture (P& p, E& e, uint32_t before)
 {
-    for (int i = 0; i < 100 && p.sweepDistortionGeneration() == before; ++i) runTimer (50);
-    runTimer (100);
+    pnst::waitUntil ([&] { return p.sweepDistortionGeneration() != before; }, [] { runTimer (50); });
+    settle (e);
     return p.sweepDistortionGeneration() != before;
 }
 
 // Waits (pumping the editor's timer) for the view to show a result.
 bool waitForResult (E& e)
 {
-    for (int i = 0; i < 100 && ! e.thdViewForTest().resultForTest().valid; ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! (! e.thdViewForTest().resultForTest().valid); }, [] { runTimer (50); });
     return e.thdViewForTest().resultForTest().valid;
 }
 } // namespace
@@ -152,7 +157,7 @@ TEST_CASE ("Distortion UI: a host load stops the sweep")
     auto e = openEditor (*p);
     measureDistortion (*e);
     p->setStateInformation (blob.getData(), (int) blob.getSize());
-    for (int i = 0; i < 40 && p->isSweepMeasuring(); ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
 }
@@ -162,10 +167,10 @@ TEST_CASE ("Distortion UI: the transport stopping stops the sweep")
     auto p = prepared();
     auto e = openEditor (*p);
     p->setTestTransportPlaying (true);
-    runTimer (100);
+    settle (*e);
     measureDistortion (*e);
     p->setTestTransportPlaying (false);
-    for (int i = 0; i < 40 && p->isSweepMeasuring(); ++i) runTimer (50);
+    pnst::waitUntil ([&] { return ! (p->isSweepMeasuring()); }, [] { runTimer (50); });
     CHECK_FALSE (p->isSweepMeasuring());
     CHECK (p->lastCommandForTest().dynMeasureMode == pns::StimOff);
     CHECK_FALSE (e->thdViewForTest().isMeasureActive());
@@ -192,7 +197,7 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
     CHECK (p->sweepInBackground());                   // the view started the worker
     e->thdViewForTest().clickLengthForTest (0);
     measureDistortion (*e);
-    runTimer (100);
+    settle (*e);
     CHECK (e->thdViewForTest().statusForTest() == "Waiting for Pre to play the sweep");
 
     captureOneCycle (*p, 0);
@@ -224,9 +229,9 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
         if (preSilent) silent.amp = 0.0;
         else           silent.plugin = [] (double) { return 0.0; };
         silent.run (*p, silent.plan.cycleSamples + pnst::kBlk);
-        for (int i = 0; i < 100 && p->sweepDistortionGeneration() == before; ++i) runTimer (50);
+        pnst::waitUntil ([&] { return ! (p->sweepDistortionGeneration() == before); }, [] { runTimer (50); });
         REQUIRE (p->sweepDistortionGeneration() != before);
-        runTimer (100);
+        settle (*e);
         CHECK (e->thdViewForTest().resultForTest().valid);
     }
     e->setThdCursorForTest (400);                     // the readout draws
@@ -381,7 +386,7 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     // Post hears only noise (a routing mistake): no number, a routing hint.
     const auto first = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 3));
-    REQUIRE (waitForCapture (*p, first));
+    REQUIRE (waitForCapture (*p, *e, first));
     CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
     CHECK (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK (e->summaryForTest().text.contains ("check the routing"));
@@ -395,7 +400,7 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     p->prepareToPlay (pnst::kSR, pnst::kBlk);
     const auto onceMore = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 5));
-    REQUIRE (waitForCapture (*p, onceMore));
+    REQUIRE (waitForCapture (*p, *e, onceMore));
     REQUIRE (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
 
     // A new measurement forgets it: no stale hint before its first capture.
@@ -407,13 +412,13 @@ TEST_CASE ("Distortion UI: Post not hearing Pre's sweep says so, and keeps the l
     CHECK_FALSE (e->summaryForTest().text.contains ("check the routing"));
     const auto again = p->sweepDistortionGeneration();
     captureWith (*p, 0, noise (0.05, 4));
-    REQUIRE (waitForCapture (*p, again));
+    REQUIRE (waitForCapture (*p, *e, again));
     CHECK (p->sweepStatus() == pns::SweepStatus::NotHearingPre);
 
     // Routed right again, the hint goes.
     const auto before = p->sweepDistortionGeneration();
     captureOneCycle (*p, 0);
-    REQUIRE (waitForCapture (*p, before));
+    REQUIRE (waitForCapture (*p, *e, before));
     CHECK (p->sweepStatus() == pns::SweepStatus::Read);
     CHECK_FALSE (e->thdViewForTest().statusForTest().contains ("check the routing"));
     CHECK (e->summaryForTest().text.contains ("across the sweep"));

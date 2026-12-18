@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <vector>
+#include "waits.h"
 
 using P = PlugNspectrPostProcessor;
 using E = PostUi;
@@ -96,9 +97,9 @@ TEST_CASE ("State UI: a host load while the editor is open is applied")
     auto e = openEditor (b);
     CHECK (e->activeTabForTest() == E::TabSpectrum);
     b.setStateInformation (blob.getData(), (int) blob.getSize());
-    // The editor's timer notices the new generation (up to 2 s on a busy machine).
-    for (int i = 0; i < 40 && e->activeTabForTest() != E::TabTransfer; ++i)
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    // The editor's timer notices the new generation.
+    pnst::waitUntil ([&] { return e->activeTabForTest() == E::TabTransfer; },
+                     [] { pnst::pumpMessages (50); });
     CHECK (e->activeTabForTest() == E::TabTransfer);
     CHECK (e->transferFrozenForTest());
 }
@@ -121,8 +122,8 @@ TEST_CASE ("State UI: a host load never starts a test signal")
     e->armMeasureForTest();                             // EQ Measure armed
     REQUIRE (e->isStimulusActiveForTest());
     b.setStateInformation (blob.getData(), (int) blob.getSize());
-    for (int i = 0; i < 40 && e->isStimulusActiveForTest(); ++i)   // the editor's timer
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    pnst::waitUntil ([&] { return ! e->isStimulusActiveForTest(); },   // the editor's timer
+                     [] { pnst::pumpMessages (50); });
     CHECK (e->activeTabForTest() == E::TabLinear);
     CHECK_FALSE (e->isStimulusActiveForTest());
 }

@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <memory>
+#include "waits.h"
 
 namespace
 {
@@ -57,7 +58,7 @@ struct Rig
         e->selectTabForTest (E::TabOscilloscope);
         auto& v = view();
         v.displayButtonForTest (1).triggerClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        pnst::pumpMessages (20);
     }
     OscilloscopeView& view() { return e->content().oscilloscopeView(); }
 
