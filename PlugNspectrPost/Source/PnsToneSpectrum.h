@@ -7,6 +7,11 @@
     The audio thread fills 2048-sample Hann frames and publishes each frame's
     magnitudes under a lock it only ever tries (#139); the editor copies all
     three from one moment.
+
+    One block's cost (#163): Pre's and the reference's frames run a third
+    and two thirds of a frame behind Post's, so the three don't fill, and
+    take their FFTs, in the same block. A source's first frame after a
+    restart is partly old samples and is left out.
   ==============================================================================
 */
 
@@ -33,7 +38,7 @@ namespace pns
 
         // lrMode: the channel mode that is L+R, the one with no reference
         // spectrum; the spectra start out in it.
-        explicit ToneSpectrum (int lrMode) : m_lrMode (lrMode), m_mode (lrMode) {}
+        explicit ToneSpectrum (int lrMode) : m_lrMode (lrMode), m_mode (lrMode) { restartFrames(); }
 
         // Audio thread: append count samples of one source. hold = the
         // plugin's output is invalid (or in its hold after): no frame is
@@ -51,6 +56,7 @@ namespace pns
                 if (pos >= kSize)
                 {
                     pos = 0;
+                    if (m_skip[s]) { m_skip[s] = false; continue; }   // filled before this source's offset
 
                     std::copy (accum.begin(), accum.end(), m_work.begin());
                     std::fill (m_work.begin() + kSize, m_work.end(), 0.0f);
@@ -89,7 +95,7 @@ namespace pns
             {
                 // Switched back before a pending change landed: the partial frames
                 // hold the other channel.
-                if (m_changePending) m_pos.fill (0);
+                if (m_changePending) restartFrames();
                 m_changePending = false;
                 return;
             }
@@ -97,7 +103,7 @@ namespace pns
             // frame mixes two channels. If the editor holds the lock, the change lands
             // on a later block and nothing is published until it does, rather than
             // wait for the lock on the audio thread (#139).
-            m_pos.fill (0);
+            restartFrames();
             const juce::ScopedTryLock sl (m_lock);
             m_changePending = ! sl.isLocked() || m_busyForTest;
             if (m_changePending) return;
@@ -126,6 +132,17 @@ namespace pns
         int fftsForTest() const { return m_ffts; }
 
     private:
+        // Every source's frame starts over, each at its offset.
+        void restartFrames()
+        {
+            for (int s = 0; s < 3; ++s)
+            {
+                m_pos[(size_t) s]  = kOffset[s];
+                m_skip[(size_t) s] = kOffset[s] != 0;
+            }
+        }
+
+        static constexpr int kOffset[3] = { 0, kSize / 3, 2 * kSize / 3 };   // Post, Pre, PreRef
 
         const int m_lrMode;
 
@@ -136,10 +153,11 @@ namespace pns
         // Audio thread only.
         std::array<std::array<float, kSize>, 3> m_accum {};
         std::array<int, 3>                      m_pos {};
+        std::array<bool, 3>                     m_skip {};
+        int                                     m_ffts = 0;
         std::array<float, 2 * kSize>            m_work {};
         bool                                    m_changePending = false;   // a channel change waits for the lock
         bool                                    m_busyForTest = false;
-        int                                     m_ffts = 0;
 
         // Under m_lock.
         std::array<Spectrum, 3>             m_spectra {};
