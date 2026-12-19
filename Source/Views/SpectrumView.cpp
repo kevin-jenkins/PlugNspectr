@@ -46,6 +46,7 @@ void SpectrumView::reset()
 {
     m_curves.seed (m_rawPre, m_rawPost, m_rawPreRef);
     m_toneEdge = {};
+    m_toneBands = {};
     ++m_resetGen;   // the change pill's held sides start over
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
@@ -194,6 +195,18 @@ void SpectrumView::update()
     if (step.markersDue)   pickMarkers();
     if (m_activity.warmedUp()) m_markers.glide();
     m_markers.fade();
+    readToneBands();
+}
+
+// The headline's bands for this frame, read only when the headline would
+// show them: the edges' hysteresis moves once per frame, not per reading.
+void SpectrumView::readToneBands()
+{
+    const double sr = m_proc.getSampleRate();
+    if (m_proc.isChannelSilent() || ! m_activity.warmedUp() || sr <= 0.0) return;
+    m_toneBands = scope::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
+                                              m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
+                                              PostProcessor::kNumSpecBins, sr / PostProcessor::kFftSize, &m_toneEdge);
 }
 
 // Spaced on screen, as the plot places the bins now.
@@ -700,13 +713,9 @@ ViewTheme::Summary SpectrumView::summary() const
     if (! m_activity.warmedUp())
         return { "Play some audio  -  this compares the tone going in with the tone coming out." };
 
-    const double sr = m_proc.getSampleRate();
-    if (sr <= 0.0) return {};
-    const double binW = sr / PostProcessor::kFftSize;
+    if (m_proc.getSampleRate() <= 0.0) return {};
 
-    const auto bands = scope::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
-                                                 m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
-                                                 PostProcessor::kNumSpecBins, binW, &m_toneEdge);
+    const auto& bands = m_toneBands;
     juce::StringArray parts, added, quiet;
     float biggest = 0.0f;
     bool  anyValid = false;
