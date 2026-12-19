@@ -73,6 +73,7 @@ public:
     bool lockedForTest() const noexcept { return m_mouseLocked; }
     scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
     scope::plot::Axis freqAxisForTest() const { return plot().xAxis(); }
+    const scope::analysis::ToneEdgeState& toneEdgeForTest() const noexcept { return m_toneEdge; }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     // What the hairline reads at a bin: the Pre and Post curves drawn there,
     // in dB.
@@ -147,9 +148,11 @@ private:
     bool m_hasPreRef = false;
     int  m_lastChannelMode = -1;   // averages restart when the channel changes
     // Per band, the two "content added" edges (with hysteresis, so they don't flip as the average drifts).
-    // Cleared with the averages.
-    // Mutable: summary() is const and is where the bands are read.
-    mutable scope::analysis::ToneEdgeState m_toneEdge;
+    // Cleared with the averages. They move once per frame, in readToneBands(), never in summary().
+    scope::analysis::ToneEdgeState m_toneEdge;
+    // The headline's bands, read once per frame; summary() only reads them.
+    std::array<scope::analysis::ToneBand, 3> m_toneBands {};
+    void readToneBands();
     // Silence, the warm-up and the markers' cadence (ToneActivity.h).
     scope::ToneActivity m_activity;
 

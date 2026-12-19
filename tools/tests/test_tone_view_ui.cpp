@@ -145,6 +145,38 @@ TEST_CASE ("Tone view: a panned mono source in Side reads as Side content create
     CHECK (text.startsWith ("Creates Side content"));
 }
 
+TEST_CASE ("Tone view: the bands' edges move with the frames, not with how often the headline is read")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    proc->setChannelMode (P::ChanSide);
+
+    // A panned mono source, the headline never asked for: the edges are
+    // where the frames put them, before anything reads the summary.
+    juce::AudioBuffer<float> pre (2, 4800), post (2, 4800);
+    juce::Random rng (2);
+    for (int b = 0; b < 50; ++b)
+    {
+        for (int i = 0; i < 4800; ++i)
+        {
+            const float x = 0.5f * (rng.nextFloat() - 0.5f);
+            pre.setSample (0, i, x); pre.setSample (1, i, x);
+            post.setSample (0, i, x); post.setSample (1, i, 0.0f);
+        }
+        proc->injectProgramBlock (pre, post);
+        for (int u = 0; u < 3; ++u) view.update();
+    }
+    const auto edges = view.toneEdgeForTest();
+    CHECK_FALSE (edges == scope::analysis::ToneEdgeState {});
+
+    // Reading the headline, once or twice, moves nothing.
+    const auto first = view.summary().text;
+    CHECK (view.toneEdgeForTest() == edges);
+    CHECK (view.summary().text == first);
+    CHECK (view.toneEdgeForTest() == edges);
+    CHECK (first.startsWith ("Creates Side content"));
+}
+
 TEST_CASE ("Tone view: L+R with the same signal in and out reads as no change")
 {
     auto proc = std::make_unique<P>();
