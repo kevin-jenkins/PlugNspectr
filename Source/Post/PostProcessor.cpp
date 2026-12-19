@@ -978,7 +978,10 @@ void PostProcessor::setStateInformation (const void* data, int size)
         // whatever an older build saved, so no sweep starts with no view
         // asking for it.
         setDriveFamilyOn (false);
-        setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", false));
+        // Match: off unless the project chose it. Before version 3 Match
+        // started on, so an older project's saved value is no choice.
+        const bool matchChosen = (int) root.getProperty ("version", 0) >= 3;
+        setLoudnessMatchOn (matchChosen && (bool) root.getProperty ("loudnessMatch", false));
         // A comparison is never carried into a loaded project, which may have
         // the match off: Before would play unmatched at once. Back to After.
         setBeforeAfterOn (false);

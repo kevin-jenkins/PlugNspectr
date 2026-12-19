@@ -133,7 +133,9 @@ public:
     // not start replacing audio by itself.
     // Version 2 adds the reference curves; a version-1 state loads
     // with none, and lets each tab bring its one old frozen curve in.
-    static constexpr int         kStateVersion = 2;
+    // Version 3: Match starts off, so its saved value is a choice; an older
+    // state's (on unless turned off) is ignored.
+    static constexpr int         kStateVersion = 3;
     static constexpr const char* kStateTag     = "PlugNspectrPostState";
     void getStateInformation (juce::MemoryBlock&)    override;
     void setStateInformation (const void*, int)      override;
