@@ -6,8 +6,8 @@ feedFile) read latest.json and redirect to the file it names. Their contract:
 
   "version"  three numbers, like "2.0.0"
   "files"    a list holding {"platform": p, "name": n} for each platform, where n is the
-             release file's name for that version (PLATFORMS below, the same names as the
-             Worker's PRODUCTS.scope.files and packaging/make-release*.)
+             release file's name for that version (file_names below, the same names as the
+             Worker's PRODUCTS.scope.files and packaging/make-release*, make-installer.ps1.)
 
 The rest (notes, page, url, sha256, size) is for people and for Scope's update check. Each
 url is where the Worker's /dl link sends that platform (worker/downloads.js, fileUrl):
@@ -17,6 +17,7 @@ publish-downloads.yml's Live step checks each redirect against it.
   scope_feed.py make  --version V --notes URL --dir D   writes D/latest.json and D/SHA256SUMS
   scope_feed.py guard LIVE V                            refuses to put V over a newer feed
                                                         (LIVE is the live latest.json or "-")
+  scope_feed.py names V                                 prints V's release files, one a line
 """
 import argparse
 import hashlib
@@ -33,13 +34,23 @@ PAGE = "https://biltroyaudio.com/scope"
 # name, platform for platform: a platform added to PLATFORMS and served from GitHub goes in
 # both, or publish-downloads.yml's Live check fails on it.
 GITHUB_RELEASE = "https://github.com/kevin-jenkins/biltroy-scope/releases/download"
-GITHUB_PLATFORMS = frozenset({"windows-x64"})
+GITHUB_PLATFORMS = frozenset({"windows-x64", "windows-x64-zip"})
 PRODUCT = "scope"
 # platform -> the release file's name for a version (the Worker's PRODUCTS.scope.files).
+# From FIRST_INSTALLER, the Windows button (windows-x64) is the signed installer and the zip
+# is beside it (windows-x64-zip); before, windows-x64 is the zip, as the feeds already
+# published name it (a replace re-publishes an older version's feed).
+FIRST_INSTALLER = (2, 0, 2)
 PLATFORMS = {
     "macos": "BiltroyScope-{v}-macOS.pkg",
     "macos-zip": "BiltroyScope-{v}-macOS.zip",
-    "windows-x64": "BiltroyScope-{v}-Windows-x64.zip",
+    "windows-x64": "BiltroyScope-{v}-Windows-x64-Setup.exe",
+    "windows-x64-zip": "BiltroyScope-{v}-Windows-x64.zip",
+}
+BEFORE_INSTALLER = {
+    "macos": PLATFORMS["macos"],
+    "macos-zip": PLATFORMS["macos-zip"],
+    "windows-x64": PLATFORMS["windows-x64-zip"],
 }
 # The Worker's VERSION: no leading zeros, at most four digits a part.
 VERSION = re.compile(r"^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$")
@@ -59,9 +70,13 @@ def version_key(v):
     return tuple(int(p) for p in check_version(v).split("."))
 
 
+def platforms(version):
+    """platform -> name pattern for this version's release."""
+    return PLATFORMS if version_key(version) >= FIRST_INSTALLER else BEFORE_INSTALLER
+
+
 def file_names(version):
-    check_version(version)
-    return {p: n.format(v=version) for p, n in PLATFORMS.items()}
+    return {p: n.format(v=version) for p, n in platforms(version).items()}
 
 
 def file_url(platform, version, name):
@@ -130,6 +145,8 @@ def main(argv=None):
     g = sub.add_parser("guard")
     g.add_argument("live", help='the live latest.json, or "-" when there is none')
     g.add_argument("version")
+    n = sub.add_parser("names")
+    n.add_argument("version")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "make":
@@ -140,6 +157,8 @@ def main(argv=None):
             with open(os.path.join(a.dir, "SHA256SUMS"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(sums)
             print(sums, end="")
+        elif a.cmd == "names":
+            print("\n".join(file_names(a.version).values()))
         else:
             text = None
             if a.live != "-":

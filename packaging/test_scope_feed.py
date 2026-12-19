@@ -11,6 +11,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scope_feed as sf  # noqa: E402
 
 NOTES = "https://github.com/kevin-jenkins/biltroy-scope/releases/tag/v2.0.0"
+GITHUB = "https://github.com/kevin-jenkins/biltroy-scope/releases/download/"
+# The site Worker's PRODUCTS.scope.fromGithub.platforms, copied by hand from
+# biltroyaudio.com worker/downloads.js: GITHUB_PLATFORMS must equal it.
+WORKER_GITHUB_PLATFORMS = {"windows-x64", "windows-x64-zip"}
 
 
 class Folder:
@@ -40,7 +44,7 @@ def worker_feed_file(feed, platform):
         raise ValueError("version")
     if not isinstance(feed.get("files"), list):
         raise ValueError("files")
-    name = sf.PLATFORMS[platform].format(v=v)
+    name = sf.platforms(v)[platform].format(v=v)
     if not any(isinstance(f, dict) and f.get("platform") == platform and f.get("name") == name
                for f in feed["files"]):
         raise ValueError(platform)
@@ -50,7 +54,7 @@ def worker_feed_file(feed, platform):
 def worker_file_url(platform, version, name):
     """The site Worker's fileUrl (worker/downloads.js, PRODUCTS.scope.fromGithub), in Python:
     where its /dl link sends each platform, which the feed's url must name."""
-    if platform == "windows-x64":
+    if platform in WORKER_GITHUB_PLATFORMS:
         return f"https://github.com/kevin-jenkins/biltroy-scope/releases/download/v{version}/{name}"
     return f"https://download.biltroyaudio.com/scope/{version}/{name}"
 
@@ -79,8 +83,8 @@ class MakeFeed(unittest.TestCase):
         with Folder("2.0.2") as d:
             feed, _ = sf.make_feed("2.0.2", NOTES, d.dir)
             urls = {f["platform"]: f["url"] for f in feed["files"]}
-            self.assertEqual(urls["windows-x64"], "https://github.com/kevin-jenkins/biltroy-scope/releases/download/"
-                                                  "v2.0.2/BiltroyScope-2.0.2-Windows-x64.zip")
+            self.assertEqual(urls["windows-x64"], GITHUB + "v2.0.2/BiltroyScope-2.0.2-Windows-x64-Setup.exe")
+            self.assertEqual(urls["windows-x64-zip"], GITHUB + "v2.0.2/BiltroyScope-2.0.2-Windows-x64.zip")
             self.assertEqual(urls["macos"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.pkg")
             self.assertEqual(urls["macos-zip"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.zip")
 
@@ -88,8 +92,20 @@ class MakeFeed(unittest.TestCase):
         # A named set, like the Worker's fromGithub.platforms: every member is a platform
         # the feed lists, and only those listed are sent from GitHub (no prefix match).
         self.assertTrue(sf.GITHUB_PLATFORMS <= set(sf.PLATFORMS))
+        self.assertEqual(set(sf.GITHUB_PLATFORMS), WORKER_GITHUB_PLATFORMS)
         self.assertEqual(sf.file_url("windows-x64-other", "2.0.2", "f.zip"),
                          "https://download.biltroyaudio.com/scope/2.0.2/f.zip")
+
+    def test_every_windows_platform_is_sent_from_the_github_release(self):
+        # Browsers block the Windows files from our download domain: the installer and the
+        # zip both come from the release, before 2.0.2 and from it.
+        for version in ("2.0.1", "2.0.2"):
+            with Folder(version) as d:
+                feed, _ = sf.make_feed(version, NOTES, d.dir)
+                windows = [f for f in feed["files"] if f["platform"].startswith("windows")]
+                self.assertEqual(len(windows), 1 if version == "2.0.1" else 2)
+                for f in windows:
+                    self.assertEqual(f["url"], f"{GITHUB}v{version}/{f['name']}", f["platform"])
 
     def test_names_match_the_release_files(self):
         self.assertEqual(sf.file_names("2.0.0"), {
@@ -97,6 +113,38 @@ class MakeFeed(unittest.TestCase):
             "macos-zip": "BiltroyScope-2.0.0-macOS.zip",
             "windows-x64": "BiltroyScope-2.0.0-Windows-x64.zip",
         })
+
+    def test_from_2_0_2_the_windows_button_is_the_installer_and_the_zip_is_beside_it(self):
+        want = {
+            "macos": "BiltroyScope-{v}-macOS.pkg",
+            "macos-zip": "BiltroyScope-{v}-macOS.zip",
+            "windows-x64": "BiltroyScope-{v}-Windows-x64-Setup.exe",
+            "windows-x64-zip": "BiltroyScope-{v}-Windows-x64.zip",
+        }
+        for v in ("2.0.2", "2.0.10", "2.1.0", "3.0.0"):
+            self.assertEqual(sf.file_names(v), {p: n.format(v=v) for p, n in want.items()}, v)
+        self.assertEqual(sf.file_names("2.0.1")["windows-x64"], "BiltroyScope-2.0.1-Windows-x64.zip")
+        self.assertNotIn("windows-x64-zip", sf.file_names("2.0.1"))
+
+    def test_a_2_0_2_feed_needs_the_installer_and_the_zip(self):
+        for missing, name in (("windows-x64", "Setup.exe"), ("windows-x64-zip", "Windows-x64.zip")):
+            with Folder("2.0.2", skip=(missing,)) as d:
+                with self.assertRaisesRegex(sf.FeedError, f"{name} is missing"):
+                    sf.make_feed("2.0.2", NOTES, d.dir)
+        with Folder("2.0.2") as d:
+            feed, sums = sf.make_feed("2.0.2", NOTES, d.dir)
+            self.assertEqual(len(sums.splitlines()), 4)
+            for p in ("macos", "macos-zip", "windows-x64", "windows-x64-zip"):
+                self.assertEqual(worker_feed_file(feed, p)[1], sf.file_names("2.0.2")[p])
+
+    def test_names_prints_the_release_files(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(sf.main(["names", "2.0.2"]), 0)
+        self.assertEqual(out.getvalue().splitlines(), list(sf.file_names("2.0.2").values()))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(sf.main(["names", "v2"]), 1)
 
     def test_a_missing_file_is_refused(self):
         with Folder(skip=("windows-x64",)) as d:
