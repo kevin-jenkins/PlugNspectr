@@ -16,10 +16,11 @@
 # - Only a published release (never a draft or prerelease), tagged on main, whose commit
 #   passed the batch check (packaging/require-batch-pass.sh).
 # - A version's files are uploaded once: the same file again (a re-run) is kept, a
-#   different one under the same name stops the job. Nothing is overwritten, except the one
-#   file named by `replace` (with SHA256SUMS and latest.json, which list it): for a file
-#   fixed on the GitHub release after it was published, like a Windows zip whose VST3 was
-#   signed afterwards. The GitHub release is the source; this copies it again.
+#   different one under the same name stops the job. Nothing is overwritten, except by
+#   `replace`: the Windows zip, when the release's copy is the released one with only
+#   Authenticode signatures added (packaging/signed_only.py; a VST3 signed after release).
+#   Then the zip, SHA256SUMS and latest.json are copied over, and only those; every other
+#   file must already match, checked before anything is written.
 # - latest.json never goes back to an older version.
 # - Only main's code ever holds the R2 key. A release event runs the workflow from the
 #   tag's commit, which could be any commit someone tagged, so that run ("start") has no
@@ -42,7 +43,7 @@ on:
         description: "The published release to copy, like 2.0.0 (its tag is v2.0.0)"
         required: true
       replace:
-        description: "Optional: one of its files fixed on the release since, to copy over the old one (its full name)"
+        description: "Optional: BiltroyScope-<version>-Windows-x64.zip, when the release's copy is the old one plus signatures"
         required: false
         default: ""
 
@@ -125,19 +126,21 @@ jobs:
           case "$status" in identical|ahead) echo "$tag ($sha) is on main" ;;
             *) echo "::error::$tag ($sha) is not on main ($status)"; exit 1 ;; esac
           bash packaging/require-batch-pass.sh "$sha"
-          # replace: empty, or exactly one of this version's three file names.
+          # replace: empty, or this version's Windows zip (the input is never echoed: it could
+          # carry a workflow command).
           case "$INPUT_REPLACE" in
             "") ;;
-            "BiltroyScope-$version-macOS.pkg"|"BiltroyScope-$version-macOS.zip"|"BiltroyScope-$version-Windows-x64.zip")
-              echo "Replacing $INPUT_REPLACE (and SHA256SUMS, latest.json) with the release's copy" ;;
-            *) echo "::error::replace '$INPUT_REPLACE' is not one of $version's three files"; exit 1 ;;
+            "BiltroyScope-$version-Windows-x64.zip") echo "Replacing $version's Windows zip, if it is the old one plus signatures" ;;
+            *) echo "::error::replace may name only BiltroyScope-$version-Windows-x64.zip"; exit 1 ;;
           esac
           { echo "TAG=$tag"; echo "VERSION=$version"; echo "NOTES=$url"; echo "REPLACE=$INPUT_REPLACE"; } >> "$GITHUB_ENV"
 
-      - name: Feed tests (packaging/test_scope_feed.py)
-        # Run as a file: "-m unittest packaging/..." would import the PyPI "packaging"
+      - name: Feed tests (packaging/test_scope_feed.py, test_signed_only.py)
+        # Run as files: "-m unittest packaging/..." would import the PyPI "packaging"
         # module where the runner has it, not this folder.
-        run: python3 packaging/test_scope_feed.py -v
+        run: |
+          python3 packaging/test_scope_feed.py -v
+          python3 packaging/test_signed_only.py -v
 
       - name: The files, latest.json and SHA256SUMS (packaging/scope_feed.py)
         run: |
@@ -149,6 +152,24 @@ jobs:
           ls -l out
           python3 packaging/scope_feed.py make --version "$VERSION" --notes "$NOTES" --dir out
           (cd out && sha256sum -c SHA256SUMS)
+
+      # Before anything is written: every file other than the one replaced already matches
+      # R2, and the replaced one differs from R2's only by signatures. A run with nothing to
+      # replace fails here rather than going green.
+      - name: Replace - only signatures added, nothing else differs
+        if: env.REPLACE != ''
+        run: |
+          set -euo pipefail
+          r2() { aws --endpoint-url "$R2_ENDPOINT" "$@"; }
+          for name in $(cut -d' ' -f3 out/SHA256SUMS); do
+            [ "$name" = "$REPLACE" ] && continue
+            have=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "scope/$VERSION/$name" --query 'Metadata.sha256' --output text)
+            want=$(sha256sum "out/$name" | cut -d' ' -f1)
+            [ "$have" = "$want" ] || { echo "::error::$name differs from R2's ($have, release: $want): only $REPLACE may change"; exit 1; }
+          done
+          mkdir r2-old
+          r2 s3 cp "s3://$R2_BUCKET/scope/$VERSION/$REPLACE" "r2-old/$REPLACE" --only-show-errors
+          python3 packaging/signed_only.py "r2-old/$REPLACE" "out/$REPLACE"
 
       - name: R2 - the files, each read back from its public address
         run: |
@@ -181,13 +202,22 @@ jobs:
                 *.pkg) type=application/octet-stream ;;
                 *) type="text/plain; charset=utf-8" ;;
               esac
+              # A file written over another is never "immutable": a cache holding the old one
+              # must ask again.
+              cache="public, max-age=31536000, immutable"
+              [ -n "$REPLACE" ] && { [ "$name" = "$REPLACE" ] || [ "$name" = SHA256SUMS ]; } && cache="public, max-age=300"
               r2 s3 cp "out/$name" "s3://$R2_BUCKET/$key" --content-type "$type" \
-                --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want" --only-show-errors
-              echo "$key: uploaded"
+                --cache-control "$cache" --metadata "sha256=$want" --only-show-errors
+              echo "$key: uploaded ($cache)"
             fi
-            # The query skips an edge-cached 404 from a request made before the upload.
+            # The query skips an edge-cached 404 from a request made before the upload; a
+            # replaced file is read again without it, as people's browsers ask for it.
             got=$(curl -fsSL --retry 5 --retry-all-errors "$DOWNLOAD_HOST/$key?check=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)
             [ "$got" = "$want" ] || { echo "::error::$DOWNLOAD_HOST/$key serves another file ($got)"; exit 1; }
+            if [ "$replace_it" = 1 ] && [ -n "$REPLACE" ]; then
+              got=$(curl -fsSL --retry 5 --retry-all-errors "$DOWNLOAD_HOST/$key" | sha256sum | cut -d' ' -f1)
+              [ "$got" = "$want" ] || { echo "::error::$DOWNLOAD_HOST/$key without a query serves another file ($got): a cache holds the old one"; exit 1; }
+            fi
           done
 
       - name: GitHub - SHA256SUMS on the release (the mirror)
@@ -224,12 +254,20 @@ jobs:
             r2 s3 cp "s3://$R2_BUCKET/scope/latest.json" live.json --only-show-errors
             live=live.json
           fi
+          # A replace for a version the feed has moved past leaves the feed (and the Live
+          # check) alone: the files are fixed, and latest.json names the newer version.
+          if [ -n "$REPLACE" ] && [ "$live" != - ] && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' live.json)" != "$VERSION" ]; then
+            echo "scope/latest.json names a newer version: left as it is"
+            echo "SKIP_LIVE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
           python3 packaging/scope_feed.py guard "$live" "$VERSION"
           r2 s3 cp out/latest.json "s3://$R2_BUCKET/scope/latest.json" \
             --content-type "application/json" --cache-control "no-cache" --only-show-errors
           echo "scope/latest.json: $VERSION"
 
       - name: Live - latest.json and the site's download links
+        if: env.SKIP_LIVE != '1'
         run: |
           set -euo pipefail
           # The site's Worker keeps a feed a minute, so a new version can take that long.
