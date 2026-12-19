@@ -491,18 +491,7 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         const juce::String t (title);
         p.drawTitle (g, t.upToFirstOccurrenceOf ("|", false, false), t.fromFirstOccurrenceOf ("|", false, false));
     }
-
-    // Level lines on the panel's own round step; the octave-ish frequency set.
-    // Zoomed, the plot's own ticks for the range shown.
-    std::vector<scope::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
-                                                           : scope::plot::linearTicks (p.yAxis(), 6), xTicks;
-    if (p.xAxis().clamp)
-        for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
-            xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
-    else
-        xTicks = scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
-    p.drawYGrid (g, yTicks);
-    p.drawXGrid (g, xTicks);
+    drawPanelGrid (g, p, q, vMin, vMax);
     if (m_byLevel)
     {
         drawFamily (g, p);
@@ -512,86 +501,111 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
                                                  q == QMag ? levelStatusBox (p) : juce::Rectangle<float>() });
         return;
     }
-
-    // Up to 32k bins onto a few hundred pixels: one point per pixel column.
-    // Level and group delay average the bins in the column (a light smoothing
-    // where bins crowd, at the top); phase takes the column's first bin, since
-    // an average across the ±180° wrap would draw a false midpoint. With `coh`,
-    // columns whose mean coherence is under kTrustCoh (noise, not the plugin) break
-    // the path, so only the trustworthy part is drawn bright.
-    const double top = topHz();
-    auto buildPath = [&] (const std::vector<float>& v, int N, const std::vector<float>* coh,
-                          double rate, float width) -> juce::Path
-    {
-        if (rate <= 0.0 || N <= 0 || v.size() < 2) return {};
-        // Bins 1.. up to the top frequency; the plot skips those under 20 Hz.
-        int count = 1;
-        while (count < (int) v.size() && (double) count * rate / N <= top) ++count;
-        return scope::plot::curvePath (p, count,
-            [&] (int k) { return k == 0 ? 0.0 : (double) k * rate / N; },
-            [&] (int k) { return (double) v[(size_t) k]; },
-            [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
-            q == QPhase ? scope::plot::Reduce::First : scope::plot::Reduce::Mean,
-            coh != nullptr ? (double) scope::coherence::kTrustCoh : -1.0, width);
-    };
-    auto pick = [q] (const Curve& c) -> const std::vector<float>&
-    {
-        if (q == QMag)   return c.magDb;
-        if (q == QPhase) return c.phaseDeg;
-        return                  c.groupMs;
-    };
-    const char* qKey = q == QMag ? "mag" : q == QPhase ? "phase" : "group";
-    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-
-    // The stored curves first, dashed, each slot in its own pattern; then the
-    // live curves over them.
-    auto& cache = m_refPaths[(size_t) q];
-    auto same = [] (const scope::plot::Axis& a, const scope::plot::Axis& b)
-    { return a.lo == b.lo && a.hi == b.hi && a.clamp == b.clamp && a.scale == b.scale; };
-    if (cache.rev != m_slots.revision() || cache.rect != p.rect() || cache.curves != m_curves
-        || ! same (cache.x, p.xAxis()) || ! same (cache.y, p.yAxis()) || cache.top != top)
-    {
-        cache = {};
-        cache.rev = m_slots.revision(); cache.rect = p.rect(); cache.curves = m_curves;
-        cache.top = top; cache.x = p.xAxis(); cache.y = p.yAxis();
-        int slot = 0;
-        for (const auto& ref : m_slots.slots())
-        {
-            const int dash = slot++;
-            if (! shown (ref)) continue;
-            const int    N  = (int) ref.settings.getWithDefault ("fftSize", 0);
-            const double sr = (double) ref.settings.getWithDefault ("sampleRate", 0.0);
-            for (int i = 0; i < nCurves; ++i)
-            {
-                const juce::String k (i);
-                const auto* v   = ref.get (qKey + k);
-                const auto* coh = ref.get ("coh" + k);
-                if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
-                cache.paths.push_back ({ buildPath (*v, N, coh, sr, m_style.referenceStroke), i, dash });
-            }
-        }
-    }
-    {
-        // Stored and live curves inside the rounded well, corners too.
-        juce::Graphics::ScopedSaveState inWell (g);
-        p.clipToWell (g);
-        for (const auto& e : cache.paths)
-            p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
-
-        // Live curves: all of it faint, then the coherent part (coherence >= kTrustCoh)
-        // bright over it, so a stretch the noise drowns is visibly untrustworthy.
-        if (m_frames > 0)
-            for (int i = nCurves - 1; i >= 0; --i)
-            {
-                const auto& v = pick (m_curve[i]);
-                p.strokeLine (g, buildPath (v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
-                p.strokeLine (g, buildPath (v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
-            }
-    }
-
+    drawPanelCurves (g, p, q);
     m_zoom.drawBand (g, (size_t) panel, p);
     if (q == QMag) p.drawLegend (g, legend());
     m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });
+}
+
+// Level lines on the panel's own round step; the octave-ish frequency set.
+// Zoomed, the plot's own ticks for the range shown.
+void LinearView::drawPanelGrid (juce::Graphics& g, const scope::plot::Plot& p, Quantity q, float vMin, float vMax)
+{
+    std::vector<scope::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
+                                                           : scope::plot::linearTicks (p.yAxis(), 6), xTicks;
+    if (p.xAxis().clamp)
+        for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+            xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
+    else
+        xTicks = scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
+    p.drawYGrid (g, yTicks);
+    p.drawXGrid (g, xTicks);
+}
+
+// Up to 32k bins onto a few hundred pixels: one point per pixel column.
+// Level and group delay average the bins in the column (a light smoothing
+// where bins crowd, at the top); phase takes the column's first bin, since
+// an average across the ±180° wrap would draw a false midpoint. With `coh`,
+// columns whose mean coherence is under kTrustCoh (noise, not the plugin) break
+// the path, so only the trustworthy part is drawn bright.
+juce::Path LinearView::panelPath (const scope::plot::Plot& p, Quantity q, double top, const std::vector<float>& v,
+                                  int N, const std::vector<float>* coh, double rate, float width)
+{
+    if (rate <= 0.0 || N <= 0 || v.size() < 2) return {};
+    // Bins 1.. up to the top frequency; the plot skips those under 20 Hz.
+    int count = 1;
+    while (count < (int) v.size() && (double) count * rate / N <= top) ++count;
+    return scope::plot::curvePath (p, count,
+        [&] (int k) { return k == 0 ? 0.0 : (double) k * rate / N; },
+        [&] (int k) { return (double) v[(size_t) k]; },
+        [&] (int k) { return (coh != nullptr && (size_t) k < coh->size()) ? (double) (*coh)[(size_t) k] : 1.0; },
+        q == QPhase ? scope::plot::Reduce::First : scope::plot::Reduce::Mean,
+        coh != nullptr ? (double) scope::coherence::kTrustCoh : -1.0, width);
+}
+
+const std::vector<float>& LinearView::valuesOf (const Curve& c, Quantity q)
+{
+    if (q == QMag)   return c.magDb;
+    if (q == QPhase) return c.phaseDeg;
+    return                  c.groupMs;
+}
+
+// The stored curves' paths for this panel, rebuilt only when the slots,
+// the panel, the mode, the axes or the top frequency changed.
+const LinearView::RefPaths& LinearView::storedPaths (const scope::plot::Plot& p, Quantity q, double top) const
+{
+    auto& cache = m_refPaths[(size_t) q];
+    auto same = [] (const scope::plot::Axis& a, const scope::plot::Axis& b)
+    { return a.lo == b.lo && a.hi == b.hi && a.clamp == b.clamp && a.scale == b.scale; };
+    if (cache.rev == m_slots.revision() && cache.rect == p.rect() && cache.curves == m_curves
+        && same (cache.x, p.xAxis()) && same (cache.y, p.yAxis()) && cache.top == top)
+        return cache;
+
+    const char* qKey = q == QMag ? "mag" : q == QPhase ? "phase" : "group";
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    cache = {};
+    cache.rev = m_slots.revision(); cache.rect = p.rect(); cache.curves = m_curves;
+    cache.top = top; cache.x = p.xAxis(); cache.y = p.yAxis();
+    int slot = 0;
+    for (const auto& ref : m_slots.slots())
+    {
+        const int dash = slot++;
+        if (! shown (ref)) continue;
+        const int    N  = (int) ref.settings.getWithDefault ("fftSize", 0);
+        const double sr = (double) ref.settings.getWithDefault ("sampleRate", 0.0);
+        for (int i = 0; i < nCurves; ++i)
+        {
+            const juce::String k (i);
+            const auto* v   = ref.get (qKey + k);
+            const auto* coh = ref.get ("coh" + k);
+            if (v == nullptr || (coh != nullptr && coh->size() != v->size())) continue;
+            cache.paths.push_back ({ panelPath (p, q, top, *v, N, coh, sr, m_style.referenceStroke), i, dash });
+        }
+    }
+    return cache;
+}
+
+// The stored curves first, dashed, each slot in its own pattern; then the
+// live curves over them, all inside the rounded well, corners too.
+void LinearView::drawPanelCurves (juce::Graphics& g, const scope::plot::Plot& p, Quantity q) const
+{
+    const double top = topHz();
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    const auto& cache = storedPaths (p, q, top);
+    juce::Graphics::ScopedSaveState inWell (g);
+    p.clipToWell (g);
+    for (const auto& e : cache.paths)
+        p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
+
+    // Live curves: all of it faint, then the coherent part (coherence >= kTrustCoh)
+    // bright over it, so a stretch the noise drowns is visibly untrustworthy.
+    if (m_frames > 0)
+        for (int i = nCurves - 1; i >= 0; --i)
+        {
+            const auto& v = valuesOf (m_curve[i], q);
+            p.strokeLine (g, panelPath (p, q, top, v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
+            p.strokeLine (g, panelPath (p, q, top, v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
+        }
 }
 
 // The panel's round step, doubled until the labels have room (the phase
@@ -734,8 +748,21 @@ void LinearView::paint (juce::Graphics& g)
     drawPanel (g, pn.mag,   m_byLevel ? "Level change at each drive level|magnitude, dB" : "Level change|magnitude, dB",
                QMag, kMagLo, kMagHi);
     drawPanel (g, pn.phase, "Phase shift|degrees",        QPhase, kPhaseLo, kPhaseHi);
+    drawTitleNotes (g, pn);
 
-    // The delay note, left of the controls.
+    // Cursor: a hairline down both panels, a dot on each curve, the readout box.
+    const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
+    if (m_byLevel)
+        drawLevelOverlay (g, magP);
+    else if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
+        drawCurveCursor (g, pn, magP);
+    drawWellMessage (g, magP);
+}
+
+// The delay note, left of the controls; with two curves, the crosstalk at
+// the right of the level panel's title row.
+void LinearView::drawTitleNotes (juce::Graphics& g, const Panels& pn) const
+{
     if (const auto note = delayNote(); note.isNotEmpty())
     {
         auto row = titleRow();
@@ -745,7 +772,6 @@ void LinearView::paint (juce::Graphics& g)
         g.drawFittedText (note, row.withRight (juce::jmax (row.getX(), right)).toNearestInt(),
                           juce::Justification::centredLeft, 1, 0.9f);
     }
-    // Two curves: the crosstalk at the right of the level panel's title row.
     if (const auto xt = crosstalkNote(); xt.isNotEmpty())
     {
         const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
@@ -754,70 +780,82 @@ void LinearView::paint (juce::Graphics& g)
         g.drawText (xt, juce::Rectangle<float> (magP.rect().getX(), pn.mag.getY(), magP.rect().getWidth(), kPanelTitleH - 2.0f),
                     juce::Justification::centredRight, true);
     }
+}
 
-    // Cursor: a hairline down both panels, a dot on each curve, the readout box.
+// By level: how many levels, named left of their buttons; the sweep's status
+// at the well's bottom left, its progress along the bottom; the cursor.
+void LinearView::drawLevelOverlay (juce::Graphics& g, const scope::plot::Plot& magP) const
+{
+    g.setFont (m_style.legendFont);
+    g.setColour (m_style.legendText);
+    const auto row = titleRow();
+    g.drawText ("Levels", juce::Rectangle<float> (row.getX(), row.getY(), (float) m_countBtn[0].getX() - 6.0f - row.getX(), row.getHeight()),
+                juce::Justification::centredRight, true);
+    if (const auto st = levelStatus(); st.isNotEmpty() && magP.isValid())
+        g.drawFittedText (st, levelStatusArea (magP), juce::Justification::bottomLeft, 2);
+    if (m_measureActive && m_proc.isSweepRunning() && magP.isValid())
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        magP.clipToWell (g);
+        int playing = 0;   // the bar in the colour of the level being played
+        for (int i = 0; i < (int) m_family.curves.size(); ++i)
+            if (std::abs (m_family.curves[(size_t) i].levelDb - m_proc.getDriveNextLevelDb()) < 0.01f) playing = i;
+        g.setColour (levelColour (playing));
+        g.fillRect (magP.rect().getX(), magP.rect().getBottom() - 2.0f, magP.rect().getWidth() * m_progress, 2.0f);
+    }
+    if (m_cursor.x >= 0.0f && wellMessage().isEmpty()) drawLevelCursor (g, magP);
+}
+
+// The curves' cursor: a hairline down both panels, a dot on each curve
+// where it is drawn, and the readout box on the level panel.
+void LinearView::drawCurveCursor (juce::Graphics& g, const Panels& pn, const scope::plot::Plot& magP) const
+{
+    const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
+    const double f = magP.xValueAt (cx), fLo = magP.xValueAt (cx - 0.5f), fHi = magP.xValueAt (cx + 0.5f);
+    const auto rows = readoutRows (f, fLo, fHi);
+    if (rows.size() <= 0) return;
+    const auto cb = cursorBins (f, fLo, fHi);
+    struct P { juce::Rectangle<float> r; float lo, hi; Quantity q; int panel; };
+    for (const auto& pp : { P { pn.mag, kMagLo, kMagHi, QMag, 0 }, P { pn.phase, kPhaseLo, kPhaseHi, QPhase, 1 } })
+    {
+        const auto plot = panelPlot (pp.r, pp.lo, pp.hi, pp.panel);
+        plot.drawCursorLine (g, cx, cursorDots (plot, pp.q, cb));
+    }
+    float w = 0.0f;
+    for (const auto& row : rows) w = juce::jmax (w, ViewTheme::textWidth (m_style.cursorFont, row));
+    magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
+}
+
+// A dot on each curve the cursor's bins trust, on the line drawn: clamped
+// to the panel as the curve is, and whole inside the well.
+std::vector<scope::plot::Plot::CursorDot> LinearView::cursorDots (const scope::plot::Plot& plot, Quantity q,
+                                                                 const CursorBins& cb) const
+{
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    const auto magP = panelPlot (pn.mag, kMagLo, kMagHi, 0);
-    if (m_byLevel)
+    const auto k = cb.k;
+    const auto& ya = plot.yAxis();   // zoomed, the range shown
+    std::vector<scope::plot::Plot::CursorDot> dots;
+    for (int c = 0; c < nCurves; ++c)
     {
-        // How many levels, named left of their buttons; the sweep's status
-        // at the well's bottom left, its progress along the bottom.
-        g.setFont (m_style.legendFont);
-        g.setColour (m_style.legendText);
-        const auto row = titleRow();
-        g.drawText ("Levels", juce::Rectangle<float> (row.getX(), row.getY(), (float) m_countBtn[0].getX() - 6.0f - row.getX(), row.getHeight()),
-                    juce::Justification::centredRight, true);
-        if (const auto st = levelStatus(); st.isNotEmpty() && magP.isValid())
-            g.drawFittedText (st, levelStatusArea (magP), juce::Justification::bottomLeft, 2);
-        if (m_measureActive && m_proc.isSweepRunning() && magP.isValid())
+        const auto& v = q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
+        if (trusted (c, k, cb.lo, cb.hi) && k < v.size())
         {
-            juce::Graphics::ScopedSaveState clip (g);
-            magP.clipToWell (g);
-            int playing = 0;   // the bar in the colour of the level being played
-            for (int i = 0; i < (int) m_family.curves.size(); ++i)
-                if (std::abs (m_family.curves[(size_t) i].levelDb - m_proc.getDriveNextLevelDb()) < 0.01f) playing = i;
-            g.setColour (levelColour (playing));
-            g.fillRect (magP.rect().getX(), magP.rect().getBottom() - 2.0f, magP.rect().getWidth() * m_progress, 2.0f);
-        }
-        if (m_cursor.x >= 0.0f && wellMessage().isEmpty()) drawLevelCursor (g, magP);
-    }
-    else if (m_cursor.x >= 0.0f && wellMessage().isEmpty())   // a message has the well to itself
-    {
-        const float cx = juce::jlimit (magP.rect().getX(), magP.rect().getRight(), m_cursor.x);
-        const double f = magP.xValueAt (cx), fLo = magP.xValueAt (cx - 0.5f), fHi = magP.xValueAt (cx + 0.5f);
-        if (const auto rows = readoutRows (f, fLo, fHi); rows.size() > 0)
-        {
-            const auto cb = cursorBins (f, fLo, fHi);
-            const auto k  = cb.k;
-            struct P { juce::Rectangle<float> r; float lo, hi; Quantity q; int panel; };
-            for (const auto& pp : { P { pn.mag, kMagLo, kMagHi, QMag, 0 }, P { pn.phase, kPhaseLo, kPhaseHi, QPhase, 1 } })
-            {
-                const auto plot = panelPlot (pp.r, pp.lo, pp.hi, pp.panel);
-                const auto& ya = plot.yAxis();   // zoomed, the range shown
-                std::vector<scope::plot::Plot::CursorDot> dots;
-                for (int c = 0; c < nCurves; ++c)
-                {
-                    const auto& v = pp.q == QMag ? m_curve[c].magDb : m_curve[c].phaseDeg;
-                    if (trusted (c, k, cb.lo, cb.hi) && k < v.size())   // on the line drawn: clamped to the panel as the curve is
-                    {
-                        const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
-                        dots.push_back ({ plot.yInWell (y, scope::plot::Plot::kCursorDot), curveColour (c) });   // whole, inside
-                    }
-                }
-                plot.drawCursorLine (g, cx, dots);
-            }
-            float w = 0.0f;
-            for (const auto& row : rows) w = juce::jmax (w, ViewTheme::textWidth (m_style.cursorFont, row));
-            magP.drawCursorBox (g, cx, magP.rect().getY() + 28.0f, w + 18.0f, rows, m_cursor.locked, magP.rect().getRight());
+            const float y = plot.y (juce::jlimit (juce::jmin (ya.lo, ya.hi), juce::jmax (ya.lo, ya.hi), (double) v[k]));
+            dots.push_back ({ plot.yInWell (y, scope::plot::Plot::kCursorDot), curveColour (c) });
         }
     }
+    return dots;
+}
 
-    if (const auto msg = wellMessage(); msg.isNotEmpty())
-    {
-        g.setFont (m_style.messageFont);
-        g.setColour (! m_byLevel && m_proc.isStereoMeasureBlocked() && nCurves == 2 ? m_style.warn : m_style.legendText);
-        g.drawFittedText (msg, magP.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 3);
-    }
+// Why the level well is empty, or what blocks the measurement, over it.
+void LinearView::drawWellMessage (juce::Graphics& g, const scope::plot::Plot& magP) const
+{
+    const auto msg = wellMessage();
+    if (msg.isEmpty()) return;
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    g.setFont (m_style.messageFont);
+    g.setColour (! m_byLevel && m_proc.isStereoMeasureBlocked() && nCurves == 2 ? m_style.warn : m_style.legendText);
+    g.drawFittedText (msg, magP.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 3);
 }
 
 ViewTheme::Summary LinearView::summary() const
