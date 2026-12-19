@@ -488,8 +488,8 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     p.drawWell (g);
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
-        const juce::String t (title);
-        p.drawTitle (g, t.upToFirstOccurrenceOf ("|", false, false), t.fromFirstOccurrenceOf ("|", false, false));
+        const auto t = splitAtBar (title);
+        p.drawTitle (g, t.first, t.second);
     }
     drawPanelGrid (g, p, q, vMin, vMax);
     if (m_byLevel)

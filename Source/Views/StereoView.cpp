@@ -116,9 +116,8 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     const LaneMap m { lane, lane.rect(), lane.zoomed(), spec.vMin, spec.vMax };
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
-        const juce::String t (spec.title);
-        lane.drawTitle (g, area.withHeight (13.0f), t.upToFirstOccurrenceOf ("|", false, false),
-                        t.fromFirstOccurrenceOf ("|", false, false));
+        const auto t = splitAtBar (spec.title);
+        lane.drawTitle (g, area.withHeight (13.0f), t.first, t.second);
     }
     if (spec.legend) drawLaneKey (g, area, m.plot);
     lane.drawWell (g);

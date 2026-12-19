@@ -274,8 +274,8 @@ void ImdView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
     y += 6;
     for (const auto& row : productRowsForTest())
     {
-        drawRow (g, lx, rx, y, row.upToFirstOccurrenceOf ("|", false, false),
-                 row.fromFirstOccurrenceOf ("|", false, false), m_style.panelText);
+        const auto cells = splitAtBar (row);
+        drawRow (g, lx, rx, y, cells.first, cells.second, m_style.panelText);
         y += kRowStep;
     }
     const auto floorText = postRead() ? juce::String (juce::roundToInt (m_res.post.floorDb)) + " dBFS" : juce::String ("---");
