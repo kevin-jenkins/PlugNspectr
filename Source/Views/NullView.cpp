@@ -112,30 +112,56 @@ scope::plot::Plot NullView::nullPlot() const
              m_zoom.x (scope::plot::Axis::frequency()), m_zoom.y (scope::plot::Axis::linear (kBottomDb, kTopDb)) };
 }
 
+// The view maps its own x (log frequency) and y (Y below); the plot draws
+// the well, title, trace and cursor. Zoomed, the plot's axes map both, unclamped.
+NullView::Mapping NullView::mapping() const
+{
+    const auto plot = plotArea();
+    const auto well = nullPlot();
+    return { plot, well, well.zoomed() };
+}
+
+float NullView::Mapping::y (float db) const
+{
+    return zoomed ? well.y (db)
+                  : plot.getY() + plot.getHeight() * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb);
+}
+
+float NullView::Mapping::x (double f) const { return zoomed ? well.x (f) : freqToX (f, plot); }
+
+// The trace and its cursor dot: half the stroke inside the well, so a
+// perfect null (at the floor) or a level past the top is drawn whole.
+float NullView::Mapping::inside (float atY, float r) const
+{
+    r = juce::jmin (r, 0.5f * plot.getHeight());
+    return juce::jlimit (plot.getY() + r, plot.getBottom() - r, atY);
+}
+
 void NullView::paint (juce::Graphics& g)
 {
     g.fillAll (m_style.background);
     const auto plot = plotArea();
     if (plot.getWidth() <= 0.0f || plot.getHeight() <= 0.0f) return;
-    // The view maps its own x (log frequency) and y (Y below); the plot draws
-    // the well, title, trace and cursor.
-    const auto well = nullPlot();
-    const bool zoomed = well.zoomed();   // zoomed, the plot's axes map both, unclamped
-    const float px = plot.getX(), py = plot.getY(), pw = plot.getWidth(), ph = plot.getHeight();
-    auto Y = [&] (float db) { return zoomed ? well.y (db)
-                                            : py + ph * (kTopDb - juce::jlimit (kBottomDb, kTopDb, db)) / (kTopDb - kBottomDb); };
-    auto X = [&] (double f) { return zoomed ? well.x (f) : freqToX (f, plot); };
-    // The trace and its cursor dot: half the stroke inside the well, so a
-    // perfect null (at the floor) or a level past the top is drawn whole.
-    auto inside = [&] (float y, float r) { r = juce::jmin (r, 0.5f * ph); return juce::jlimit (py + r, py + ph - r, y); };
-    auto traceY = [&] (float db) { return zoomed ? Y (db) : inside (Y (db), 0.5f * m_style.postStroke); };
+    const auto m = mapping();
+    drawFrame (g, m);
+    if (m.zoomed) drawZoomedGrid (g, m);
+    else          drawFixedGrid (g, m);
+    if (! showing()) { drawEmpty (g, m); return; }
+    drawTrace (g, m);
+    m_zoom.drawNote (g, m.well);   // under the cursor's box
+    drawCursor (g, m);
+}
 
+// The title, the well, and the note on listening.
+void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
+{
+    const float px = m.plot.getX(), py = m.plot.getY(), pw = m.plot.getWidth();
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music.
-    well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
-                    "What the plugin changed",
-                    "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
-    well.drawWell (g);
+    m.well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
+                      "What the plugin changed",
+                      "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
+    m.well.drawWell (g);
     if (const auto note = listenNote(); note.isNotEmpty())
     {
         g.setFont (m_style.messageFont);
@@ -143,33 +169,40 @@ void NullView::paint (juce::Graphics& g)
         g.drawFittedText (note, noteArea(), juce::Justification::centredLeft, 2);
     }
     g.setFont (m_style.tickFont);
+}
 
-    if (zoomed)   // round ticks for the range shown
+// Zoomed: round ticks for the range shown.
+void NullView::drawZoomedGrid (juce::Graphics& g, const Mapping& m) const
+{
+    m.well.drawYGrid (g, scope::plot::linearTicks (m.well.yAxis(), 6));
+    m.well.drawXGrid (g, scope::plot::frequencyTicks (m.well.xAxis(), m.plot.getWidth(), 36.0f));
+}
+
+// Whole range: a line every 30 dB and at the decades' 1, 2 and 5.
+void NullView::drawFixedGrid (juce::Graphics& g, const Mapping& m) const
+{
+    const float px = m.plot.getX(), py = m.plot.getY(), pw = m.plot.getWidth(), ph = m.plot.getHeight();
+    for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
     {
-        well.drawYGrid (g, scope::plot::linearTicks (well.yAxis(), 6));
-        well.drawXGrid (g, scope::plot::frequencyTicks (well.xAxis(), pw, 36.0f));
-    }
-    else for (float v = 0.0f; v >= kBottomDb; v -= 30.0f)
-    {
-        const float gy = Y (v);
+        const float gy = m.y (v);
         {
             juce::Graphics::ScopedSaveState inWell (g);
-            well.clipToWell (g);
+            m.well.clipToWell (g);
             g.setColour (v == 0.0f ? m_style.zeroLine : m_style.grid);
-            g.drawHorizontalLine (well.lineRow (gy), px, px + pw);
+            g.drawHorizontalLine (m.well.lineRow (gy), px, px + pw);
         }
         g.setColour (m_style.tickLabel);
         g.drawText (juce::String (juce::roundToInt (v)), (int) px - 44, juce::roundToInt (gy) - 6, 40, 12,
                     juce::Justification::centredRight);
     }
-    if (! zoomed) for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
     {
-        const float gx = freqToX (f, plot);
+        const float gx = freqToX (f, m.plot);
         {
             juce::Graphics::ScopedSaveState inWell (g);
-            well.clipToWell (g);
+            m.well.clipToWell (g);
             g.setColour (m_style.grid);
-            g.drawVerticalLine (well.lineCol (gx), py, py + ph);   // 20 kHz is the right edge
+            g.drawVerticalLine (m.well.lineCol (gx), py, py + ph);   // 20 kHz is the right edge
         }
         g.setColour (m_style.tickLabel);
         // 20 Hz starts at the well's edge rather than centring on it, clear of
@@ -179,53 +212,61 @@ void NullView::paint (juce::Graphics& g)
                     juce::roundToInt (gx) - (first ? 0 : 14), juce::roundToInt (py + ph) + 1, 28, 11,
                     first ? juce::Justification::centredLeft : juce::Justification::centred);
     }
+}
 
-    if (! showing())
-    {
-        g.setFont (m_style.messageFont);
-        g.setColour (m_style.legendText);
-        g.drawText (summary().text, plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
-        m_zoom.drawNote (g, well);   // zoomed with nothing to show yet, still said
-        return;
-    }
+// Nothing to show yet: say why, in the well.
+void NullView::drawEmpty (juce::Graphics& g, const Mapping& m) const
+{
+    g.setFont (m_style.messageFont);
+    g.setColour (m_style.legendText);
+    g.drawText (summary().text, m.plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
+    m_zoom.drawNote (g, m.well);   // zoomed with nothing to show yet, still said
+}
 
-    // Thousands of bins onto a few hundred pixels, a point per pixel column.
+// Thousands of bins onto a few hundred pixels, a point per pixel column.
+void NullView::drawTrace (juce::Graphics& g, const Mapping& m) const
+{
+    const float px = m.plot.getX();
     const auto& v = m_res.relativeDb;
     const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize;
+    auto traceY = [&] (float db) { return m.zoomed ? m.y (db) : m.inside (m.y (db), 0.5f * m_style.postStroke); };
     juce::Path path;
     bool started = false;
     for (const auto& c : scope::powerColumns (v, binHz, kLoHz, juce::jmin (kHiHz, 0.5 * m_res.sampleRate),
-                                            [&] (double f) { return (int) std::floor (X (f) - px); }))
+                                            [&] (double f) { return (int) std::floor (m.x (f) - px); }))
     {
         const float x = px + (float) c.column + 0.5f, y = traceY (c.db);
         if (! started) { path.startNewSubPath (x, y); started = true; } else path.lineTo (x, y);
     }
-    {
-        juce::Graphics::ScopedSaveState inWell (g);
-        well.clipToWell (g);
-        well.strokePost (g, path);   // the style's Post width and glow
-        m_zoom.drawBand (g, well);
-    }
-    m_zoom.drawNote (g, well);   // under the cursor's box
-    if (m_cursor.x < 0.0f || v.size() < 2) return;
+    juce::Graphics::ScopedSaveState inWell (g);
+    m.well.clipToWell (g);
+    m.well.strokePost (g, path);   // the style's Post width and glow
+    m_zoom.drawBand (g, m.well);
+}
 
-    // The readout is at the mouse; the line is drawn where the well shows it
-    // (its last column at the right edge), clipped to the well. The dot and
-    // the box are drawn whole over it, the dot kept its radius inside.
+// The readout is at the mouse; the line is drawn where the well shows it
+// (its last column at the right edge), clipped to the well. The dot and
+// the box are drawn whole over it, the dot kept its radius inside.
+void NullView::drawCursor (juce::Graphics& g, const Mapping& m) const
+{
+    const auto& v = m_res.relativeDb;
+    if (m_cursor.x < 0.0f || v.size() < 2) return;
+    const float px = m.plot.getX(), py = m.plot.getY(), pw = m.plot.getWidth();
+    const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize;
     const float mx = juce::jlimit (px, px + pw, m_cursor.x);
-    const double f = zoomed ? well.xValueAt (mx) : xToFreq (mx, plot);
+    const double f = m.zoomed ? m.well.xValueAt (mx) : xToFreq (mx, m.plot);
     const size_t k = (size_t) juce::jlimit (1, (int) v.size() - 1, (int) std::lround (f / binHz));
-    const float cx = (float) well.lineCol (mx);
+    const float cx = (float) m.well.lineCol (mx);
     {
         juce::Graphics::ScopedSaveState inWell (g);
-        well.clipToWell (g);
-        well.drawCursorLine (g, cx, {});
+        m.well.clipToWell (g);
+        m.well.drawCursorLine (g, cx, {});
     }
-    well.drawCursorDots (g, cx, { { inside (Y (v[k]), 3.0f), m_style.post } });
+    m.well.drawCursorDots (g, cx, { { m.inside (m.y (v[k]), 3.0f), m_style.post } });
     juce::StringArray rows;
     rows.add (ViewTheme::fmtHz (f));
     rows.add (juce::String (v[k], 1) + " dB");
-    well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
+    m.well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
 }
 
 ViewTheme::Summary NullView::summary() const

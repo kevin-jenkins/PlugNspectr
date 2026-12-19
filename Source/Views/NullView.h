@@ -97,6 +97,24 @@ private:
     scope::plot::Zoom           m_zoom;
     scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
     scope::plot::Plot nullPlot() const;   // the well on plotArea(), at the zoom's axes
+    // paint's stages, and the mapping they share: plotArea(), its well, and
+    // whether the zoom's axes map it.
+    struct Mapping
+    {
+        juce::Rectangle<float> plot;
+        scope::plot::Plot well;
+        bool zoomed;
+        float y (float db) const;
+        float x (double f) const;
+        float inside (float atY, float r) const;
+    };
+    Mapping mapping() const;
+    void drawFrame (juce::Graphics&, const Mapping&) const;
+    void drawZoomedGrid (juce::Graphics&, const Mapping&) const;
+    void drawFixedGrid (juce::Graphics&, const Mapping&) const;
+    void drawEmpty (juce::Graphics&, const Mapping&) const;
+    void drawTrace (juce::Graphics&, const Mapping&) const;
+    void drawCursor (juce::Graphics&, const Mapping&) const;
     scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
     scope::SoloButton m_listenBtn;   // "Solo difference"
