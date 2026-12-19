@@ -119,9 +119,9 @@ class Tree(unittest.TestCase):
         os.makedirs(os.path.dirname(dll), exist_ok=True)
         shutil.copyfile(self.dll[binary_version or version], dll)
 
-    def run_script(self, mode="ok", *extra, signed=""):
+    def run_script(self, mode="ok", *extra, signed="", build=None):
         env = dict(os.environ, STUB_MODE=mode, STUB_ARGS=self.args_file, STUB_SIGNED=signed)
-        r = powershell("-File", SCRIPT, "-Version", VERSION, "-BuildDir", self.build,
+        r = powershell("-File", SCRIPT, "-Version", VERSION, "-BuildDir", build or self.build,
                        "-OutDir", self.out, "-Iscc", self.stub, *extra, env=env)
         defines = {}
         if os.path.isfile(self.args_file):
@@ -146,17 +146,30 @@ class BuildScript(Tree):
         self.assertTrue(os.path.isfile(os.path.join(self.out, SETUP + ".exe")))
         self.assertIn(f"Created {os.path.join(self.out, SETUP + '.exe')}", out)
 
-    def test_the_manifest_lists_every_file_of_the_bundle(self):
+    def manifest_seen(self, build=None):
         manifest = os.path.join(self.root, "seen-manifest.txt")
         # The stub copies the manifest before the script deletes its work folder.
         stub = STUB.replace('switch ($env:STUB_MODE)',
                             f'Copy-Item -LiteralPath (Value "Vst3Manifest") "{manifest}"\nswitch ($env:STUB_MODE)')
         with open(os.path.join(self.root, "stub.ps1"), "w", encoding="utf-8") as f:
             f.write(stub)
-        code, out, _ = self.run_script("ok")
+        code, out, _ = self.run_script("ok", build=build)
         self.assertEqual(code, 0, out)
         with open(manifest, encoding="ascii") as f:
-            self.assertEqual(f.read().splitlines(), [r"Contents\Resources\moduleinfo.json", VST3_DLL])
+            return f.read().splitlines()
+
+    def test_the_manifest_lists_every_file_of_the_bundle(self):
+        self.assertEqual(self.manifest_seen(), [r"Contents\Resources\moduleinfo.json", VST3_DLL])
+
+    def test_the_manifest_is_the_same_from_a_short_8dot3_path(self):
+        # A build folder given by its short name (CI's temp folder is C:\Users\RUNNER~1\...):
+        # the bundle's files still list by their path inside it.
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(self.build, buf, len(buf))
+        if not buf.value or buf.value.lower() == self.build.lower():
+            self.skipTest("no 8.3 names on this volume")
+        self.assertEqual(self.manifest_seen(build=buf.value), [r"Contents\Resources\moduleinfo.json", VST3_DLL])
 
     def test_a_relative_out_folder_is_made_absolute(self):
         env = dict(os.environ, STUB_MODE="ok", STUB_ARGS=self.args_file)

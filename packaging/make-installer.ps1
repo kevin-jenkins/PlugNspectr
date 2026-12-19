@@ -73,7 +73,9 @@ function Find-Iscc([string] $Given) {
 # empty bundle or a non-ASCII name stops the build (the installer reads the list as ASCII).
 function Write-Manifest([string] $Bundle, [string] $File) {
     $base = (Resolve-Path -LiteralPath $Bundle).ProviderPath.TrimEnd('\')
-    $rel = @(Get-ChildItem -LiteralPath $base -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($base.Length + 1) } | Sort-Object)
+    # .NET lists each file as $base plus its path inside it. Get-ChildItem -Recurse would
+    # give long names under a base given by its short 8.3 name, a different length.
+    $rel = @([IO.Directory]::EnumerateFiles($base, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($base.Length + 1) } | Sort-Object)
     if ($rel.Count -eq 0) { throw "No files in the bundle $base" }
     $odd = @($rel | Where-Object { $_ -match '[^\x20-\x7E]' })
     if ($odd) { throw "A file name the manifest cannot hold (not ASCII): $($odd[0])" }
