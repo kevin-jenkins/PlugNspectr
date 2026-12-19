@@ -71,7 +71,8 @@ builds in the same folder, from the base's sources. A file you save meanwhile is
 and named in a warning, and the backup is kept beside it (`view-dump-backup-kept-<time>`), so
 your version from before the run isn't lost. If a run is stopped partway, `view_dump.py restore`
 puts the backed-up files back, keeping any you have changed since, and `prove` won't start again
-until it has.
+until it has. A process killed in the middle of writing a file can leave a `.view-dump-*` temporary
+file beside it; delete it rather than commit it. Kept backups stay until you delete them.
 
 What it reports, on this repository:
 
@@ -94,7 +95,8 @@ identical. `python tools/tests/test_view_dump.py` checks that a single one-step 
 channel of one pixel is found, with its place, and that a change in alpha alone isn't. It also
 checks, on a scratch repository, that `prove`'s base build sees the base, and that the working
 tree comes back byte for byte: after renames and new files, after a failed build or a write cut
-off partway, and through `restore`, which keeps work redone since. When a new
+off partway, and through `restore`, which keeps work redone since. A replaced file keeps its
+permissions, and a damaged backup manifest is a plain error. When a new
 view or state needs proving, add a case to `view_dump.cpp` that feeds it fixed data and saves
 it.
 

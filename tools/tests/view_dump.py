@@ -167,11 +167,23 @@ def write(repo, path, data):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        _keep_mode(tmp, full)
         os.replace(tmp, full)
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+
+
+def _keep_mode(tmp, full):
+    """The replacement gets the file's own permissions, or the usual ones for a new file
+    (mkstemp makes it readable by its owner only)."""
+    if os.path.exists(full):
+        shutil.copymode(full, tmp)
+    else:
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
 
 
 @dataclasses.dataclass
@@ -214,13 +226,17 @@ def save_backup(swap):
         _save(os.path.join(swap.backup, f"{n}.mine"), swap.mine[p])
         _save(os.path.join(swap.backup, f"{n}.base"), swap.theirs[p])
         entries.append({"path": p, "mine": swap.mine[p] is not None, "base": swap.theirs[p] is not None})
-    with open(os.path.join(swap.backup, Swap.MANIFEST), "w", encoding="utf-8") as f:
-        json.dump(entries, f)
+    # Written last, and in one step: a backup without a whole manifest was never used.
+    write(swap.backup, Swap.MANIFEST, json.dumps(entries).encode("utf-8"))
 
 
 def load_backup(repo, backup):
-    with open(os.path.join(backup, Swap.MANIFEST), encoding="utf-8") as f:
-        entries = json.load(f)
+    try:
+        with open(os.path.join(backup, Swap.MANIFEST), encoding="utf-8") as f:
+            entries = json.load(f)
+    except ValueError as e:
+        raise DumpError(f"the backup's manifest in {backup} can't be read ({e}); "
+                        f"its files are there to copy back by hand")
     swap = Swap(repo, backup, [], {}, {})
     for n, e in enumerate(entries):
         swap.files.append(e["path"])

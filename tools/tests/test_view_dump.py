@@ -213,6 +213,22 @@ class Prove(unittest.TestCase):
             self.assertEqual(r.get("Source/a.cpp"), b"redone\n")
             self.assertEqual(r.get("Source/new.cpp"), b"new\n")
 
+    def test_a_replaced_file_keeps_its_permissions(self):
+        with TempRepo() as r:
+            path = os.path.join(r.dir, "Source/a.cpp")
+            os.chmod(path, 0o644)
+            before = os.stat(path).st_mode
+            vd.write(r.dir, "Source/a.cpp", b"x")
+            self.assertEqual(os.stat(path).st_mode, before)
+
+    def test_a_damaged_manifest_is_a_plain_error(self):
+        with TempRepo() as r:
+            os.makedirs(vd.backup_dir(r.dir))
+            with open(os.path.join(vd.backup_dir(r.dir), vd.Swap.MANIFEST), "w") as f:
+                f.write("[{")
+            with self.assertRaisesRegex(vd.DumpError, "can't be read"):
+                vd.restore(r.dir)
+
     def test_the_backup_is_in_the_git_folder_not_the_build_folder(self):
         with TempRepo() as r:
             real = lambda p: os.path.normcase(os.path.realpath(p))
