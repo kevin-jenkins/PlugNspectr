@@ -43,6 +43,63 @@ The script also builds RenderHarness and ScopeShots and runs a quick
 ScopeShots smoke test: two screenshots on generated music, checked for their
 size.
 
+## Proving a view refactor moved no pixel (view_dump.py)
+
+A refactor of a view's drawing should change no pixel, and ScopeShots can't show that: its
+renders vary from run to run (the link state, the goniometer, live curves). `ScopeViewDump` draws
+each view from fixed data on one thread through its test seams, at two sizes, plus the alias scan,
+SMPTE and the CPU readout through the real window. So two builds' pictures differ only where their
+drawing does. It's its own target, never built or run by the suites, the pre-push hook or CI.
+
+One command proves the working tree against main:
+
+```powershell
+python tools/tests/view_dump.py prove --base origin/main
+```
+
+`prove` sets the files under `Source/`, `theme/` and `Resources/` that differ from the base to
+the base's, builds and dumps, puts yours back, builds and dumps again. Then it lists every picture
+that differs, with the changed region and the number of pixels, and exits 1 if any differ.
+Changes elsewhere (the CMake files, `tools/`) aren't set back, so they aren't part of the proof.
+It needs Pillow (`python -m pip install pillow`) and `cmake` on `PATH`, or `--cmake`. The dump is
+always your `tools/tests/view_dump.cpp`, so the base needs the test seams it calls.
+
+Your files are copied to `view-dump-backup` in the repository's git folder before anything is
+swapped (it survives deleting the build folder), each file is replaced in one step, and each is
+put back on its own. While the base builds, don't edit those files or push: the pre-push hook
+builds in the same folder, from the base's sources. A file you save meanwhile is kept as saved
+and named in a warning, and the backup is kept beside it (`view-dump-backup-kept-<time>`), so
+your version from before the run isn't lost. If a run is stopped partway, `view_dump.py restore`
+puts the backed-up files back, keeping any you have changed since, and `prove` won't start again
+until it has. A process killed in the middle of writing a file can leave a `.view-dump-*` temporary
+file beside it; delete it rather than commit it. Kept backups stay until you delete them.
+
+What it reports, on this repository:
+
+```
+> view_dump.py prove --base HEAD          (nothing changed)
+all 62 pictures are identical
+
+> view_dump.py prove --base 630cc20       (before the Stereo grid move and the CPU bar)
+cpu_high_1280.png: 8722 pixels in (17, 18, 500, 80)
+...
+scan_done.png: 2159 pixels in (640, 6, 769, 38)      (Match off by default since then)
+stereo_1000.png: 19965 pixels in (9, 20, 724, 590)
+...
+18 of 62 pictures differ
+```
+
+`dump OUT` and `diff BEFORE AFTER` do the halves by hand. The comparison is in RGB: Pillow's
+`getbbox()` on an RGBA image looks only at alpha, so an RGBA comparison calls every change
+identical. `python tools/tests/test_view_dump.py` checks that a single one-step change in one
+channel of one pixel is found, with its place, and that a change in alpha alone isn't. It also
+checks, on a scratch repository, that `prove`'s base build sees the base, and that the working
+tree comes back byte for byte: after renames and new files, after a failed build or a write cut
+off partway, and through `restore`, which keeps work redone since. A replaced file keeps its
+permissions, and a damaged backup manifest is a plain error. When a new
+view or state needs proving, add a case to `view_dump.cpp` that feeds it fixed data and saves
+it.
+
 ## Release screenshots (ScopeShots)
 
 The README's hero and the manual's screenshots come from `ScopeShots`, which
