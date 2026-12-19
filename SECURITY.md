@@ -14,8 +14,14 @@ Security fixes go into the latest release of Biltroy Scope. Get it from
 
 ## Reporting a vulnerability
 
-Please don't open a public issue for a security problem. Email
-**support@biltroyaudio.com** with "Security" in the subject line, and include:
+Please don't open a public issue for a security problem. Report it privately in either of
+two ways:
+
+- on GitHub, with **Report a vulnerability** on this repository's
+  [Security tab](https://github.com/kevin-jenkins/biltroy-scope/security/advisories/new);
+- by email to **support@biltroyaudio.com**, with "Security" in the subject line.
+
+Either way, include:
 
 - what the problem is and what an attacker could do with it;
 - the Scope version, plugin format, host and OS where you found it;
