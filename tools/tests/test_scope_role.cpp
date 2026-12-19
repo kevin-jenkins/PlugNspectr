@@ -712,4 +712,90 @@ TEST_CASE ("Scope audio order: a match about as good across 0 gives no lean")
     CHECK (Match (60, 6).peak (20, 0.95f).peak (2, 0.9f).lean() == 0);
     // Clearly the better one wins.
     CHECK (Match (60, 6).peak (20, 0.95f).peak (-20, 0.8f).lean() == 1);
+    // A repeat on the same side, about as good: the audio repeats, so the
+    // true match may be another one, past the range.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (45, 0.9f).lean() == 0);
+}
+
+TEST_CASE ("Scope audio order: a match about as good at the range's edge gives no lean")
+{
+    // The true match may lie just past it.
+    Match m (60, 6);
+    m.peak (20, 0.95f);
+    m.r[(size_t) (2 * m.lr)] = 0.9f;
+    CHECK (m.lean() == 0);
+    Match n (60, 6);
+    n.peak (-20, 0.95f);
+    n.r[0] = 0.9f;
+    CHECK (n.lean() == 0);
+}
+
+namespace
+{
+// Two Scopes' AudioOrder over plain memory, in a chain with `latency`
+// samples between them, the host calling the first and then the second.
+struct AudioChain
+{
+    std::unique_ptr<scope::AudioOrderShared> a { new scope::AudioOrderShared() }, b { new scope::AudioOrderShared() };
+    scope::AudioOrder first, second;
+    std::vector<float> x;
+    int latency = 2880, block = 512;
+    int64_t pos = 0;
+    bool firstWrong = false, secondWrong = false;   // ever ready the wrong way round
+    bool wasReady = false, dropped = false;         // ready both ways, and later not
+
+    explicit AudioChain (uint32_t seed) : x ((size_t) (48000 * 40))
+    {
+        std::memset ((void*) a.get(), 0, sizeof (*a));
+        std::memset ((void*) b.get(), 0, sizeof (*b));
+        std::mt19937 rng (seed);
+        std::uniform_real_distribution<float> u (0.0f, 1.0f);
+        int left = 0; float level = 0.0f;
+        for (auto& v : x)
+        {
+            if (left-- <= 0) { left = 480 + (int) (u (rng) * 9600); level = u (rng) < 0.25f ? 0.0f : 0.05f + 0.5f * u (rng); }
+            v = level * (2.0f * u (rng) - 1.0f);
+        }
+    }
+    // One cycle, the host calling neither, one or both.
+    void cycle (bool skipFirst, bool skipSecond)
+    {
+        std::vector<float> in1 (x.begin() + pos, x.begin() + pos + block), in2 ((size_t) block);
+        for (int i = 0; i < block; ++i) in2[(size_t) i] = pos + i >= latency ? x[(size_t) (pos + i - latency)] : 0.0f;
+        if (! skipFirst) first.onBlock (*a, *b, 22, { in1.data(), nullptr, block, 48000.0, pos });
+        if (! skipSecond) second.onBlock (*b, *a, 11, { in2.data(), nullptr, block, 48000.0, pos - latency });
+        firstWrong  |= first.ready()  < 0;
+        secondWrong |= second.ready() > 0;
+        const bool both = first.ready() == 1 && second.ready() == -1;
+        dropped  |= wasReady && ! both;
+        wasReady |= both;
+        pos += block;
+    }
+};
+} // namespace
+
+TEST_CASE ("Scope audio order: blocks the host skips on one Scope never lean the wrong way")
+{
+    // A Scope the host suspends for a while falls behind on its counter:
+    // audio from before the gap, lined up by the counters after it, is off
+    // by the gap. Upstream, that is towards 0 and past it. Only audio since the gap counts, so no lean comes from
+    // it at all: a ready lean stays ready.
+    for (bool upstream : { true, false })
+    for (uint32_t seed : { 1u, 2u, 3u, 4u, 5u })
+        for (int gapBlocks : { 10, 20, 40 })
+        {
+            CAPTURE (upstream); CAPTURE (seed); CAPTURE (gapBlocks);
+            AudioChain c (seed);
+            const int every = 48000 * 6 / c.block;
+            for (int k = 0; k < 48000 * 36 / c.block; ++k)
+            {
+                const bool gap = k > every && k % every < gapBlocks;
+                c.cycle (gap && upstream, gap && ! upstream);
+            }
+            CHECK_FALSE (c.firstWrong);
+            CHECK_FALSE (c.secondWrong);
+            CHECK_FALSE (c.dropped);
+            CHECK (c.first.ready() == 1);
+            CHECK (c.second.ready() == -1);
+        }
 }

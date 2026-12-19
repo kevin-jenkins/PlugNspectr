@@ -756,6 +756,7 @@ struct LatentChain
     bool hostTimePerInsert = false;            // the host's time differs between the two inserts
     std::vector<float> in;                     // what reaches the first
     std::function<float (int64_t)> intoSecond; // what reaches the second, by sample
+    std::function<bool (int64_t)> secondSkipped;   // the host doesn't call the second at this cycle
     FakeCpuClock clock;
     int64_t pos = 0, k = 0;
     uint64_t ns = 7'000'000'000ull;
@@ -777,6 +778,7 @@ struct LatentChain
             for (auto* p : { first, second })
             {
                 const bool later = p == second;
+                if (later && secondSkipped && secondSkipped (pos)) continue;
                 juce::AudioPlayHead::PositionInfo info;
                 info.setIsPlaying (true);
                 info.setTimeInSamples (pos - (later ? latency : 0));
@@ -812,7 +814,7 @@ TEST_CASE ("Scope: in Cubase with more than a block of latency between them, the
             LatentChain c;
             c.first = a.get(); c.second = b.get();
             c.latency = latency; c.hostTimePerInsert = perInsert;
-            c.run (8.0);
+            c.run (12.0);
             CHECK (a->activeRole() == Role::Pre);
             CHECK (b->activeRole() == Role::Post);
             c.run (1.0);
@@ -828,7 +830,7 @@ TEST_CASE ("Scope: with the chain the other way round, the audio locks the roles
     auto a = scopeOn (sh), b = scopeOn (sh);
     LatentChain c;
     c.first = b.get(); c.second = a.get();
-    c.run (8.0);
+    c.run (12.0);
     CHECK (b->activeRole() == Role::Pre);
     CHECK (a->activeRole() == Role::Post);
 }
@@ -884,5 +886,80 @@ TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
         c.run (10.0);
         CHECK (a->activeRole() == Role::Unknown);
         CHECK (b->activeRole() == Role::Unknown);
+    }
+}
+
+namespace
+{
+// A beat: a decaying noise hit every `period` samples, its level a little
+// different each time, as a drum loop is.
+std::vector<float> beat (int n, int period, uint32_t seed)
+{
+    std::vector<float> x ((size_t) n);
+    juce::Random r ((juce::int64) seed);
+    float level = 0.5f;
+    for (int i = 0; i < n; ++i)
+    {
+        const int k = i % period;
+        if (k == 0) level = 0.4f + 0.2f * r.nextFloat();
+        x[(size_t) i] = level * std::exp (-(float) k / 2400.0f) * (2.0f * r.nextFloat() - 1.0f);
+    }
+    return x;
+}
+} // namespace
+
+TEST_CASE ("Scope: a beat that repeats inside the range never locks the roles the wrong way round")
+{
+    // A linear-phase EQ at Very High (395 ms) and at Maximum (1.5 s), a beat
+    // every 500 ms: the beat before matches as well as the true one.
+    for (int latency : { 18960, 72440, 100000 })   // the last past the range
+    {
+        CAPTURE (latency);
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.in = beat (48000 * 30, 24000, 3);
+        c.first = a.get(); c.second = b.get(); c.latency = latency;
+        c.run (14.0);
+        CHECK (a->activeRole() != Role::Post);
+        CHECK (b->activeRole() != Role::Pre);
+    }
+}
+
+TEST_CASE ("Scope: a linear-phase EQ at its highest setting still locks the roles from the audio")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    LatentChain c;
+    c.first = a.get(); c.second = b.get();
+    c.latency = 72440;   // Pro-Q 4 Maximum at 48 kHz, 1.51 s
+    c.run (14.0);
+    CHECK (a->activeRole() == Role::Pre);
+    CHECK (b->activeRole() == Role::Post);
+}
+
+TEST_CASE ("Scope: a Scope the host stops calling for a while never locks the roles the wrong way round")
+{
+    // Cubase suspends a plugin whose input is silent: the later Scope misses
+    // 40 to 260 ms of blocks every 8 s, its timeline jumping on. A match
+    // needs ~4 s without a gap (2 s compared, and the range).
+    for (int gapBlocks : { 1, 3, 6 })
+    {
+        CAPTURE (gapBlocks);
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.first = a.get(); c.second = b.get();
+        c.sizes = { 2048 };
+        const int64_t every = 48000 * 8, gap = 2048 * gapBlocks;
+        c.secondSkipped = [=] (int64_t pos) { return pos % every < gap && pos > every; };
+        for (int k = 0; k < 12; ++k)
+        {
+            c.run (2.0);
+            CHECK (a->activeRole() != Role::Post);
+            CHECK (b->activeRole() != Role::Pre);
+        }
+        CHECK (a->activeRole() == Role::Pre);   // the stretches in between are long enough to decide
+        CHECK (b->activeRole() == Role::Post);
     }
 }

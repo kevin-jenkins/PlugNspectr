@@ -63,8 +63,8 @@
     between the Scopes), the audio decides (AudioOrder.h): the Scope whose
     input arrives later is Post. It locks only when this Scope's audio is
     ready one way and the partner's the other, and only while the timeline
-    has cast no vote for kAudioAfterMs: where the timeline works, it alone
-    decides.
+    has cast no vote for kAudioAfterMs; it never moves a lock the timeline
+    made. Where the timeline works, it alone decides.
 
     Two slots. A third instance finds both taken and stays idle. A slot frees
     at once when its instance goes away (release()), or after kSlotStaleMs of
@@ -206,7 +206,8 @@ public:
     int      streakForTest() const { return m_agree; }
     // Audio thread: this instance's audio arrives after its partner's, as
     // estimates in a row have it: the host can't be running it first.
-    bool     audioSaysDownstream() const { return m_audio.ready() < 0; }
+    // The partner's says the same the other way round.
+    bool     audioSaysDownstream() const { return m_audio.downstreamAgreed(); }
 
 private:
     // What the partner last published, read in one go before ours is written.
@@ -316,21 +317,27 @@ private:
         if (m_agree < kLockBlocks) return;
         const Role opposite = vote == Role::Pre ? Role::Post : Role::Pre;
         if (theyReady == opposite)
+        {
             m_locked.store (vote, std::memory_order_release);
+            m_lockedByTimeline = true;
+        }
         else if (m_locked.load (std::memory_order_relaxed) == opposite)
+        {
             // A full streak against my lock and no partner to pair with
             // (it leans my way too: the two now run side by side). The
             // lock is stale; holding it would leave both in one role.
             m_locked.store (Role::Unknown, std::memory_order_release);
+            m_lockedByTimeline = false;
+        }
     }
 
     // The audio's lock: this instance's audio ready one way, the partner's
     // the other, and the timeline quiet long enough that it has nothing
-    // to say. Moves a lock the same way, as the timeline's votes do.
+    // to say. Moves a lock the audio made, never one the timeline did.
     void lockFromAudio (uint32_t nowMs, const RoleShared::Slot& other)
     {
         const int mine = m_audio.ready();
-        if (mine == 0) return;
+        if (mine == 0 || m_lockedByTimeline) return;
         const uint32_t lastVote = m_lastVoteMs.load (std::memory_order_relaxed);
         if (lastVote != 0 && (uint32_t) (nowMs - lastVote) < kAudioAfterMs) return;
         if (other.audio.ready.load (std::memory_order_acquire) != -mine) return;
@@ -383,6 +390,7 @@ private:
     std::atomic<uint32_t> m_lastVoteMs { 0 };
     std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back
     AudioOrder            m_audio;                        // audio thread
+    bool                  m_lockedByTimeline = false;     // audio thread
 };
 
 } // namespace scope

@@ -150,6 +150,7 @@ private:
     // stamp is the cycle's position witness.
     const scope::cpu::Clock* m_cpuClock = &scope::cpu::realClock();
     scope::cpu::Cycle m_cycle;   // audio thread: this block's, from onBlock()
+    int64_t m_timeline = -1;     // audio thread: this block's timeline while playing, else -1
     std::atomic<uint64_t> m_trackKey { 0 };   // cpu::trackKey of the host's name for this track
     void stampCpuTime (scope::Role, const scope::cpu::Moment& start, int numSamples);
 
