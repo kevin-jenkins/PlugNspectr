@@ -8,6 +8,7 @@
 #include "case_segments.h"
 
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -716,4 +717,172 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
     c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * scope::cpu::Meter::kMinBlocks);
     CHECK (a->activeRole() == Role::Unknown);
     CHECK (b->activeRole() == Role::Unknown);
+}
+
+//==============================================================================
+// Cubase with a plugin whose latency is more than a block between the Scopes
+// (a linear-phase EQ): the later insert's timeline is behind by the latency,
+// so no timelines pair, and ASIO-Guard varies the block size. The roles come
+// from the audio: the Scope whose input arrives later is Post. Plugin CPU
+// then pairs Pre's block with the Post block after it on the same thread.
+namespace
+{
+// Music-like material: noise in bursts of random length and level, with
+// gaps, so the two Scopes' envelopes have one clear best match.
+std::vector<float> burstyNoise (int n, uint32_t seed)
+{
+    std::vector<float> x ((size_t) n);
+    juce::Random r ((juce::int64) seed);
+    int left = 0;
+    float level = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        if (left-- <= 0)
+        {
+            left  = 480 + r.nextInt (9600);                              // 10..210 ms
+            level = r.nextFloat() < 0.25f ? 0.0f : 0.05f + 0.5f * r.nextFloat();
+        }
+        x[(size_t) i] = level * (2.0f * r.nextFloat() - 1.0f);
+    }
+    return x;
+}
+
+struct LatentChain
+{
+    BiltroyScopeProcessor* first  = nullptr;   // called first each cycle
+    BiltroyScopeProcessor* second = nullptr;   // called after the plugin
+    int latency = 3344;                        // samples between them (Pro-Q 4 Low at 48 kHz)
+    std::vector<int> sizes { 2048, 1024, 2048, 1536, 512, 2048 };   // ASIO-Guard: the block size varies
+    bool hostTimePerInsert = false;            // the host's time differs between the two inserts
+    std::vector<float> in;                     // what reaches the first
+    std::function<float (int64_t)> intoSecond; // what reaches the second, by sample
+    FakeCpuClock clock;
+    int64_t pos = 0, k = 0;
+    uint64_t ns = 7'000'000'000ull;
+
+    LatentChain() : in (burstyNoise (48000 * 30, 7))
+    {
+        intoSecond = [this] (int64_t t) { return t >= latency ? 0.7f * in[(size_t) (t - latency)] : 0.0f; };
+    }
+
+    void run (double seconds)
+    {
+        juce::MidiBuffer midi;
+        const int64_t end = pos + (int64_t) (seconds * scopetest::kSR);
+        while (pos < end)
+        {
+            const int n = sizes[(size_t) (k++ % (int64_t) sizes.size())];
+            const uint32_t ms = 5000u + (uint32_t) (pos * 1000 / (int64_t) scopetest::kSR);
+            clock.ticks = 1000000 + k * 50000;
+            for (auto* p : { first, second })
+            {
+                const bool later = p == second;
+                juce::AudioPlayHead::PositionInfo info;
+                info.setIsPlaying (true);
+                info.setTimeInSamples (pos - (later ? latency : 0));
+                info.setHostTimeNs (ns + (later && hostTimePerInsert ? 3000u : 0u));
+                p->setCpuClockForTest (clock);
+                p->setShiftedTimelinesForTest (true);
+                p->setBlockPositionForTest (ms, info);
+                juce::AudioBuffer<float> b (2, n);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float v = later ? intoSecond (pos + i) : in[(size_t) (pos + i)];
+                    b.setSample (0, i, v);
+                    b.setSample (1, i, v);
+                }
+                p->processBlock (b, midi);
+                if (! later) clock.ticks += 2000;   // the plugin
+            }
+            pos += n;
+            ns += (uint64_t) n * 20'833ull;
+        }
+    }
+};
+} // namespace
+
+TEST_CASE ("Scope: in Cubase with more than a block of latency between them, the audio locks the roles and Plugin CPU measures")
+{
+    for (int latency : { 3344, 10031 })            // Pro-Q 4 linear phase, Low and High, at 48 kHz
+        for (bool perInsert : { false, true })
+        {
+            CAPTURE (latency); CAPTURE (perInsert);
+            Shared sh;
+            auto a = scopeOn (sh), b = scopeOn (sh);
+            LatentChain c;
+            c.first = a.get(); c.second = b.get();
+            c.latency = latency; c.hostTimePerInsert = perInsert;
+            c.run (8.0);
+            CHECK (a->activeRole() == Role::Pre);
+            CHECK (b->activeRole() == Role::Post);
+            c.run (1.0);
+            const auto r = postReading (*b);
+            CHECK (r.state == scope::cpu::Meter::State::Measuring);
+            CHECK (r.blocks > 0);
+        }
+}
+
+TEST_CASE ("Scope: with the chain the other way round, the audio locks the roles the other way")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    LatentChain c;
+    c.first = b.get(); c.second = a.get();
+    c.run (8.0);
+    CHECK (b->activeRole() == Role::Pre);
+    CHECK (a->activeRole() == Role::Post);
+}
+
+TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
+{
+    SUBCASE ("silence")
+    {
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.first = a.get(); c.second = b.get();
+        std::fill (c.in.begin(), c.in.end(), 0.0f);
+        c.run (10.0);
+        CHECK (a->activeRole() == Role::Unknown);
+        CHECK (b->activeRole() == Role::Unknown);
+    }
+    SUBCASE ("a plugin whose output shares nothing with its input")
+    {
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.first = a.get(); c.second = b.get();
+        const auto other = burstyNoise (48000 * 30, 99);
+        c.intoSecond = [&other] (int64_t t) { return other[(size_t) t]; };
+        c.run (10.0);
+        CHECK (a->activeRole() == Role::Unknown);
+        CHECK (b->activeRole() == Role::Unknown);
+    }
+    SUBCASE ("a loop whose period is twice the latency: as late one way as the other")
+    {
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.first = a.get(); c.second = b.get();
+        const int period = 2 * c.latency;
+        for (size_t i = 0; i < c.in.size(); ++i)
+            c.in[i] = c.in[i % (size_t) period];
+        c.run (10.0);
+        CHECK (a->activeRole() != Role::Post);   // never inverted
+        CHECK (b->activeRole() != Role::Pre);
+        CHECK (a->activeRole() == Role::Unknown);
+    }
+    SUBCASE ("latency under half a block: the timeline's to decide, not the audio's")
+    {
+        Shared sh;
+        auto a = scopeOn (sh), b = scopeOn (sh);
+        LatentChain c;
+        c.first = a.get(); c.second = b.get();
+        c.latency = 300;
+        c.sizes = { 2048 };
+        c.hostTimePerInsert = true;   // so the 2.0.1 timeline rule can't pair them either
+        c.run (10.0);
+        CHECK (a->activeRole() == Role::Unknown);
+        CHECK (b->activeRole() == Role::Unknown);
+    }
 }

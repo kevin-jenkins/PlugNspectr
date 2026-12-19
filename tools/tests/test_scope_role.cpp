@@ -656,3 +656,60 @@ TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the 
     CHECK (b.lockedRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Post);
 }
+//==============================================================================
+// The audio's lean (AudioOrder.h): the match over lags -lr..lr, where lags
+// within `guard` of 0 can't be told from the alignment's own error.
+namespace
+{
+struct Match
+{
+    int lr, guard;
+    std::vector<float> r;
+    Match (int lr_, int guard_) : lr (lr_), guard (guard_), r ((size_t) (2 * lr_ + 1), 0.1f) {}
+    // A peak at lag t: `top` there, falling away over a few bins.
+    Match& peak (int t, float top)
+    {
+        for (int d = -3; d <= 3; ++d)
+            if (t + d >= -lr && t + d <= lr)
+                r[(size_t) (lr + t + d)] = std::max (r[(size_t) (lr + t + d)], top - 0.1f * (float) std::abs (d));
+        return *this;
+    }
+    int lean() const { return scope::AudioOrder::decide (r.data(), lr, guard); }
+};
+} // namespace
+
+TEST_CASE ("Scope audio order: a partner whose audio arrives later is downstream")
+{
+    CHECK (Match (60, 6).peak (20, 0.95f).lean() == 1);     // the partner later: this Scope is Pre
+    CHECK (Match (60, 6).peak (-20, 0.95f).lean() == -1);   // the partner earlier: Post
+}
+
+TEST_CASE ("Scope audio order: no lean where the sign could be the alignment's")
+{
+    for (int t : { 0, 3, -3, 6, -6, 8, -8 })   // within the guard plus a peak's width
+    {
+        CAPTURE (t);
+        CHECK (Match (60, 6).peak (t, 0.95f).lean() == 0);
+    }
+    CHECK (Match (60, 6).peak (9, 0.95f).lean() == 1);   // just past it
+}
+
+TEST_CASE ("Scope audio order: no lean from a weak, blunt or edge match")
+{
+    CHECK (Match (60, 6).peak (20, 0.6f).lean() == 0);   // weak
+    Match blunt (60, 6);
+    for (auto& v : blunt.r) v = 0.9f;                    // as good everywhere
+    CHECK (blunt.lean() == 0);
+    CHECK (Match (60, 6).peak (60, 0.95f).lean() == 0);  // on the edge: the peak may lie past the range
+    CHECK (Match (60, 6).peak (-59, 0.95f).lean() == 0);
+}
+
+TEST_CASE ("Scope audio order: a match about as good across 0 gives no lean")
+{
+    // Periodic material: as late one way as the other.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (-20, 0.9f).lean() == 0);
+    // ...and a match near 0 about as good, too.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (2, 0.9f).lean() == 0);
+    // Clearly the better one wins.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (-20, 0.8f).lean() == 1);
+}

@@ -59,6 +59,13 @@
     across the plugin swaps the two roles about two seconds later instead of
     inverting every measurement.
 
+    When the timeline casts no votes (Cubase with a block or more of latency
+    between the Scopes), the audio decides (AudioOrder.h): the Scope whose
+    input arrives later is Post. It locks only when this Scope's audio is
+    ready one way and the partner's the other, and only while the timeline
+    has cast no vote for kAudioAfterMs: where the timeline works, it alone
+    decides.
+
     Two slots. A third instance finds both taken and stays idle. A slot frees
     at once when its instance goes away (release()), or after kSlotStaleMs of
     silence (a crashed host), long enough that a pair the host pauses for a
@@ -70,6 +77,8 @@
 */
 
 #pragma once
+
+#include "AudioOrder.h"
 
 #include <algorithm>
 #include <atomic>
@@ -83,8 +92,8 @@ enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 // Bump both together when the layout changes: on macOS the name outlives the
 // host (SharedRegion never unlinks it), so a new layout needs a new name, not just a new
 // magic, or it would find the old segment and give up until a reboot.
-inline constexpr uint32_t kRoleMagic = 0x42535233u;   // 'BSR3'
-inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole3";
+inline constexpr uint32_t kRoleMagic = 0x42535234u;   // 'BSR4'
+inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole4";
 static_assert (kRoleSegmentName[sizeof (kRoleSegmentName) - 2] == (char) (kRoleMagic & 0xffu),
                "the role segment name ends in the layout digit: bump both together");
 
@@ -100,6 +109,7 @@ struct RoleShared
         std::atomic<uint64_t> check;    // the host's time for that cycle while playing (0 = none)
         std::atomic<uint32_t> lean;     // its latest vote: a Role (Unknown = none yet)
         std::atomic<uint32_t> ready;    // a role backed by a full streak or a lock (Unknown = none)
+        AudioOrderShared      audio;    // its input's envelope, and what the audio says (AudioOrder.h)
     };
     std::atomic<uint32_t> magic;
     uint32_t              pad;
@@ -131,6 +141,7 @@ public:
     static constexpr int      kLockBlocks  = 200;    // ~2 s at 512 samples / 48 kHz
     static constexpr uint32_t kAliveMs     = 500;    // a partner silent this long isn't there
     static constexpr uint32_t kSlotStaleMs = 5000;   // a slot silent this long can be taken
+    static constexpr uint32_t kAudioAfterMs = 2000;  // the audio decides once the timeline is this quiet
 
     explicit RoleDetector (uint32_t instanceId) : m_id (instanceId == 0 ? 1u : instanceId) {}
 
@@ -147,9 +158,10 @@ public:
 
     // Audio thread: once per block the host processes, including blocks it
     // processes bypassed. `stamp`: cycleStamp() for this block; `check`:
-    // checkStamp() (0: none). Returns the locked role, Idle while a third
-    // instance, or Unknown while deciding.
-    Role onBlock (uint32_t nowMs, uint64_t stamp, uint64_t check = 0)
+    // checkStamp() (0: none); `in`: the block's input, before anything
+    // replaces it. Returns the locked role, Idle while a third instance, or
+    // Unknown while deciding.
+    Role onBlock (uint32_t nowMs, uint64_t stamp, uint64_t check = 0, const AudioOrder::Input& in = {})
     {
         if (m_shared == nullptr) return Role::Unknown;
         if (! holdSlot (nowMs)) return Role::Idle;
@@ -163,6 +175,8 @@ public:
         if (vote != Role::Unknown) recordVote (mine, vote, theirs.lean, nowMs);
         publishReady (mine, theirs.ready);
         if (vote != Role::Unknown) updateLock (vote, theirs.ready);
+        m_audio.onBlock (mine.audio, other.audio, partner ? other.id.load (std::memory_order_relaxed) : 0u, in);
+        if (partner) lockFromAudio (nowMs, other);
         return m_locked.load (std::memory_order_relaxed);
     }
 
@@ -172,6 +186,7 @@ public:
         if (m_shared == nullptr || m_slot < 0) return;
         m_shared->slots[m_slot].lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
         m_shared->slots[m_slot].ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+        m_shared->slots[m_slot].audio.ready.store (0, std::memory_order_relaxed);
         uint32_t expected = m_id;
         m_shared->slots[m_slot].id.compare_exchange_strong (expected, 0u, std::memory_order_acq_rel);
         m_slot = -1;
@@ -189,6 +204,9 @@ public:
     uint32_t lastVoteMs()    const { return m_lastVoteMs.load (std::memory_order_relaxed); }
     // Audio thread (tests): how many blocks in a row have voted the same way.
     int      streakForTest() const { return m_agree; }
+    // Audio thread: this instance's audio arrives after its partner's, as
+    // estimates in a row have it: the host can't be running it first.
+    bool     audioSaysDownstream() const { return m_audio.ready() < 0; }
 
 private:
     // What the partner last published, read in one go before ours is written.
@@ -306,6 +324,19 @@ private:
             m_locked.store (Role::Unknown, std::memory_order_release);
     }
 
+    // The audio's lock: this instance's audio ready one way, the partner's
+    // the other, and the timeline quiet long enough that it has nothing
+    // to say. Moves a lock the same way, as the timeline's votes do.
+    void lockFromAudio (uint32_t nowMs, const RoleShared::Slot& other)
+    {
+        const int mine = m_audio.ready();
+        if (mine == 0) return;
+        const uint32_t lastVote = m_lastVoteMs.load (std::memory_order_relaxed);
+        if (lastVote != 0 && (uint32_t) (nowMs - lastVote) < kAudioAfterMs) return;
+        if (other.audio.ready.load (std::memory_order_acquire) != -mine) return;
+        m_locked.store (mine > 0 ? Role::Pre : Role::Post, std::memory_order_release);
+    }
+
     // The partner's stamp is this cycle: it ran first (Post). It is this
     // instance's previous cycle: it hasn't run yet (Pre). Else nothing.
     static Role voteFrom (uint64_t theirs, uint64_t mine, uint64_t myLast)
@@ -330,6 +361,7 @@ private:
                 s.check.store (0, std::memory_order_relaxed);
                 s.lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
                 s.ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                m_audio.reset (s.audio);
                 m_slot = k;
                 return true;
             }
@@ -350,6 +382,7 @@ private:
     std::atomic<bool>     m_conflict { false };
     std::atomic<uint32_t> m_lastVoteMs { 0 };
     std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back
+    AudioOrder            m_audio;                        // audio thread
 };
 
 } // namespace scope

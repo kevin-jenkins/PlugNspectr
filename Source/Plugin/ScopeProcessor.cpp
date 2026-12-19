@@ -187,7 +187,7 @@ void BiltroyScopeProcessor::readPosition (const juce::AudioPlayHead::PositionInf
                                    hostNs.hasValue(), hostNs.orFallback (0));
 }
 
-scope::Role BiltroyScopeProcessor::onBlock()
+scope::Role BiltroyScopeProcessor::onBlock (const juce::AudioBuffer<float>& in)
 {
     uint32_t nowMs = juce::Time::getMillisecondCounter();
     uint64_t stamp = 0, check = 0;
@@ -208,7 +208,15 @@ scope::Role BiltroyScopeProcessor::onBlock()
         if (const auto pos = ph->getPosition())
             readPosition (*pos, stamp, check);
     }
-    m_detect.onBlock (nowMs, stamp, check);   // every block, whatever the setting, so the partner can tell
+    scope::AudioOrder::Input audio;
+    if (in.getNumChannels() > 0)
+    {
+        audio.l = in.getReadPointer (0);
+        audio.r = in.getNumChannels() > 1 ? in.getReadPointer (1) : nullptr;
+        audio.n = in.getNumSamples();
+        audio.sampleRate = m_post->getSampleRate();   // the rate prepareToPlay gave both roles
+    }
+    m_detect.onBlock (nowMs, stamp, check, audio);   // every block, whatever the setting, so the partner can tell
     return activeRole();
 }
 
@@ -271,7 +279,7 @@ void BiltroyScopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 {
     const auto start = m_cpuClock->now();   // first, so Post's time starts as the host's call does
     m_bypassed.store (false, std::memory_order_relaxed);
-    const auto role = onBlock();
+    const auto role = onBlock (buffer);
     if (role == scope::Role::Post) stampCpuTime (role, start, buffer.getNumSamples());
     leaveRole (role, buffer);
     switch (role)
@@ -299,14 +307,14 @@ void BiltroyScopeProcessor::stampCpuTime (scope::Role role, const scope::cpu::Mo
         m_pre->stampBlockEnd (at, m_cycle, m_trackKey.load (std::memory_order_relaxed));
     else if (role == scope::Role::Post)
         m_post->measurePluginTime ({ at, m_cycle, numSamples, m_post->getSampleRate(), m_cpuClock->ticksPerSecond(),
-                                     m_trackKey.load (std::memory_order_relaxed) });
+                                     m_trackKey.load (std::memory_order_relaxed), m_detect.audioSaysDownstream() });
 }
 
 void BiltroyScopeProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     m_bypassed.store (true, std::memory_order_relaxed);
     // Bypassed blocks still stamp: a bypassed upstream Scope keeps its place.
-    const auto role = onBlock();
+    const auto role = onBlock (buffer);
     leaveRole (role, buffer);
     if (role == scope::Role::Post)
     {

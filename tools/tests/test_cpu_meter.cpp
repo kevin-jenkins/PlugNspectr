@@ -400,3 +400,22 @@ TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less 
     CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - kBlk }), true).verdict == Verdict::Unconfirmed);
     CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 })).verdict == Verdict::Unconfirmed);
 }
+TEST_CASE ("CPU timing: Post's audio arriving after Pre's pairs them by call order alone")
+{
+    // A timeline a block and more behind, a host time per insert: the
+    // witnesses can't place the two in one cycle...
+    auto post = postStart (7500, kAudio, { 901, 48001 - 4000 });
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post, true).verdict == Verdict::NotBackToBack);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 4000 }), true).verdict == Verdict::Unconfirmed);
+    // ...but Post's audio arrives after Pre's: Post can't have run first.
+    post.orderFromAudio = true;
+    const auto j = judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post, true);
+    CHECK (j.verdict == Verdict::Measured);
+    CHECK (j.share == doctest::Approx (0.25));
+    // Everything else still holds: another thread, Pre twice, a gap too long.
+    CHECK (judge (preEnd (2, 5000, kWorker), 1, post).verdict == Verdict::OtherThread);
+    CHECK (judge (preEnd (3, 5000), 1, post).verdict == Verdict::NotBackToBack);
+    auto late = post;
+    late.start.ticks = (int64_t) (kMaxShare * kBudgetTicks) + 5001;
+    CHECK (judge (preEnd (2, 5000), 1, late).verdict == Verdict::NotBackToBack);
+}

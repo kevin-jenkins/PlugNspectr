@@ -123,6 +123,9 @@ struct PostStart
     double   sampleRate     = 0.0;
     double   ticksPerSecond = 0.0;
     uint64_t track          = 0;
+    // Post's audio arrives after Pre's (AudioOrder.h): Post can't be
+    // running before Pre in the cycle, so call order alone pairs them.
+    bool     orderFromAudio = false;
 };
 
 enum class Verdict
@@ -158,12 +161,15 @@ inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& 
     if (pre.track != 0 && post.track != 0 && pre.track != post.track) return { Verdict::OtherTrack };
     if (lastCount == 0)                      return { Verdict::First };
     if (pre.count != lastCount + 1u)         return { Verdict::NotBackToBack };   // Pre ran twice
-    switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines ? (uint64_t) post.numSamples : 0u))
-    {
-        case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
-        case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess
-        case CycleMatch::Same:      break;
-    }
+    // The witnesses only rule out a Post called before Pre, reading the last
+    // cycle's end; Post's audio arriving later rules that out by itself.
+    if (! post.orderFromAudio)
+        switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines ? (uint64_t) post.numSamples : 0u))
+        {
+            case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
+            case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess
+            case CycleMatch::Same:      break;
+        }
     const int64_t gap = post.start.ticks - pre.end.ticks;
     if (gap < 0) return { Verdict::NotBackToBack };
     const double budget = (double) post.numSamples / post.sampleRate;
