@@ -27,8 +27,11 @@ import sys
 
 DOWNLOAD_HOST = "https://download.biltroyaudio.com"
 PAGE = "https://biltroyaudio.com/scope"
-# Platforms sent from Scope's GitHub release instead of DOWNLOAD_HOST (the Worker's
-# PRODUCTS.scope.fromGithub): browsers block the Windows zip from our download domain.
+# Platforms sent from Scope's GitHub release instead of DOWNLOAD_HOST: browsers block the
+# Windows files from our download domain. This set must match the site Worker's
+# PRODUCTS.scope.fromGithub.platforms (biltroyaudio.com, worker/downloads.js) exactly, by
+# name, platform for platform: a platform added to PLATFORMS and served from GitHub goes in
+# both, or publish-downloads.yml's Live check fails on it.
 GITHUB_RELEASE = "https://github.com/kevin-jenkins/biltroy-scope/releases/download"
 GITHUB_PLATFORMS = frozenset({"windows-x64"})
 PRODUCT = "scope"

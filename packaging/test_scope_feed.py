@@ -84,6 +84,13 @@ class MakeFeed(unittest.TestCase):
             self.assertEqual(urls["macos"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.pkg")
             self.assertEqual(urls["macos-zip"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.zip")
 
+    def test_the_github_platforms_are_named_ones_of_the_feed(self):
+        # A named set, like the Worker's fromGithub.platforms: every member is a platform
+        # the feed lists, and only those listed are sent from GitHub (no prefix match).
+        self.assertTrue(sf.GITHUB_PLATFORMS <= set(sf.PLATFORMS))
+        self.assertEqual(sf.file_url("windows-x64-other", "2.0.2", "f.zip"),
+                         "https://download.biltroyaudio.com/scope/2.0.2/f.zip")
+
     def test_names_match_the_release_files(self):
         self.assertEqual(sf.file_names("2.0.0"), {
             "macos": "BiltroyScope-2.0.0-macOS.pkg",
