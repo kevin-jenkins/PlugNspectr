@@ -28,7 +28,7 @@ body:
     attributes:
       label: Scope version
       description: In Scope's About box (the ⓘ at the top right).
-      placeholder: 2.0.1
+      placeholder: 2.0.2
     validations:
       required: true
   - type: dropdown
