@@ -114,7 +114,7 @@ public:
     void setCpuClockForTest (const scope::cpu::Clock& c) { m_cpuClock = &c; }
 
 private:
-    scope::Role onBlock();   // stamps this block; returns activeRole()
+    scope::Role onBlock (const juce::AudioBuffer<float>& in);   // stamps this block; returns activeRole()
     void        readPosition (const juce::AudioPlayHead::PositionInfo&, uint64_t& stamp, uint64_t& check);
     void        leaveRole (scope::Role now, juce::AudioBuffer<float>&);
     void        fadeOutPost (juce::AudioBuffer<float>&);

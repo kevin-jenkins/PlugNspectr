@@ -656,3 +656,178 @@ TEST_CASE ("Scope role: a shifted timeline in the reverse chain order locks the 
     CHECK (b.lockedRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Post);
 }
+//==============================================================================
+// The audio's lean (AudioOrder.h): the match over lags -lr..lr, where lags
+// within `guard` of 0 can't be told from the alignment's own error.
+namespace
+{
+struct Match
+{
+    int lr, guard;
+    std::vector<float> r;
+    Match (int lr_, int guard_) : lr (lr_), guard (guard_), r ((size_t) (2 * lr_ + 1), 0.1f) {}
+    // A peak at lag t: `top` there, falling away over a few bins.
+    Match& peak (int t, float top)
+    {
+        for (int d = -3; d <= 3; ++d)
+            if (t + d >= -lr && t + d <= lr)
+                r[(size_t) (lr + t + d)] = std::max (r[(size_t) (lr + t + d)], top - 0.1f * (float) std::abs (d));
+        return *this;
+    }
+    int lean() const { return scope::AudioOrder::decide (r.data(), lr, guard); }
+};
+} // namespace
+
+TEST_CASE ("Scope audio order: a partner whose audio arrives later is downstream")
+{
+    CHECK (Match (60, 6).peak (20, 0.95f).lean() == 1);     // the partner later: this Scope is Pre
+    CHECK (Match (60, 6).peak (-20, 0.95f).lean() == -1);   // the partner earlier: Post
+}
+
+TEST_CASE ("Scope audio order: no lean where the sign could be the alignment's")
+{
+    for (int t : { 0, 3, -3, 6, -6, 8, -8 })   // within the guard plus a peak's width
+    {
+        CAPTURE (t);
+        CHECK (Match (60, 6).peak (t, 0.95f).lean() == 0);
+    }
+    CHECK (Match (60, 6).peak (9, 0.95f).lean() == 1);   // just past it
+}
+
+TEST_CASE ("Scope audio order: no lean from a weak, blunt or edge match")
+{
+    CHECK (Match (60, 6).peak (20, 0.6f).lean() == 0);   // weak
+    Match blunt (60, 6);
+    for (auto& v : blunt.r) v = 0.9f;                    // as good everywhere
+    CHECK (blunt.lean() == 0);
+    CHECK (Match (60, 6).peak (60, 0.95f).lean() == 0);  // on the edge: the peak may lie past the range
+    CHECK (Match (60, 6).peak (-59, 0.95f).lean() == 0);
+}
+
+TEST_CASE ("Scope audio order: a match about as good across 0 gives no lean")
+{
+    // Periodic material: as late one way as the other.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (-20, 0.9f).lean() == 0);
+    // ...and a match near 0 about as good, too.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (2, 0.9f).lean() == 0);
+    // Clearly the better one wins.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (-20, 0.8f).lean() == 1);
+    // A repeat on the same side, about as good: the audio repeats, so the
+    // true match may be another one, past the range.
+    CHECK (Match (60, 6).peak (20, 0.95f).peak (45, 0.9f).lean() == 0);
+}
+
+TEST_CASE ("Scope audio order: a match about as good at the range's edge gives no lean")
+{
+    // The true match may lie just past it.
+    Match m (60, 6);
+    m.peak (20, 0.95f);
+    m.r[(size_t) (2 * m.lr)] = 0.9f;
+    CHECK (m.lean() == 0);
+    Match n (60, 6);
+    n.peak (-20, 0.95f);
+    n.r[0] = 0.9f;
+    CHECK (n.lean() == 0);
+}
+
+namespace
+{
+// Two Scopes' AudioOrder over plain memory, in a chain with `latency`
+// samples between them, the host calling the first and then the second.
+struct AudioChain
+{
+    std::unique_ptr<scope::AudioOrderShared> a { new scope::AudioOrderShared() }, b { new scope::AudioOrderShared() };
+    scope::AudioOrder first, second;
+    std::vector<float> x;
+    int latency = 2880, block = 512;
+    int64_t pos = 0;
+    bool firstWrong = false, secondWrong = false;   // ever ready the wrong way round
+    bool wasReady = false, dropped = false;         // ready both ways, and later not
+
+    explicit AudioChain (uint32_t seed) : x ((size_t) (48000 * 70))
+    {
+        std::memset ((void*) a.get(), 0, sizeof (*a));
+        std::memset ((void*) b.get(), 0, sizeof (*b));
+        std::mt19937 rng (seed);
+        std::uniform_real_distribution<float> u (0.0f, 1.0f);
+        int left = 0; float level = 0.0f;
+        for (auto& v : x)
+        {
+            if (left-- <= 0) { left = 480 + (int) (u (rng) * 9600); level = u (rng) < 0.25f ? 0.0f : 0.05f + 0.5f * u (rng); }
+            v = level * (2.0f * u (rng) - 1.0f);
+        }
+    }
+    // One cycle of `n` samples (0: `block`), the host calling neither, one or both.
+    void cycle (bool skipFirst, bool skipSecond, int n = 0)
+    {
+        if (n == 0) n = block;
+        std::vector<float> in1 (x.begin() + pos, x.begin() + pos + n), in2 ((size_t) n);
+        for (int i = 0; i < n; ++i) in2[(size_t) i] = pos + i >= latency ? x[(size_t) (pos + i - latency)] : 0.0f;
+        if (! skipFirst) first.onBlock (*a, *b, 22, { in1.data(), nullptr, n, 48000.0 });
+        if (! skipSecond) second.onBlock (*b, *a, 11, { in2.data(), nullptr, n, 48000.0 });
+        firstWrong  |= first.ready()  < 0;
+        secondWrong |= second.ready() > 0;
+        const bool both = first.ready() == 1 && second.ready() == -1;
+        dropped  |= wasReady && ! both;
+        wasReady |= both;
+        pos += n;
+    }
+    void run (double seconds) { for (int k = 0; k < (int) (seconds * 48000) / block; ++k) cycle (false, false); }
+};
+} // namespace
+
+TEST_CASE ("Scope audio order: blocks the host skips on one Scope never lean the wrong way")
+{
+    // A Scope the host suspends for a while falls behind on its counter:
+    // audio from before the gap, lined up by the counters after it, is off
+    // by the gap. Upstream, that is towards 0 and past it. Only audio since
+    // the gap counts, so no lean comes from it at all: a ready lean stays
+    // ready. Both suspended, the upstream one longer (the plugin's tail
+    // keeps the downstream one going), is a gap too, wherever the timeline
+    // goes: a loop's jump back doesn't hide it.
+    enum Who { Upstream, Downstream, BothUpstreamLonger };
+    for (Who who : { Upstream, Downstream, BothUpstreamLonger })
+    for (uint32_t seed : { 1u, 2u, 3u, 4u, 5u })
+        for (int gapBlocks : { 10, 20, 40 })
+        {
+            CAPTURE (who); CAPTURE (seed); CAPTURE (gapBlocks);
+            AudioChain c (seed);
+            const int every = 48000 * 10 / c.block;
+            for (int k = 0; k < 48000 * 56 / c.block; ++k)
+            {
+                const int at = k > every ? k % every : every;
+                const bool gap = at < gapBlocks;
+                if (who == BothUpstreamLonger) c.cycle (at < gapBlocks + gapBlocks / 2, gap);
+                else c.cycle (gap && who == Upstream, gap && who == Downstream);
+            }
+            CHECK_FALSE (c.firstWrong);
+            CHECK_FALSE (c.secondWrong);
+            CHECK_FALSE (c.dropped);
+            CHECK (c.first.ready() == 1);
+            CHECK (c.second.ready() == -1);
+        }
+}
+
+TEST_CASE ("Scope audio order: a lean nothing bears out drops, however the match stalls")
+{
+    // The partner stops being called (suspended, or the host stopped with
+    // the order changed meanwhile): no match can start, and what was ready
+    // must not stand for good.
+    AudioChain c (1);
+    c.run (12.0);
+    REQUIRE (c.first.ready() == 1);
+    for (int k = 0; k < 48000 * 12 / c.block; ++k) c.cycle (false, true);
+    CHECK (c.first.ready() == 0);
+    CHECK_FALSE (c.first.downstreamAgreed());
+}
+
+TEST_CASE ("Scope audio order: one huge block doesn't keep the audio from deciding for good")
+{
+    // An offline render's or a bounce's block: past what the alignment can
+    // tell apart, so no match while it counts; it stops counting.
+    AudioChain c (2);
+    c.cycle (false, false, 24000);
+    c.run (16.0);
+    CHECK (c.first.ready() == 1);
+    CHECK (c.second.ready() == -1);
+}
