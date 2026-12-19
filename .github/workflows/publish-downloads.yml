@@ -175,8 +175,14 @@ jobs:
           if [ "$have" = "$(sha256sum "out/$REPLACE" | cut -d' ' -f1)" ]; then
             sums=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "scope/$VERSION/SHA256SUMS" --query 'Metadata.sha256' --output text)
             if [ "$sums" = "$(sha256sum out/SHA256SUMS | cut -d' ' -f1)" ]; then
-              gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D mirror -p SHA256SUMS
-              cmp -s mirror/SHA256SUMS out/SHA256SUMS && { echo "::error::$REPLACE is already replaced everywhere: nothing to replace"; exit 1; }
+              # The mirror (absent if a --clobber stopped halfway) and the feed's entry for it.
+              done_=1
+              gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D mirror -p SHA256SUMS 2>/dev/null \
+                && cmp -s mirror/SHA256SUMS out/SHA256SUMS || done_=0
+              r2 s3 cp "s3://$R2_BUCKET/scope/latest.json" live-feed.json --only-show-errors
+              python3 -c 'import json,sys; f=lambda p: [(x["name"], x["sha256"]) for x in json.load(open(p))["files"]]
+          sys.exit(0 if set(f(sys.argv[2])) <= set(f(sys.argv[1])) else 1)' live-feed.json out/latest.json || done_=0
+              [ "$done_" = 1 ] && { echo "::error::$REPLACE is already replaced everywhere: nothing to replace"; exit 1; }
             fi
             echo "$REPLACE is already on R2 (an earlier replace stopped partway): finishing the rest"
           else
