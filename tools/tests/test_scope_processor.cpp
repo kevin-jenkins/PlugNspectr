@@ -133,6 +133,19 @@ TEST_CASE ("Scope: a saved project reopens with the roles it had, whatever order
     b3.setStateInformation (savedB.getData(), (int) savedB.getSize());
     CHECK (a3.activeRole() == Role::Post);
     CHECK (b3.activeRole() == Role::Pre);
+
+    // Saved again by a host that never activated it: the role it was loaded
+    // with goes back out.
+    BiltroyScopeProcessor idle;
+    idle.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    juce::MemoryBlock again;
+    idle.getStateInformation (again);
+    Shared sh4;
+    BiltroyScopeProcessor a4;
+    a4.attachRoleForTest (&sh4.s);
+    a4.setStateInformation (again.getData(), (int) again.getSize());
+    a4.prepareToPlay (scopetest::kSR, kBlk);
+    CHECK (a4.activeRole() == Role::Post);   // alone, but its saved role
 }
 
 TEST_CASE ("Scope: a project saved with one Scope set by hand reopens with one of each once it's back on Auto")

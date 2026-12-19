@@ -571,6 +571,59 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK_FALSE (a.isConflicted());
 }
 
+namespace
+{
+// One cycle of two Scopes side by side: B reads A's stamp from before A's
+// write lands, so both lean Pre. `calls`: how many times the host calls
+// the two in turn in the cycle (A, B, A, B), all with the cycle's one stamp.
+void parallelCycle (Host& h, RoleDetector& a, RoleDetector& b, int calls = 1)
+{
+    auto& slotA = h.shared.slots[0];   // A claimed first
+    const uint64_t before = slotA.stamp.load();
+    for (int c = 0; c < calls; ++c)
+    {
+        a.onBlock (h.nowMs, h.stamp());
+        const uint64_t after = slotA.stamp.exchange (before);
+        b.onBlock (h.nowMs, h.stamp());
+        slotA.stamp.store (after);
+    }
+    h.pos += h.block; h.nowMs += 11;
+}
+} // namespace
+
+TEST_CASE ("Scope role: a host that calls the two in turn twice a cycle still shows them side by side at once")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    int flagged = -1;
+    for (int i = 0; i < kLock && flagged < 0; ++i)
+    {
+        parallelCycle (h, a, b, 2);
+        if (a.isConflicted() && b.isConflicted()) flagged = i;
+    }
+    CHECK (flagged >= 0);
+    CHECK (flagged < 10);
+}
+
+TEST_CASE ("Scope role: a lock one side dropped doesn't leave both Pre once the other stops")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &running);   // slot 0, Pre on arrival
+    b.claimNow (h.nowMs, 1, &running);
+    h.cycles (kLock + 5, { &b, &a });    // the order: B first
+    REQUIRE (a.lockedRole() == Role::Post);
+    REQUIRE (b.lockedRole() == Role::Pre);
+    for (int i = 0; i < kLock + 5; ++i) parallelCycle (h, a, b);   // then side by side
+    REQUIRE (a.lockedRole() == Role::Unknown);   // its full Pre streak dropped it
+    REQUIRE (b.lockedRole() == Role::Pre);
+    h.cycles (RoleDetector::kAliveMs / 11 + 2, { &a });   // B stops being called
+    CHECK (a.autoRole() == Role::Post);  // gives way to B's locked Pre
+    CHECK (b.autoRole() == Role::Pre);
+}
+
 TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both lock")
 {
     // Different tracks whose threads mostly overlap, now and then one

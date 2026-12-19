@@ -209,6 +209,10 @@ public:
         publishActing();
     }
 
+    // The saved role it was given (Unknown: none), kept for a save made
+    // before it takes a slot.
+    Role     savedRole() const { return m_wanted.load (std::memory_order_relaxed); }
+
     // Off the audio thread (a saved project): the role this Scope had. It
     // takes it at its claim, or now if it holds a slot and the partner
     // doesn't hold that role firmly or by a lock (a copy of a Pre takes
@@ -246,9 +250,9 @@ public:
         const bool partner = beat (mine, other, nowMs);
 
         const auto theirs = readPartner (other);   // the partner's, before ours is written
-        const bool theyMoved = theirs.stamp != m_theirLastStamp;   // it ran since this one's last block
-        m_theirLastStamp = theirs.stamp;
         const Role vote = partner ? voteOn (theirs, stamp, check) : Role::Unknown;
+        const bool theyMoved = theirs.stamp != m_theirLastStamp;   // it ran since this one last voted
+        if (vote != Role::Unknown) m_theirLastStamp = theirs.stamp;
         publishStamps (mine, stamp, check);
         if (vote != Role::Unknown) recordVote (mine, vote, theirs.lean, theyMoved, nowMs);
         publishReady (mine, theirs.ready, partner);
@@ -478,6 +482,7 @@ private:
                     const Role role = arrive (k, displace ? nowMs : 0u);
                     m_firm.store (wanted != Role::Unknown && role == wanted, std::memory_order_relaxed);
                     m_arrival.store (role, std::memory_order_relaxed);
+                    m_displaced.store (displace, std::memory_order_relaxed);
                     m_slot = k;
                     publishActing();
                     return true;
@@ -527,18 +532,21 @@ private:
         return o.role == Role::Post ? Role::Pre : Role::Post;
     }
 
-    // The arrival role, given way to a partner that holds it by hand, or
-    // saved when this one's isn't. Not to a lock: the pair's own order
-    // decides that through lockedRole, and the arrival stays what it was
-    // (movedByOrder compares the two).
+    // The arrival role, given way to a partner of higher rank in it: by
+    // hand, saved when this one's isn't, or locked while this one isn't (a
+    // lock one side dropped). Not a lock while this one is locked too: the
+    // arrival then stays what it was, for movedByOrder. A Scope that took a
+    // silent slot counts the other only while it beats.
     Role arrivalRole() const
     {
         const Role arrival = m_arrival.load (std::memory_order_relaxed);
         const int slot = m_slot;
         if (arrival == Role::Unknown || slot < 0 || m_shared == nullptr) return arrival;
         const uint32_t mine = m_firm.load (std::memory_order_relaxed) ? kSaved : kArrived;
-        const Other o = partnerSlot (slot, 0u);
-        if (o.held && o.role == arrival && o.rank > mine && o.rank != kLockedRank)
+        const uint32_t myBeat = m_shared->slots[slot].beatMs.load (std::memory_order_relaxed);
+        const Other o = partnerSlot (slot, m_displaced.load (std::memory_order_relaxed) ? (myBeat == 0u ? 1u : myBeat) : 0u);
+        const bool lockedHere = m_locked.load (std::memory_order_relaxed) != Role::Unknown;
+        if (o.held && o.role == arrival && o.rank > mine && (o.rank != kLockedRank || ! lockedHere))
             return arrival == Role::Pre ? Role::Post : Role::Pre;
         return arrival;
     }
@@ -565,9 +573,10 @@ private:
     std::atomic<Role>     m_wanted  { Role::Unknown };   // a saved project's role
     std::atomic<Role>     m_forced  { Role::Unknown };   // the role set by hand
     std::atomic<bool>     m_firm    { false };           // the arrival role came from a saved project
+    std::atomic<bool>     m_displaced { false };         // its slot was taken from a silent holder
     uint64_t              m_lastStamp = 0;
     uint64_t              m_lastCheck = 0;
-    uint64_t              m_theirLastStamp = 0;   // the partner's stamp at this one's last block
+    uint64_t              m_theirLastStamp = 0;   // the partner's stamp at this one's last vote
     uint32_t              m_pid = 0;
     Role                  m_vote  = Role::Unknown;
     int                   m_agree = 0;

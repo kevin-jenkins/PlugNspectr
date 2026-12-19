@@ -386,8 +386,10 @@ void BiltroyScopeProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("role", settingName (roleSetting()));
     // What Auto acts as, so a project reopens with the roles it had. Not
     // while set by hand (Auto's role then only reflects the other Scope's
-    // choice) or idle (a stale role).
-    const auto autoRole = m_detect.autoRole();
+    // choice) or idle (a stale role). Before it has a role (never
+    // activated, or detection off), the role it was loaded with.
+    auto autoRole = m_detect.autoRole();
+    if (autoRole == scope::Role::Unknown && ! m_detect.isConflicted()) autoRole = m_detect.savedRole();
     if (roleSetting() == RoleSetting::Auto && ! m_detect.isIdle()
         && (autoRole == scope::Role::Pre || autoRole == scope::Role::Post))
         root.setAttribute ("autoRole", autoRole == scope::Role::Pre ? "pre" : "post");
