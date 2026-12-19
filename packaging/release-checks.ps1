@@ -6,9 +6,10 @@
     as ANSI, so non-ASCII punctuation here becomes a parse error.
 #>
 
-# The Windows release zip, without its extension (scope_feed.py PLATFORMS names the
-# same file for the download feed).
+# The Windows release files, without their extensions (scope_feed.py PLATFORMS names the
+# same files for the download feed).
 function Get-ZipBaseName([string] $Version) { "BiltroyScope-$Version-Windows-x64" }
+function Get-InstallerBaseName([string] $Version) { "BiltroyScope-$Version-Windows-x64-Setup" }
 
 # Biltroy Scope's released VST3 class ID. A different ID makes hosts treat it as a different
 # plugin, and existing projects lose their instances. The macOS twin,

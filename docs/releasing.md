@@ -62,6 +62,24 @@ is in the release too, and runs pluginval at strictness 7 on the VST3. Its artif
 `BiltroyScope-<version>-Windows-x64.zip`. The batch check runs both scripts as well, so a source
 file the plugin target misses fails it.
 
+The main Windows download is an installer, `BiltroyScope-<version>-Windows-x64-Setup.exe`, made by
+`packaging/make-installer.ps1` with Inno Setup 6 (`packaging/installer.iss`); the zip stays beside
+it for copying by hand. The installer runs as administrator and installs for all users: the VST3
+in `C:\Program Files\Common Files\VST3`, and the AAX in
+`C:\Program Files\Common Files\Avid\Audio\Plug-Ins`, Avid's folder, whether or not Pro Tools is
+installed yet. Each format is a component, both ticked on a first install; an upgrade keeps the
+choice. It installs over a copy put there by hand from a zip, and removes files an older build
+left in the bundles. A DAW holding the plugin stops it before anything changes. Its uninstaller
+removes both bundles. Apps shows it as Biltroy Scope, by Biltroy Audio LLC, at its version.
+
+The published installer is signed, and so is its uninstaller, in two compiles:
+`make-installer.ps1 -SignedUninstallerDir <folder>` stops with exit 8 once Inno Setup has written
+the unsigned uninstaller there; sign that file in place and run the same command again.
+`-RequireSigned` refuses a VST3 that isn't signed yet. `packaging/installer_test.ps1` installs,
+upgrades and uninstalls a setup for real and checks each step; it puts back a Scope already
+installed on the machine. `packaging/test_installer.py` checks the script and the installer
+without installing anything, and runs with the other suites.
+
 ## AAX
 
 Neither release workflow's artifact holds the AAX: the Windows workflow doesn't build it, and the

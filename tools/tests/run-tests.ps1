@@ -88,4 +88,19 @@ else {
     }
     Remove-Item -Recurse -Force -LiteralPath $shotDir -ErrorAction SilentlyContinue
 }
+
+# The packaging scripts' tests (packaging/test_*.py: the download feed, the signature
+# check and the Windows installer). Run as files: "-m unittest packaging..." would import
+# the PyPI "packaging" module where it is installed. test_installer.py skips off Windows.
+Write-Host "`n=== Packaging tests ===" -ForegroundColor Cyan
+$python = @("python3", "python") | ForEach-Object { Get-Command $_ -ErrorAction SilentlyContinue } |
+          Where-Object { $_.Source -notlike "*\WindowsApps\*" } | Select-Object -First 1
+if (-not $python) { Write-Host "Python 3 not found on PATH (the packaging tests need it)" -ForegroundColor Red; $fail = 1 }
+else {
+    foreach ($t in Get-ChildItem (Join-Path $PSScriptRoot "../../packaging") -Filter "test_*.py" | Sort-Object Name) {
+        Write-Host $t.Name
+        & $python.Source $t.FullName
+        if ($LASTEXITCODE -ne 0) { Write-Host "$($t.Name) failed" -ForegroundColor Red; $fail = 1 }
+    }
+}
 exit $fail
