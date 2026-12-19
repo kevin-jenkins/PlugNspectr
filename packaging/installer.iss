@@ -132,6 +132,10 @@ const
   OpenReadWrite = $0002;
   ShareExclusive = $0010;
   ReadOnlyAttr = $0001;   { FILE_ATTRIBUTE_READONLY }
+  { A virus scanner can hold a just-written file for a moment: a binary counts as held
+    only when it stays so for this many tries, this far apart. }
+  HeldTries = 5;
+  HeldRetryMs = 250;
   DawOpen = 'Close your DAW (or any app using Biltroy Scope), then run the installer again.';
   DawOpenUninstall = 'Close your DAW (or any app using Biltroy Scope), then uninstall again.';
 
@@ -190,10 +194,31 @@ function SetFileAttributes(FileName: String; Attributes: Cardinal): Boolean;
   image, which refuses a write open and allows a read open). A read-only binary, from a
   copy by hand, loses that attribute first so it is not taken for a held one; the install
   writes over it anyway. }
+function OpensExclusively(const Path: String): Boolean;
+var
+  Stream: TFileStream;
+  Try_: Integer;
+begin
+  Result := False;
+  Try_ := 0;
+  while (not Result) and (Try_ < HeldTries) do
+  begin
+    if Try_ > 0 then
+      Sleep(HeldRetryMs);
+    Try_ := Try_ + 1;
+    try
+      Stream := TFileStream.Create(Path, OpenReadWrite or ShareExclusive);
+      Stream.Free;
+      Result := True;
+    except
+      Result := False;
+    end;
+  end;
+end;
+
 function BinaryHeld(const Dir, Mask: String): Boolean;
 var
   FindRec: TFindRec;
-  Stream: TFileStream;
 begin
   Result := False;
   if IsLink(Dir) or (not FindFirst(AddBackslash(Dir) + Mask, FindRec)) then
@@ -204,10 +229,8 @@ begin
       begin
         if (FindRec.Attributes and ReadOnlyAttr) <> 0 then
           SetFileAttributes(AddBackslash(Dir) + FindRec.Name, FindRec.Attributes and (not ReadOnlyAttr));
-        try
-          Stream := TFileStream.Create(AddBackslash(Dir) + FindRec.Name, OpenReadWrite or ShareExclusive);
-          Stream.Free;
-        except
+        if not OpensExclusively(AddBackslash(Dir) + FindRec.Name) then
+        begin
           Log('In use (a host has it loaded): ' + AddBackslash(Dir) + FindRec.Name);
           Result := True;
         end;
