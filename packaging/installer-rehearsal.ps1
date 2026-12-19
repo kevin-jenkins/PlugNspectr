@@ -66,9 +66,14 @@ function Remove-TrustedCertificate {
 # Signed with a timestamp; a public timestamp server can fail once, so three tries.
 function Invoke-Signing([string] $File, $Cert) {
     for ($try = 1; ; $try++) {
-        $r = Set-AuthenticodeSignature -FilePath $File -Certificate $Cert -TimestampServer $TimestampServer -HashAlgorithm SHA256
-        if ($r.Status -eq 'Valid' -or $try -ge 3) { return $r }
-        Write-Host "signing $File, try $try of 3: $($r.Status) $($r.StatusMessage)"
+        try {
+            $r = Set-AuthenticodeSignature -FilePath $File -Certificate $Cert -TimestampServer $TimestampServer -HashAlgorithm SHA256
+            if ($r.Status -eq 'Valid' -or $try -ge 3) { return $r }
+            Write-Host "signing $File, try $try of 3: $($r.Status) $($r.StatusMessage)"
+        } catch {
+            if ($try -ge 3) { throw }
+            Write-Host "signing $File, try $try of 3: $($_.Exception.Message)"
+        }
         Start-Sleep -Seconds (5 * $try)
     }
 }

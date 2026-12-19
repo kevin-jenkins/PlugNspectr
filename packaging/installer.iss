@@ -113,9 +113,9 @@ Source: "{#Vst3Manifest}"; DestName: "vst3-manifest.txt"; Flags: dontcopy
 #ifdef AaxDir
 Source: "{#AaxManifest}"; DestName: "aax-manifest.txt"; Flags: dontcopy
 #endif
-Source: "{#Vst3Dir}\*"; DestDir: "{commoncf64}\VST3\Biltroy Scope.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Vst3Dir}\*"; DestDir: "{commoncf64}\VST3\Biltroy Scope.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs overwritereadonly
 #ifdef AaxDir
-Source: "{#AaxDir}\*"; DestDir: "{commoncf64}\Avid\Audio\Plug-Ins\Biltroy Scope.aaxplugin"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#AaxDir}\*"; DestDir: "{commoncf64}\Avid\Audio\Plug-Ins\Biltroy Scope.aaxplugin"; Components: aax; Flags: ignoreversion recursesubdirs createallsubdirs overwritereadonly
 #endif
 Source: "{#SourcePath}\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
@@ -129,8 +129,9 @@ Type: filesandordirs; Name: "{commoncf64}\Avid\Audio\Plug-Ins\Biltroy Scope.aaxp
 const
   ReparsePoint = $400;   { FILE_ATTRIBUTE_REPARSE_POINT: a link, never followed }
   { TFileStream modes (SysUtils' values; the script engine does not name them). }
-  OpenRead = $0000;
+  OpenReadWrite = $0002;
   ShareExclusive = $0010;
+  ReadOnlyAttr = $0001;   { FILE_ATTRIBUTE_READONLY }
   DawOpen = 'Close your DAW (or any app using Biltroy Scope), then run the installer again.';
   DawOpenUninstall = 'Close your DAW (or any app using Biltroy Scope), then uninstall again.';
 
@@ -181,9 +182,14 @@ begin
   end;
 end;
 
-{ True when a file in Dir matching Mask (a plugin binary) cannot be opened exclusively: a
-  host has it loaded. A read open, so a read-only file is not mistaken for a held one;
-  opening changes nothing. }
+function SetFileAttributes(FileName: String; Attributes: Cardinal): Boolean;
+  external 'SetFileAttributesW@kernel32.dll stdcall';
+
+{ True when a file in Dir matching Mask (a plugin binary) cannot be opened for write,
+  exclusively: a host has it loaded (a loaded DLL keeps no open handle, only its mapped
+  image, which refuses a write open and allows a read open). A read-only binary, from a
+  copy by hand, loses that attribute first so it is not taken for a held one; the install
+  writes over it anyway. }
 function BinaryHeld(const Dir, Mask: String): Boolean;
 var
   FindRec: TFindRec;
@@ -196,8 +202,10 @@ begin
     repeat
       if (FindRec.Attributes and (FILE_ATTRIBUTE_DIRECTORY or ReparsePoint)) = 0 then
       begin
+        if (FindRec.Attributes and ReadOnlyAttr) <> 0 then
+          SetFileAttributes(AddBackslash(Dir) + FindRec.Name, FindRec.Attributes and (not ReadOnlyAttr));
         try
-          Stream := TFileStream.Create(AddBackslash(Dir) + FindRec.Name, OpenRead or ShareExclusive);
+          Stream := TFileStream.Create(AddBackslash(Dir) + FindRec.Name, OpenReadWrite or ShareExclusive);
           Stream.Free;
         except
           Log('In use (a host has it loaded): ' + AddBackslash(Dir) + FindRec.Name);

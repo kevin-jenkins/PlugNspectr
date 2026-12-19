@@ -5,9 +5,9 @@
         powershell -File packaging/installer_test.ps1 -Setup <BiltroyScope-<v>-Windows-x64-Setup.exe> [-Aax] [-RequireSigned]
 
     The release runs it on a fresh hosted runner. On a developer's machine, a Biltroy Scope
-    already installed (from a zip, or by this setup) is renamed aside in its own folder first
-    and put back at the end, whatever happens; nothing the test did not install is ever
-    deleted. A DAW holding it stops the test before anything changes. The machine must not
+    already installed (from a zip, or by this setup) is moved aside first (to a folder in
+    Common Files that no host scans) and put back at the end, whatever happens; nothing the
+    test did not install is ever deleted. A DAW holding it stops the test before anything changes. The machine must not
     have this setup's uninstall entry already.
 
     The steps:
@@ -60,6 +60,7 @@ $appDir   = Join-Path $env:ProgramFiles 'Biltroy Scope'
 $uninstKey = 'Registry::HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B8E1D2DE-47ED-48AE-9AA0-03BBAB143900}_is1'
 $runId    = [Guid]::NewGuid().ToString('N')
 $work     = Join-Path ([IO.Path]::GetTempPath()) "scope-installer-test-$runId"
+$asideDir = Join-Path $common "Biltroy Scope installer test aside $runId"
 $script:asideOf = [ordered]@{}   # this machine's own bundle -> where it waits during the test
 $script:cleared = $false         # true once every own bundle is out of the way
 $script:failed = 0
@@ -102,14 +103,16 @@ function Test-Signed([string] $File) {
     return ($s.Status -eq 'Valid' -and $null -ne $s.TimeStamperCertificate)
 }
 
-# --- Before: this machine's own Biltroy Scope renamed aside, a zip install in its place ----
-# Renamed in its own folder (never across drives), to a name no host loads. A held bundle
-# cannot be renamed: the test stops there, before anything is installed.
+# --- Before: this machine's own Biltroy Scope moved aside, a zip install in its place ------
+# Into a folder in Common Files (the same drive, so a rename) outside the plugin folders, so
+# no host finds a second copy. A held bundle cannot be moved: the test stops there, before
+# anything is installed.
 function Move-Aside {
     foreach ($b in $vst3, $aax) {
         if (Test-Path -LiteralPath $b) {
-            $to = "$b.installer-test-aside-$runId"
-            try { Rename-Item -LiteralPath $b -NewName (Split-Path -Leaf $to) }
+            $to = Join-Path $asideDir (Split-Path -Leaf $b)
+            New-Item -ItemType Directory -Force $asideDir | Out-Null
+            try { Move-Item -LiteralPath $b -Destination $to }
             catch { throw "could not move $b aside (close any DAW using it): $($_.Exception.Message)" }
             $script:asideOf[$b] = $to
             Write-Host "Moved aside for the test: $b -> $to"
@@ -135,10 +138,12 @@ function Restore-Aside {
         $from = $script:asideOf[$b]
         try {
             if (Test-Path -LiteralPath $b) { throw "$b is in the way" }
-            Rename-Item -LiteralPath $from -NewName (Split-Path -Leaf $b)
+            New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null
+            Move-Item -LiteralPath $from -Destination $b
             Write-Host "Put back: $b"
         } catch { Write-Host "  FAIL  not put back, it is still at $from : $($_.Exception.Message)"; $script:failed++ }
     }
+    if ((Test-Path -LiteralPath $asideDir) -and -not (Get-ChildItem -LiteralPath $asideDir -Force)) { Remove-Item -LiteralPath $asideDir }
 }
 
 # A copy "installed by hand from a zip" of an older build: a bundle holding a file this
@@ -179,12 +184,24 @@ function Step-FirstInstall {
     }
 }
 
-# While a DAW holds $Dll (opened for read, shared for read, as a host loads it): $Action
-# runs, and nothing in either bundle changes.
+# A DLL mapped the way a host's LoadLibrary leaves it: no open file handle, only the mapped
+# image (which refuses a write open and allows a read open). As an image resource, so none
+# of the plugin's code runs.
+Add-Type -Namespace ScopeInstallerTest -Name Kernel32 -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr LoadLibraryExW(string fileName, IntPtr file, uint flags);
+[DllImport("kernel32.dll")]
+public static extern bool FreeLibrary(IntPtr module);
+'@
+$LoadLibraryAsImageResource = 0x20
+
+# While a DAW holds $Dll (loaded, as above): $Action runs, and nothing in either bundle
+# changes.
 function Test-WhileHeld([string] $Dll, [scriptblock] $Action) {
     $before = (Get-Hashes $vst3) + (Get-Hashes $aax)
-    $held = [IO.File]::Open($Dll, 'Open', 'Read', 'Read')
-    try { & $Action } finally { $held.Dispose() }
+    $held = [ScopeInstallerTest.Kernel32]::LoadLibraryExW($Dll, [IntPtr]::Zero, $LoadLibraryAsImageResource)
+    if ($held -eq [IntPtr]::Zero) { throw "could not load $Dll to hold it (error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+    try { & $Action } finally { [ScopeInstallerTest.Kernel32]::FreeLibrary($held) | Out-Null }
     Check (((Get-Hashes $vst3) + (Get-Hashes $aax)) -eq $before) 'nothing was touched'
 }
 
