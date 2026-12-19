@@ -84,131 +84,163 @@ juce::Rectangle<int> StereoView::lowTagBox (juce::Rectangle<float> well)
     return { (int) well.getX() + 6, (int) well.getBottom() - 14, 140, 12 };
 }
 
+// The lane maps its own y (y, with an inset), and its x through the zoom
+// (laneX): the plot draws the well, title, traces and cursor.
+struct StereoView::LaneMap
+{
+    scope::plot::Plot lane;
+    juce::Rectangle<float> plot;   // the lane's well
+    bool zoomed;
+    float vMin, vMax;
+    // 2 px inset so a curve sitting exactly at vMin/vMax (a mono signal reads
+    // correlation 1.0 and width at the floor) is drawn just inside the frame
+    // instead of vanishing underneath it.
+    static constexpr float kInset = 2.0f;
+    float y (float v) const
+    {
+        const float t = juce::jlimit (0.0f, 1.0f, (v - vMin) / (vMax - vMin));
+        return (plot.getBottom() - kInset) - t * (plot.getHeight() - 2.0f * kInset);
+    }
+    bool hasZero() const { return vMin < 0.0f && 0.0f < vMax; }
+};
+
+float StereoView::laneX (const LaneMap& m, double hz) const { return m.zoomed ? m.lane.x (hz) : freqToX (hz, m.plot); }
+
 void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const LaneSpec& spec,
                            const std::array<float, kBins>& pre,
                            const std::array<float, kBins>& post) const
 {
-    const float vMin = spec.vMin, vMax = spec.vMax;
-    const juce::String unit (spec.unit);
-    const int  steps     = spec.steps;
-    const bool fillDelta = spec.fillDelta;
-
-    constexpr float kML = 42.0f;
-    // The lane maps its own y (valToY, with an inset), and its x through the
-    // zoom (freqToX): the plot draws the well, title, traces and
-    // cursor.
-    const auto lane = lanePlot (area, vMin, vMax);
-    const juce::Rectangle<float> plot = lane.rect();
+    const auto lane = lanePlot (area, spec.vMin, spec.vMax);
     m_laneArea[spec.legend ? 0 : 1] = area;   // the upper lane carries the key
     if (! lane.isValid()) return;
-    const bool zoomed = lane.zoomed();
-    auto X = [&] (double hz) { return zoomed ? lane.x (hz) : freqToX (hz, plot); };
+    const LaneMap m { lane, lane.rect(), lane.zoomed(), spec.vMin, spec.vMax };
 
     {   // "PLAIN|technical" — plain name first, engineering term after it
         const juce::String t (spec.title);
         lane.drawTitle (g, area.withHeight (13.0f), t.upToFirstOccurrenceOf ("|", false, false),
                         t.fromFirstOccurrenceOf ("|", false, false));
     }
-
-    // Pre/Post key. The readout panel colour-codes the two, but the graphs
-    // themselves never said which trace was which.
-    if (spec.legend)
-    {
-        const int ly = (int) area.getY();
-        int lx = (int) plot.getRight() - 92;
-        auto key = [&] (juce::Colour c, const char* label, int w)
-        {
-            g.setColour (c);
-            g.fillRect (lx, ly + 6, 11, 2);
-            g.setFont (m_style.legendFont);
-            g.setColour (m_style.legendText);
-            g.drawText (label, lx + 15, ly, w, 13, juce::Justification::centredLeft);
-            lx += 15 + w + 6;
-        };
-        key (m_style.pre.withAlpha (0.85f), "Pre",  22);
-        key (m_style.post,                  "Post", 28);
-    }
-
+    if (spec.legend) drawLaneKey (g, area, m.plot);
     lane.drawWell (g);
     g.setFont (m_style.tickFont);
+    drawCautionZone (g, m, spec);
+    drawValueGrid (g, m, spec, area);
+    drawLaneTags (g, m, spec);
+    drawFreqGrid (g, m);
 
-    // 2 px inset so a curve sitting exactly at vMin/vMax (a mono signal reads
-    // correlation 1.0 and width at the floor) is drawn just inside the frame
-    // instead of vanishing underneath it.
-    constexpr float kInset = 2.0f;
-    auto valToY = [&] (float v)
+    const double sr  = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    const double binW = sr / (double) PostProcessor::kFftSize;
+    const auto pts = lanePoints (m, binW, pre, post);
+    const bool haveBoth = pts.post.size() > 1;
+    drawLaneCurves (g, m, spec, pts);
+    // once, in the lower lane (the upper carries the key), over its low tag.
+    if (! spec.legend)
+        m_zoom.drawNote (g, lane, { lowTagBox (m.plot).toFloat() });
+    if (haveBoth && m_cursor.x >= 0.0f)
+        drawLaneCursor (g, m, spec, binW, pre, post);
+}
+
+// Pre/Post key. The readout panel colour-codes the two, but the graphs
+// themselves never said which trace was which.
+void StereoView::drawLaneKey (juce::Graphics& g, juce::Rectangle<float> area, juce::Rectangle<float> plot) const
+{
+    const int ly = (int) area.getY();
+    int lx = (int) plot.getRight() - 92;
+    auto key = [&] (juce::Colour c, const char* label, int w)
     {
-        const float t = juce::jlimit (0.0f, 1.0f, (v - vMin) / (vMax - vMin));
-        return (plot.getBottom() - kInset) - t * (plot.getHeight() - 2.0f * kInset);
+        g.setColour (c);
+        g.fillRect (lx, ly + 6, 11, 2);
+        g.setFont (m_style.legendFont);
+        g.setColour (m_style.legendText);
+        g.drawText (label, lx + 15, ly, w, 13, juce::Justification::centredLeft);
+        lx += 15 + w + 6;
     };
+    key (m_style.pre.withAlpha (0.85f), "Pre",  22);
+    key (m_style.post,                  "Post", 28);
+}
 
-    // The half of the scale that means "look at this" — side-dominant for width,
-    // anti-phase for correlation. Drawn as a tinted region rather than left as a
-    // gridline crossing, so the risk is something you see instead of compute.
-    const bool hasZero = (vMin < 0.0f && 0.0f < vMax);
-    if (hasZero)
-    {
-        const float y0 = valToY (0.0f);
-        const auto zone = spec.cautionAbove
-            ? juce::Rectangle<float> (plot.getX(), plot.getY(), plot.getWidth(), y0 - plot.getY())
-            : juce::Rectangle<float> (plot.getX(), y0, plot.getWidth(), plot.getBottom() - y0);
-        juce::Graphics::ScopedSaveState inWell (g);
-        lane.clipToWell (g);
-        g.setColour (m_style.legendText.withAlpha (0.05f));
-        g.fillRect (zone);
-    }
+// The half of the scale that means "look at this" — side-dominant for width,
+// anti-phase for correlation. Drawn as a tinted region rather than left as a
+// gridline crossing, so the risk is something you see instead of compute.
+void StereoView::drawCautionZone (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec) const
+{
+    if (! m.hasZero()) return;
+    const auto& plot = m.plot;
+    const float y0 = m.y (0.0f);
+    const auto zone = spec.cautionAbove
+        ? juce::Rectangle<float> (plot.getX(), plot.getY(), plot.getWidth(), y0 - plot.getY())
+        : juce::Rectangle<float> (plot.getX(), y0, plot.getWidth(), plot.getBottom() - y0);
+    juce::Graphics::ScopedSaveState inWell (g);
+    m.lane.clipToWell (g);
+    g.setColour (m_style.legendText.withAlpha (0.05f));
+    g.fillRect (zone);
+}
 
-    // Horizontal gridlines + labels; `steps` chosen per lane so values are round.
-    for (int i = 0; i <= steps; ++i)
+// Horizontal gridlines + labels; `steps` chosen per lane so values are round.
+void StereoView::drawValueGrid (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec,
+                                juce::Rectangle<float> area) const
+{
+    constexpr float kML = 42.0f;
+    const auto& plot = m.plot;
+    const juce::String unit (spec.unit);
+    for (int i = 0; i <= spec.steps; ++i)
     {
-        const float v  = vMin + (vMax - vMin) * (float) i / (float) steps;
-        const float gy = valToY (v);
+        const float v  = m.vMin + (m.vMax - m.vMin) * (float) i / (float) spec.steps;
+        const float gy = m.y (v);
         {
             juce::Graphics::ScopedSaveState inWell (g);
-            lane.clipToWell (g);   // the outer lines run into the rounded corners
+            m.lane.clipToWell (g);   // the outer lines run into the rounded corners
             g.setColour (m_style.grid);
             g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
         }
         g.setColour (m_style.tickLabel);
-        g.drawText (juce::String (v, (std::abs (vMax - vMin) <= 2.5f) ? 1 : 0) + unit,
+        g.drawText (juce::String (v, (std::abs (m.vMax - m.vMin) <= 2.5f) ? 1 : 0) + unit,
                     (int) area.getX(), juce::roundToInt (gy) - 6, (int) kML - 5, 12,
                     juce::Justification::centredRight);
     }
     // Zero is the threshold that changes the meaning on both lanes, so it must not
     // look like every other gridline.
-    if (hasZero)
+    if (m.hasZero())
     {
         g.setColour (m_style.threshold);
-        g.drawHorizontalLine (juce::roundToInt (valToY (0.0f)), plot.getX(), plot.getRight());
+        g.drawHorizontalLine (juce::roundToInt (m.y (0.0f)), plot.getX(), plot.getRight());
     }
+}
 
-    // Plain-language anchors, so the scale does not need the manual to decode.
-    // In the axis labels' colour: dim, but readable on the well.
+// Plain-language anchors, so the scale does not need the manual to decode.
+// In the axis labels' colour: dim, but readable on the well.
+void StereoView::drawLaneTags (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec) const
+{
+    const auto& plot = m.plot;
     g.setFont (m_style.legendFont);
     g.setColour (m_style.tickLabel);
     g.drawText (spec.hiTag, (int) plot.getX() + 6, (int) plot.getY() + 2,
                 140, 12, juce::Justification::centredLeft);
     g.drawText (spec.loTag, lowTagBox (plot), juce::Justification::centredLeft);
-    if (spec.cautionTag != nullptr && hasZero)
+    if (spec.cautionTag != nullptr && m.hasZero())
     {
-        const float y0 = valToY (0.0f);
+        const float y0 = m.y (0.0f);
         g.setColour (m_style.legendText);
         constexpr int kTagW = 170;   // wide enough for the longest tag, unclipped
         g.drawText (spec.cautionTag, (int) plot.getRight() - (kTagW + 6),
                     spec.cautionAbove ? (int) plot.getY() + 2 : (int) y0 + 3,
                     kTagW, 12, juce::Justification::centredRight);
     }
+}
 
-    // Frequency gridlines; zoomed, round ones for the range shown.
+// Frequency gridlines; zoomed, round ones for the range shown. The labels
+// keep the font the tags set.
+void StereoView::drawFreqGrid (juce::Graphics& g, const LaneMap& m) const
+{
+    const auto& plot = m.plot;
     std::vector<scope::plot::Tick> gridHz;
     for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
         gridHz.push_back ({ f, f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
-    if (zoomed)
-        gridHz = scope::plot::frequencyTicks (lane.xAxis(), plot.getWidth(), 36.0f);
+    if (m.zoomed)
+        gridHz = scope::plot::frequencyTicks (m.lane.xAxis(), plot.getWidth(), 36.0f);
     for (const auto& t : gridHz)
     {
-        const double f = t.value;
-        const float gx = X (f);
+        const float gx = laneX (m, t.value);
         g.setColour (m_style.grid);
         g.drawVerticalLine (juce::roundToInt (gx), plot.getY(), plot.getBottom());
         g.setColour (m_style.tickLabel);
@@ -216,87 +248,91 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
                     juce::roundToInt (gx) - 14, (int) plot.getBottom() + 2, 28, 11,
                     juce::Justification::centred);
     }
+}
 
-    const double sr  = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
-    const double binW = sr / (double) PostProcessor::kFftSize;
-
-    // Collect the visible points once — both the curves and the delta polygon
-    // are built from the same screen coordinates.
-    std::vector<juce::Point<float>> ptsPre, ptsPost;
-    ptsPre.reserve ((size_t) kBins);
-    ptsPost.reserve ((size_t) kBins);
+// The visible points, collected once: both the curves and the delta
+// polygon are built from the same screen coordinates.
+StereoView::LanePoints StereoView::lanePoints (const LaneMap& m, double binW,
+                                               const std::array<float, kBins>& pre,
+                                               const std::array<float, kBins>& post) const
+{
+    LanePoints pts;
+    pts.pre.reserve ((size_t) kBins);
+    pts.post.reserve ((size_t) kBins);
     for (int k = 1; k < kBins; ++k)
     {
         if (! m_st.valid[(size_t) k]) continue;
         const double f = k * binW;
         if (f < kLoHz || f > kHiHz) continue;
-        const float x = X (f);
-        ptsPre .push_back ({ x, valToY (pre [(size_t) k]) });
-        ptsPost.push_back ({ x, valToY (post[(size_t) k]) });
+        const float x = laneX (m, f);
+        pts.pre .push_back ({ x, m.y (pre [(size_t) k]) });
+        pts.post.push_back ({ x, m.y (post[(size_t) k]) });
     }
+    return pts;
+}
 
-    auto toPath = [] (const std::vector<juce::Point<float>>& pts)
+// The traces, inside the well: the change between them filled, Pre dim
+// under Post bright, and the zoom band.
+void StereoView::drawLaneCurves (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec, const LanePoints& pts) const
+{
+    auto toPath = [] (const std::vector<juce::Point<float>>& v)
     {
         juce::Path p;
-        if (pts.size() > 1)
+        if (v.size() > 1)
         {
-            p.startNewSubPath (pts.front());
-            for (size_t i = 1; i < pts.size(); ++i) p.lineTo (pts[i]);
+            p.startNewSubPath (v.front());
+            for (size_t i = 1; i < v.size(); ++i) p.lineTo (v[i]);
         }
         return p;
     };
 
-    g.saveState();   // the curves' clip, closed before the cursor
-    g.reduceClipRegion (plot.toNearestInt());
-    lane.clipToWell (g);
+    juce::Graphics::ScopedSaveState clip (g);   // the curves' clip, closed before the cursor
+    g.reduceClipRegion (m.plot.toNearestInt());
+    m.lane.clipToWell (g);
 
-    const juce::Path pPre  = toPath (ptsPre);
-    const juce::Path pPost = toPath (ptsPost);
-    const bool haveBoth = ptsPost.size() > 1;
+    const juce::Path pPre  = toPath (pts.pre);
+    const juce::Path pPost = toPath (pts.post);
+    const bool haveBoth = pts.post.size() > 1;
 
     // Amber fill between the curves — the change the plugin made, same visual
     // language as the Spectrum tab's Pre/Post average difference.
-    if (fillDelta && haveBoth)
+    if (spec.fillDelta && haveBoth)
     {
         juce::Path band;
-        band.startNewSubPath (ptsPost.front());
-        for (size_t i = 1; i < ptsPost.size(); ++i) band.lineTo (ptsPost[i]);
-        for (size_t i = ptsPre.size(); i-- > 0; )   band.lineTo (ptsPre[i]);
+        band.startNewSubPath (pts.post.front());
+        for (size_t i = 1; i < pts.post.size(); ++i) band.lineTo (pts.post[i]);
+        for (size_t i = pts.pre.size(); i-- > 0; )   band.lineTo (pts.pre[i]);
         band.closeSubPath();
         g.setColour (m_style.post.withAlpha (0.10f));   // the change, in the Post colour
         g.fillPath (band);
     }
 
-    if (ptsPre.size() > 1)
-    {
-        lane.strokePre (g, pPre);
-    }
+    if (pts.pre.size() > 1)
+        m.lane.strokePre (g, pPre);
     if (haveBoth)
-        lane.strokePost (g, pPost);
-    m_zoom.drawBand (g, lane);
-    g.restoreState();
-    // once, in the lower lane (the upper carries the key), over its low tag.
-    if (! spec.legend)
-        m_zoom.drawNote (g, lane, { lowTagBox (plot).toFloat() });
+        m.lane.strokePost (g, pPost);
+    m_zoom.drawBand (g, m.lane);
+}
 
-    // Cursor readout: the line keeps to the well itself (drawCursorLine), and
-    // the dot and box are drawn whole over it. — frequency → value for both signals.
-    if (haveBoth && m_cursor.x >= 0.0f)
-    {
-        const float cx = juce::jlimit (plot.getX(), plot.getRight(), m_cursor.x);
-        const double t = (double) (cx - plot.getX()) / plot.getWidth();
-        const double f = zoomed ? lane.xValueAt (cx) : (double) kLoHz * std::pow ((double) kHiHz / kLoHz, t);
-        const int k = juce::jlimit (1, kBins - 1, (int) std::lround (f / binW));
-        if (m_st.valid[(size_t) k])
-        {
-            juce::StringArray rows;
-            rows.add (ViewTheme::fmtHzCursor (f));
-            rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
-            rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
-            lane.drawCursorLine (g, cx, { { valToY (post[(size_t) k]), m_style.post } });
-            lane.drawCursorBox (g, cx, plot.getY() + 6.0f, 104.0f, rows, m_cursor.locked, plot.getRight());
-        }
-    }
+// Cursor readout: the line keeps to the well itself (drawCursorLine), and
+// the dot and box are drawn whole over it. — frequency → value for both signals.
+void StereoView::drawLaneCursor (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec, double binW,
+                                 const std::array<float, kBins>& pre,
+                                 const std::array<float, kBins>& post) const
+{
+    const auto& plot = m.plot;
+    const juce::String unit (spec.unit);
+    const float cx = juce::jlimit (plot.getX(), plot.getRight(), m_cursor.x);
+    const double t = (double) (cx - plot.getX()) / plot.getWidth();
+    const double f = m.zoomed ? m.lane.xValueAt (cx) : (double) kLoHz * std::pow ((double) kHiHz / kLoHz, t);
+    const int k = juce::jlimit (1, kBins - 1, (int) std::lround (f / binW));
+    if (! m_st.valid[(size_t) k]) return;
+    juce::StringArray rows;
+    rows.add (ViewTheme::fmtHzCursor (f));
+    rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
+    rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
+    m.lane.drawCursorLine (g, cx, { { m.y (post[(size_t) k]), m_style.post } });
+    m.lane.drawCursorBox (g, cx, plot.getY() + 6.0f, 104.0f, rows, m_cursor.locked, plot.getRight());
 }
 
 void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) const
@@ -314,10 +350,29 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
 
     gonio.drawTitle (g, area.withHeight (13.0f), "STEREO FIELD", "goniometer");
     gonio.drawWell (g);
+    drawGonioGuides (g, gonio, sq);
 
-    const float cx = sq.getCentreX(), cy = sq.getCentreY(), half = d * 0.5f;
+    if (m_gonio.fill() < 2) return;
 
-    // Guides: vertical = mono, diagonals = hard L / hard R.
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (sq.toNearestInt());
+    gonio.clipToWell (g);
+
+    // Post underneath, Pre ON TOP. Everywhere else in the plugin Pre is the
+    // receding background, but here that fails: Pre is usually the narrower
+    // signal, so its trace sits geometrically *inside* Post's and gets buried —
+    // a mono Pre is a thin vertical line hidden within a widened Post blob. No
+    // amount of alpha fixes occlusion. Drawing the reference over the result
+    // keeps it readable while Post still reads as the dominant shape, since it
+    // is the wider and heavier stroke.
+    drawGonioTrail (g, sq, m_gonio.xPost(), m_gonio.yPost(), m_style.post.withAlpha (0.80f), 1.3f);
+    drawGonioTrail (g, sq, m_gonio.xPre(),  m_gonio.yPre(),  m_style.pre .withAlpha (0.85f), 1.0f);
+}
+
+// Guides: vertical = mono, diagonals = hard L / hard R; and their names.
+void StereoView::drawGonioGuides (juce::Graphics& g, const scope::plot::Plot& gonio, juce::Rectangle<float> sq) const
+{
+    const float cx = sq.getCentreX(), cy = sq.getCentreY();
     g.setColour (m_style.grid);
     {
         juce::Graphics::ScopedSaveState inWell (g);
@@ -332,59 +387,44 @@ void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) cons
     g.drawText ("M", (int) cx - 8, (int) sq.getY() + 2, 16, 11, juce::Justification::centred);
     g.drawText ("L", (int) sq.getX() + 2, (int) cy - 6, 12, 11, juce::Justification::centredLeft);
     g.drawText ("R", (int) sq.getRight() - 14, (int) cy - 6, 12, 11, juce::Justification::centredRight);
+}
 
-    if (m_gonio.fill() < 2) return;
+// Continuous Lissajous trace rather than a scatter of dots: the shape of the
+// trajectory is what tells Pre and Post apart, and two line traces read far
+// more clearly overlaid than two interleaved point clouds.
+//
+// This MUST walk the ring in time order, not array order. Once the buffer has
+// filled, the oldest sample sits at pos — iterating 0..fill would join
+// the newest point to the oldest and draw a bogus segment straight across the
+// plot at the wrap. (Harmless for dots, which is why the old code got away
+// with it.) One path stroked once is also far cheaper than per-sample fills.
+void StereoView::drawGonioTrail (juce::Graphics& g, juce::Rectangle<float> sq,
+                                 const std::array<float, kGonioPoints>& xs,
+                                 const std::array<float, kGonioPoints>& ys,
+                                 juce::Colour c, float thickness) const
+{
+    const int count = m_gonio.fill();
+    if (count < 2) return;
+    const int start = m_gonio.oldest();
+    const float cx = sq.getCentreX(), cy = sq.getCentreY(), half = sq.getWidth() * 0.5f;
 
-    juce::Graphics::ScopedSaveState clip (g);
-    g.reduceClipRegion (sq.toNearestInt());
-    gonio.clipToWell (g);
-
-    // Continuous Lissajous trace rather than a scatter of dots: the shape of the
-    // trajectory is what tells Pre and Post apart, and two line traces read far
-    // more clearly overlaid than two interleaved point clouds.
-    //
-    // This MUST walk the ring in time order, not array order. Once the buffer has
-    // filled, the oldest sample sits at pos — iterating 0..fill would join
-    // the newest point to the oldest and draw a bogus segment straight across the
-    // plot at the wrap. (Harmless for dots, which is why the old code got away
-    // with it.) One path stroked once is also far cheaper than per-sample fills.
-    auto plotTrail = [&] (const std::array<float, kGonioPoints>& xs,
-                          const std::array<float, kGonioPoints>& ys,
-                          juce::Colour c, float thickness)
+    juce::Path p;
+    for (int k = 0; k < count; ++k)
     {
-        const int count = m_gonio.fill();
-        if (count < 2) return;
-        const int start = m_gonio.oldest();
-
-        juce::Path p;
-        for (int k = 0; k < count; ++k)
-        {
-            const int i = (start + k) % kGonioPoints;
-            // Clamp generously, NOT to the square's edge. At +/-1 an overshooting
-            // sample lands exactly on the border, so consecutive ones draw a
-            // segment along it and the trace appears to smear off the graph.
-            // Overshoot instead and let the clip region cut it, so a loud
-            // transient leaves the square cleanly.
-            const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonio.scale()) * half;
-            const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonio.scale()) * half;
-            if (k == 0) p.startNewSubPath (px, py);
-            else        p.lineTo (px, py);
-        }
-        g.setColour (c);
-        g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved,
-                                               juce::PathStrokeType::rounded));
-    };
-
-    // Post underneath, Pre ON TOP. Everywhere else in the plugin Pre is the
-    // receding background, but here that fails: Pre is usually the narrower
-    // signal, so its trace sits geometrically *inside* Post's and gets buried —
-    // a mono Pre is a thin vertical line hidden within a widened Post blob. No
-    // amount of alpha fixes occlusion. Drawing the reference over the result
-    // keeps it readable while Post still reads as the dominant shape, since it
-    // is the wider and heavier stroke.
-    plotTrail (m_gonio.xPost(), m_gonio.yPost(), m_style.post.withAlpha (0.80f), 1.3f);
-    plotTrail (m_gonio.xPre(),  m_gonio.yPre(),  m_style.pre .withAlpha (0.85f), 1.0f);
-
+        const int i = (start + k) % kGonioPoints;
+        // Clamp generously, NOT to the square's edge. At +/-1 an overshooting
+        // sample lands exactly on the border, so consecutive ones draw a
+        // segment along it and the trace appears to smear off the graph.
+        // Overshoot instead and let the clip region cut it, so a loud
+        // transient leaves the square cleanly.
+        const float px = cx + juce::jlimit (-3.0f, 3.0f, xs[(size_t) i] * m_gonio.scale()) * half;
+        const float py = cy - juce::jlimit (-3.0f, 3.0f, ys[(size_t) i] * m_gonio.scale()) * half;
+        if (k == 0) p.startNewSubPath (px, py);
+        else        p.lineTo (px, py);
+    }
+    g.setColour (c);
+    g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved,
+                                           juce::PathStrokeType::rounded));
 }
 
 void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) const
