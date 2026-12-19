@@ -683,12 +683,7 @@ public:
         for (int pass = 0; pass < 3; ++pass)
         {
             while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
-            {
-                const double waited = juce::Time::getMillisecondCounterHiRes() - start;
-                if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
-                if (waited < kCmdWriteWaitMs) std::this_thread::yield();
-                else                          juce::Thread::sleep (1);
-            }
+                if (! waitForCommandSlot (start)) return false;
             h->cmd = c;
             if (m_cmdWritePauseForTest) std::exchange (m_cmdWritePauseForTest, nullptr)();
             if (endWrite (h->cmdSeq, s)) return true;
@@ -707,6 +702,11 @@ public:
     // Test seam: runs once, inside the next command write, between the
     // payload and the close, as a writer stalled there would.
     void setCommandWritePauseForTest (std::function<void()> f) { m_cmdWritePauseForTest = std::move (f); }
+    // Test seam: takes the place of each pause a command write makes while
+    // the slot is busy, wall clock and all, and returns whether to keep
+    // waiting. A test closes another writer's write from it, at a step it
+    // controls, instead of racing a thread against the wait.
+    void setCommandWriteWaitForTest (std::function<bool()> f) { m_cmdWriteWaitForTest = std::move (f); }
 
     bool readCommand (CmdBlock& out)
     {
@@ -782,6 +782,19 @@ private:
 
     SharedHeader* hdr() const { return m_hdr; }
 
+    // One pause while another writer has the command slot open, `start`
+    // being when this pass began waiting: a yield for kCmdWriteWaitMs, then
+    // 1 ms sleeps for up to kStuckWriteMs more. False once that is spent.
+    bool waitForCommandSlot (double start)
+    {
+        if (m_cmdWriteWaitForTest) return m_cmdWriteWaitForTest();
+        const double waited = juce::Time::getMillisecondCounterHiRes() - start;
+        if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
+        if (waited < kCmdWriteWaitMs) std::this_thread::yield();
+        else                          juce::Thread::sleep (1);
+        return true;
+    }
+
     // Opens a write: moves `seq` from even to odd in one step, so two writers
     // can't both open it. Returns false if a write is already open or
     // another writer takes it first. `s` receives the even value it opened at.
@@ -844,6 +857,7 @@ private:
     OpenWrite m_audioOpen;                 // writeBlock's watch: Pre's audio thread
     OpenWrite m_cmdOpen;                   // writeCommand's watch: message thread
     std::function<void()> m_cmdWritePauseForTest;
+    std::function<bool()> m_cmdWriteWaitForTest;
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees
