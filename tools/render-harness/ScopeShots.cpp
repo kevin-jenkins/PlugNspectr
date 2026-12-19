@@ -617,7 +617,7 @@ int main (int argc, char* argv[])
             c.setPlugin ({ new MixEq (sr), new Gain (3.0f), new Latency (64) });
             auto& f = c.openPost();
             selectTab (f, T::TabSpectrum);
-            if (! match) click (f, "Match");
+            if (match) click (f, "Match");   // Match starts off
             click (f, side);
             c.play (14.0);   // the match needs three seconds of both
             save (*c.postEd, out, g_scale);

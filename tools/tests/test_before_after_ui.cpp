@@ -21,12 +21,15 @@ namespace
 using P = PostProcessor;
 using E = PostUi;
 
-std::unique_ptr<P> prepared()
+// `match`: Match turned on, as most of these tests are about it; false
+// leaves it as a new Scope starts.
+std::unique_ptr<P> prepared (bool match = true)
 {
     auto p = std::make_unique<P>();
     p->setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
     p->prepareToPlay (scopetest::kSR, scopetest::kBlk);
     p->setTestPreActive (true);
+    if (match) p->setLoudnessMatchOn (true);
     return p;
 }
 juce::MemoryBlock stateOf (P& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; }
@@ -152,39 +155,40 @@ TEST_CASE ("Before/after UI: the readout shows how much louder After is, and Aft
 
 TEST_CASE ("Before/after UI: Match is saved with the project and marks it changed; the side is not, and closing stops it")
 {
-    auto p = prepared();
+    auto p = prepared (false);   // as a new Scope starts
     auto e = openPostUi (*p);
     int changed = 0;
     e->onProjectChanged = [&] { ++changed; };
-    CHECK (lit (e->matchButtonForTest()));   // on by default
+    CHECK_FALSE (p->isLoudnessMatchOn());
+    CHECK_FALSE (lit (e->matchButtonForTest()));   // off by default: the mix plays as it is
 
     click (e->beforeButtonForTest());
     CHECK (changed == 0);   // the side is for now, not the project
     click (e->matchButtonForTest());
-    CHECK_FALSE (p->isLoudnessMatchOn());
-    CHECK_FALSE (lit (e->matchButtonForTest()));
+    CHECK (p->isLoudnessMatchOn());
+    CHECK (lit (e->matchButtonForTest()));
     CHECK (changed == 1);
 
     const auto saved = stateOf (*p);
     e.reset();
     CHECK_FALSE (p->isBeforeAfterOn());   // closed: you'd hear it with no frame to say so
 
-    auto q = prepared();
+    auto q = prepared (false);
     q->setStateInformation (saved.getData(), (int) saved.getSize());
     auto reopened = openPostUi (*q);
-    CHECK_FALSE (q->isLoudnessMatchOn());
-    CHECK_FALSE (lit (reopened->matchButtonForTest()));
+    CHECK (q->isLoudnessMatchOn());
+    CHECK (lit (reopened->matchButtonForTest()));
     CHECK_FALSE (q->isBeforeAfterOn());
     CHECK_FALSE (lit (reopened->beforeButtonForTest()));
 
     // A project loaded into an open window shows its Match at the next tick.
-    q->setLoudnessMatchOn (true);
-    const auto on = stateOf (*q);
+    q->setLoudnessMatchOn (false);
+    const auto off = stateOf (*q);
     click (reopened->matchButtonForTest());
-    REQUIRE_FALSE (q->isLoudnessMatchOn());
-    q->setStateInformation (on.getData(), (int) on.getSize());
+    REQUIRE (q->isLoudnessMatchOn());
+    q->setStateInformation (off.getData(), (int) off.getSize());
     reopened->tickForTest();
-    CHECK (lit (reopened->matchButtonForTest()));
+    CHECK_FALSE (lit (reopened->matchButtonForTest()));
 }
 
 TEST_CASE ("Before/after UI: an offline render or the difference playing is not before/after's frame")
