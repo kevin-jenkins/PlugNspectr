@@ -1075,46 +1075,64 @@ void HarmonicsView::paintScan (juce::Graphics& g, const scope::plot::Plot& p) co
     const auto v = as::verdictOf (steps);
     {
         const scope::plot::Plot::WellClip clip (p, g);
-        // The threshold: aliasing this loud or louder counts.
-        const float ty = p.y (as::kOnsetDb);
-        g.setColour (m_style.warn.withAlpha (0.6f));
-        const float dash[] { 4.0f, 4.0f };
-        g.drawDashedLine ({ p.rect().getX(), ty, p.rect().getRight(), ty }, dash, 2, 1.0f);
-
-        // The steps read, joined; a step with none found sits on the floor.
-        juce::Path line;
-        bool started = false;
-        for (const auto& s : steps)
-        {
-            if (s.state != as::StepState::Read) { started = false; continue; }   // a gap: not joined over
-            const juce::Point<float> pt (p.x (s.hz), p.y (juce::jmax (kScanFloorDb, s.aliasDb)));
-            if (! started) line.startNewSubPath (pt); else line.lineTo (pt);
-            started = true;
-        }
-        p.strokePost (g, line);
-        for (const auto& s : steps)
-        {
-            const float x = p.x (s.hz);
-            if (s.state == as::StepState::Read)
-            {
-                g.setColour (s.aliases() ? m_style.warn : m_style.post);
-                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, p.y (juce::jmax (kScanFloorDb, s.aliasDb)) }));
-            }
-            else if (s.state != as::StepState::Pending)
-            {
-                // Can't be read: said on the floor, under where a reading would be.
-                g.setFont (m_style.legendFont);
-                g.setColour (m_style.legendText);
-                g.drawText (s.state == as::StepState::Blind ? "n/a" : "---",
-                            juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ x, p.rect().getBottom() - 10.0f }),
-                            juce::Justification::centred, false);
-            }
-        }
+        drawScanThreshold (g, p);
+        drawScanLine (g, p);
+        drawScanSteps (g, p);
     }
     if (v.onset >= 0) p.drawMark (g, steps[(size_t) v.onset].hz, "starts");
     if (m_scan.running()) p.drawMark (g, m_scan.wantHz(), as::hzText (m_scan.wantHz()));
     p.drawLegend (g, { { kPostName, m_style.post } });
     drawScanPanel (g, p);
+}
+
+// The threshold: aliasing this loud or louder counts.
+void HarmonicsView::drawScanThreshold (juce::Graphics& g, const scope::plot::Plot& p) const
+{
+    const float ty = p.y (scope::aliasscan::kOnsetDb);
+    g.setColour (m_style.warn.withAlpha (0.6f));
+    const float dash[] { 4.0f, 4.0f };
+    g.drawDashedLine ({ p.rect().getX(), ty, p.rect().getRight(), ty }, dash, 2, 1.0f);
+}
+
+// The steps read, joined; a step with none found sits on the floor.
+void HarmonicsView::drawScanLine (juce::Graphics& g, const scope::plot::Plot& p) const
+{
+    namespace as = scope::aliasscan;
+    juce::Path line;
+    bool started = false;
+    for (const auto& s : m_scan.steps())
+    {
+        if (s.state != as::StepState::Read) { started = false; continue; }   // a gap: not joined over
+        const juce::Point<float> pt (p.x (s.hz), p.y (juce::jmax (kScanFloorDb, s.aliasDb)));
+        if (! started) line.startNewSubPath (pt); else line.lineTo (pt);
+        started = true;
+    }
+    p.strokePost (g, line);
+}
+
+// Each step: a dot where it was read (in the warning colour where it
+// aliases), or what kept it from being read, on the floor under it.
+void HarmonicsView::drawScanSteps (juce::Graphics& g, const scope::plot::Plot& p) const
+{
+    namespace as = scope::aliasscan;
+    for (const auto& s : m_scan.steps())
+    {
+        const float x = p.x (s.hz);
+        if (s.state == as::StepState::Read)
+        {
+            g.setColour (s.aliases() ? m_style.warn : m_style.post);
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, p.y (juce::jmax (kScanFloorDb, s.aliasDb)) }));
+        }
+        else if (s.state != as::StepState::Pending)
+        {
+            // Can't be read: said on the floor, under where a reading would be.
+            g.setFont (m_style.legendFont);
+            g.setColour (m_style.legendText);
+            g.drawText (s.state == as::StepState::Blind ? "n/a" : "---",
+                        juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ x, p.rect().getBottom() - 10.0f }),
+                        juce::Justification::centred, false);
+        }
+    }
 }
 
 void HarmonicsView::drawScanPanel (juce::Graphics& g, const scope::plot::Plot& p) const

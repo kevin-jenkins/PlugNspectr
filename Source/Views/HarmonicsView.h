@@ -252,6 +252,10 @@ private:
     bool showsScan() const { return m_scanMode && ! m_scan.steps().empty(); }
     scope::plot::Plot scanPlot() const;
     void paintScan (juce::Graphics&, const scope::plot::Plot&) const;
+    // paintScan's stages, inside the well.
+    void drawScanThreshold (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawScanLine (juce::Graphics&, const scope::plot::Plot&) const;
+    void drawScanSteps (juce::Graphics&, const scope::plot::Plot&) const;
     void drawScanPanel (juce::Graphics&, const scope::plot::Plot&) const;
     void layoutScanButton();
     ViewTheme::Summary scanSummary() const;
