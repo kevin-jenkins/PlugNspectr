@@ -167,9 +167,23 @@ jobs:
             want=$(sha256sum "out/$name" | cut -d' ' -f1)
             [ "$have" = "$want" ] || { echo "::error::$name differs from R2's ($have, release: $want): only $REPLACE may change"; exit 1; }
           done
-          mkdir r2-old
-          r2 s3 cp "s3://$R2_BUCKET/scope/$VERSION/$REPLACE" "r2-old/$REPLACE" --only-show-errors
-          python3 packaging/signed_only.py "r2-old/$REPLACE" "out/$REPLACE"
+          # R2 already holding the release's zip means an earlier replace wrote it (after this
+          # same check) and stopped before the rest: finish the rest. Then only SHA256SUMS,
+          # the mirror and the feed may still differ; with all of them agreeing, there is
+          # nothing to replace.
+          have=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "scope/$VERSION/$REPLACE" --query 'Metadata.sha256' --output text)
+          if [ "$have" = "$(sha256sum "out/$REPLACE" | cut -d' ' -f1)" ]; then
+            sums=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "scope/$VERSION/SHA256SUMS" --query 'Metadata.sha256' --output text)
+            if [ "$sums" = "$(sha256sum out/SHA256SUMS | cut -d' ' -f1)" ]; then
+              gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D mirror -p SHA256SUMS
+              cmp -s mirror/SHA256SUMS out/SHA256SUMS && { echo "::error::$REPLACE is already replaced everywhere: nothing to replace"; exit 1; }
+            fi
+            echo "$REPLACE is already on R2 (an earlier replace stopped partway): finishing the rest"
+          else
+            mkdir r2-old
+            r2 s3 cp "s3://$R2_BUCKET/scope/$VERSION/$REPLACE" "r2-old/$REPLACE" --only-show-errors
+            python3 packaging/signed_only.py "r2-old/$REPLACE" "out/$REPLACE"
+          fi
 
       - name: R2 - the files, each read back from its public address
         run: |
@@ -256,7 +270,12 @@ jobs:
           fi
           # A replace for a version the feed has moved past leaves the feed (and the Live
           # check) alone: the files are fixed, and latest.json names the newer version.
-          if [ -n "$REPLACE" ] && [ "$live" != - ] && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' live.json)" != "$VERSION" ]; then
+          newer=0
+          if [ -n "$REPLACE" ] && [ "$live" != - ]; then
+            newer=$(python3 -c 'import json,sys; sys.path.insert(0, "packaging"); import scope_feed as f
+          print(int(f.version_key(json.load(open(sys.argv[1]))["version"]) > f.version_key(sys.argv[2])))' live.json "$VERSION")
+          fi
+          if [ "$newer" = 1 ]; then
             echo "scope/latest.json names a newer version: left as it is"
             echo "SKIP_LIVE=1" >> "$GITHUB_ENV"
             exit 0

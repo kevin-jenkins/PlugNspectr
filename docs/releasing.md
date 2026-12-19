@@ -90,6 +90,5 @@ gh workflow run publish-downloads.yml --ref main -f version=2.0.1 -f replace=Bil
 Before writing anything, the workflow checks two things. Every other file must already match
 what is on the download site. The new zip must be the old one with only signatures added
 (`packaging/signed_only.py`). If both hold, it copies the zip, `SHA256SUMS` and the feed over the
-old ones. A replaced file isn't served as immutable, so caches ask for it again.
-gh workflow run publish-downloads.yml --ref main -f version=2.0.1 -f replace=BiltroyScope-2.0.1-Windows-x64.zip
-```
+old ones. A replaced file isn't served as immutable, so caches ask for it again. If a replace
+stops partway, run it again with the same `replace`: it finishes the files the first run didn't.

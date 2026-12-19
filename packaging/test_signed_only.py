@@ -25,8 +25,15 @@ def unsigned_dll(size=4096, fill=0x11):
     return bytes(d)
 
 
-def sign(dll, table=b"\x30" * 1000, pad=0):
+def certificate(der=b"\x30\x82" + b"\x01" * 997):
+    """One WIN_CERTIFICATE (revision 2.0, PKCS#7) around der, padded to 8 bytes as signtool does."""
+    body = struct.pack("<IHH", 8 + len(der), 0x0200, 0x0002) + der
+    return body + b"\0" * (-len(body) % 8)
+
+
+def sign(dll, table=None, pad=0):
     """dll as signtool leaves it: padded, a certificate table appended, the header filled in."""
+    table = certificate() if table is None else table
     d = bytearray(dll) + b"\0" * pad
     off = len(d)
     d += table
@@ -107,6 +114,47 @@ class SignedOnly(unittest.TestCase):
         s = sign(d) + b"\0" * 8
         with self.assertRaisesRegex(so.NotSignedOnly, "no certificate table at the end"):
             self.check([(DLL, d)], [(DLL, s)])
+
+    def test_a_table_that_isnt_a_win_certificate_fails(self):
+        d = unsigned_dll()
+        with self.assertRaisesRegex(so.NotSignedOnly, "isn't one PKCS#7 WIN_CERTIFICATE"):
+            self.check([(DLL, d)], [(DLL, sign(d, table=b"MZ" + b"\x01" * 998))])
+
+    def test_bytes_after_the_certificate_fail(self):
+        d = unsigned_dll()
+        cert = bytearray(certificate())
+        cert[-1] = 9
+        with self.assertRaisesRegex(so.NotSignedOnly, "bytes follow it"):
+            self.check([(DLL, d)], [(DLL, sign(d, table=bytes(cert)))])
+
+    def test_a_huge_table_fails(self):
+        d = unsigned_dll()
+        with self.assertRaisesRegex(so.NotSignedOnly, "certificate table, over"):
+            self.check([(DLL, d)], [(DLL, sign(d, table=certificate(b"\x30" + b"\x01" * 70000)))])
+
+    def test_an_image_without_a_security_directory_fails(self):
+        d = bytearray(unsigned_dll())
+        struct.pack_into("<I", d, PE + so._RVA_COUNT, 4)
+        with self.assertRaisesRegex(so.NotSignedOnly, "isn't a PE32\\+ binary"):
+            self.check([(DLL, bytes(d))], [(DLL, sign(bytes(d)))])
+
+    def test_a_prefix_before_the_first_entry_fails(self):
+        d = unsigned_dll()
+        with Zips([(DLL, d)], [(DLL, sign(d))]) as z:
+            with open(z.new, "rb") as f:
+                body = f.read()
+            with open(z.new, "wb") as f:
+                f.write(b"PK\x05\x06" + b"\0" * 60 + body)   # zipfile still reads it
+            with self.assertRaises(so.NotSignedOnly):
+                so.check(z.old, z.new)
+
+    def test_a_new_comment_fails(self):
+        d = unsigned_dll()
+        with Zips([(DLL, d)], [(DLL, sign(d))]) as z:
+            with zipfile.ZipFile(z.new, "a") as n:
+                n.comment = b"payload"
+            with self.assertRaisesRegex(so.NotSignedOnly, "comment changed"):
+                so.check(z.old, z.new)
 
     def test_main_exit_codes(self):
         d = unsigned_dll()
