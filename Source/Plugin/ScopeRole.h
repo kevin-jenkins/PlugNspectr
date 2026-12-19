@@ -65,8 +65,10 @@
     ready one way and the partner's the other, and only while the timeline
     has cast no vote for kAudioAfterMs, so it moves a lock the timeline made
     once the timeline falls quiet (a plugin's latency raised past a block).
-    Where the timeline works, it alone decides; it votes only with less
-    than a block between the Scopes, where the audio can't lean at all.
+    Only in a host that shifts later inserts back (setShiftedTimelines):
+    there the timeline votes only with less than a block between the
+    Scopes, where the audio can't lean at all. Elsewhere the timeline
+    pairs at any latency, and alone decides.
 
     Two slots. A third instance finds both taken and stays idle. A slot frees
     at once when its instance goes away (release()), or after kSlotStaleMs of
@@ -209,7 +211,7 @@ public:
     // Audio thread: this instance's audio arrives after its partner's, as
     // estimates in a row have it: the host can't be running it first.
     // The partner's says the same the other way round.
-    bool     audioSaysDownstream() const { return m_audio.downstreamAgreed(); }
+    bool     audioSaysDownstream() const { return m_shiftedTimelines.load (std::memory_order_relaxed) && m_audio.downstreamAgreed(); }
 
 private:
     // What the partner last published, read in one go before ours is written.
@@ -336,6 +338,7 @@ private:
     // to say.
     void lockFromAudio (uint32_t nowMs, const RoleShared::Slot& other)
     {
+        if (! m_shiftedTimelines.load (std::memory_order_relaxed)) return;
         const uint32_t lastVote = m_lastVoteMs.load (std::memory_order_relaxed);
         if (lastVote != 0 && (uint32_t) (nowMs - lastVote) < kAudioAfterMs) return;
         const int mine = m_audio.ready();

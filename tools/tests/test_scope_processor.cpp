@@ -754,6 +754,8 @@ struct LatentChain
     int latency = 3344;                        // samples between them (Pro-Q 4 Low at 48 kHz)
     std::vector<int> sizes { 2048, 1024, 2048, 1536, 512, 2048 };   // ASIO-Guard: the block size varies
     bool hostTimePerInsert = false;            // the host's time differs between the two inserts
+    bool shifted = true;                       // the host shifts later inserts back (Cubase)
+    bool playing = true;                       // stopped: no timeline, no host time
     std::vector<float> in;                     // what reaches the first
     std::function<float (int64_t)> intoSecond; // what reaches the second, by sample
     std::function<bool (int64_t)> secondSkipped;   // the host doesn't call the second at this cycle
@@ -780,11 +782,14 @@ struct LatentChain
                 const bool later = p == second;
                 if (later && secondSkipped && secondSkipped (pos)) continue;
                 juce::AudioPlayHead::PositionInfo info;
-                info.setIsPlaying (true);
-                info.setTimeInSamples (pos - (later ? latency : 0));
-                info.setHostTimeNs (ns + (later && hostTimePerInsert ? 3000u : 0u));
+                info.setIsPlaying (playing);
+                if (playing)
+                {
+                    info.setTimeInSamples (pos - (later && shifted ? latency : 0));
+                    info.setHostTimeNs (ns + (later && hostTimePerInsert ? 3000u : 0u));
+                }
                 p->setCpuClockForTest (clock);
-                p->setShiftedTimelinesForTest (true);
+                p->setShiftedTimelinesForTest (shifted);
                 p->setBlockPositionForTest (ms, info);
                 juce::AudioBuffer<float> b (2, n);
                 for (int i = 0; i < n; ++i)
@@ -982,4 +987,18 @@ TEST_CASE ("Scope: a plugin's latency raised past a block, and the Scopes swappe
     c.run (16.0);
     CHECK (b->activeRole() == Role::Pre);
     CHECK (a->activeRole() == Role::Post);
+}
+
+TEST_CASE ("Scope: in a host that doesn't shift later inserts back, the audio never decides the roles")
+{
+    // There the timeline pairs at any latency, so a quiet timeline means
+    // stopped, not a latent plugin: the audio could only overrule it.
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    LatentChain c;
+    c.first = a.get(); c.second = b.get();
+    c.latency = 10031; c.shifted = false; c.playing = false;
+    c.run (14.0);
+    CHECK (a->activeRole() == Role::Unknown);
+    CHECK (b->activeRole() == Role::Unknown);
 }
