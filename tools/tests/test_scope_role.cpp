@@ -101,110 +101,190 @@ TEST_CASE ("Scope role: a lone instance doesn't decide")
     CHECK_FALSE (a.isIdle());
 }
 
-TEST_CASE ("Scope role: a lone instance acts as Pre for now, and never locks")
+namespace
+{
+bool ownerAlive (uint32_t, uint32_t) { return true; }
+bool ownerGone  (uint32_t, uint32_t) { return false; }
+}
+
+TEST_CASE ("Scope role: the first Scope takes Pre at once, and never locks alone")
 {
     Host h;
     RoleDetector a (11);
-    CHECK_FALSE (a.actsAsPre());          // detection off: nothing to go on
     a.attach (&h.shared);
-    CHECK (a.actsAsPre());                // before the host calls it: no other Scope here
+    a.claimNow (h.nowMs, 1, &ownerAlive);
+    CHECK (a.autoRole() == Role::Pre);        // before the host calls it
     h.cycles (kLock * 5, { &a });
-    CHECK (a.actsAsPre());
+    CHECK (a.autoRole() == Role::Pre);
     CHECK (a.lockedRole() == Role::Unknown);
-    CHECK_FALSE (a.partnerPresent());
+    CHECK_FALSE (a.movedByOrder());
 }
 
-TEST_CASE ("Scope role: a Scope added before a lone one moves it to Post")
+TEST_CASE ("Scope role: the next Scope sees the Pre and takes Post at once")
 {
     Host h;
     RoleDetector a (11), b (22);
-    a.attach (&h.shared);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &ownerAlive);
     h.cycles (100, { &a });
-    REQUIRE (a.actsAsPre());
-    b.attach (&h.shared);
-    CHECK_FALSE (b.actsAsPre());          // the other Scope is here already
-    h.cycles (kLock + 5, { &b, &a });
-    CHECK (b.lockedRole() == Role::Pre);
-    CHECK (a.lockedRole() == Role::Post);
-    CHECK_FALSE (a.actsAsPre());
-}
-
-TEST_CASE ("Scope role: a Scope added after a lone one leaves it Pre throughout")
-{
-    Host h;
-    RoleDetector a (11), b (22);
-    a.attach (&h.shared);
-    h.cycles (100, { &a });
-    b.attach (&h.shared);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    CHECK (b.autoRole() == Role::Post);
+    // In the chain that way round, nothing moves.
     for (int i = 0; i < kLock + 5; ++i)
     {
         h.cycle ({ &a, &b });
-        REQUIRE ((a.actsAsPre() || a.lockedRole() == Role::Pre));
-        REQUIRE_FALSE (b.actsAsPre());
+        REQUIRE (a.autoRole() == Role::Pre);
+        REQUIRE (b.autoRole() == Role::Post);
     }
     CHECK (a.lockedRole() == Role::Pre);
-    CHECK (b.lockedRole() == Role::Post);
+    CHECK_FALSE (b.movedByOrder());
+
+    // Claimed by the host's first call instead (no prepare): the same.
+    Host h2;
+    RoleDetector c (33), d (44);
+    c.attach (&h2.shared); d.attach (&h2.shared);
+    h2.cycles (5, { &c, &d });
+    CHECK (c.autoRole() == Role::Pre);
+    CHECK (d.autoRole() == Role::Post);
+}
+
+TEST_CASE ("Scope role: the next Scope inserted before the plugin swaps the two once the order shows")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    REQUIRE (a.autoRole() == Role::Pre);
+    REQUIRE (b.autoRole() == Role::Post);
+    h.cycles (kLock / 2, { &b, &a });
+    CHECK (a.autoRole() == Role::Pre);        // not on a few blocks
+    h.cycles (kLock, { &b, &a });
+    CHECK (b.autoRole() == Role::Pre);
+    CHECK (a.autoRole() == Role::Post);
+    CHECK (a.movedByOrder());
+    CHECK (b.movedByOrder());
+}
+
+TEST_CASE ("Scope role: a Scope added beside a lone Post takes Pre")
+{
+    Host h;
+    auto a = std::make_unique<RoleDetector> (11);
+    RoleDetector b (22), c (33);
+    a->attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
+    a->claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    h.cycles (5, { a.get(), &b });
+    a->release();                             // the Pre removed
+    a.reset();
+    h.cycles (5, { &b });
+    CHECK (b.autoRole() == Role::Post);       // stays as it was
+    c.claimNow (h.nowMs, 1, &ownerAlive);
+    CHECK (c.autoRole() == Role::Pre);
+}
+
+TEST_CASE ("Scope role: a Scope added next takes the other role from one set by hand")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &ownerAlive);
+    a.setForcedRole (Role::Post);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    CHECK (b.autoRole() == Role::Pre);
+}
+
+TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already holds it")
+{
+    SUBCASE ("loaded in either order")
+    {
+        Host h;
+        RoleDetector pre (11), post (22);
+        pre.attach (&h.shared); post.attach (&h.shared);
+        pre.preferRole (Role::Pre); post.preferRole (Role::Post);
+        post.claimNow (h.nowMs, 1, &ownerAlive);   // the later one loads first
+        pre.claimNow (h.nowMs, 1, &ownerAlive);
+        CHECK (post.autoRole() == Role::Post);
+        CHECK (pre.autoRole() == Role::Pre);
+    }
+    SUBCASE ("a copy of the Pre takes Post")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        a.preferRole (Role::Pre); b.preferRole (Role::Pre);
+        a.claimNow (h.nowMs, 1, &ownerAlive);
+        b.claimNow (h.nowMs, 1, &ownerAlive);
+        CHECK (a.autoRole() == Role::Pre);
+        CHECK (b.autoRole() == Role::Post);
+    }
+    SUBCASE ("restored after it took its slot")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        a.claimNow (h.nowMs, 1, &ownerAlive);
+        a.preferRole (Role::Post);
+        CHECK (a.autoRole() == Role::Post);
+        b.claimNow (h.nowMs, 1, &ownerAlive);
+        b.preferRole (Role::Post);                 // a copy: a holds Post already
+        CHECK (b.autoRole() == Role::Pre);
+    }
+}
+
+TEST_CASE ("Scope role: a Pre the host stops calling keeps its slot from the next Scope")
+{
+    // Cubase stops calling a plugin whose input is silent, for as long as
+    // it stays silent.
+    Host h;
+    RoleDetector a (11), b (22), c (33);
+    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    h.cycles (5, { &a, &b });
+    h.cycles (60000 / 11, { &b });            // a minute of only the Post
+    CHECK_FALSE (b.partnerAlive());           // silent a minute...
+    c.claimNow (h.nowMs, 1, &ownerAlive);
+    CHECK (c.isIdle());                       // ...but its owner is still there
+    h.cycles (5, { &c, &b });
+    CHECK (c.isIdle());                       // nor does the host's call take it
+    h.cycles (5, { &a, &b });
+    CHECK (a.autoRole() == Role::Pre);
+    CHECK_FALSE (a.isIdle());
+}
+
+TEST_CASE ("Scope role: a slot whose owner has gone is taken, once silent")
+{
+    // A crashed host, on macOS, where the segment outlives it.
+    Host h;
+    RoleDetector a (11), b (22), c (33);
+    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
+    a.claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs, 1, &ownerAlive);
+    h.cycles (5, { &a, &b });
+    c.claimNow (h.nowMs, 2, &ownerGone);
+    CHECK (c.isIdle());                       // not while they still beat
+    h.nowMs += RoleDetector::kSlotStaleMs + 1;
+    RoleDetector d (44);
+    d.attach (&h.shared);
+    d.claimNow (h.nowMs, 2, &ownerGone);
+    CHECK_FALSE (d.isIdle());
+    CHECK (d.autoRole() == Role::Pre);        // both gone: nobody there to pair with
 }
 
 TEST_CASE ("Scope role: a partner the host stops calling for several seconds is still there")
 {
-    // Cubase stops calling a plugin whose input is silent: the Scope before
-    // the plugin goes quiet while a tail still reaches the one after it.
-    SUBCASE ("before the roles lock")
-    {
-        Host h;
-        RoleDetector a (11), b (22);
-        a.attach (&h.shared);
-        h.cycles (100, { &a });
-        b.attach (&h.shared);
-        h.cycles (50, { &a, &b });
-        h.cycles (8000 / 11, { &b });     // eight seconds of only the later Scope
-        CHECK_FALSE (b.partnerAlive());   // no votes without it
-        CHECK (b.partnerPresent());
-        CHECK_FALSE (b.actsAsPre());      // not a second Pre beside it
-        h.cycles (kLock + 5, { &a, &b });
-        CHECK (a.lockedRole() == Role::Pre);
-        CHECK (b.lockedRole() == Role::Post);
-    }
-    SUBCASE ("once locked")
-    {
-        Host h;
-        RoleDetector a (11), b (22);
-        a.attach (&h.shared); b.attach (&h.shared);
-        h.cycles (kLock + 5, { &a, &b });
-        h.cycles (8000 / 11, { &b });
-        CHECK (b.lockedRole() == Role::Post);
-        CHECK (b.partnerPresent());
-        CHECK_FALSE (b.actsAsPre());
-    }
-    SUBCASE ("a partner silent past kGoneMs has gone")
-    {
-        Host h;
-        RoleDetector a (11), b (22);
-        a.attach (&h.shared); b.attach (&h.shared);
-        h.cycles (5, { &a, &b });
-        h.cycles ((int) (RoleDetector::kGoneMs / 11) + 2, { &b });
-        CHECK_FALSE (b.partnerPresent());
-        CHECK (b.lockedRole() == Role::Unknown);
-        CHECK_FALSE (b.isConflicted());
-        CHECK_FALSE (b.isIdle());
-        CHECK (b.actsAsPre());
-    }
-}
-
-TEST_CASE ("Scope role: a partner removed before the lock leaves the other acting as Pre")
-{
     Host h;
-    auto a = std::make_unique<RoleDetector> (11);
-    RoleDetector b (22);
-    a->attach (&h.shared); b.attach (&h.shared);
-    h.cycles (50, { a.get(), &b });
-    REQUIRE_FALSE (b.actsAsPre());
-    a->release();
-    a.reset();
-    CHECK_FALSE (b.actsAsPre());          // not until it next runs
-    h.cycles (1, { &b });
-    CHECK (b.actsAsPre());
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    h.cycles (50, { &a, &b });
+    h.cycles (8000 / 11, { &b });             // eight seconds of only the later Scope
+    CHECK_FALSE (b.partnerAlive());           // no votes without it
+    CHECK_FALSE (b.isConflicted());           // its last stamp isn't a second Pre
+    CHECK (b.autoRole() == Role::Post);
+    h.cycles (kLock + 5, { &a, &b });
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
 }
 
 TEST_CASE ("Scope role: a third instance stays idle, and the pair still decides")
@@ -215,7 +295,6 @@ TEST_CASE ("Scope role: a third instance stays idle, and the pair still decides"
     h.cycles (kLock + 5, { &a, &b, &c });
     CHECK (c.isIdle());
     CHECK (c.lockedRole() == Role::Unknown);
-    CHECK_FALSE (c.actsAsPre());
     CHECK (c.onBlock (h.nowMs, h.stamp()) == Role::Idle);
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
@@ -359,8 +438,6 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK (b.lockedRole() == Role::Unknown);
     CHECK (a.isConflicted());
     CHECK (b.isConflicted());
-    CHECK_FALSE (a.actsAsPre());         // side by side: say so, not Pre
-    CHECK_FALSE (b.actsAsPre());
 }
 
 TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both lock")
@@ -558,7 +635,7 @@ TEST_CASE ("Scope role: no fixed order (two threads) never locks")
     CHECK (b.lockedRole() == Role::Unknown);
 }
 
-TEST_CASE ("Scope role: a removed instance's slot frees at once, or after it goes silent")
+TEST_CASE ("Scope role: a removed instance's slot frees at once, and a silent one's never does")
 {
     Host h;
     auto a = std::make_unique<RoleDetector> (11);
@@ -571,15 +648,16 @@ TEST_CASE ("Scope role: a removed instance's slot frees at once, or after it goe
     h.cycles (1, { &b, &c });
     CHECK_FALSE (c.isIdle());
 
-    // An instance that just stops (a crashed host) gives its slot up after
-    // kSlotStaleMs.
+    // An instance that just stops keeps its slot: the host may only have
+    // stopped calling it (a silent track). Only a claim off the audio
+    // thread that finds its owner gone takes it (see below).
     Host h2;
     RoleDetector d (44), e (55), f (66);
     d.attach (&h2.shared); e.attach (&h2.shared); f.attach (&h2.shared);
     h2.cycles (5, { &d, &e, &f });
     REQUIRE (f.isIdle());
     h2.cycles ((int) (RoleDetector::kSlotStaleMs / 11) + 2, { &e, &f });
-    CHECK_FALSE (f.isIdle());
+    CHECK (f.isIdle());
 }
 
 TEST_CASE ("Scope role: the cycle stamp")

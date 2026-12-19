@@ -230,7 +230,8 @@ scope::PanelFacts BiltroyScopeEditor::panelFacts() const
     f.sending = preSending();
     f.levelDb = m_levelDb;
     f.hint    = m_showMainHint;
-    f.partnerPresent = m_proc.partnerPresent();
+    f.moved   = m_proc.movedByOrder();
+    f.partnerAlive = m_proc.partnerAlive();
     f.conflict     = m_proc.rolesConflict();
     f.votedLately  = scope::panel::votedLately (juce::Time::getMillisecondCounter(), m_proc.lastVoteMs());
     return f;

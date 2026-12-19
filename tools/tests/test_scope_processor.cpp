@@ -62,9 +62,10 @@ TEST_CASE ("Scope: two instances in a chain take Pre and Post through processBlo
     Shared sh;
     auto a = scopeOn (sh), b = scopeOn (sh);
     int block = 0; uint32_t ms = 5000;
+    CHECK (a->activeRole() == Role::Pre);       // in the order they were added
+    CHECK (b->activeRole() == Role::Post);
     runChain ({ a.get(), b.get() }, 20, block, ms);
-    CHECK (a->activeRole() == Role::Pre);       // alone at its first block: Pre for now
-    CHECK (b->activeRole() == Role::Unknown);   // still deciding
+    CHECK (a->detectedRole() == Role::Unknown);   // the order not confirmed yet
     runChain ({ a.get(), b.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
     CHECK (a->activeRole() == Role::Pre);
     CHECK (b->activeRole() == Role::Post);
@@ -78,7 +79,7 @@ TEST_CASE ("Scope: two instances in a chain take Pre and Post through processBlo
     CHECK (c->activeRole() == Role::Post);
 }
 
-TEST_CASE ("Scope: a lone Scope acts as Pre, passing audio through untouched")
+TEST_CASE ("Scope: the first Scope takes Pre at once, passing audio through untouched")
 {
     Shared sh;
     auto a = scopeOn (sh);
@@ -94,33 +95,36 @@ TEST_CASE ("Scope: a lone Scope acts as Pre, passing audio through untouched")
                 REQUIRE (b.getSample (c, i) == in.getSample (c, i));
     }
     CHECK (a->activeRole() == Role::Pre);
-    CHECK (a->detectedRole() == Role::Unknown);   // for now: it never locks alone
+    CHECK (a->detectedRole() == Role::Unknown);   // it never locks alone
     CHECK (a->postProcessor().getRms().postDb <= -90.0f);
 }
 
-TEST_CASE ("Scope: until the role is known, a second Scope passes audio through untouched, and nothing measures")
+TEST_CASE ("Scope: a saved project reopens with the roles it had, whatever order it loads in")
 {
     Shared sh;
     auto a = scopeOn (sh), b = scopeOn (sh);
-    juce::MidiBuffer midi;
-    for (int k = 0; k < 50; ++k)
-    {
-        const auto stamp = scope::cycleStamp (true, true, (int64_t) k * kBlk, false, 0);
-        auto x = sineBlock (k);
-        a->setBlockClockForTest (5000u + (uint32_t) k * 11u, stamp);
-        a->processBlock (x, midi);
-        auto in = sineBlock (k), y = sineBlock (k);
-        b->setBlockClockForTest (5000u + (uint32_t) k * 11u, stamp);
-        b->processBlock (y, midi);
-        for (int c = 0; c < 2; ++c)
-            for (int i = 0; i < kBlk; ++i)
-                REQUIRE (y.getSample (c, i) == in.getSample (c, i));
-    }
-    CHECK (b->activeRole() == Role::Unknown);
-    CHECK (b->postProcessor().getRms().postDb <= -90.0f);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ b.get(), a.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    REQUIRE (b->activeRole() == Role::Pre);   // moved by the chain's order
+    REQUIRE (a->activeRole() == Role::Post);
+    juce::MemoryBlock savedA, savedB;
+    a->getStateInformation (savedA);
+    b->getStateInformation (savedB);
+
+    // Reopened: the host loads A, then B, as it added them.
+    Shared sh2;
+    BiltroyScopeProcessor a2, b2;
+    a2.attachRoleForTest (&sh2.s); b2.attachRoleForTest (&sh2.s);
+    a2.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b2.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    a2.prepareToPlay (scopetest::kSR, kBlk);
+    b2.prepareToPlay (scopetest::kSR, kBlk);
+    CHECK (a2.activeRole() == Role::Post);
+    CHECK (b2.activeRole() == Role::Pre);
+    CHECK (a2.roleSetting() == Setting::Auto);
 }
 
-TEST_CASE ("Scope: a Scope added before a lone one moves it from Pre to Post")
+TEST_CASE ("Scope: a Scope added before the first one swaps the two once the order shows")
 {
     Shared sh;
     auto a = scopeOn (sh);
@@ -128,7 +132,7 @@ TEST_CASE ("Scope: a Scope added before a lone one moves it from Pre to Post")
     runChain ({ a.get() }, 100, block, ms);
     REQUIRE (a->activeRole() == Role::Pre);
     auto b = scopeOn (sh);
-    CHECK (b->activeRole() == Role::Unknown);   // the other Scope is here already
+    CHECK (b->activeRole() == Role::Post);      // it sees the Pre there
     runChain ({ b.get(), a.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
     CHECK (b->activeRole() == Role::Pre);
     CHECK (a->activeRole() == Role::Post);

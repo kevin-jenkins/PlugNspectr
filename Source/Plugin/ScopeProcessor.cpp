@@ -7,6 +7,19 @@
 #include "Post/ProjectChanged.h"
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
+#if JUCE_WINDOWS
+ #ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+ #define NOMINMAX
+ #endif
+ #include <windows.h>
+#else
+ #include <cerrno>
+ #include <signal.h>
+ #include <unistd.h>
+#endif
 #ifndef SCOPE_HEADLESS_TESTS
 #include "ScopeEditor.h"
 #endif
@@ -25,6 +38,15 @@ juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
         case BiltroyScopeProcessor::RoleSetting::Auto: break;
     }
     return "auto";
+}
+
+uint32_t thisProcess()
+{
+   #if JUCE_WINDOWS
+    return (uint32_t) ::GetCurrentProcessId();
+   #else
+    return (uint32_t) ::getpid();
+   #endif
 }
 } // namespace
 
@@ -114,6 +136,9 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     if (! m_roleAttachedForTest && m_roleRegion.data() == nullptr)
         if (auto* shared = scope::openStamped<scope::RoleShared> (m_roleRegion, scope::kRoleSegmentName, scope::kRoleMagic))
             m_detect.attach (shared);
+    // Takes a slot now: the role shows before the host's first call, and a
+    // Scope added next sees this one there.
+    m_detect.claimNow (m_testClock ? m_testNowMs : juce::Time::getMillisecondCounter(), thisProcess(), &roleOwnerAlive);
 
     // Both roles stay ready, so a role found (or set) later starts at once.
     const int ins = getTotalNumInputChannels(), outs = getTotalNumOutputChannels();
@@ -154,10 +179,30 @@ scope::Role BiltroyScopeProcessor::activeRole() const
         case RoleSetting::Post: return scope::Role::Post;
         case RoleSetting::Auto: break;
     }
-    // Alone, Auto acts as Pre until a partner and a lock say otherwise.
-    const auto locked = m_detect.lockedRole();
-    if (locked == scope::Role::Unknown && m_detect.actsAsPre()) return scope::Role::Pre;
-    return locked;
+    return m_detect.autoRole();
+}
+
+// Whether a role slot's owner still exists: an instance of this process
+// that hasn't gone away, or a process still running. Off the audio thread.
+bool BiltroyScopeProcessor::roleOwnerAlive (uint32_t pid, uint32_t id)
+{
+    if (pid == thisProcess())
+    {
+        const juce::ScopedLock sl (liveLock());
+        for (auto* p : liveInstances())
+            if (p->m_detect.id() == id) return true;
+        return false;
+    }
+   #if JUCE_WINDOWS
+    const HANDLE h = ::OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD) pid);
+    if (h == nullptr) return ::GetLastError() == ERROR_ACCESS_DENIED;   // there, but not ours to open
+    DWORD code = 0;
+    const bool running = ::GetExitCodeProcess (h, &code) && code == STILL_ACTIVE;
+    ::CloseHandle (h);
+    return running;
+   #else
+    return ::kill ((pid_t) pid, 0) == 0 || errno == EPERM;
+   #endif
 }
 
 void BiltroyScopeProcessor::setBlockClockForTest (uint32_t nowMs, uint64_t stamp)
@@ -346,6 +391,10 @@ void BiltroyScopeProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::XmlElement root (kStateTag);
     root.setAttribute ("version", kStateVersion);
     root.setAttribute ("role", settingName (roleSetting()));
+    // What Auto acts as, so a project reopens with the roles it had.
+    const auto autoRole = m_detect.autoRole();
+    if (autoRole == scope::Role::Pre || autoRole == scope::Role::Post)
+        root.setAttribute ("autoRole", autoRole == scope::Role::Pre ? "pre" : "post");
     for (auto [tag, inner] : { std::pair<const char*, juce::AudioProcessor*> { "Pre",  m_pre.get() },
                                std::pair<const char*, juce::AudioProcessor*> { "Post", m_post.get() } })
     {
@@ -364,6 +413,9 @@ void BiltroyScopeProcessor::setStateInformation (const void* data, int size)
 
     const auto role = xml->getStringAttribute ("role", "auto");
     setRoleSetting (role == "pre" ? RoleSetting::Pre : role == "post" ? RoleSetting::Post : RoleSetting::Auto);
+    const auto autoRole = xml->getStringAttribute ("autoRole");
+    if (autoRole == "pre")  m_detect.preferRole (scope::Role::Pre);
+    if (autoRole == "post") m_detect.preferRole (scope::Role::Post);
 
     for (auto [tag, inner] : { std::pair<const char*, juce::AudioProcessor*> { "Pre",  m_pre.get() },
                                std::pair<const char*, juce::AudioProcessor*> { "Post", m_post.get() } })

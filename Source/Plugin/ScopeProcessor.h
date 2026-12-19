@@ -71,14 +71,22 @@ public:
 
     //==========================================================================
     // Role. Any thread.
-    void        setRoleSetting (RoleSetting s) { m_setting.store ((int) s); }
+    void        setRoleSetting (RoleSetting s)
+    {
+        m_setting.store ((int) s);
+        m_detect.setForcedRole (s == RoleSetting::Pre  ? scope::Role::Pre
+                              : s == RoleSetting::Post ? scope::Role::Post : scope::Role::Unknown);
+    }
     RoleSetting roleSetting() const            { return (RoleSetting) m_setting.load(); }
     // What this instance does now: Idle while a third instance (whatever its
     // setting), else the setting if it isn't Auto, else what detection found
     // (Unknown while deciding).
     scope::Role activeRole() const;
     scope::Role detectedRole() const   { return m_detect.lockedRole(); }
-    bool        partnerPresent() const { return m_detect.partnerPresent(); }
+    // Auto took the other role from the one it arrived in: the host runs
+    // the two the other way round.
+    bool        movedByOrder() const   { return m_detect.movedByOrder(); }
+    bool        partnerAlive() const   { return m_detect.partnerAlive(); }
     bool        isThirdInstance() const { return m_detect.isIdle(); }
     bool        rolesConflict() const   { return m_detect.isConflicted(); }
     // The host's last block was a bypassed one. Any thread.
@@ -118,6 +126,7 @@ private:
     void        readPosition (const juce::AudioPlayHead::PositionInfo&, uint64_t& stamp, uint64_t& check);
     void        leaveRole (scope::Role now, juce::AudioBuffer<float>&);
     void        fadeOutPost (juce::AudioBuffer<float>&);
+    static bool roleOwnerAlive (uint32_t pid, uint32_t id);
     void        forwardContext (juce::AudioProcessor& inner);
 
     std::unique_ptr<PreProcessor>  m_pre;
