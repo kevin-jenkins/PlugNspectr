@@ -9,7 +9,10 @@ feedFile) read latest.json and redirect to the file it names. Their contract:
              release file's name for that version (PLATFORMS below, the same names as the
              Worker's PRODUCTS.scope.files and packaging/make-release*.)
 
-The rest (notes, page, url, sha256, size) is for people and for Scope's update check.
+The rest (notes, page, url, sha256, size) is for people and for Scope's update check. Each
+url is where the Worker's /dl link sends that platform (worker/downloads.js, fileUrl):
+the GitHub release for the platforms in GITHUB_PLATFORMS, DOWNLOAD_HOST for the rest.
+publish-downloads.yml's Live step checks each redirect against it.
 
   scope_feed.py make  --version V --notes URL --dir D   writes D/latest.json and D/SHA256SUMS
   scope_feed.py guard LIVE V                            refuses to put V over a newer feed
@@ -24,6 +27,13 @@ import sys
 
 DOWNLOAD_HOST = "https://download.biltroyaudio.com"
 PAGE = "https://biltroyaudio.com/scope"
+# Platforms sent from Scope's GitHub release instead of DOWNLOAD_HOST: browsers block the
+# Windows files from our download domain. This set must match the site Worker's
+# PRODUCTS.scope.fromGithub.platforms (biltroyaudio.com, worker/downloads.js) exactly, by
+# name, platform for platform: a platform added to PLATFORMS and served from GitHub goes in
+# both, or publish-downloads.yml's Live check fails on it.
+GITHUB_RELEASE = "https://github.com/kevin-jenkins/biltroy-scope/releases/download"
+GITHUB_PLATFORMS = frozenset({"windows-x64"})
 PRODUCT = "scope"
 # platform -> the release file's name for a version (the Worker's PRODUCTS.scope.files).
 PLATFORMS = {
@@ -54,6 +64,13 @@ def file_names(version):
     return {p: n.format(v=version) for p, n in PLATFORMS.items()}
 
 
+def file_url(platform, version, name):
+    """Where the site's /dl link sends this platform's file (the Worker's fileUrl)."""
+    if platform in GITHUB_PLATFORMS:
+        return f"{GITHUB_RELEASE}/v{version}/{name}"
+    return f"{DOWNLOAD_HOST}/{PRODUCT}/{version}/{name}"
+
+
 def sha256_of(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -78,7 +95,7 @@ def make_feed(version, notes, folder):
         files.append({
             "platform": platform,
             "name": name,
-            "url": f"{DOWNLOAD_HOST}/{PRODUCT}/{version}/{name}",
+            "url": file_url(platform, version, name),
             "sha256": digest,
             "size": size,
         })

@@ -47,6 +47,14 @@ def worker_feed_file(feed, platform):
     return v, name
 
 
+def worker_file_url(platform, version, name):
+    """The site Worker's fileUrl (worker/downloads.js, PRODUCTS.scope.fromGithub), in Python:
+    where its /dl link sends each platform, which the feed's url must name."""
+    if platform == "windows-x64":
+        return f"https://github.com/kevin-jenkins/biltroy-scope/releases/download/v{version}/{name}"
+    return f"https://download.biltroyaudio.com/scope/{version}/{name}"
+
+
 class MakeFeed(unittest.TestCase):
     def test_feed_meets_the_worker_contract_for_every_platform(self):
         with Folder() as d:
@@ -59,13 +67,29 @@ class MakeFeed(unittest.TestCase):
             feed, sums = sf.make_feed("2.0.0", NOTES, d.dir)
             for f in feed["files"]:
                 body = d.data[f["name"]]
-                self.assertEqual(f["url"], f"https://download.biltroyaudio.com/scope/2.0.0/{f['name']}")
+                self.assertEqual(f["url"], worker_file_url(f["platform"], "2.0.0", f["name"]))
                 self.assertEqual(f["sha256"], hashlib.sha256(body).hexdigest())
                 self.assertEqual(f["size"], len(body))
                 self.assertIn(f"{f['sha256']}  {f['name']}\n", sums)
             self.assertEqual(len(sums.splitlines()), 3)
             self.assertEqual(feed["notes"], NOTES)
             self.assertEqual(feed["page"], "https://biltroyaudio.com/scope")
+
+    def test_windows_url_is_the_github_release_asset_and_macos_stays_on_the_download_host(self):
+        with Folder("2.0.2") as d:
+            feed, _ = sf.make_feed("2.0.2", NOTES, d.dir)
+            urls = {f["platform"]: f["url"] for f in feed["files"]}
+            self.assertEqual(urls["windows-x64"], "https://github.com/kevin-jenkins/biltroy-scope/releases/download/"
+                                                  "v2.0.2/BiltroyScope-2.0.2-Windows-x64.zip")
+            self.assertEqual(urls["macos"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.pkg")
+            self.assertEqual(urls["macos-zip"], "https://download.biltroyaudio.com/scope/2.0.2/BiltroyScope-2.0.2-macOS.zip")
+
+    def test_the_github_platforms_are_named_ones_of_the_feed(self):
+        # A named set, like the Worker's fromGithub.platforms: every member is a platform
+        # the feed lists, and only those listed are sent from GitHub (no prefix match).
+        self.assertTrue(sf.GITHUB_PLATFORMS <= set(sf.PLATFORMS))
+        self.assertEqual(sf.file_url("windows-x64-other", "2.0.2", "f.zip"),
+                         "https://download.biltroyaudio.com/scope/2.0.2/f.zip")
 
     def test_names_match_the_release_files(self):
         self.assertEqual(sf.file_names("2.0.0"), {
