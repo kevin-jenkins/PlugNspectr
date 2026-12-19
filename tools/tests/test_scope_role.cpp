@@ -41,6 +41,9 @@ struct Host
 };
 
 constexpr int kLock = RoleDetector::kLockBlocks;
+
+bool running (uint32_t) { return true; }
+bool exited  (uint32_t) { return false; }
 } // namespace
 
 TEST_CASE ("Scope role: A before B makes A Pre and B Post, and locks")
@@ -106,7 +109,7 @@ TEST_CASE ("Scope role: the first Scope takes Pre at once, and never locks alone
     Host h;
     RoleDetector a (11);
     a.attach (&h.shared);
-    a.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
     CHECK (a.autoRole() == Role::Pre);        // before the host calls it
     h.cycles (kLock * 5, { &a });
     CHECK (a.autoRole() == Role::Pre);
@@ -119,9 +122,9 @@ TEST_CASE ("Scope role: the next Scope sees the Pre and takes Post at once")
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
     h.cycles (100, { &a });
-    b.claimNow (h.nowMs);
+    b.claimNow (h.nowMs, 1, &running);
     CHECK (b.autoRole() == Role::Post);
     // In the chain that way round, nothing moves.
     for (int i = 0; i < kLock + 5; ++i)
@@ -147,8 +150,8 @@ TEST_CASE ("Scope role: the next Scope inserted before the plugin swaps the two 
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs);
-    b.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
+    b.claimNow (h.nowMs, 1, &running);
     REQUIRE (a.autoRole() == Role::Pre);
     REQUIRE (b.autoRole() == Role::Post);
     h.cycles (kLock / 2, { &b, &a });
@@ -166,14 +169,14 @@ TEST_CASE ("Scope role: a Scope added beside a lone Post takes Pre")
     auto a = std::make_unique<RoleDetector> (11);
     RoleDetector b (22), c (33);
     a->attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
-    a->claimNow (h.nowMs);
-    b.claimNow (h.nowMs);
+    a->claimNow (h.nowMs, 1, &running);
+    b.claimNow (h.nowMs, 1, &running);
     h.cycles (5, { a.get(), &b });
     a->release();                             // the Pre removed
     a.reset();
     h.cycles (5, { &b });
     CHECK (b.autoRole() == Role::Post);       // stays as it was
-    c.claimNow (h.nowMs);
+    c.claimNow (h.nowMs, 1, &running);
     CHECK (c.autoRole() == Role::Pre);
 }
 
@@ -182,9 +185,9 @@ TEST_CASE ("Scope role: a Scope added next takes the other role from one set by 
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
     a.setForcedRole (Role::Post);
-    b.claimNow (h.nowMs);
+    b.claimNow (h.nowMs, 1, &running);
     CHECK (b.autoRole() == Role::Pre);
 }
 
@@ -196,8 +199,8 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         RoleDetector pre (11), post (22);
         pre.attach (&h.shared); post.attach (&h.shared);
         pre.preferRole (Role::Pre); post.preferRole (Role::Post);
-        post.claimNow (h.nowMs);   // the later one loads first
-        pre.claimNow (h.nowMs);
+        post.claimNow (h.nowMs, 1, &running);   // the later one loads first
+        pre.claimNow (h.nowMs, 1, &running);
         CHECK (post.autoRole() == Role::Post);
         CHECK (pre.autoRole() == Role::Pre);
     }
@@ -207,8 +210,8 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         RoleDetector a (11), b (22);
         a.attach (&h.shared); b.attach (&h.shared);
         a.preferRole (Role::Pre); b.preferRole (Role::Pre);
-        a.claimNow (h.nowMs);
-        b.claimNow (h.nowMs);
+        a.claimNow (h.nowMs, 1, &running);
+        b.claimNow (h.nowMs, 1, &running);
         CHECK (a.autoRole() == Role::Pre);
         CHECK (b.autoRole() == Role::Post);
     }
@@ -217,8 +220,8 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         Host h;
         RoleDetector savedPost (11), savedPre (22);
         savedPost.attach (&h.shared); savedPre.attach (&h.shared);
-        savedPost.claimNow (h.nowMs);              // Pre by arrival
-        savedPre.claimNow (h.nowMs);               // Post by arrival
+        savedPost.claimNow (h.nowMs, 1, &running);              // Pre by arrival
+        savedPre.claimNow (h.nowMs, 1, &running);               // Post by arrival
         savedPost.preferRole (Role::Post);
         savedPre.preferRole (Role::Pre);
         CHECK (savedPost.autoRole() == Role::Post);
@@ -229,8 +232,8 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         Host h;
         RoleDetector a (11), b (22);
         a.attach (&h.shared); b.attach (&h.shared);
-        a.claimNow (h.nowMs);                      // Pre, by arrival only
-        b.claimNow (h.nowMs);
+        a.claimNow (h.nowMs, 1, &running);                      // Pre, by arrival only
+        b.claimNow (h.nowMs, 1, &running);
         b.preferRole (Role::Pre);                  // its saved role, restored now
         CHECK (b.autoRole() == Role::Pre);
         CHECK (a.autoRole() == Role::Post);        // not two Pre
@@ -246,7 +249,7 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         b->release();
         b.reset();
         c.preferRole (Role::Pre);                  // a Scope pasted in with a saved Pre
-        c.claimNow (h.nowMs);
+        c.claimNow (h.nowMs, 1, &running);
         CHECK (c.autoRole() == Role::Post);
     }
     SUBCASE ("restored after it took its slot")
@@ -254,10 +257,10 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         Host h;
         RoleDetector a (11), b (22);
         a.attach (&h.shared); b.attach (&h.shared);
-        a.claimNow (h.nowMs);
+        a.claimNow (h.nowMs, 1, &running);
         a.preferRole (Role::Post);
         CHECK (a.autoRole() == Role::Post);
-        b.claimNow (h.nowMs);
+        b.claimNow (h.nowMs, 1, &running);
         b.preferRole (Role::Post);                 // a copy: a holds Post already
         CHECK (b.autoRole() == Role::Pre);
     }
@@ -270,10 +273,10 @@ TEST_CASE ("Scope role: a Pre the host stops calling keeps its slot and its role
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
     h.cycles (5, { &a });
     h.nowMs += 60000;                         // a minute uncalled
-    b.claimNow (h.nowMs);
+    b.claimNow (h.nowMs, 1, &running);
     CHECK_FALSE (b.isIdle());
     CHECK (b.autoRole() == Role::Post);       // it sees the Pre there
     h.cycles (5, { &a, &b });
@@ -288,21 +291,79 @@ TEST_CASE ("Scope role: with both slots silent, a new Scope takes one, and doesn
     Host h;
     RoleDetector a (11), b (22), c (33), d (44);
     a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared); d.attach (&h.shared);
-    a.claimNow (h.nowMs);
-    b.claimNow (h.nowMs);
+    a.claimNow (h.nowMs, 1, &running);
+    b.claimNow (h.nowMs, 1, &running);
     h.cycles (kLock + 5, { &b, &a });         // the order puts slot 1 (b) as Pre
     REQUIRE (b.autoRole() == Role::Pre);
-    c.claimNow (h.nowMs);
+    c.claimNow (h.nowMs, 1, &running);
     CHECK (c.isIdle());                       // not while they beat
     h.nowMs += RoleDetector::kSlotStaleMs + 1;
     RoleDetector e (55);
     e.attach (&h.shared);
-    e.claimNow (h.nowMs);                     // takes slot 0
+    e.claimNow (h.nowMs, 1, &running);                     // takes slot 0
     CHECK_FALSE (e.isIdle());
     CHECK (e.autoRole() == Role::Pre);        // the silent Pre left in slot 1 isn't a partner
-    d.claimNow (h.nowMs);
+    d.claimNow (h.nowMs, 1, &running);
     CHECK_FALSE (d.isIdle());
     CHECK (d.autoRole() == Role::Post);       // the next pairs with it
+}
+
+TEST_CASE ("Scope role: what a crashed host left in a slot doesn't count as a partner")
+{
+    // On macOS the segment outlives a host that crashes.
+    auto leftover = [] (Host& h, uint32_t pid)
+    {
+        auto& s = h.shared.slots[0];
+        s.id.store (99);
+        s.pid.store (pid);
+        s.beatMs.store (h.nowMs);
+        s.acting.store ((uint32_t) Role::Pre | (1u << 8));   // a saved Pre
+        h.nowMs += 60000;
+    };
+    SUBCASE ("its process has exited")
+    {
+        Host h;
+        leftover (h, 777);
+        RoleDetector a (11);
+        a.attach (&h.shared);
+        a.claimNow (h.nowMs, 1, &exited);
+        CHECK (a.autoRole() == Role::Pre);
+        CHECK (h.shared.slots[0].id.load() == 11u);   // and the slot is taken again
+    }
+    SUBCASE ("its process still runs (a suspended Scope there)")
+    {
+        Host h;
+        leftover (h, 777);
+        RoleDetector a (11);
+        a.attach (&h.shared);
+        a.claimNow (h.nowMs, 1, &running);
+        CHECK (a.autoRole() == Role::Post);
+    }
+    SUBCASE ("this process's own: never freed that way")
+    {
+        Host h;
+        leftover (h, 1);
+        RoleDetector a (11);
+        a.attach (&h.shared);
+        a.claimNow (h.nowMs, 1, &exited);
+        CHECK (a.autoRole() == Role::Post);
+    }
+}
+
+TEST_CASE ("Scope role: a role set by hand outranks a saved one, so the other gives way")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.preferRole (Role::Post); b.preferRole (Role::Pre);
+    a.claimNow (h.nowMs, 1, &running);
+    b.claimNow (h.nowMs, 1, &running);
+    REQUIRE (b.autoRole() == Role::Pre);
+    a.setForcedRole (Role::Pre);
+    CHECK (b.autoRole() == Role::Post);
+    a.setForcedRole (Role::Unknown);
+    CHECK (a.autoRole() == Role::Post);
+    CHECK (b.autoRole() == Role::Pre);
 }
 
 TEST_CASE ("Scope role: back to Auto, a Scope takes the role its partner leaves")
@@ -310,9 +371,9 @@ TEST_CASE ("Scope role: back to Auto, a Scope takes the role its partner leaves"
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs);                     // Pre
+    a.claimNow (h.nowMs, 1, &running);                     // Pre
     a.setForcedRole (Role::Post);
-    b.claimNow (h.nowMs);                     // so this one takes Pre
+    b.claimNow (h.nowMs, 1, &running);                     // so this one takes Pre
     REQUIRE (b.autoRole() == Role::Pre);
     a.setForcedRole (Role::Unknown);
     CHECK (a.autoRole() == Role::Post);       // not a second Pre
@@ -328,7 +389,7 @@ TEST_CASE ("Scope role: two claiming in the same moment still split")
         h.shared.slots[1 - mine].beatMs.store (h.nowMs);
         RoleDetector a (11);
         a.attach (&h.shared);
-        a.claimNow (h.nowMs);
+        a.claimNow (h.nowMs, 1, &running);
         CHECK (a.autoRole() == (mine == 0 ? Role::Pre : Role::Post));
     }
 }
@@ -339,10 +400,13 @@ TEST_CASE ("Scope role: a partner the host stops calling for several seconds is 
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
     h.cycles (50, { &a, &b });
-    h.cycles (8000 / 11, { &b });             // eight seconds of only the later Scope
+    for (int i = 0; i < 8000 / 11; ++i)       // eight seconds of only the later Scope
+    {
+        h.cycle ({ &b });
+        REQUIRE_FALSE (b.isConflicted());     // its last stamp isn't a second Pre
+        REQUIRE (b.autoRole() == Role::Post);
+    }
     CHECK_FALSE (b.partnerAlive());           // no votes without it
-    CHECK_FALSE (b.isConflicted());           // its last stamp isn't a second Pre
-    CHECK (b.autoRole() == Role::Post);
     h.cycles (kLock + 5, { &a, &b });
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
@@ -501,8 +565,9 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK (b.isConflicted());
     CHECK (a.autoRole() == Role::Unknown);    // not a pair: neither role
     CHECK (b.autoRole() == Role::Unknown);
-    // One stops being called, long past full streaks: no longer side by side.
-    h.cycles (1000 / 11, { &a });
+    // One stops being called, long past full streaks: no longer side by
+    // side once it counts as stopped.
+    h.cycles (RoleDetector::kAliveMs / 11 + 1, { &a });
     CHECK_FALSE (a.isConflicted());
 }
 

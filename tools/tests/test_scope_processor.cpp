@@ -135,6 +135,32 @@ TEST_CASE ("Scope: a saved project reopens with the roles it had, whatever order
     CHECK (b3.activeRole() == Role::Pre);
 }
 
+TEST_CASE ("Scope: a project saved with one Scope set by hand reopens with one of each once it's back on Auto")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);   // A Pre, B Post
+    a->setRoleSetting (Setting::Post);
+    b->setRoleSetting (Setting::Pre);          // the user swaps them by hand...
+    b->setRoleSetting (Setting::Auto);         // ...and gives B back to Auto: it stays Pre
+    REQUIRE (b->activeRole() == Role::Pre);
+    juce::MemoryBlock savedA, savedB;
+    a->getStateInformation (savedA);
+    b->getStateInformation (savedB);
+
+    Shared sh2;
+    BiltroyScopeProcessor a2, b2;
+    a2.attachRoleForTest (&sh2.s); b2.attachRoleForTest (&sh2.s);
+    a2.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b2.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    a2.prepareToPlay (scopetest::kSR, kBlk);
+    b2.prepareToPlay (scopetest::kSR, kBlk);
+    REQUIRE (a2.activeRole() == Role::Post);   // by hand
+    CHECK (b2.activeRole() == Role::Pre);
+    a2.setRoleSetting (Setting::Auto);
+    CHECK (a2.activeRole() == Role::Post);     // not a second Pre
+    CHECK (b2.activeRole() == Role::Pre);
+}
+
 TEST_CASE ("Scope: a Scope added before the first one swaps the two once the order shows")
 {
     Shared sh;

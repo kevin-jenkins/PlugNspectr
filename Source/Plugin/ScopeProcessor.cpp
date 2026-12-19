@@ -7,6 +7,19 @@
 #include "Post/ProjectChanged.h"
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
+#if JUCE_WINDOWS
+ #ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+ #define NOMINMAX
+ #endif
+ #include <windows.h>
+#else
+ #include <cerrno>
+ #include <signal.h>
+ #include <unistd.h>
+#endif
 #ifndef SCOPE_HEADLESS_TESTS
 #include "ScopeEditor.h"
 #endif
@@ -25,6 +38,31 @@ juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
         case BiltroyScopeProcessor::RoleSetting::Auto: break;
     }
     return "auto";
+}
+
+uint32_t thisProcess()
+{
+   #if JUCE_WINDOWS
+    return (uint32_t) ::GetCurrentProcessId();
+   #else
+    return (uint32_t) ::getpid();
+   #endif
+}
+
+// Whether a process still runs: one we may not open is running. Off the
+// audio thread.
+bool processAlive (uint32_t pid)
+{
+   #if JUCE_WINDOWS
+    const HANDLE h = ::OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD) pid);
+    if (h == nullptr) return ::GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool running = ::GetExitCodeProcess (h, &code) && code == STILL_ACTIVE;
+    ::CloseHandle (h);
+    return running;
+   #else
+    return ::kill ((pid_t) pid, 0) == 0 || errno == EPERM;
+   #endif
 }
 } // namespace
 
@@ -116,7 +154,7 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
             m_detect.attach (shared);
     // Takes a slot now: the role shows before the host's first call, and a
     // Scope added next sees this one there.
-    m_detect.claimNow (m_testClock ? m_testNowMs : juce::Time::getMillisecondCounter());
+    m_detect.claimNow (m_testClock ? m_testNowMs : juce::Time::getMillisecondCounter(), thisProcess(), &processAlive);
 
     // Both roles stay ready, so a role found (or set) later starts at once.
     const int ins = getTotalNumInputChannels(), outs = getTotalNumOutputChannels();
@@ -346,9 +384,12 @@ void BiltroyScopeProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::XmlElement root (kStateTag);
     root.setAttribute ("version", kStateVersion);
     root.setAttribute ("role", settingName (roleSetting()));
-    // What Auto acts as, so a project reopens with the roles it had.
+    // What Auto acts as, so a project reopens with the roles it had. Not
+    // while set by hand (Auto's role then only reflects the other Scope's
+    // choice) or idle (a stale role).
     const auto autoRole = m_detect.autoRole();
-    if (autoRole == scope::Role::Pre || autoRole == scope::Role::Post)
+    if (roleSetting() == RoleSetting::Auto && ! m_detect.isIdle()
+        && (autoRole == scope::Role::Pre || autoRole == scope::Role::Post))
         root.setAttribute ("autoRole", autoRole == scope::Role::Pre ? "pre" : "post");
     for (auto [tag, inner] : { std::pair<const char*, juce::AudioProcessor*> { "Pre",  m_pre.get() },
                                std::pair<const char*, juce::AudioProcessor*> { "Post", m_post.get() } })
