@@ -632,3 +632,16 @@ TEST_CASE ("THD+N: a frame finished before the audio thread takes a reset is not
     CHECK (r.frames == 0);
     CHECK_FALSE (r.thdnPost().valid);
 }
+
+// Not low: removing Scope waits for the THD+N worker to stop, and a busy
+// machine can leave a low-priority thread seconds without running.
+TEST_CASE ("THD+N: the worker runs at normal priority")
+{
+    scope::HarmonicsEngine e;
+    e.prepare (scopetest::kSR);
+    e.startBackground();
+    const auto end = juce::Time::getMillisecondCounterHiRes() + 60000.0;
+    while (e.workerRanAtForTest() < 0 && juce::Time::getMillisecondCounterHiRes() < end) juce::Thread::sleep (1);
+    CHECK (e.workerRanAtForTest() == static_cast<int> (juce::Thread::Priority::normal));
+    e.stopBackground();
+}

@@ -102,3 +102,16 @@ TEST_CASE ("Pre: closing or releasing waits for the test-wave worker, however lo
     pre.reset();                   // the host removes Scope
     CHECK (state.load() == 2);
 }
+
+// Not low: the host deactivating or removing Scope waits for the test-wave
+// worker to stop, and a busy machine can leave a low-priority thread seconds
+// without running.
+TEST_CASE ("Pre: the test-wave worker runs at normal priority")
+{
+    auto pre = std::make_unique<PreProcessor>();
+    pre->prepareToPlay (scopetest::kSR, 512);
+    const auto end = juce::Time::getMillisecondCounterHiRes() + 60000.0;
+    while (pre->waveBuilderRanAtForTest() < 0 && juce::Time::getMillisecondCounterHiRes() < end) juce::Thread::sleep (1);
+    CHECK (pre->waveBuilderRanAtForTest() == static_cast<int> (juce::Thread::Priority::normal));
+    pre->releaseResources();
+}

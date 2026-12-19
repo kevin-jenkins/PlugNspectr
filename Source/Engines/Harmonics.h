@@ -238,7 +238,7 @@ public:
         if (m_worker != nullptr) return;
         m_worker = std::make_unique<Worker> (*this);
         m_background.store (true);
-        m_worker->startThread (juce::Thread::Priority::low);
+        m_worker->startThread (kWorkerPriority);
     }
     void stopBackground()
     {
@@ -266,6 +266,9 @@ public:
     uint32_t toneRevision() const  { return m_toneRev.load(); }
     // Test seam: frames whose THD+N has been analysed (each FFT'd once).
     uint64_t thdnAnalysedForTest() const { return m_thdnAnalysed.load(); }
+    // Test seam: the priority the worker runs at, as it read it itself (JUCE
+    // reads the calling thread's on macOS); -1 until it has run.
+    int workerRanAtForTest() const { return m_workerRanAt.load(); }
     // Test seam: runs between analysing frames and publishing them. Refused
     // (false) with a worker running: it would race the worker's read of it.
     bool setAfterAnalyseForTest (std::function<void()> f)
@@ -340,12 +343,19 @@ private:
     // Looks for a new frame every kPollMs (a frame is 0.17 s or more) and
     // analyses it. Looking is one atomic load: no lock the audio thread
     // could find taken.
+    // Normal priority, not low: stopBackground waits for the worker (the
+    // host removing Scope), and a low-priority thread on a busy machine can
+    // go seconds without running. It mostly sleeps, and the audio threads
+    // outrank it either way.
+    static constexpr auto kWorkerPriority = juce::Thread::Priority::normal;
+
     class Worker : public juce::Thread
     {
     public:
         explicit Worker (const HarmonicsEngine& e) : juce::Thread ("Thdn"), m_engine (e) {}
         void run() override
         {
+            m_engine.m_workerRanAt.store (static_cast<int> (getPriority()));
             uint64_t seen = 0;
             while (! threadShouldExit())
             {
@@ -591,6 +601,7 @@ private:
     mutable juce::CriticalSection m_thdnCacheLock;
     mutable juce::CriticalSection m_analyseLock;
     mutable std::atomic<uint64_t> m_thdnAnalysed { 0 };
+    mutable std::atomic<int>      m_workerRanAt { -1 };   // the worker's priority, as it read it
     mutable std::atomic<uint32_t> m_thdnGen { 0 };
     mutable std::atomic<uint64_t> m_thdnInline { 0 };
     std::atomic<bool>        m_background { false };
