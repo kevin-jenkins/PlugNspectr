@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -326,7 +325,10 @@ TEST_CASE ("Seqlock: a writer whose write was taken over writes again, whole")
 
 // The same, with the slot busy when the stalled writer finds its write taken:
 // a third writer has the next write open. The stalled writer waits for it
-// with a wait of its own, then writes its command again, whole.
+// with a wait of its own (its stall spent the first), then writes its command
+// again, whole. The wait runs on a clock the test moves, and the third writer
+// closes its write at the wait's first pause, so the test holds however
+// slowly the machine runs it.
 TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot to write again")
 {
     auto mem = std::make_unique<scope::SharedHeader>();
@@ -336,24 +338,31 @@ TEST_CASE ("Seqlock: a writer whose write was taken over waits out a busy slot t
     uint32_t now = 100000;
     zombie.setClockForTest (&now);
     taker.setClockForTest (&now);
+    double waitNow = 0.0;                          // the zombie's wait clock, ms
+    zombie.setCommandWaitClockForTest (&waitNow);
 
     scope::CmdBlock theirs;
     theirs.testToneFrequency = 55.0;
-    std::thread third;
     zombie.setCommandWritePauseForTest ([&]
     {
         CHECK_FALSE (taker.writeCommand (theirs));
         now += scope::Transport::kStuckWriteMs;
         CHECK (taker.writeCommand (theirs));       // taken over at 3, closed at 4
         mem->cmdSeq.store (5u);                    // a third writer opens the next
-        third = std::thread ([&mem]
+        waitNow += 1000.0;                         // the stall: longer than a whole wait
+    });
+    int pauses = 0;
+    zombie.setCommandWaitPauseForTest ([&]
+    {
+        if (++pauses == 1)
         {
-            std::this_thread::sleep_for (std::chrono::milliseconds (5));
-            mem->cmdSeq.store (6u);                // and closes it
-        });
+            CHECK (mem->cmdSeq.load() == 5u);      // the zombie waits on the third writer's write
+            mem->cmdSeq.store (6u);                // which closes now
+        }
+        waitNow += 1.0;                            // a slot still busy runs the wait out, and fails below
     });
     const bool wrote = zombie.writeCommand (toneCommand());
-    if (third.joinable()) third.join();    // a broken seam fails the CHECKs, not the run
+    CHECK (pauses == 1);                           // waited, once, for the third writer
     CHECK (wrote);
     CHECK (mem->cmdSeq.load() == 8u);              // written again at 7, closed at 8
     scope::CmdBlock out;

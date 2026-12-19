@@ -679,16 +679,11 @@ public:
         if (! m_ok) return false;
         auto* h = hdr();
         uint32_t s = 0;
-        double start = juce::Time::getMillisecondCounterHiRes();
+        double start = waitClockMs();
         for (int pass = 0; pass < 3; ++pass)
         {
             while (! beginOrRecover (h->cmdSeq, s, m_cmdOpen))
-            {
-                const double waited = juce::Time::getMillisecondCounterHiRes() - start;
-                if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
-                if (waited < kCmdWriteWaitMs) std::this_thread::yield();
-                else                          juce::Thread::sleep (1);
-            }
+                if (! waitForCommandSlot (start)) return false;
             h->cmd = c;
             if (m_cmdWritePauseForTest) std::exchange (m_cmdWritePauseForTest, nullptr)();
             if (endWrite (h->cmdSeq, s)) return true;
@@ -699,7 +694,7 @@ public:
             // this older command replaces the taker's: a whole command is
             // safer for Pre than a mixed one, and this only follows a stall of
             // 200 ms inside a copy of a few hundred bytes.
-            start = juce::Time::getMillisecondCounterHiRes();
+            start = waitClockMs();
         }
         return false;
     }
@@ -707,6 +702,13 @@ public:
     // Test seam: runs once, inside the next command write, between the
     // payload and the close, as a writer stalled there would.
     void setCommandWritePauseForTest (std::function<void()> f) { m_cmdWritePauseForTest = std::move (f); }
+    // Test seams for the wait a command write makes while the slot is busy:
+    // the clock it times the wait by (null: the wall clock), and what each
+    // pause does in place of a yield or sleep. With both, a test moves the
+    // wait on by steps it controls (closing another writer's write from a
+    // pause) instead of racing a thread against the wall clock.
+    void setCommandWaitClockForTest (const double* nowMs)        { m_cmdWaitClockForTest = nowMs; }
+    void setCommandWaitPauseForTest (std::function<void()> f)    { m_cmdWaitPauseForTest = std::move (f); }
 
     bool readCommand (CmdBlock& out)
     {
@@ -782,6 +784,23 @@ private:
 
     SharedHeader* hdr() const { return m_hdr; }
 
+    // One pause while another writer has the command slot open, `start`
+    // being when this pass began waiting: a yield for kCmdWriteWaitMs, then
+    // 1 ms sleeps for up to kStuckWriteMs more. False once that is spent.
+    bool waitForCommandSlot (double start)
+    {
+        const double waited = waitClockMs() - start;
+        if (waited >= kCmdWriteWaitMs + kStuckWriteMs) return false;
+        if (m_cmdWaitPauseForTest)         m_cmdWaitPauseForTest();
+        else if (waited < kCmdWriteWaitMs) std::this_thread::yield();
+        else                               juce::Thread::sleep (1);
+        return true;
+    }
+    double waitClockMs() const
+    {
+        return m_cmdWaitClockForTest != nullptr ? *m_cmdWaitClockForTest : juce::Time::getMillisecondCounterHiRes();
+    }
+
     // Opens a write: moves `seq` from even to odd in one step, so two writers
     // can't both open it. Returns false if a write is already open or
     // another writer takes it first. `s` receives the even value it opened at.
@@ -844,6 +863,8 @@ private:
     OpenWrite m_audioOpen;                 // writeBlock's watch: Pre's audio thread
     OpenWrite m_cmdOpen;                   // writeCommand's watch: message thread
     std::function<void()> m_cmdWritePauseForTest;
+    const double* m_cmdWaitClockForTest = nullptr;   // setCommandWaitClockForTest
+    std::function<void()> m_cmdWaitPauseForTest;
     SharedHeader* m_hdr = nullptr;
     // Set after m_hdr (and cleared before it goes), so a reader that sees
     // it true on another thread, such as the editor's link status, sees
