@@ -143,6 +143,29 @@ target_link_libraries(ScopeTests PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# Scope's editor and Post's views, as the UI tests and the view dump build them.
+set(SCOPE_UI_APP_SOURCES
+    "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
+    "${SRC_DIR}/Plugin/ScopeEditor.cpp"
+    ${SCOPE_FRAME_SOURCES}
+    ${SCOPE_SNAPSHOT_SOURCES}
+    "${SRC_DIR}/Pre/PreProcessor.cpp"
+    "${SRC_DIR}/Post/PostProcessor.cpp"
+    "${SRC_DIR}/Post/PostTabs.cpp"
+    ${POST_VIEW_SOURCES})
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/BiltroyScopeArt.cmake")
+# The settings, theme, art and libraries a target driving Scope's window needs.
+function(scope_ui_target target)
+    target_include_directories(${target} PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
+    target_compile_definitions(${target} PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
+    biltroy_theme_tokens(${target})
+    biltroy_scope_art(${target})
+    target_link_libraries(${target} PRIVATE
+        juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+endfunction()
+
 juce_add_console_app(ScopeUiTests PRODUCT_NAME "ScopeUiTests")
 juce_generate_juce_header(ScopeUiTests)
 target_sources(ScopeUiTests PRIVATE
@@ -175,23 +198,22 @@ target_sources(ScopeUiTests PRIVATE
     "${TESTS_DIR}/test_plot_zoom_ui.cpp"
     "${TESTS_DIR}/test_project_changed_ui.cpp"
     "${TESTS_DIR}/test_plot_edges_ui.cpp"
-    "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
-    "${SRC_DIR}/Plugin/ScopeEditor.cpp"
-    ${SCOPE_FRAME_SOURCES}
-    ${SCOPE_SNAPSHOT_SOURCES}
-    "${SRC_DIR}/Pre/PreProcessor.cpp"
-    "${SRC_DIR}/Post/PostProcessor.cpp"
-    "${SRC_DIR}/Post/PostTabs.cpp"
-    ${POST_VIEW_SOURCES})
-target_include_directories(ScopeUiTests PRIVATE "${SRC_DIR}" "${TESTS_DIR}")
-target_compile_definitions(ScopeUiTests PRIVATE ${SCOPE_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 SCOPE_TEST_PRIVATE_SEGMENTS=1)
-biltroy_theme_tokens(ScopeUiTests)
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/BiltroyScopeArt.cmake")
-biltroy_scope_art(ScopeUiTests)
-target_link_libraries(ScopeUiTests PRIVATE
-    juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
-    juce::juce_recommended_config_flags
-    juce::juce_recommended_warning_flags)
+    ${SCOPE_UI_APP_SOURCES})
+scope_ui_target(ScopeUiTests)
+
+# ---------------------------------------------------------------------------
+# ScopeViewDump: deterministic pictures of the views, to prove a view
+# refactor moved no pixel. Built and run by hand through
+# tools/tests/view_dump.py (tools/tests/README.md), never by the suites.
+# ---------------------------------------------------------------------------
+juce_add_console_app(ScopeViewDump PRODUCT_NAME "ScopeViewDump")
+juce_generate_juce_header(ScopeViewDump)
+set_target_properties(ScopeViewDump PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(ScopeViewDump PRIVATE
+    "${TESTS_DIR}/test_main_ui.cpp"
+    "${TESTS_DIR}/view_dump.cpp"
+    ${SCOPE_UI_APP_SOURCES})
+scope_ui_target(ScopeViewDump)
 
 # ---------------------------------------------------------------------------
 # RenderHarness: the end-to-end check with rendered audio. It drives Post's

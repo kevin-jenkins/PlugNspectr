@@ -43,6 +43,48 @@ The script also builds RenderHarness and ScopeShots and runs a quick
 ScopeShots smoke test: two screenshots on generated music, checked for their
 size.
 
+## Proving a view refactor moved no pixel (view_dump.py)
+
+A refactor of a view's drawing should change no pixel, and ScopeShots can't show that: its
+renders vary from run to run (the link state, the goniometer, live curves). `ScopeViewDump` draws
+each view from fixed data on one thread through its test seams, at two sizes, plus the alias scan,
+SMPTE and the CPU readout through the real window. So two builds' pictures differ only where their
+drawing does. It's its own target, never built or run by the suites, the pre-push hook or CI.
+
+One command proves the working tree against main:
+
+```powershell
+python tools/tests/view_dump.py prove --base origin/main
+```
+
+`prove` swaps the `Source/` files that differ from the base for the base's, builds and dumps,
+puts yours back, builds and dumps again, and lists every picture that differs, with the changed
+region and the number of pixels. It exits 1 if any differ. It needs Pillow
+(`python -m pip install pillow`) and `cmake` on `PATH`, or `--cmake`. The dump is always your
+`tools/tests/view_dump.cpp`, so the base needs the test seams it calls.
+
+What it reports, on this repository:
+
+```
+> view_dump.py prove --base HEAD          (nothing changed)
+all 62 pictures are identical
+
+> view_dump.py prove --base 630cc20       (before the Stereo grid move and the CPU bar)
+cpu_high_1280.png: 8722 pixels in (17, 18, 500, 80)
+...
+scan_done.png: 2159 pixels in (640, 6, 769, 38)      (Match off by default since then)
+stereo_1000.png: 19965 pixels in (9, 20, 724, 590)
+...
+18 of 62 pictures differ
+```
+
+`dump OUT` and `diff BEFORE AFTER` do the halves by hand. The comparison is in RGB: Pillow's
+`getbbox()` on an RGBA image looks only at alpha, so an RGBA comparison calls every change
+identical. `python tools/tests/test_view_dump.py` checks that a single one-step change in one
+channel of one pixel is found, with its place, and that a change in alpha alone isn't. When a new
+view or state needs proving, add a case to `view_dump.cpp` that feeds it fixed data and saves
+it.
+
 ## Release screenshots (ScopeShots)
 
 The README's hero and the manual's screenshots come from `ScopeShots`, which
