@@ -54,14 +54,16 @@ TEST_CASE ("Scope UI: the Pre role shows the small Pre panel")
     CHECK (rendersSomething (e));
 }
 
-TEST_CASE ("Scope UI: a lone instance says what to do")
+TEST_CASE ("Scope UI: a lone instance shows the Pre panel, waiting for the Scope after the plugin")
 {
     ScopeRig r;
     auto& e = r.open();
-    CHECK (e.shownRoleForTest() == Role::Unknown);
+    CHECK (e.shownRoleForTest() == Role::Pre);
     CHECK (e.frameForTest() == nullptr);
-    CHECK (e.panelText().title.startsWith ("Finding its place"));
-    CHECK (e.panelText().status == "Only this Scope is running.");
+    CHECK (e.roleBoxForTest().getSelectedId() == 1);   // still Auto
+    e.setPreStatusForTest (false, false, 0.0f);
+    CHECK (e.panelText().bar == "BEFORE THE PLUGIN");
+    CHECK (e.panelText().title == "No Scope after your plugin yet");
     CHECK (rendersSomething (e));
 }
 
@@ -69,7 +71,7 @@ TEST_CASE ("Scope UI: the view follows the role switch, both ways")
 {
     ScopeRig r;
     auto& e = r.open();
-    REQUIRE (e.shownRoleForTest() == Role::Unknown);
+    REQUIRE (e.shownRoleForTest() == Role::Pre);   // alone: Pre for now
 
     e.roleBoxForTest().setSelectedId (3, juce::sendNotificationSync);   // Post
     CHECK (r.p.roleSetting() == Setting::Post);
@@ -189,6 +191,33 @@ TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press p
     std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
     REQUIRE (e != nullptr);
     CHECK (e->panelText().detail.contains ("Press play"));
+}
+
+TEST_CASE ("Scope UI: a partner the host stops calling for a few seconds is still found")
+{
+    // Cubase stops calling a plugin whose input is silent: the Scope before
+    // the plugin goes quiet while the one after it still runs.
+    scope::RoleShared shared;
+    std::memset ((void*) &shared, 0, sizeof (shared));
+    BiltroyScopeProcessor a, b;
+    a.attachRoleForTest (&shared); b.attachRoleForTest (&shared);
+    a.prepareToPlay (scopetest::kSR, 512); b.prepareToPlay (scopetest::kSR, 512);
+    juce::MidiBuffer midi;
+    const auto now = juce::Time::getMillisecondCounter();
+    auto run = [&] (BiltroyScopeProcessor& p, uint32_t t)
+    {
+        p.setBlockClockForTest (t, 0);
+        juce::AudioBuffer<float> buf (2, 512);
+        buf.clear();
+        p.processBlock (buf, midi);
+    };
+    for (int i = 0; i < 20; ++i) { run (a, now); run (b, now); }
+    for (uint32_t t = 0; t < 8000; t += 11) run (b, now + t);
+    std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
+    REQUIRE (e != nullptr);
+    CHECK (e->shownRoleForTest() == Role::Unknown);   // not a second Pre beside it
+    CHECK (e->panelText().title.startsWith ("Finding its place"));
+    CHECK (e->panelText().status != "Only this Scope is running.");
 }
 
 TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme")

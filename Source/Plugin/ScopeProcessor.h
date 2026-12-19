@@ -78,7 +78,7 @@ public:
     // (Unknown while deciding).
     scope::Role activeRole() const;
     scope::Role detectedRole() const   { return m_detect.lockedRole(); }
-    bool        partnerAlive() const   { return m_detect.partnerAlive(); }
+    bool        partnerPresent() const { return m_detect.partnerPresent(); }
     bool        isThirdInstance() const { return m_detect.isIdle(); }
     bool        rolesConflict() const   { return m_detect.isConflicted(); }
     // The host's last block was a bypassed one. Any thread.

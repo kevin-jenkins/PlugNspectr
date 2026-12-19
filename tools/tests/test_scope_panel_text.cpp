@@ -87,7 +87,7 @@ TEST_CASE ("Scope panel text: finding its place, from alone to listening for the
         CHECK (t.bar == "FINDING ITS PLACE");
         CHECK (t.status == "Only this Scope is running.");
 
-        f.partnerAlive = true;
+        f.partnerPresent = true;
         f.conflict = true;
         f.votedLately = true;   // a conflict outranks the votes
         CHECK (panelText (f).detail.startsWith ("Both Scopes look first in the chain"));

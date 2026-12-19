@@ -146,6 +146,7 @@ public:
     static constexpr uint32_t kAliveMs     = 500;    // a partner silent this long isn't there
     static constexpr uint32_t kSlotStaleMs = 5000;   // a slot silent this long can be taken
     static constexpr uint32_t kAudioAfterMs = 2000;  // the audio decides once the timeline is this quiet
+    static constexpr uint32_t kGoneMs      = 30000;  // a partner silent this long has gone: this one is alone
 
     explicit RoleDetector (uint32_t instanceId) : m_id (instanceId == 0 ? 1u : instanceId) {}
 
@@ -181,7 +182,11 @@ public:
         if (vote != Role::Unknown) updateLock (vote, theirs.ready);
         m_audio.onBlock (mine.audio, other.audio, partner ? other.id.load (std::memory_order_relaxed) : 0u, in);
         if (partner) lockFromAudio (nowMs, other);
-        return m_locked.load (std::memory_order_relaxed);
+        const Role locked = m_locked.load (std::memory_order_relaxed);
+        if (locked != Role::Unknown)               m_alone.store (Alone::No,  std::memory_order_relaxed);
+        else if (! m_present.load (std::memory_order_relaxed)) m_alone.store (Alone::Yes, std::memory_order_relaxed);
+        else if (m_alone.load (std::memory_order_relaxed) == Alone::NotYetRun) m_alone.store (Alone::No, std::memory_order_relaxed);
+        return locked;
     }
 
     // Gives up the slot at once (the instance is going away).
@@ -200,6 +205,27 @@ public:
     Role     lockedRole()    const { return m_locked.load (std::memory_order_acquire); }
     bool     isIdle()        const { return m_idle.load (std::memory_order_relaxed); }
     bool     partnerAlive()  const { return m_partner.load (std::memory_order_relaxed); }
+    // The other slot is held by an instance heard from within kGoneMs: it
+    // may be paused (a host that stops calling a plugin on silence), but
+    // it's there.
+    bool     partnerPresent() const { return m_present.load (std::memory_order_relaxed); }
+    // Unlocked, and alone when it last looked: Auto acts as Pre for now.
+    // Before the host's first block it looks at the slots itself; once a
+    // partner is there it holds until a lock, so a Scope added after this
+    // one doesn't take its role away. Not while the two lean the same way
+    // (side by side): the panel says so instead.
+    bool     actsAsPre() const
+    {
+        if (m_shared == nullptr || isIdle() || isConflicted()) return false;
+        switch (m_alone.load (std::memory_order_relaxed))
+        {
+            case Alone::NotYetRun: return m_shared->slots[0].id.load (std::memory_order_acquire) == 0u
+                                       && m_shared->slots[1].id.load (std::memory_order_acquire) == 0u;
+            case Alone::Yes:       return m_locked.load (std::memory_order_relaxed) == Role::Unknown;
+            case Alone::No:        break;
+        }
+        return false;
+    }
     // The two lean the same way (both Pre: they run in parallel, not in a chain).
     bool     isConflicted()  const { return m_conflict.load (std::memory_order_relaxed); }
     // When the last vote was cast (0: never). No votes with a partner there:
@@ -235,13 +261,20 @@ private:
         return true;
     }
 
-    // This instance's heartbeat; whether a partner beats too.
+    // This instance's heartbeat; whether a partner beats too (and, apart,
+    // whether one is there at all, beating or paused).
     bool beat (RoleShared::Slot& mine, const RoleShared::Slot& other, uint32_t nowMs)
     {
         mine.beatMs.store (nowMs, std::memory_order_relaxed);
-        const bool partner = other.id.load (std::memory_order_acquire) != 0u
-                          && (uint32_t) (nowMs - other.beatMs.load (std::memory_order_relaxed)) < kAliveMs;
+        const bool held = other.id.load (std::memory_order_acquire) != 0u;
+        const uint32_t silent = nowMs - other.beatMs.load (std::memory_order_relaxed);
+        const bool partner = held && silent < kAliveMs;
         m_partner.store (partner, std::memory_order_relaxed);
+        m_present.store (held && silent < kGoneMs, std::memory_order_relaxed);
+        // Two can only lean the same way while both run. A partner that
+        // stops leaves its last stamp behind, which reads as Pre votes
+        // until it counts as gone: that isn't a pair side by side.
+        if (! partner) m_conflict.store (false, std::memory_order_relaxed);
         return partner;
     }
 
@@ -389,6 +422,9 @@ private:
     std::atomic<Role>     m_locked   { Role::Unknown };
     std::atomic<bool>     m_idle     { false };
     std::atomic<bool>     m_partner  { false };
+    std::atomic<bool>     m_present  { false };
+    enum class Alone : uint8_t { NotYetRun, Yes, No };
+    std::atomic<Alone>    m_alone    { Alone::NotYetRun };   // what the last block found (actsAsPre)
     std::atomic<bool>     m_conflict { false };
     std::atomic<uint32_t> m_lastVoteMs { 0 };
     std::atomic<bool>     m_shiftedTimelines { false };   // the host shifts later inserts back

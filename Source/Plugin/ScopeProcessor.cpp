@@ -154,7 +154,10 @@ scope::Role BiltroyScopeProcessor::activeRole() const
         case RoleSetting::Post: return scope::Role::Post;
         case RoleSetting::Auto: break;
     }
-    return m_detect.lockedRole();
+    // Alone, Auto acts as Pre until a partner and a lock say otherwise.
+    const auto locked = m_detect.lockedRole();
+    if (locked == scope::Role::Unknown && m_detect.actsAsPre()) return scope::Role::Pre;
+    return locked;
 }
 
 void BiltroyScopeProcessor::setBlockClockForTest (uint32_t nowMs, uint64_t stamp)

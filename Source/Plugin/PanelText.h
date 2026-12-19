@@ -33,9 +33,9 @@ struct PanelFacts
     bool preIdle = false, linked = false, sending = false;
     float levelDb = -100.0f;
     juce::String hint;
-    // Not placed yet: a partner beats, both lean the same way, the order
-    // was seen lately.
-    bool partnerAlive = false, conflict = false, votedLately = false;
+    // Not placed yet: a partner is there (beating, or paused a while), both
+    // lean the same way, the order was seen lately.
+    bool partnerPresent = false, conflict = false, votedLately = false;
 };
 
 namespace panel
@@ -101,7 +101,7 @@ inline PanelText finding (const PanelFacts& f)
     PanelText t;
     t.bar   = "FINDING ITS PLACE";
     t.title = "Finding its place in the chain...";
-    if (! f.partnerAlive)
+    if (! f.partnerPresent)
     {
         t.detail = "Put one Biltroy Scope before the plugin you're testing and one after it, and play.";
         t.status = "Only this Scope is running.";

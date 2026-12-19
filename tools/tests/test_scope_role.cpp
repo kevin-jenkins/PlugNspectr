@@ -101,6 +101,112 @@ TEST_CASE ("Scope role: a lone instance doesn't decide")
     CHECK_FALSE (a.isIdle());
 }
 
+TEST_CASE ("Scope role: a lone instance acts as Pre for now, and never locks")
+{
+    Host h;
+    RoleDetector a (11);
+    CHECK_FALSE (a.actsAsPre());          // detection off: nothing to go on
+    a.attach (&h.shared);
+    CHECK (a.actsAsPre());                // before the host calls it: no other Scope here
+    h.cycles (kLock * 5, { &a });
+    CHECK (a.actsAsPre());
+    CHECK (a.lockedRole() == Role::Unknown);
+    CHECK_FALSE (a.partnerPresent());
+}
+
+TEST_CASE ("Scope role: a Scope added before a lone one moves it to Post")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared);
+    h.cycles (100, { &a });
+    REQUIRE (a.actsAsPre());
+    b.attach (&h.shared);
+    CHECK_FALSE (b.actsAsPre());          // the other Scope is here already
+    h.cycles (kLock + 5, { &b, &a });
+    CHECK (b.lockedRole() == Role::Pre);
+    CHECK (a.lockedRole() == Role::Post);
+    CHECK_FALSE (a.actsAsPre());
+}
+
+TEST_CASE ("Scope role: a Scope added after a lone one leaves it Pre throughout")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared);
+    h.cycles (100, { &a });
+    b.attach (&h.shared);
+    for (int i = 0; i < kLock + 5; ++i)
+    {
+        h.cycle ({ &a, &b });
+        REQUIRE ((a.actsAsPre() || a.lockedRole() == Role::Pre));
+        REQUIRE_FALSE (b.actsAsPre());
+    }
+    CHECK (a.lockedRole() == Role::Pre);
+    CHECK (b.lockedRole() == Role::Post);
+}
+
+TEST_CASE ("Scope role: a partner the host stops calling for several seconds is still there")
+{
+    // Cubase stops calling a plugin whose input is silent: the Scope before
+    // the plugin goes quiet while a tail still reaches the one after it.
+    SUBCASE ("before the roles lock")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared);
+        h.cycles (100, { &a });
+        b.attach (&h.shared);
+        h.cycles (50, { &a, &b });
+        h.cycles (8000 / 11, { &b });     // eight seconds of only the later Scope
+        CHECK_FALSE (b.partnerAlive());   // no votes without it
+        CHECK (b.partnerPresent());
+        CHECK_FALSE (b.actsAsPre());      // not a second Pre beside it
+        h.cycles (kLock + 5, { &a, &b });
+        CHECK (a.lockedRole() == Role::Pre);
+        CHECK (b.lockedRole() == Role::Post);
+    }
+    SUBCASE ("once locked")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        h.cycles (kLock + 5, { &a, &b });
+        h.cycles (8000 / 11, { &b });
+        CHECK (b.lockedRole() == Role::Post);
+        CHECK (b.partnerPresent());
+        CHECK_FALSE (b.actsAsPre());
+    }
+    SUBCASE ("a partner silent past kGoneMs has gone")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        h.cycles (5, { &a, &b });
+        h.cycles ((int) (RoleDetector::kGoneMs / 11) + 2, { &b });
+        CHECK_FALSE (b.partnerPresent());
+        CHECK (b.lockedRole() == Role::Unknown);
+        CHECK_FALSE (b.isConflicted());
+        CHECK_FALSE (b.isIdle());
+        CHECK (b.actsAsPre());
+    }
+}
+
+TEST_CASE ("Scope role: a partner removed before the lock leaves the other acting as Pre")
+{
+    Host h;
+    auto a = std::make_unique<RoleDetector> (11);
+    RoleDetector b (22);
+    a->attach (&h.shared); b.attach (&h.shared);
+    h.cycles (50, { a.get(), &b });
+    REQUIRE_FALSE (b.actsAsPre());
+    a->release();
+    a.reset();
+    CHECK_FALSE (b.actsAsPre());          // not until it next runs
+    h.cycles (1, { &b });
+    CHECK (b.actsAsPre());
+}
+
 TEST_CASE ("Scope role: a third instance stays idle, and the pair still decides")
 {
     Host h;
@@ -109,6 +215,7 @@ TEST_CASE ("Scope role: a third instance stays idle, and the pair still decides"
     h.cycles (kLock + 5, { &a, &b, &c });
     CHECK (c.isIdle());
     CHECK (c.lockedRole() == Role::Unknown);
+    CHECK_FALSE (c.actsAsPre());
     CHECK (c.onBlock (h.nowMs, h.stamp()) == Role::Idle);
     CHECK (a.lockedRole() == Role::Pre);
     CHECK (b.lockedRole() == Role::Post);
@@ -252,6 +359,8 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK (b.lockedRole() == Role::Unknown);
     CHECK (a.isConflicted());
     CHECK (b.isConflicted());
+    CHECK_FALSE (a.actsAsPre());         // side by side: say so, not Pre
+    CHECK_FALSE (b.actsAsPre());
 }
 
 TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both lock")
