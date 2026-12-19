@@ -7,7 +7,9 @@
 #include "Post/CpuMeter.h"
 #include "Transport/SharedMemoryBlock.h"
 
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 
 using namespace scope::cpu;
@@ -34,7 +36,7 @@ PostStart postStart (int64_t ticks, ThreadKey t = kAudio, Cycle c = kCycle)
     return { { ticks, t }, c, kBlk, scopetest::kSR, kTicksPerSecond };
 }
 
-enum class Run { BackToBack, OtherThread, OtherProcess, OtherTrack, OutOfOrder, Unchecked, FrozenTime };
+enum class Run { BackToBack, OtherThread, OtherProcess, OtherTrack, OutOfOrder, Unchecked, FrozenTime, NanRate };
 
 // A host running Pre, the plugin and Post on one thread, each cycle with its
 // own host time; block() is one cycle whose plugin takes `gap` ticks, or one
@@ -55,6 +57,7 @@ struct Host
         auto p = preEnd (count, end, pre, c);
         auto q = postStart (now, kAudio, post);
         if (run == Run::OtherTrack) { p.track = trackKey ("Vocal"); q.track = trackKey ("Drums"); }
+        if (run == Run::NanRate) q.sampleRate = std::numeric_limits<double>::quiet_NaN();
         m.onPostBlock (p, q);
         now += kBudgetTicks - gap;   // the rest of the callback period
     }
@@ -151,6 +154,37 @@ TEST_CASE ("CPU timing: nothing new from Pre, or nothing to measure against, is 
     CHECK (judge (preEnd (2, 5000), 1, noBlock).verdict == Verdict::Nothing);
     // The first Pre block seen: how many ran before it is unknown.
     CHECK (judge (preEnd (9, 5000), 0, postStart (7500)).verdict == Verdict::First);
+}
+
+TEST_CASE ("CPU timing: a rate that isn't a finite number is nothing to measure against, never a reading")
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    for (double rate : { nan, inf, -inf })
+    {
+        CAPTURE (rate);
+        auto post = postStart (7500);
+        post.sampleRate = rate;
+        CHECK (judge (preEnd (2, 5000), 1, post).verdict == Verdict::Nothing);
+        post = postStart (7500);
+        post.ticksPerSecond = rate;
+        CHECK (judge (preEnd (2, 5000), 1, post).verdict == Verdict::Nothing);
+    }
+}
+
+TEST_CASE ("CPU meter: a block with a rate that isn't a number leaves the reading as it was")
+{
+    Meter m;
+    Host h { m };
+    h.blocks (40, 2500);
+    const auto before = m.read();
+    REQUIRE (before.state == Meter::State::Measuring);
+    h.block (2500, Run::NanRate);
+    const auto after = m.read();
+    CHECK (after.typical == before.typical);
+    CHECK (after.worst == before.worst);
+    CHECK (after.peak == before.peak);
+    CHECK (std::isfinite (after.typical));
 }
 
 TEST_CASE ("CPU meter: steady blocks read as typical, worst and peak")

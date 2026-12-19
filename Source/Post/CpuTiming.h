@@ -19,6 +19,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <cmath>
 #include <cstdint>
 
 #if JUCE_WINDOWS
@@ -149,12 +150,15 @@ struct Judgement
 // A gap longer than this many budgets didn't come from one callback.
 inline constexpr double kMaxShare = 4.0;
 
+// A rate a share can be worked out from: a number, and above zero.
+inline bool usableRate (double rate) noexcept { return std::isfinite (rate) && rate > 0.0; }
+
 // One Post block. `lastCount`: Pre's count at Post's previous block (0: none).
 // `shiftedTimelines`: the host shifts later inserts back (Cubase).
 inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post, bool shiftedTimelines = false)
 {
     if (pre.count == 0 || pre.count == lastCount
-        || post.numSamples <= 0 || post.sampleRate <= 0.0 || post.ticksPerSecond <= 0.0)
+        || post.numSamples <= 0 || ! usableRate (post.sampleRate) || ! usableRate (post.ticksPerSecond))
         return {};                                                      // nothing new to judge
     if (pre.end.thread.process != post.start.thread.process) return { Verdict::OtherProcess };
     if (pre.end.thread != post.start.thread) return { Verdict::OtherThread };
