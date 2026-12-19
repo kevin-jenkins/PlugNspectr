@@ -19,6 +19,7 @@
 #include "Theme/ScopeTheme.h"
 #include "Post/CpuMeter.h"
 
+#include <cmath>
 #include <optional>
 
 namespace scope
@@ -28,9 +29,8 @@ namespace cpuText
 {
     inline constexpr const char* kTitle       = "Plugin CPU";
     inline constexpr const char* kPercent     = "%";
-    inline constexpr const char* kUpTo        = "up to ";
+    inline constexpr const char* kMostUnder   = "99% under ";
     inline constexpr const char* kHighest     = "highest ";
-    inline constexpr const char* kSinceReset  = " since Reset";
     inline constexpr const char* kWaiting     = "measuring...";
     inline constexpr const char* kNoAudio     = "waiting for audio";
     inline constexpr const char* kNoPre       = "waiting for the first Scope";
@@ -39,9 +39,10 @@ namespace cpuText
         "of the Scope before it to the start of the Scope after it. Anything else your host runs between the two "
         "Scopes counts too (other plugins between them, other tracks if they sit on different tracks, a little "
         "of the host's own work), and work your plugin does on its own background threads isn't counted. "
-        "The big number is the typical share, the median over the last 1024 buffers; the bar is full at the "
-        "whole buffer, and its mark is the worst, the 99th percentile over the same buffers. Highest is the "
-        "longest since Reset, including any moment the host's thread was held up.";
+        "The big number is the typical share, the median of the recent buffers (the last 1024 once that many "
+        "have run since Reset). The bar is full at the whole buffer, and its mark is where 99% of those buffers "
+        "finished under. Highest is the longest since Reset; a buffer that takes over four times its time "
+        "counts as a break in the chain, not a reading.";
 }
 
 // How loaded the plugin typically is: the bar's color.
@@ -135,7 +136,8 @@ public:
     // Updates in a row with no new block judged before the reading counts as stopped.
     static constexpr int kStaleUpdates = 10;   // a second at the frame's 10 Hz
     static constexpr int kResetW = 52, kResetH = 26;
-    static constexpr int kBarH = 6, kMarkW = 2, kMarkOverhang = 3;
+    // The worst's mark, edged in the toolbar's dark so it shows on any fill.
+    static constexpr int kBarH = 6, kMarkW = 2, kMarkEdge = 1, kMarkOverhang = 3;
     static constexpr int kMinBarW = 60;   // the least room the bar has, at the widest number
 
     explicit CpuReadout (scope::cpu::Meter& m) : m_meter (m)
@@ -191,13 +193,19 @@ public:
 private:
     static juce::String detail (const scope::cpu::Meter::Reading& r)
     {
-        return cpuText::kUpTo + percent (r.worst) + cpuText::kPercent + theme::separatorDot()
-             + cpuText::kHighest + percent (r.peak) + cpuText::kPercent + cpuText::kSinceReset;
+        return cpuText::kMostUnder + percent (r.worst) + cpuText::kPercent + theme::separatorDot()
+             + cpuText::kHighest + percent (r.peak) + cpuText::kPercent;
     }
 
     static Bar barFor (const scope::cpu::Meter::Reading& r)
     {
-        return { juce::jlimit (0.0f, 1.0f, r.typical), juce::jlimit (0.0f, 1.0f, r.worst), cpuLoadFor (r.typical) };
+        return { heldToBuffer (r.typical), heldToBuffer (r.worst), cpuLoadFor (r.typical) };
+    }
+
+    // A share for the bar: within the whole buffer, and none when it isn't a number.
+    static float heldToBuffer (float share) noexcept
+    {
+        return std::isfinite (share) ? juce::jlimit (0.0f, 1.0f, share) : 0.0f;
     }
 
     static juce::Font leadFont() { return theme::font (biltroy::theme::font::measure); }
@@ -233,10 +241,14 @@ private:
         g.fillRect (area);
         g.setColour (barColour (bar.load));
         g.fillRect (area.withWidth (fillWidth (bar.typical, area.getWidth())));
+        if (area.getWidth() < kMarkW) return;
         const int markX = juce::jlimit (area.getX(), area.getRight() - kMarkW,
                                         area.getX() + fillWidth (bar.worst, area.getWidth()) - kMarkW / 2);
+        const auto mark = juce::Rectangle<int> (markX, area.getY(), kMarkW, area.getHeight()).expanded (0, kMarkOverhang);
+        g.setColour (theme::colour (tk::colour::surface::bar));
+        g.fillRect (mark.expanded (kMarkEdge, 0).getIntersection (area));
         g.setColour (theme::colour (tk::colour::text::primary));
-        g.fillRect (juce::Rectangle<int> (markX, area.getY(), kMarkW, area.getHeight()).expanded (0, kMarkOverhang));
+        g.fillRect (mark);
     }
 
     // The second line: the rest in words when measuring (secondary), or

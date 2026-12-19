@@ -10,6 +10,7 @@
 #include "view_rig.h"
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -83,8 +84,8 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     nextUpdate (f);
     CHECK (cpu.text().title == scope::cpuText::kTitle);
     CHECK (cpu.text().lead == "10.0%");
-    CHECK (cpu.text().value.startsWith ("up to 10.0%"));
-    CHECK (cpu.text().value.endsWith ("highest 75.0% since Reset"));
+    CHECK (cpu.text().value.startsWith ("99% under 10.0%"));
+    CHECK (cpu.text().value.endsWith ("highest 75.0%"));
     CHECK (cpu.resetButton().isVisible());
 
     // On every tab: it is the frame's, not a tab's.
@@ -95,7 +96,7 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
         c.feed (1, 0.10);
         nextUpdate (f);
         CHECK ((cpu.isVisible() && cpu.getParentComponent() == &f));
-        CHECK (cpu.text().value.endsWith ("highest 75.0% since Reset"));
+        CHECK (cpu.text().value.endsWith ("highest 75.0%"));
     }
 
     cpu.resetButton().onClick();
@@ -104,7 +105,7 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     c.feed (scope::cpu::Meter::kMinBlocks, 0.20);
     nextUpdate (f);
     CHECK (cpu.text().lead == "20.0%");
-    CHECK (cpu.text().value.endsWith ("highest 20.0% since Reset"));   // the old peak is gone
+    CHECK (cpu.text().value.endsWith ("highest 20.0%"));   // the old peak is gone
     CHECK (rendersSomething (*c.r.e));
 }
 
@@ -275,17 +276,18 @@ TEST_CASE ("Scope UI: the CPU bar fills to the typical share, in the load's colo
         const int fill = scope::CpuReadout::fillWidth (c.cpu().text().bar->typical, w);
         CHECK (std::abs (fill - juce::roundToInt (juce::jmin (1.0, share) * w)) <= 1);
         const auto colour = scope::CpuReadout::barColour (load);
-        // Filled up to the share (the worst's mark sits on the fill's end,
-        // steady blocks making worst and typical one), the track after it.
-        const int markW = scope::CpuReadout::kMarkW;
+        // Filled up to the share (the worst's mark, with its edges, sits on
+        // the fill's end, steady blocks making worst and typical one), the
+        // track after it.
+        const int markW = scope::CpuReadout::kMarkW + 2 * scope::CpuReadout::kMarkEdge;
         CHECK (countInRow (img, y, bar.getX(), bar.getRight(), colour) >= fill - markW);
         CHECK (countInRow (img, y, bar.getX(), bar.getRight(), colour) <= fill);
         CHECK (countInRow (img, y, bar.getX(), bar.getRight(), track) >= w - fill - markW);
         CHECK (countInRow (img, y, bar.getX(), bar.getRight(), track) <= w - fill);
         if (fill > markW) CHECK (lastInRow (img, y, bar.getX(), bar.getRight(), colour) >= bar.getX() + fill - 1 - markW);
         // The mark: on the bar and standing proud of it.
-        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), mark) == markW);
-        CHECK (countInRow (img, bar.getY() - 1, bar.getX(), bar.getRight(), mark) == markW);
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), mark) == scope::CpuReadout::kMarkW);
+        CHECK (countInRow (img, bar.getY() - 1, bar.getX(), bar.getRight(), mark) == scope::CpuReadout::kMarkW);
     }
 }
 
@@ -305,6 +307,10 @@ TEST_CASE ("Scope UI: the CPU bar's mark sits at the worst share, apart from the
     const auto mark = scope::theme::colour (tk::colour::text::primary);
     const int markX = lastInRow (img, bar.getCentreY(), bar.getX(), bar.getRight(), mark);
     CHECK (std::abs (markX - (bar.getX() + scope::CpuReadout::fillWidth (b.worst, bar.getWidth()))) <= scope::CpuReadout::kMarkW);
+    // Edged in the dark either side, so it shows on a fill as light as it.
+    const auto edge = scope::theme::colour (tk::colour::surface::bar);
+    CHECK (img.getPixelAt (markX + 1, bar.getCentreY()) == edge);
+    CHECK (img.getPixelAt (markX - scope::CpuReadout::kMarkW, bar.getCentreY()) == edge);
 }
 
 TEST_CASE ("Scope UI: the CPU bar turns amber and red at its named shares, and a share over the buffer stays red")
@@ -354,4 +360,19 @@ TEST_CASE ("Scope UI: while the CPU readout waits it shows no bar and no number"
     int n = 0;
     for (int y = 0; y < img.getHeight(); ++y) n += countInRow (img, y, 0, img.getWidth(), track);
     CHECK (n == 0);
+}
+
+TEST_CASE ("Scope UI: the CPU readout's words don't call the worst a ceiling, and a share that isn't a number draws no fill")
+{
+    scope::cpu::Meter::Reading r;
+    r.state = scope::cpu::Meter::State::Measuring;
+    r.typical = 0.10f; r.worst = 0.10f; r.peak = 0.75f;   // one spike: highest over the 99th percentile
+    const auto t = scope::CpuReadout::textFor (r, true, true);
+    CHECK_FALSE (t.value.containsIgnoreCase ("up to"));
+    CHECK (t.value.startsWith (scope::cpuText::kMostUnder));
+    r.typical = r.worst = std::numeric_limits<float>::quiet_NaN();
+    const auto n = scope::CpuReadout::textFor (r, true, true);
+    REQUIRE (n.bar.has_value());
+    CHECK (n.bar->typical == 0.0f);
+    CHECK (n.bar->worst == 0.0f);
 }
