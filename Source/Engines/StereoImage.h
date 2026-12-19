@@ -152,62 +152,13 @@ namespace scope
                 bbPost  = m_ch[Post].bbPub;
             }
 
-            // A bin is only trustworthy once there is real energy in it; below that the
-            // width ratio is noise divided by noise.
-            auto fill = [] (const Accum& acc,
-                            std::array<float, kBins>& width,
-                            std::array<float, kBins>& corr,
-                            std::array<bool,  kBins>* valid)
-            {
-                double peak = 0.0;
-                for (int k = 0; k < kBins; ++k)
-                    peak = juce::jmax (peak, acc.sll[k] + acc.srr[k]);
-                const double gate = peak * 1.0e-6;   // -60 dB below the loudest bin
-
-                for (int k = 0; k < kBins; ++k)
-                {
-                    const double sll = acc.sll[k], srr = acc.srr[k], slr = acc.slrRe[k];
-                    const double mid  = juce::jmax (0.0, (sll + srr + 2.0 * slr) * 0.25);
-                    const double side = juce::jmax (0.0, (sll + srr - 2.0 * slr) * 0.25);
-
-                    width[k] = (mid > 0.0 && side > 0.0)
-                             ? (float) juce::jmax ((double) kFloorDb, 10.0 * std::log10 (side / mid))
-                             : kFloorDb;
-
-                    const double den = std::sqrt (sll * srr);
-                    corr[k] = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, slr / den) : 1.0f;
-
-                    if (valid != nullptr)
-                        (*valid)[k] = (sll + srr) > gate;
-                }
-            };
-
-            fill (preAcc,  out.widthPre,  out.corrPre,  &out.valid);
+            fillBins (preAcc,  out.widthPre,  out.corrPre,  &out.valid);
             // Post shares the Pre validity mask: a bin is comparable only where both have
             // energy, and Pre is the reference.
             std::array<bool, kBins> postValid {};
-            fill (postAcc, out.widthPost, out.corrPost, &postValid);
+            fillBins (postAcc, out.widthPost, out.corrPost, &postValid);
             for (int k = 0; k < kBins; ++k)
                 out.valid[k] = out.valid[k] && postValid[k];
-
-            // ── Broadband readouts ────────────────────────────────────────────────────
-            auto broadband = [] (const Broadband& bb, float& widthDb, float& corr, float& monoLoss)
-            {
-                const double den = std::sqrt (bb.ll * bb.rr);
-                corr = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, bb.lr / den) : 1.0f;
-
-                const double mid  = juce::jmax (0.0, (bb.ll + bb.rr + 2.0 * bb.lr) * 0.25);
-                const double side = juce::jmax (0.0, (bb.ll + bb.rr - 2.0 * bb.lr) * 0.25);
-                widthDb = (mid > 0.0 && side > 0.0)
-                        ? (float) juce::jmax ((double) kFloorDb, 10.0 * std::log10 (side / mid))
-                        : kFloorDb;
-
-                // Level lost when summed to mono: mid RMS against the stereo RMS.
-                const double stereoPow = (bb.ll + bb.rr) * 0.5;
-                monoLoss = (stereoPow > 0.0 && mid > 0.0)
-                         ? (float) juce::jmax (-40.0, 10.0 * std::log10 (mid / stereoPow))
-                         : (stereoPow > 0.0 ? -40.0f : 0.0f);
-            };
 
             broadband (bbPre,  out.bbWidthPre,  out.bbCorrPre,  out.monoLossPre);
             broadband (bbPost, out.bbWidthPost, out.bbCorrPost, out.monoLossPost);
@@ -254,6 +205,56 @@ namespace scope
             Broadband bbFrame;  // audio thread only: bbLive when the pending frame filled
             Broadband bbPub;    // m_lock
         };
+
+        // One side's per-bin width and correlation. A bin is only trustworthy once
+        // there is real energy in it; below that the width ratio is noise divided
+        // by noise.
+        static void fillBins (const Accum& acc,
+                              std::array<float, kBins>& width,
+                              std::array<float, kBins>& corr,
+                              std::array<bool,  kBins>* valid)
+        {
+            double peak = 0.0;
+            for (int k = 0; k < kBins; ++k)
+                peak = juce::jmax (peak, acc.sll[k] + acc.srr[k]);
+            const double gate = peak * 1.0e-6;   // -60 dB below the loudest bin
+
+            for (int k = 0; k < kBins; ++k)
+            {
+                const double sll = acc.sll[k], srr = acc.srr[k], slr = acc.slrRe[k];
+                const double mid  = juce::jmax (0.0, (sll + srr + 2.0 * slr) * 0.25);
+                const double side = juce::jmax (0.0, (sll + srr - 2.0 * slr) * 0.25);
+
+                width[k] = (mid > 0.0 && side > 0.0)
+                         ? (float) juce::jmax ((double) kFloorDb, 10.0 * std::log10 (side / mid))
+                         : kFloorDb;
+
+                const double den = std::sqrt (sll * srr);
+                corr[k] = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, slr / den) : 1.0f;
+
+                if (valid != nullptr)
+                    (*valid)[k] = (sll + srr) > gate;
+            }
+        }
+
+        // One side's broadband readouts: width, correlation and mono loss.
+        static void broadband (const Broadband& bb, float& widthDb, float& corr, float& monoLoss)
+        {
+            const double den = std::sqrt (bb.ll * bb.rr);
+            corr = (den > 0.0) ? (float) juce::jlimit (-1.0, 1.0, bb.lr / den) : 1.0f;
+
+            const double mid  = juce::jmax (0.0, (bb.ll + bb.rr + 2.0 * bb.lr) * 0.25);
+            const double side = juce::jmax (0.0, (bb.ll + bb.rr - 2.0 * bb.lr) * 0.25);
+            widthDb = (mid > 0.0 && side > 0.0)
+                    ? (float) juce::jmax ((double) kFloorDb, 10.0 * std::log10 (side / mid))
+                    : kFloorDb;
+
+            // Level lost when summed to mono: mid RMS against the stereo RMS.
+            const double stereoPow = (bb.ll + bb.rr) * 0.5;
+            monoLoss = (stereoPow > 0.0 && mid > 0.0)
+                     ? (float) juce::jmax (-40.0, 10.0 * std::log10 (mid / stereoPow))
+                     : (stereoPow > 0.0 ? -40.0f : 0.0f);
+        }
 
         StagedPairFft& fftOf (Side s) { return s == Pre ? m_fftPre : m_fftPost; }
 
