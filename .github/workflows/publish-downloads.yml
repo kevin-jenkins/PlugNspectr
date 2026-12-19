@@ -1,10 +1,11 @@
 # Publish downloads: a published Scope release's files to download.biltroyaudio.com.
 #
 # When a v<version> release is published here (the release draft, with its notes written),
-# this copies its three files to the R2 bucket biltroy-downloads:
+# this copies its files (packaging/scope_feed.py names them) to the R2 bucket biltroy-downloads:
 #
 #   scope/<version>/BiltroyScope-<version>-macOS.pkg
 #   scope/<version>/BiltroyScope-<version>-macOS.zip
+#   scope/<version>/BiltroyScope-<version>-Windows-x64-Setup.exe   from 2.0.2
 #   scope/<version>/BiltroyScope-<version>-Windows-x64.zip
 #   scope/<version>/SHA256SUMS
 #   scope/latest.json                     written last (packaging/scope_feed.py)
@@ -148,8 +149,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir out
-          for p in macOS.pkg macOS.zip Windows-x64.zip; do
-            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D out -p "BiltroyScope-$VERSION-$p"
+          for name in $(python3 packaging/scope_feed.py names "$VERSION"); do
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D out -p "$name"
           done
           ls -l out
           python3 packaging/scope_feed.py make --version "$VERSION" --notes "$NOTES" --dir out
@@ -221,7 +222,7 @@ jobs:
             if [ "$replace_it" = 1 ]; then
               case "$name" in
                 *.zip) type=application/zip ;;
-                *.pkg) type=application/octet-stream ;;
+                *.pkg|*.exe) type=application/octet-stream ;;
                 *) type="text/plain; charset=utf-8" ;;
               esac
               # A file written over another is never "immutable": a cache holding the old one
@@ -289,6 +290,17 @@ jobs:
             exit 0
           fi
           python3 packaging/scope_feed.py guard "$live" "$VERSION"
+          # The site's Worker must know every platform this feed lists before the feed moves:
+          # an older Worker answers 404 for a platform it doesn't know (windows-x64-zip from
+          # 2.0.2) and can't find the new files, so the Windows button would fail. Deploy the
+          # site first, then re-run this job. A HEAD is never counted as a download.
+          for p in $(python3 -c 'import json; print(" ".join(f["platform"] for f in json.load(open("out/latest.json"))["files"]))'); do
+            code=$(curl -sS -o /dev/null -I -w '%{http_code}' "$SITE/dl/scope/latest/$p") || code=000
+            if [ "$code" = 404 ] || [ "$code" = 000 ]; then
+              echo "::error::$SITE/dl/scope/latest/$p answered $code: the site's Worker doesn't serve $p yet. Deploy the site, then re-run this job (latest.json is unchanged)"
+              exit 1
+            fi
+          done
           r2 s3 cp out/latest.json "s3://$R2_BUCKET/scope/latest.json" \
             --content-type "application/json" --cache-control "no-cache" --only-show-errors
           echo "scope/latest.json: $VERSION"
@@ -302,13 +314,13 @@ jobs:
             ok=1
             got=$(curl -fsSL "$DOWNLOAD_HOST/scope/latest.json?check=$GITHUB_RUN_ID-$i" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || ok=0
             [ "$got" = "$VERSION" ] || ok=0
-            for p in macos macos-zip windows-x64; do
+            for p in $(python3 -c 'import json; print(" ".join(f["platform"] for f in json.load(open("out/latest.json"))["files"]))'); do
               want=$(python3 -c 'import json,sys; print([f["url"] for f in json.load(open("out/latest.json"))["files"] if f["platform"]==sys.argv[1]][0])' "$p")
               # A HEAD is redirected without being counted (the Worker's rule).
               loc=$(curl -sS -o /dev/null -I -w '%{redirect_url}' "$SITE/dl/scope/latest/$p") || loc=
               [ "$loc" = "$want" ] || { ok=0; echo "$p: $SITE/dl/scope/latest/$p -> '${loc}' (waiting for $want)"; }
             done
-            [ "$ok" = 1 ] && { echo "Live: latest.json is $VERSION and the three /dl links lead to its files"; break; }
+            [ "$ok" = 1 ] && { echo "Live: latest.json is $VERSION and every /dl link leads to its file"; break; }
             [ "$i" = 12 ] && { echo "::error::latest.json or the site's /dl links don't show $VERSION after 3 minutes"; exit 1; }
             sleep 15
           done

@@ -76,10 +76,12 @@ release builds are signed and lists the scripts and their settings.
 
 When a release is published, the **Publish downloads** workflow
 (`.github/workflows/publish-downloads.yml`) copies its files to download.biltroyaudio.com and
-updates the feed Scope's update check reads (`packaging/scope_feed.py`). The GitHub release gets a
-`SHA256SUMS` file too, and it is where the site's Windows download comes from: browsers block the
-Windows zip from download.biltroyaudio.com, so the site sends it from the release, and the feed's
-`url` for Windows names the release asset. The macOS files come from download.biltroyaudio.com.
+updates the feed Scope's update check reads (`packaging/scope_feed.py`). From 2.0.2 the feed's
+`windows-x64` file, the site's Windows button, is the installer, and `windows-x64-zip` is the zip;
+before, `windows-x64` is the zip. The GitHub release gets a `SHA256SUMS` file too, and it is where
+the site's Windows downloads come from: browsers block the Windows zip from
+download.biltroyaudio.com, so the site sends both Windows files from the release, and the feed's
+`url` for each names the release asset. The macOS files come from download.biltroyaudio.com.
 
 A released file is never overwritten, with one exception: a Windows zip whose binaries were
 Authenticode-signed after it was released. Once the release's copy has been replaced, run the
