@@ -21,6 +21,7 @@ inside the zip, on macOS its CDHash inside the `.pkg`.
 | `packaging/aax/sign-aax.ps1` | Windows: signs a copy of that build into `build-release\signed\`. It first checks that the build is this commit's, from a clean tree, at the project's version, and unsigned |
 | `packaging/aax/sign_aax.sh` | macOS: builds the universal AAX (arm64 and x86_64) from the checkout, then signs, notarizes and staples it into `dist/aax/` |
 | `packaging/make-release.ps1 -Aax <bundle> -RequireAax` | Puts the signed AAX in the Windows zip |
+| `packaging/make-installer.ps1 -Aax <bundle> -RequireAax` | Puts the signed AAX in the Windows installer |
 | `AAX_BUNDLE=<bundle> REQUIRE_AAX=1 packaging/make-release-macos.sh` | Puts the signed AAX in the macOS zip and `.pkg`. The team ID is `SIGN_PLUGIN`'s, or `EXPECTED_TEAM_ID` |
 
 The signing scripts have no defaults for the signing accounts. Each account setting is a

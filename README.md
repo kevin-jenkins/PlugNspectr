@@ -45,7 +45,8 @@ Get the latest release from [biltroyaudio.com/scope](https://biltroyaudio.com/sc
 repository's [releases page](https://github.com/kevin-jenkins/biltroy-scope/releases/latest), which
 mirrors it.
 
-- **Windows 10 or later, x64:** VST3 and AAX, in `BiltroyScope-<version>-Windows-x64.zip`.
+- **Windows 10 or later, x64:** VST3 and AAX, as a signed installer
+  (`BiltroyScope-<version>-Windows-x64-Setup.exe`) or a `.zip` to copy by hand.
 - **macOS 11 or later, Apple Silicon and Intel:** VST3, AU and AAX, as a signed and notarized
   `.pkg` or `.zip`.
 - **Hosts:** any VST3 host (developed and tested on Cubase 15 Pro), any AU host on macOS (such as
@@ -150,10 +151,13 @@ On Windows, the release build and its packaging use the same CMake project:
 ```powershell
 powershell -File packaging/build-release.ps1 -JuceDir C:\path\to\JUCE
 powershell -File packaging/make-release.ps1 -Version 2.0.1
+powershell -File packaging/make-installer.ps1 -Version 2.0.1
 ```
 
 `build-release.ps1` builds the VST3 (and the AAX with `-Aax`) into `build-release/`.
-`make-release.ps1` checks the bundle's version and VST3 class ID and makes the release zip. On
+`make-release.ps1` checks the bundle's version and VST3 class ID and makes the release zip, and
+`make-installer.ps1` makes the installer from the same bundle with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php). On
 macOS, `packaging/make-release-macos.sh` does the same for the zip and `.pkg`. The AAX builds
 unsigned, so only Pro Tools Developer loads a local build; [docs/aax-signing.md](docs/aax-signing.md)
 explains how release builds are signed. [docs/releasing.md](docs/releasing.md) covers the release

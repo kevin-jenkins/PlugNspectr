@@ -37,6 +37,11 @@ cmake --build tools/render-harness/build --config Release --target ScopeTests Sc
 
 On macOS the binaries have no `.exe`.
 
+After the suites, `run-tests.ps1` runs the packaging scripts' Python tests,
+`packaging/test_*.py` (the download feed, the signature check and the Windows
+installer), so it needs Python 3 on `PATH`. `test_installer.py` runs only on
+Windows, and compiles the installer only where Inno Setup 6 is installed.
+
 Each exe returns a non-zero exit code on failure (doctest), so it gates CI.
 
 The script also builds RenderHarness and ScopeShots and runs a quick

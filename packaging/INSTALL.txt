@@ -8,6 +8,8 @@ It replaces PlugNspectr Pre and Post. PlugNspectr 1.3.0 stays on the
 releases page for projects that use them; keep it installed for those.
 
 INSTALL
+  The installer, BiltroyScope-{VERSION}-Windows-x64-Setup.exe, does this for
+  you. This zip is for copying the plugins by hand:
   1. Copy the .vst3 folder into your VST3 plugin directory:
        C:\Program Files\Common Files\VST3\
 {AAX}  2. For Pro Tools, copy the .aaxplugin folder into

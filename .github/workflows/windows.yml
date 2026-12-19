@@ -6,7 +6,10 @@ name: Windows release
 #   1. packaging/make-release.ps1 checks every bundle's version and VST3
 #      class ID and makes the zip.
 #   2. pluginval (strictness 7) on each VST3.
-# The zip is uploaded as the run's artifact. Unsigned for now.
+#   3. packaging/make-installer.ps1 makes the installer from the same VST3, and
+#      packaging/installer_test.ps1 installs, upgrades and uninstalls it.
+# The zip is the run's artifact, unsigned. The installer is only built and
+# tested here, never uploaded: the one users get is the signed release's.
 #
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "Windows release" --ref <branch> [-f version=1.4.0]
@@ -118,6 +121,22 @@ jobs:
             echo "== pluginval $b =="
             ./pluginval.exe --strictness-level 7 --validate "$b"
           done
+
+      - name: Inno Setup 6 (the installer's compiler)
+        shell: powershell
+        run: |
+          $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+
+      # The installer from the same VST3, unsigned, installed, upgraded and
+      # uninstalled in the runner's plugin folders. Made outside dist: never uploaded.
+      - name: Make the installer and test it
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-installer.ps1 -Version $env:VERSION -OutDir "$env:RUNNER_TEMP\installer"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer_test.ps1 -Setup "$env:RUNNER_TEMP\installer\BiltroyScope-$env:VERSION-Windows-x64-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Upload the zip
         uses: actions/upload-artifact@v4

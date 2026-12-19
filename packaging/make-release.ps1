@@ -40,87 +40,26 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'release-checks.ps1')
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repoRoot $BuildDir }
-$name     = "BiltroyScope-$Version-Windows-x64"
+$name     = Get-ZipBaseName $Version
 $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) "scope-pkg-$Version"
 $staging  = Join-Path $stageDir $name
 $zipPath  = Join-Path $OutDir "$name.zip"
 
-# Each bundle and its released VST3 class ID. A different ID makes hosts
-# treat it as a different plugin, and existing projects lose their
-# instances. Biltroy Scope (BScp) has a plain VST3 ID. The macOS twin,
-# make-release-macos.sh, checks the same.
-$bundles = @(
-    @{ Target = 'BiltroyScope';    Product = 'Biltroy Scope';   Cid = 'ABCDEF019182FAEB42696C7442536370' }
-)
-
 # ---- The signed AAX, checked before anything is staged ------------------
-if ($RequireAax -and -not $Aax) { throw "-RequireAax and no -Aax: a release carries the signed AAX" }
-# Given but empty is a broken variable in the caller, never "no AAX".
-if ($PSBoundParameters.ContainsKey('Aax') -and [string]::IsNullOrWhiteSpace($Aax)) { throw "-Aax is empty: give the signed bundle's path, or leave -Aax out" }
-if ($Aax) {
-    if (-not (Test-Path -LiteralPath $Aax -PathType Container)) { throw "-Aax: no bundle at $Aax" }
-    $Aax = (Resolve-Path -LiteralPath $Aax).Path
-    if ((Split-Path $Aax -Leaf) -ne 'Biltroy Scope.aaxplugin') { throw "-Aax must be 'Biltroy Scope.aaxplugin', not '$(Split-Path $Aax -Leaf)'" }
-    $aaxDll = Join-Path $Aax 'Contents\x64\Biltroy Scope.aaxplugin'
-    if (-not (Test-Path -LiteralPath $aaxDll -PathType Leaf)) { throw "-Aax has no DLL at $aaxDll" }
-    $sig = Get-AuthenticodeSignature -LiteralPath $aaxDll
-    if ($sig.Status -ne 'Valid') { throw "the AAX's Authenticode signature is $($sig.Status) - sign it with packaging/aax/sign-aax.ps1" }
-    if (-not $sig.TimeStamperCertificate) { throw "the AAX's Authenticode signature has no timestamp" }
-    $aaxVer = (Get-Item -LiteralPath $aaxDll).VersionInfo.FileVersion
-    if ($aaxVer -ne $Version) { throw "the AAX is file version $aaxVer, not $Version" }
-    if ($Aax -match '\\signed-trial\\') { throw "-Aax is a trial (sign-aax.ps1 -AllowStale): not for a release" }
-    # sign-aax.ps1 leaves the build's record beside the signed bundle: when it is there, the
-    # AAX must be this checkout's commit, built clean (as the VST3 packaged with it).
-    $record = "$Aax.built-from"
-    if (Test-Path -LiteralPath $record) {
-        $builtSha, $state = (Get-Content -LiteralPath $record -TotalCount 1).Trim() -split ' '
-        $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
-        if ($builtSha -ne $head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $head, clean" }
-        Write-Host "AAX built from $builtSha (clean), this checkout's commit"
-    } elseif ($RequireAax) {
-        throw "no $record beside the AAX: a release packages only an AAX whose commit it can check (sign-aax.ps1 writes it)"
-    } else {
-        Write-Host "AAX: no .built-from beside it; its commit is the caller's to vouch for"
-    }
-    Write-Host "AAX: $Aax (Authenticode $($sig.SignerCertificate.GetNameInfo('SimpleName', $false)), file version $aaxVer)"
-} else {
-    Write-Host "AAX: not included"
-}
+$Aax = Resolve-AaxArgument $Aax $PSBoundParameters.ContainsKey('Aax') $RequireAax.IsPresent $Version
+if ($Aax) { $aaxDll = Get-AaxDll $Aax }
 
-# ---- Stage the built VST3 bundles ---------------------------------------
+# ---- Stage the built VST3 bundle ----------------------------------------
 if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Force $staging | Out-Null
 
-foreach ($b in $bundles) {
-    $p = $b.Product
-    $bundle = Join-Path $BuildDir "$($b.Target)_artefacts\Release\VST3\$p.vst3"
-    if (-not (Test-Path $bundle)) {
-        throw "Missing $p.vst3 - build first (packaging/build-release.ps1). Looked in: $bundle"
-    }
-
-    # Refuse to ship a bundle that reports a different version than the one
-    # being released: hosts read moduleinfo.json, Windows reads the binary's
-    # file version. Both drifted unnoticed to 1.0.0 in every release up to 1.0.3.
-    $info = Join-Path $bundle 'Contents\Resources\moduleinfo.json'
-    if (-not (Test-Path $info)) {
-        throw "$p.vst3 has no moduleinfo.json - build with packaging/build-release.ps1"
-    }
-    $json    = Get-Content $info -Raw
-    $infoVer = ($json | Select-String '"Version":\s*"([^"]+)"').Matches[0].Groups[1].Value
-    $binVer  = (Get-Item (Join-Path $bundle "Contents\x86_64-win\$p.vst3")).VersionInfo.FileVersion
-    if ($infoVer -ne $Version -or $binVer -ne $Version) {
-        throw "$p reports moduleinfo $infoVer / file version $binVer, not $Version - bump project(... VERSION) in CMakeLists.txt and rebuild"
-    }
-
-    $cid = ($json | Select-String '"CID":\s*"([0-9A-F]+)"').Matches[0].Groups[1].Value
-    if ($cid -ne $b.Cid) {
-        throw "$p has VST3 class ID $cid, not the released $($b.Cid) - existing projects would not find it. Check JUCE_VST3_CAN_REPLACE_VST2 and the plugin codes"
-    }
-
-    Copy-Item $bundle (Join-Path $staging "$p.vst3") -Recurse
-}
+$bundle = Join-Path $BuildDir 'BiltroyScope_artefacts\Release\VST3\Biltroy Scope.vst3'
+Assert-Vst3Bundle $bundle $Version
+Copy-Item $bundle (Join-Path $staging 'Biltroy Scope.vst3') -Recurse
 if ($Aax) { Copy-Item -LiteralPath $Aax (Join-Path $staging 'Biltroy Scope.aaxplugin') -Recurse }
 
 # ---- Render INSTALL.txt from the tracked template -----------------------
