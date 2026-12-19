@@ -9,6 +9,8 @@
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 
+#include <cmath>
+#include <optional>
 #include <utility>
 
 using Setting = BiltroyScopeProcessor::RoleSetting;
@@ -79,10 +81,10 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     c.feed (99, 0.10);
     c.feed (1, 0.75);   // one spike: the peak, not typical or worst
     nextUpdate (f);
-    CHECK (cpu.text().title.contains (scope::cpuText::kUnit));
-    CHECK (cpu.text().value.startsWith ("10.0 typical"));
-    CHECK (cpu.text().value.contains ("10.0 worst"));
-    CHECK (cpu.text().value.endsWith ("75.0 peak"));
+    CHECK (cpu.text().title == scope::cpuText::kTitle);
+    CHECK (cpu.text().lead == "10.0%");
+    CHECK (cpu.text().value.startsWith ("up to 10.0%"));
+    CHECK (cpu.text().value.endsWith ("highest 75.0% since Reset"));
     CHECK (cpu.resetButton().isVisible());
 
     // On every tab: it is the frame's, not a tab's.
@@ -93,7 +95,7 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
         c.feed (1, 0.10);
         nextUpdate (f);
         CHECK ((cpu.isVisible() && cpu.getParentComponent() == &f));
-        CHECK (cpu.text().value.endsWith ("75.0 peak"));
+        CHECK (cpu.text().value.endsWith ("highest 75.0% since Reset"));
     }
 
     cpu.resetButton().onClick();
@@ -101,8 +103,8 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     CHECK_FALSE (cpu.resetButton().isVisible());
     c.feed (scope::cpu::Meter::kMinBlocks, 0.20);
     nextUpdate (f);
-    CHECK (cpu.text().value.startsWith ("20.0 typical"));
-    CHECK (cpu.text().value.endsWith ("20.0 peak"));        // the old peak is gone
+    CHECK (cpu.text().lead == "20.0%");
+    CHECK (cpu.text().value.endsWith ("highest 20.0% since Reset"));   // the old peak is gone
     CHECK (rendersSomething (*c.r.e));
 }
 
@@ -124,7 +126,7 @@ TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout a
     nextUpdate (f);
     CHECK (c.cpu().text().shown);
     CHECK (c.cpu().isVisible());
-    CHECK (c.cpu().text().value.startsWith ("20.0 typical"));
+    CHECK (c.cpu().text().lead == "20.0%");
     CHECK (c.cpu().resetButton().isVisible());
 }
 
@@ -163,13 +165,13 @@ TEST_CASE ("Scope UI: when blocks stop arriving, the readout stops showing the l
     CpuRig c;
     c.feed (40, 0.10);
     nextUpdate (*c.f);
-    REQUIRE (c.cpu().text().value.startsWith ("10.0 typical"));
+    REQUIRE (c.cpu().text().lead == "10.0%");
     for (int i = 0; i < scope::CpuReadout::kStaleUpdates; ++i) nextUpdate (*c.f);
     CHECK (c.cpu().text().value == scope::cpuText::kNoAudio);
     CHECK_FALSE (c.cpu().resetButton().isVisible());
     c.feed (1, 0.10);   // and back as soon as one arrives
     nextUpdate (*c.f);
-    CHECK (c.cpu().text().value.startsWith ("10.0 typical"));
+    CHECK (c.cpu().text().lead == "10.0%");
 }
 
 TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the status note keeps its width")
@@ -206,6 +208,12 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
         CAPTURE (s);
         CHECK (textWidth (legend, s) <= room);
     }
+
+    // The widest number still leaves the bar its room.
+    c.feed (100, 0.999);
+    nextUpdate (f);
+    REQUIRE (c.cpu().text().lead == "99.9%");
+    CHECK (c.cpu().barArea().getWidth() >= scope::CpuReadout::kMinBarW);
 }
 
 TEST_CASE ("Scope UI: with no Scope before the plugin, the readout waits for one")
@@ -215,4 +223,135 @@ TEST_CASE ("Scope UI: with no Scope before the plugin, the readout waits for one
     nextUpdate (*c.f);
     CHECK (c.cpu().text().value == scope::cpuText::kNoPre);
     CHECK_FALSE (c.cpu().resetButton().isVisible());
+}
+
+// The bar's pixels, through the real readout.
+namespace
+{
+juce::Image readoutImage (CpuRig& c)
+{
+    return c.cpu().createComponentSnapshot (c.cpu().getLocalBounds(), true, 1.0f);
+}
+
+int countInRow (const juce::Image& img, int y, int x0, int x1, juce::Colour colour)
+{
+    int n = 0;
+    for (int x = x0; x < x1; ++x) n += img.getPixelAt (x, y) == colour ? 1 : 0;
+    return n;
+}
+
+// The rightmost column of the bar's middle row in `colour`, or x0 - 1 if none.
+int lastInRow (const juce::Image& img, int y, int x0, int x1, juce::Colour colour)
+{
+    int last = x0 - 1;
+    for (int x = x0; x < x1; ++x) if (img.getPixelAt (x, y) == colour) last = x;
+    return last;
+}
+} // namespace
+
+TEST_CASE ("Scope UI: the CPU bar fills to the typical share, in the load's color, held to the whole buffer")
+{
+    namespace tk = biltroy::theme;
+    const auto track = scope::theme::colour (tk::colour::surface::control);
+    const auto mark  = scope::theme::colour (tk::colour::text::primary);
+    struct Case { double share; scope::CpuLoad load; };
+    std::optional<juce::Rectangle<int>> firstBar;
+    for (auto [share, load] : { Case { 0.0, scope::CpuLoad::normal }, Case { 0.25, scope::CpuLoad::normal },
+                                Case { 0.5, scope::CpuLoad::high },   Case { 0.8, scope::CpuLoad::over },
+                                Case { 1.0, scope::CpuLoad::over },   Case { 1.6, scope::CpuLoad::over } })
+    {
+        CAPTURE (share);
+        CpuRig c;
+        // A hair over: the feed's whole microseconds round a share down.
+        c.feed (100, share > 0.0 ? share + 0.001 : 0.0);
+        nextUpdate (*c.f);
+        REQUIRE (c.cpu().text().bar.has_value());
+        CHECK (c.cpu().text().bar->load == load);
+        const auto img = readoutImage (c);
+        const auto bar = c.cpu().barArea();
+        if (! firstBar) firstBar = bar;
+        CHECK (bar == *firstBar);   // the bar holds still whatever the number reads
+        const int y = bar.getCentreY(), w = bar.getWidth();
+        const int fill = scope::CpuReadout::fillWidth (c.cpu().text().bar->typical, w);
+        CHECK (std::abs (fill - juce::roundToInt (juce::jmin (1.0, share) * w)) <= 1);
+        const auto colour = scope::CpuReadout::barColour (load);
+        // Filled up to the share (the worst's mark sits on the fill's end,
+        // steady blocks making worst and typical one), the track after it.
+        const int markW = scope::CpuReadout::kMarkW;
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), colour) >= fill - markW);
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), colour) <= fill);
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), track) >= w - fill - markW);
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), track) <= w - fill);
+        if (fill > markW) CHECK (lastInRow (img, y, bar.getX(), bar.getRight(), colour) >= bar.getX() + fill - 1 - markW);
+        // The mark: on the bar and standing proud of it.
+        CHECK (countInRow (img, y, bar.getX(), bar.getRight(), mark) == markW);
+        CHECK (countInRow (img, bar.getY() - 1, bar.getX(), bar.getRight(), mark) == markW);
+    }
+}
+
+TEST_CASE ("Scope UI: the CPU bar's mark sits at the worst share, apart from the typical fill")
+{
+    namespace tk = biltroy::theme;
+    CpuRig c;
+    c.feed (90, 0.20);
+    c.feed (10, 0.60);   // a tenth of the blocks slow: the worst, not the typical
+    nextUpdate (*c.f);
+    REQUIRE (c.cpu().text().bar.has_value());
+    const auto& b = *c.cpu().text().bar;
+    CHECK (b.typical == doctest::Approx (0.20f).epsilon (0.01));
+    CHECK (b.worst == doctest::Approx (0.60f).epsilon (0.01));
+    const auto img = readoutImage (c);
+    const auto bar = c.cpu().barArea();
+    const auto mark = scope::theme::colour (tk::colour::text::primary);
+    const int markX = lastInRow (img, bar.getCentreY(), bar.getX(), bar.getRight(), mark);
+    CHECK (std::abs (markX - (bar.getX() + scope::CpuReadout::fillWidth (b.worst, bar.getWidth()))) <= scope::CpuReadout::kMarkW);
+}
+
+TEST_CASE ("Scope UI: the CPU bar turns amber and red at its named shares, and a share over the buffer stays red")
+{
+    using scope::CpuLoad;
+    CHECK (scope::cpuLoadFor (0.0f) == CpuLoad::normal);
+    CHECK (scope::cpuLoadFor (std::nextafter (scope::kCpuHighShare, 0.0f)) == CpuLoad::normal);
+    CHECK (scope::cpuLoadFor (scope::kCpuHighShare) == CpuLoad::high);
+    CHECK (scope::cpuLoadFor (std::nextafter (scope::kCpuOverShare, 0.0f)) == CpuLoad::high);
+    CHECK (scope::cpuLoadFor (scope::kCpuOverShare) == CpuLoad::over);
+    CHECK (scope::cpuLoadFor ((float) scope::cpu::kMaxShare) == CpuLoad::over);
+    const auto normal = scope::CpuReadout::barColour (CpuLoad::normal);
+    const auto high   = scope::CpuReadout::barColour (CpuLoad::high);
+    const auto over   = scope::CpuReadout::barColour (CpuLoad::over);
+    CHECK (normal != high);
+    CHECK (high != over);
+    CHECK (normal != over);
+    CHECK (high == scope::theme::colour (biltroy::theme::colour::accent::warning));
+}
+
+TEST_CASE ("Scope UI: while the CPU readout waits it shows no bar and no number")
+{
+    namespace tk = biltroy::theme;
+    using State = scope::cpu::Meter::State;
+    scope::cpu::Meter::Reading r;
+    r.typical = r.worst = r.peak = 0.5f;
+    for (auto state : { State::Waiting, State::Measuring })
+    {
+        r.state = state;
+        for (auto [pre, flowing] : { std::pair { true, false }, std::pair { false, true } })
+        {
+            const auto t = scope::CpuReadout::textFor (r, pre, flowing);
+            CHECK_FALSE (t.bar.has_value());
+            CHECK (t.lead.isEmpty());
+        }
+    }
+    r.state = State::Waiting;
+    CHECK_FALSE (scope::CpuReadout::textFor (r, true, true).bar.has_value());
+
+    // Drawn: measuring...; no track anywhere in it.
+    CpuRig c;
+    c.feed (1, 0.10);   // the first block only starts the count
+    nextUpdate (*c.f);
+    REQUIRE (c.cpu().text().value == scope::cpuText::kWaiting);
+    const auto img = readoutImage (c);
+    const auto track = scope::theme::colour (tk::colour::surface::control);
+    int n = 0;
+    for (int y = 0; y < img.getHeight(); ++y) n += countInRow (img, y, 0, img.getWidth(), track);
+    CHECK (n == 0);
 }

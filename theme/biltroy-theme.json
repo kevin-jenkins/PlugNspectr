@@ -32,7 +32,8 @@
       "knobBody":  "=surface.control"
     },
     "status": {
-      "linked":  "#5BD08A"
+      "linked":  "#5BD08A",
+      "over":    "#FF5C5C"
     },
     "selection": {
       "segment": "#3B4650",
@@ -151,6 +152,8 @@
   "contrast": [
     { "text": "text.primary",   "on": "surface.window",   "min": 4.5 },
     { "text": "status.linked",  "on": "surface.window",   "min": 3.0 },
+    { "text": "status.over",    "on": "surface.control",  "min": 3.0 },
+    { "text": "accent.warning", "on": "surface.control",  "min": 3.0 },
     { "text": "text.cursor",    "on": "surface.window",   "min": 4.5 },
     { "text": "text.primary",   "on": "surface.bar",      "min": 4.5 },
     { "text": "text.primary",   "on": "surface.control",  "min": 4.5 },
