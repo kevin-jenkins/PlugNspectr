@@ -54,9 +54,9 @@ function Get-AaxDll([string] $Aax) { Join-Path $Aax 'Contents\x64\Biltroy Scope.
 # The signed AAX bundle given as -Aax: the bundle packaging/aax/sign-aax.ps1 signed (PACE and
 # Authenticode in one wraptool run), never signed again. Refused unless its DLL's
 # Authenticode signature is valid and timestamped and its file version is $Version. When
-# sign-aax.ps1's build record is beside it, it must name $Head, built clean. Returns the
+# sign-aax.ps1's build record is beside it, it must name this checkout's commit, built clean. Returns the
 # bundle's full path.
-function Assert-SignedAax([string] $Aax, [string] $Version, [string] $Head, [bool] $RequireRecord) {
+function Assert-SignedAax([string] $Aax, [string] $Version, [bool] $RequireRecord) {
     if (-not (Test-Path -LiteralPath $Aax -PathType Container)) { throw "-Aax: no bundle at $Aax" }
     $Aax = (Resolve-Path -LiteralPath $Aax).Path
     if ((Split-Path $Aax -Leaf) -ne 'Biltroy Scope.aaxplugin') { throw "-Aax must be 'Biltroy Scope.aaxplugin', not '$(Split-Path $Aax -Leaf)'" }
@@ -71,7 +71,8 @@ function Assert-SignedAax([string] $Aax, [string] $Version, [string] $Head, [boo
     $record = "$Aax.built-from"
     if (Test-Path -LiteralPath $record) {
         $builtSha, $state = (Get-Content -LiteralPath $record -TotalCount 1).Trim() -split ' '
-        if ($builtSha -ne $Head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $Head, clean" }
+        $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
+        if ($builtSha -ne $head -or $state -ne 'clean') { throw "the AAX was built from '$builtSha $state', not this checkout's $head, clean" }
         Write-Host "AAX built from $builtSha (clean), this checkout's commit"
     } elseif ($RequireRecord) {
         throw "no $record beside the AAX: a release packages only an AAX whose commit it can check (sign-aax.ps1 writes it)"
@@ -89,6 +90,5 @@ function Resolve-AaxArgument([string] $Aax, [bool] $AaxGiven, [bool] $RequireAax
     # Given but empty is a broken variable in the caller, never "no AAX".
     if ($AaxGiven -and [string]::IsNullOrWhiteSpace($Aax)) { throw "-Aax is empty: give the signed bundle's path, or leave -Aax out" }
     if (-not $Aax) { Write-Host "AAX: not included"; return '' }
-    $head = (git -C $PSScriptRoot rev-parse HEAD 2>$null)
-    return Assert-SignedAax $Aax $Version $head $RequireAax
+    return Assert-SignedAax $Aax $Version $RequireAax
 }

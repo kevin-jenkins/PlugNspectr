@@ -5,15 +5,17 @@
         powershell -File packaging/installer_test.ps1 -Setup <BiltroyScope-<v>-Windows-x64-Setup.exe> [-Aax] [-RequireSigned]
 
     The release runs it on a fresh hosted runner. On a developer's machine, a Biltroy Scope
-    already installed (from a zip, or by this setup) is moved aside first and put back at the
-    end, whatever happens; the machine must not have this setup's uninstall entry already.
+    already installed (from a zip, or by this setup) is renamed aside in its own folder first
+    and put back at the end, whatever happens; nothing the test did not install is ever
+    deleted. A DAW holding it stops the test before anything changes. The machine must not
+    have this setup's uninstall entry already.
 
     The steps:
       1. over a copy installed by hand from a zip (a bundle holding a file this build does
          not ship): silent, the defaults. The bundles land in Common Files, at the setup's
          version; the stale file is pruned; Apps shows the name, version and publisher.
-      2. an upgrade while the installed VST3 binary is held open (a DAW): refused, non-zero,
-         nothing touched.
+      2. while a DAW holds a plugin binary: an upgrade (and, with -Aax, an upgrade that
+         unticks the held AAX) and the uninstall are refused, nothing touched.
       3. with -Aax, an upgrade with the AAX unticked: its bundle goes. The next upgrade with
          no choice given keeps it unticked; ticking it again brings it back.
       4. the uninstall: both bundles, the setup's folder and the uninstall entry go; the
@@ -56,8 +58,10 @@ $vst3Dll  = Join-Path $vst3 'Contents\x86_64-win\Biltroy Scope.vst3'
 $aaxDll   = Get-AaxDll $aax
 $appDir   = Join-Path $env:ProgramFiles 'Biltroy Scope'
 $uninstKey = 'Registry::HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B8E1D2DE-47ED-48AE-9AA0-03BBAB143900}_is1'
-$work     = Join-Path ([IO.Path]::GetTempPath()) ("scope-installer-test-" + [Guid]::NewGuid().ToString('N'))
-$aside    = Join-Path $work 'aside'
+$runId    = [Guid]::NewGuid().ToString('N')
+$work     = Join-Path ([IO.Path]::GetTempPath()) "scope-installer-test-$runId"
+$script:asideOf = [ordered]@{}   # this machine's own bundle -> where it waits during the test
+$script:cleared = $false         # true once every own bundle is out of the way
 $script:failed = 0
 $script:run = 0
 
@@ -74,11 +78,15 @@ function Invoke-Setup([string[]] $Extra) {
     return $p.ExitCode
 }
 
-# The uninstaller, silent. It hands over to a copy of itself and returns at once, so this
-# waits for the uninstall entry to go (two minutes at most).
-function Invoke-Uninstall {
+# The uninstaller, silent. It hands over to a copy of itself (_iu*.tmp) and returns at once,
+# so this waits for that copy, then for the uninstall entry to go (two minutes at most;
+# -Refused: ten seconds, the entry is meant to stay).
+function Invoke-Uninstall([switch] $Refused) {
     $p = Start-Process -FilePath (Join-Path $appDir 'unins000.exe') -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-    for ($i = 0; $i -lt 240 -and (Test-Path -LiteralPath $uninstKey); $i++) { Start-Sleep -Milliseconds 500 }
+    Start-Sleep -Milliseconds 500
+    for ($i = 0; $i -lt 240 -and (Get-Process -ErrorAction SilentlyContinue | Where-Object ProcessName -like '_iu*'); $i++) { Start-Sleep -Milliseconds 500 }
+    $tries = if ($Refused) { 20 } else { 240 }
+    for ($i = 0; $i -lt $tries -and (Test-Path -LiteralPath $uninstKey); $i++) { Start-Sleep -Milliseconds 500 }
     for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $appDir); $i++) { Start-Sleep -Milliseconds 500 }
     return $p.ExitCode
 }
@@ -94,26 +102,42 @@ function Test-Signed([string] $File) {
     return ($s.Status -eq 'Valid' -and $null -ne $s.TimeStamperCertificate)
 }
 
-# --- Before: this machine's own Biltroy Scope moved aside, a zip install in its place ------
+# --- Before: this machine's own Biltroy Scope renamed aside, a zip install in its place ----
+# Renamed in its own folder (never across drives), to a name no host loads. A held bundle
+# cannot be renamed: the test stops there, before anything is installed.
 function Move-Aside {
-    New-Item -ItemType Directory -Force $aside | Out-Null
-    foreach ($b in @(@{ Path = $vst3; Name = 'vst3' }, @{ Path = $aax; Name = 'aax' })) {
-        if (Test-Path -LiteralPath $b.Path) {
-            Move-Item -LiteralPath $b.Path -Destination (Join-Path $aside $b.Name)
-            Write-Host "Moved aside for the test: $($b.Path)"
+    foreach ($b in $vst3, $aax) {
+        if (Test-Path -LiteralPath $b) {
+            $to = "$b.installer-test-aside-$runId"
+            try { Rename-Item -LiteralPath $b -NewName (Split-Path -Leaf $to) }
+            catch { throw "could not move $b aside (close any DAW using it): $($_.Exception.Message)" }
+            $script:asideOf[$b] = $to
+            Write-Host "Moved aside for the test: $b -> $to"
+        }
+    }
+    $script:cleared = $true
+}
+
+# The test's own install gone: only once this machine's bundles were out of the way, so
+# nothing else is ever deleted.
+function Remove-TestInstall {
+    if (Test-Path -LiteralPath $uninstKey) { Invoke-Uninstall | Out-Null }
+    foreach ($b in $vst3, $aax) {
+        if (Test-Path -LiteralPath $b) {
+            try { Remove-Item -LiteralPath $b -Recurse -Force }
+            catch { Write-Host "  FAIL  the test's $b could not be removed: $($_.Exception.Message)"; $script:failed++ }
         }
     }
 }
 
 function Restore-Aside {
-    foreach ($b in @(@{ Path = $vst3; Name = 'vst3' }, @{ Path = $aax; Name = 'aax' })) {
-        $kept = Join-Path $aside $b.Name
-        if (Test-Path -LiteralPath $kept) {
-            if (Test-Path -LiteralPath $b.Path) { Remove-Item -LiteralPath $b.Path -Recurse -Force }
-            New-Item -ItemType Directory -Force (Split-Path $b.Path) | Out-Null
-            Move-Item -LiteralPath $kept -Destination $b.Path
-            Write-Host "Put back: $($b.Path)"
-        }
+    foreach ($b in @($script:asideOf.Keys)) {
+        $from = $script:asideOf[$b]
+        try {
+            if (Test-Path -LiteralPath $b) { throw "$b is in the way" }
+            Rename-Item -LiteralPath $from -NewName (Split-Path -Leaf $b)
+            Write-Host "Put back: $b"
+        } catch { Write-Host "  FAIL  not put back, it is still at $from : $($_.Exception.Message)"; $script:failed++ }
     }
 }
 
@@ -155,13 +179,22 @@ function Step-FirstInstall {
     }
 }
 
-function Step-HeldBinary {
-    Write-Host "2. An upgrade while a DAW holds the VST3"
+# While a DAW holds $Dll (opened for read, shared for read, as a host loads it): $Action
+# runs, and nothing in either bundle changes.
+function Test-WhileHeld([string] $Dll, [scriptblock] $Action) {
     $before = (Get-Hashes $vst3) + (Get-Hashes $aax)
-    $held = [IO.File]::Open($vst3Dll, 'Open', 'Read', 'Read')
-    try { $code = Invoke-Setup @() } finally { $held.Dispose() }
-    Check ($code -ne 0) "the setup refuses (exit $code)"
+    $held = [IO.File]::Open($Dll, 'Open', 'Read', 'Read')
+    try { & $Action } finally { $held.Dispose() }
     Check (((Get-Hashes $vst3) + (Get-Hashes $aax)) -eq $before) 'nothing was touched'
+}
+
+function Step-HeldBinary {
+    Write-Host "2. While a DAW holds a plugin: an upgrade, an upgrade unticking it, the uninstall"
+    Test-WhileHeld $vst3Dll { $code = Invoke-Setup @(); Check ($code -ne 0) "the upgrade refuses (exit $code)" }
+    if ($Aax) {
+        Test-WhileHeld $aaxDll { $code = Invoke-Setup @('/COMPONENTS=vst3'); Check ($code -ne 0) "the upgrade unticking the held AAX refuses (exit $code)" }
+    }
+    Test-WhileHeld $vst3Dll { Invoke-Uninstall -Refused | Out-Null; Check (Test-Path -LiteralPath $uninstKey) 'the uninstall refuses: Apps still lists it' }
 }
 
 function Step-UntickAax {
@@ -202,8 +235,7 @@ try {
     Write-Host "  FAIL  $($_.Exception.Message)"; $script:failed++
 } finally {
     # Whatever happened: no test install left behind, and this machine's own copy back.
-    if (Test-Path -LiteralPath $uninstKey) { Invoke-Uninstall | Out-Null }
-    foreach ($b in @($vst3, $aax)) { if (Test-Path -LiteralPath $b) { Remove-Item -LiteralPath $b -Recurse -Force } }
+    if ($script:cleared) { Remove-TestInstall }
     Restore-Aside
 }
 if ($script:failed) {

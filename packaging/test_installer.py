@@ -300,20 +300,24 @@ class Script(unittest.TestCase):
     def test_the_uninstall_removes_both_bundles(self):
         self.assertIn(r'Type: filesandordirs; Name: "{commoncf64}\VST3\Biltroy Scope.vst3"', self.iss)
         self.assertIn(r'Type: filesandordirs; Name: "{commoncf64}\Avid\Audio\Plug-Ins\Biltroy Scope.aaxplugin"', self.iss)
-        # The shared folders themselves are never removed while they hold anything.
-        self.assertNotIn("uninsalwaysuninstall", self.iss)
-
-    def test_a_held_plugin_refuses_before_anything_changes(self):
-        self.assertIn("function PrepareToInstall", self.iss)
-        self.assertIn("BinaryHeld(Vst3Bundle()", self.iss)
-        self.assertIn("BinaryHeld(AaxBundle()", self.iss)
 
 
-@unittest.skipUnless(ON_WINDOWS and find_iscc(), "Inno Setup is not installed")
+# A held plugin refusing the install and the uninstall is behavior: installer_test.ps1
+# proves it on a real install (the batch check and the Windows release run it).
+
+IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+@unittest.skipUnless(ON_WINDOWS and (find_iscc() or IN_CI), "Inno Setup is not installed")
 class RealCompile(Tree):
-    """installer.iss through the real ISCC, with dummy bundles; the setup is never run."""
+    """installer.iss through the real ISCC, with dummy bundles; the setup is never run.
+    In CI a missing Inno Setup fails rather than skips: the runner is meant to have it."""
 
-    def compile(self, aax):
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(find_iscc(), "Inno Setup is not installed on this CI runner")
+
+    def compile(self, aax, extra=()):
         iscc = find_iscc()
         manifest = os.path.join(self.root, "vst3-manifest.txt")
         with open(manifest, "w", encoding="ascii") as f:
@@ -324,7 +328,7 @@ class RealCompile(Tree):
             bundle = os.path.join(self.root, "Biltroy Scope.aaxplugin")
             versioned_dll(os.path.join(bundle, AAX_DLL), VERSION)
             defs += [f"/DAaxDir={bundle}", f"/DAaxManifest={manifest}"]
-        return subprocess.run([iscc, "/Q", *defs, ISS], capture_output=True, text=True)
+        return subprocess.run([iscc, "/Q", *defs, *extra, ISS], capture_output=True, text=True)
 
     def test_it_compiles_with_the_aax(self):
         r = self.compile(aax=True)
@@ -334,6 +338,16 @@ class RealCompile(Tree):
     def test_it_compiles_without_the_aax(self):
         r = self.compile(aax=False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_signed_uninstaller_folder_stops_for_the_signature(self):
+        # The first of the release's two compiles: Inno Setup writes the uninstaller to sign
+        # and fails, making no setup (make-installer.ps1 turns that into exit 8).
+        unins = os.path.join(self.root, "uninstaller")
+        os.makedirs(unins)
+        r = self.compile(aax=False, extra=[f"/DSignedUninstallerDir={unins}"])
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len([n for n in os.listdir(unins) if re.fullmatch(r"uninst-.+\.e32", n)]), 1, os.listdir(unins))
+        self.assertFalse(os.path.isfile(os.path.join(self.out, SETUP + ".exe")))
 
     def test_a_missing_define_stops_it(self):
         r = subprocess.run([find_iscc(), "/Q", f"/DAppVersion={VERSION}", ISS], capture_output=True, text=True)

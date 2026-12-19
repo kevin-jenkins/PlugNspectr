@@ -70,7 +70,7 @@ in `C:\Program Files\Common Files\VST3`, and the AAX in
 installed yet. Each format is a component, both ticked on a first install; an upgrade keeps the
 choice. It installs over a copy put there by hand from a zip, and removes files an older build
 left in the bundles. A DAW holding the plugin stops it before anything changes. Its uninstaller
-removes both bundles. Apps shows it as Biltroy Scope, by Biltroy Audio LLC, at its version.
+removes both bundles; a DAW holding either stops it too. Apps shows it as Biltroy Scope, by Biltroy Audio LLC, at its version.
 
 The published installer is signed, and so is its uninstaller, in two compiles:
 `make-installer.ps1 -SignedUninstallerDir <folder>` stops with exit 8 once Inno Setup has written
@@ -81,7 +81,7 @@ installed on the machine. `packaging/test_installer.py` checks the script and th
 without installing anything, and runs with the other suites. The batch check (`Unit tests`) runs
 `packaging/installer-rehearsal.ps1`: the signed release's installer steps end to end, with a
 throwaway certificate in place of the release's signing service. The `Windows release` workflow
-makes the unsigned installer beside the zip and runs `installer_test.ps1` on it.
+makes the unsigned installer and runs `installer_test.ps1` on it, and uploads only the zip.
 
 ## AAX
 

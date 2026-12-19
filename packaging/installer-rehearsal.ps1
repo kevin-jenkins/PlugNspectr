@@ -40,10 +40,11 @@ $release = Join-Path $BuildDir 'BiltroyScope_artefacts\Release'
 $aax     = Join-Path $release 'AAX\Biltroy Scope.aaxplugin'
 $unins   = Join-Path $OutDir 'uninstaller'
 $setup   = Join-Path $OutDir "$(Get-InstallerBaseName $Version).exe"
+$CertSubject = 'CN=Biltroy Scope CI rehearsal'
 
 # A code-signing certificate trusted on this machine for the run.
 function New-TrustedCertificate {
-    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Biltroy Scope CI rehearsal' -CertStoreLocation Cert:\LocalMachine\My
+    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $CertSubject -CertStoreLocation Cert:\LocalMachine\My
     foreach ($store in 'Root', 'TrustedPublisher') {
         $s = New-Object Security.Cryptography.X509Certificates.X509Store($store, 'LocalMachine')
         $s.Open('ReadWrite'); $s.Add($cert); $s.Close()
@@ -51,35 +52,52 @@ function New-TrustedCertificate {
     return $cert
 }
 
-function Remove-TrustedCertificate($Cert) {
-    foreach ($store in 'My', 'Root', 'TrustedPublisher') {
+function Remove-TrustedCertificate {
+    foreach ($store in 'Root', 'TrustedPublisher') {
         $s = New-Object Security.Cryptography.X509Certificates.X509Store($store, 'LocalMachine')
-        $s.Open('ReadWrite'); $s.Remove($Cert); $s.Close()
+        $s.Open('ReadWrite')
+        @($s.Certificates | Where-Object Subject -eq $CertSubject) | ForEach-Object { $s.Remove($_) }
+        $s.Close()
+    }
+    # From My with its private key.
+    Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq $CertSubject | Remove-Item -DeleteKey
+}
+
+# Signed with a timestamp; a public timestamp server can fail once, so three tries.
+function Invoke-Signing([string] $File, $Cert) {
+    for ($try = 1; ; $try++) {
+        $r = Set-AuthenticodeSignature -FilePath $File -Certificate $Cert -TimestampServer $TimestampServer -HashAlgorithm SHA256
+        if ($r.Status -eq 'Valid' -or $try -ge 3) { return $r }
+        Write-Host "signing $File, try $try of 3: $($r.Status) $($r.StatusMessage)"
+        Start-Sleep -Seconds (5 * $try)
     }
 }
 
 # Sign a PE file whatever its extension (Authenticode picks the format by extension, so a
-# copy named .exe is signed and put back), then check it as the release does.
+# copy named .exe is signed, checked as the release checks it, and put back).
 function Set-Signature([string] $File, $Cert) {
     $tmp = Join-Path $OutDir 'signing.exe'
     Copy-Item -LiteralPath $File -Destination $tmp -Force
-    $r = Set-AuthenticodeSignature -FilePath $tmp -Certificate $Cert -TimestampServer $TimestampServer -HashAlgorithm SHA256
+    $r = Invoke-Signing $tmp $Cert
     if ($r.Status -ne 'Valid') { throw "signing $File failed: $($r.Status) $($r.StatusMessage)" }
+    Assert-Signed $tmp $File | Out-Null
     Copy-Item -LiteralPath $tmp -Destination $File -Force
     Remove-Item -LiteralPath $tmp -Force
-    Assert-Signed $File $File | Out-Null
     Write-Host "signed: $File"
 }
 
+# make-installer.ps1's exit code. Its output goes to the log (Out-Host), never into the
+# value returned: a function returns everything its commands write.
 function Invoke-MakeInstaller {
     powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-installer.ps1') -Version $Version `
-        -BuildDir $BuildDir -OutDir $OutDir -Aax $aax -RequireAax -RequireSigned -SignedUninstallerDir $unins
-    return $LASTEXITCODE
+        -BuildDir $BuildDir -OutDir $OutDir -Aax $aax -RequireAax -RequireSigned -SignedUninstallerDir $unins | Out-Host
+    return [int] $LASTEXITCODE
 }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$cert = New-TrustedCertificate
+$cert = $null
 try {
+    $cert = New-TrustedCertificate
     Write-Host "1. The VST3 and the AAX, signed"
     Set-Signature (Join-Path $release 'VST3\Biltroy Scope.vst3\Contents\x86_64-win\Biltroy Scope.vst3') $cert
     Set-Signature (Get-AaxDll $aax) $cert
@@ -104,6 +122,7 @@ try {
     Write-Host "6. The setup, signed"
     Set-Signature $setup $cert
 } finally {
-    Remove-TrustedCertificate $cert
+    # Also when New-TrustedCertificate stopped partway: whatever it added, by subject.
+    Remove-TrustedCertificate
 }
 Write-Host "The installer rehearsal passed: $setup"

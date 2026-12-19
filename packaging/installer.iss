@@ -14,7 +14,8 @@
 ; installer, the bundles at the same paths are written again; files an older build had and
 ; this one does not are pruned (by the manifests); a component unticked on an upgrade has
 ; its bundle removed. A host holding a plugin binary refuses the install before anything
-; changes. The uninstall removes both bundle paths, whoever put them there.
+; changes. The uninstall removes both bundle paths, whoever put them there; a host holding
+; either binary refuses it, nothing touched.
 
 #if VER < EncodeVer(6, 3, 0)
   #error Inno Setup 6.3 or later is needed (x64compatible)
@@ -72,11 +73,9 @@ UninstallDisplayIcon={uninstallexe}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; Restart Manager: a host with the plugin loaded is listed and offered to close. The
-; plugin binaries are not .dll files by name, so the filter names their extensions.
-CloseApplications=yes
-CloseApplicationsFilter=*.vst3,*.aaxplugin
-RestartApplications=no
+; No Restart Manager: a host holding a plugin binary refuses the install before the
+; Preparing page (PrepareToInstall), and the message says to close it.
+CloseApplications=no
 ; A log in %TEMP% (Setup Log *.txt) for every install: what support asks for first.
 SetupLogging=yes
 ; A signed uninstaller (unins000.exe) when the release passes a folder for it
@@ -130,9 +129,10 @@ Type: filesandordirs; Name: "{commoncf64}\Avid\Audio\Plug-Ins\Biltroy Scope.aaxp
 const
   ReparsePoint = $400;   { FILE_ATTRIBUTE_REPARSE_POINT: a link, never followed }
   { TFileStream modes (SysUtils' values; the script engine does not name them). }
-  OpenReadWrite = $0002;
+  OpenRead = $0000;
   ShareExclusive = $0010;
   DawOpen = 'Close your DAW (or any app using Biltroy Scope), then run the installer again.';
+  DawOpenUninstall = 'Close your DAW (or any app using Biltroy Scope), then uninstall again.';
 
 var
   { The components chosen by the install this one upgrades ('' = none). }
@@ -181,8 +181,9 @@ begin
   end;
 end;
 
-{ True when a file in Dir matching Mask (a plugin binary) cannot be opened for write,
-  exclusively: a host has it loaded. Opening changes nothing. }
+{ True when a file in Dir matching Mask (a plugin binary) cannot be opened exclusively: a
+  host has it loaded. A read open, so a read-only file is not mistaken for a held one;
+  opening changes nothing. }
 function BinaryHeld(const Dir, Mask: String): Boolean;
 var
   FindRec: TFindRec;
@@ -196,7 +197,7 @@ begin
       if (FindRec.Attributes and (FILE_ATTRIBUTE_DIRECTORY or ReparsePoint)) = 0 then
       begin
         try
-          Stream := TFileStream.Create(AddBackslash(Dir) + FindRec.Name, OpenReadWrite or ShareExclusive);
+          Stream := TFileStream.Create(AddBackslash(Dir) + FindRec.Name, OpenRead or ShareExclusive);
           Stream.Free;
         except
           Log('In use (a host has it loaded): ' + AddBackslash(Dir) + FindRec.Name);
@@ -209,16 +210,33 @@ begin
   end;
 end;
 
-{ Before anything changes: a plugin binary this install replaces, held by a host, refuses
-  the install with nothing touched, silent or not. }
+function Vst3Held(): Boolean;
+begin
+  Result := BinaryHeld(Vst3Bundle() + '\Contents\x86_64-win', '*.vst3');
+end;
+
+function AaxHeld(): Boolean;
+begin
+  Result := BinaryHeld(AaxBundle() + '\Contents\x64', '*.aaxplugin');
+end;
+
+{ True when this install writes or removes the component's bundle: chosen now, or chosen
+  before and unticked now (SettleBundle removes it). }
+function TouchesComponent(const Name: String): Boolean;
+begin
+  Result := WizardIsComponentSelected(Name) or HadComponent(Name);
+end;
+
+{ Before anything changes: a plugin binary this install replaces or removes, held by a
+  host, refuses the install with nothing touched, silent or not. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Held: Boolean;
 begin
   Result := '';
-  Held := WizardIsComponentSelected('vst3') and BinaryHeld(Vst3Bundle() + '\Contents\x86_64-win', '*.vst3');
+  Held := TouchesComponent('vst3') and Vst3Held();
 #ifdef AaxDir
-  Held := Held or (WizardIsComponentSelected('aax') and BinaryHeld(AaxBundle() + '\Contents\x64', '*.aaxplugin'));
+  Held := Held or (TouchesComponent('aax') and AaxHeld());
 #endif
   if Held then
   begin
@@ -340,6 +358,19 @@ begin
     PruneBundle(Bundle, Manifest)
   else if HadComponent(Component) then
     RemoveBundle(Bundle);
+end;
+
+{ The uninstall removes both bundles: a host holding either binary refuses it with
+  nothing touched, so no half-deleted bundle is left without an uninstaller. }
+function InitializeUninstall(): Boolean;
+begin
+  Result := not (Vst3Held() or AaxHeld());
+  if not Result then
+  begin
+    Log('Uninstall refused: a plugin binary is in use. Nothing was changed.');
+    if not UninstallSilent() then
+      MsgBox(DawOpenUninstall, mbError, MB_OK);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
