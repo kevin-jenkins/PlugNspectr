@@ -177,6 +177,22 @@ private:
     void drawMarkers  (juce::Graphics& g, const scope::plot::Plot& plot, float binW);
     juce::Rectangle<float> drawLegend (juce::Graphics& g, const scope::plot::Plot& plot) const;
     void drawHover    (juce::Graphics& g, const scope::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect);
+    // drawMarkers' parts.
+    struct MarkerLayout { float x, dotY, alpha, pillW; juce::String label; };
+    std::vector<MarkerLayout> markerLayout (const scope::plot::Plot&, float binW) const;
+    juce::Rectangle<float> drawMarker (juce::Graphics&, const MarkerLayout&, int row) const;
+    // drawHover's parts.
+    struct HoverText { juce::String freq, post, pre, delta; juce::Colour pillColour; };
+    struct TipBox { float x = 0, y = 0, w = 0, h = 0, contentW = 0; };
+    void drawHairline (juce::Graphics&, const scope::plot::Plot&, float hx) const;
+    void drawHoverDot (juce::Graphics&, const scope::plot::Plot&, float hx, float dotDb, juce::Colour) const;
+    void readHoverPill (int hBin, const HoverLevels&);
+    HoverText hoverText (float hFreq, const HoverLevels&) const;
+    float tipTextWidth (const juce::String&) const;
+    float pillWidth (const HoverText&) const;
+    TipBox tipBox (const scope::plot::Plot&, float hx, const HoverText&, juce::Rectangle<float> legendRect) const;
+    void drawHoverTip (juce::Graphics&, const scope::plot::Plot&, const TipBox&, const HoverText&) const;
+    void drawChangePill (juce::Graphics&, const HoverText&, float pillX, float postLineY) const;
     scope::plot::Zoom m_zoom;
     std::vector<juce::Rectangle<float>> m_markerBoxes;   // the markers as last drawn (pill, stem, dot)
     scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes

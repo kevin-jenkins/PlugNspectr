@@ -368,24 +368,19 @@ void SpectrumView::drawAverages (juce::Graphics& g, const scope::plot::Plot& plo
     drawAvgLine (postPts, m_style.postAverage);
 }
 
-// The fluctuation peak markers, once warmed up; each one's pill, stem and
-// dot go in m_markerBoxes, which the zoomed note keeps clear of.
-void SpectrumView::drawMarkers (juce::Graphics& g, const scope::plot::Plot& plot, float binW)
+namespace
 {
-    auto freqToX = [&] (float f) -> float { return plot.x (f); };
-    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
-    m_markerBoxes.clear();
-    if (! m_activity.warmedUp() || m_markers.markers().empty()) return;
+constexpr float kMarkerLabelH = 16.0f;
+constexpr float kMarkerStem   = 28.0f;
+constexpr float kMarkerDotR   = 3.0f;
+}
 
-    constexpr float labelH    = 16.0f;
-    constexpr float stemLen   = 28.0f;
-    constexpr float dotR      = 3.0f;
-    const juce::Colour kPillBg   = m_style.postAverage;
-    const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
-    const juce::Font   pillFont  = m_style.legendFont;
-
-    struct LayoutMk { float x, dotY, alpha, pillW; juce::String label; };
-    std::vector<LayoutMk> layout;
+// The markers that can be drawn, left to right: each one's place, its dot
+// on the Post average line, and its pill's label and width.
+std::vector<SpectrumView::MarkerLayout> SpectrumView::markerLayout (const scope::plot::Plot& plot, float binW) const
+{
+    const juce::Font pillFont = m_style.legendFont;
+    std::vector<MarkerLayout> layout;
     layout.reserve (m_markers.markers().size());
 
     for (auto& mk : m_markers.markers())
@@ -396,11 +391,11 @@ void SpectrumView::drawMarkers (juce::Graphics& g, const scope::plot::Plot& plot
         const float displayFreq = mk.displayBin * binW;
         if (displayFreq < kMinFreq || displayFreq > kMaxFreq) continue;
 
-        const float x = freqToX (displayFreq);
+        const float x = plot.x (displayFreq);
 
         // Dot Y: on the Post average line, smoothed as it is drawn
         const int cBin = juce::jlimit (1, PostProcessor::kNumSpecBins - 1, dispBin);
-        const float dotY = keepIn (juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
+        const float dotY = keepInWell (plot, juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (m_curves.avgPost, cBin))), 6.0f);   // whole, on the floor too
         if (plot.zoomed() && ! plot.contains ({ x, dotY })) continue;   // zoomed away from it
 
         juce::String lbl = markerHz (displayFreq);
@@ -413,49 +408,66 @@ void SpectrumView::drawMarkers (juce::Graphics& g, const scope::plot::Plot& plot
     }
 
     std::sort (layout.begin(), layout.end(),
-               [] (const LayoutMk& a, const LayoutMk& b) { return a.x < b.x; });
+               [] (const MarkerLayout& a, const MarkerLayout& b) { return a.x < b.x; });
+    return layout;
+}
+
+// The fluctuation peak markers, once warmed up; each one's pill, stem and
+// dot go in m_markerBoxes, which the zoomed note keeps clear of.
+void SpectrumView::drawMarkers (juce::Graphics& g, const scope::plot::Plot& plot, float binW)
+{
+    m_markerBoxes.clear();
+    if (! m_activity.warmedUp() || m_markers.markers().empty()) return;
 
     // Two-row stagger: row 0 = normal stem, row 1 = stem extended by 16px.
     // If a label would conflict in both rows, the marker is dropped entirely.
-    constexpr float kRow1Extra = 16.0f;
     float row0Right = -1e9f, row1Right = -1e9f;   // rightmost right-edge of placed labels
-
-    for (auto& mk : layout)
+    for (auto& mk : markerLayout (plot, binW))
     {
-        const float pw2    = mk.pillW;
-        const float lLeft  = mk.x - pw2 * 0.5f;
-        const float lRight = mk.x + pw2 * 0.5f;
+        const float lLeft  = mk.x - mk.pillW * 0.5f;
+        const float lRight = mk.x + mk.pillW * 0.5f;
 
         int row = -1;
         if (lLeft >= row0Right + 3.0f)      { row = 0; row0Right = lRight; }
         else if (lLeft >= row1Right + 3.0f) { row = 1; row1Right = lRight; }
         if (row < 0) continue;   // no valid row — drop
-
-        const float alpha    = mk.alpha;
-        const float cx       = mk.x;
-        const float dotY     = mk.dotY;
-        const float extraLen = (row == 1) ? kRow1Extra : 0.0f;
-        const float labelTop = dotY - stemLen - extraLen - labelH;
-
-        // Stem — straight vertical from dot to label bottom
-        g.setColour (kPillBg.withAlpha (0.6f * alpha));
-        g.drawLine (cx, dotY - dotR, cx, labelTop + labelH, 1.0f);
-
-        // Dot — soft outer glow + bright core
-        g.setColour (kPillBg.withAlpha (0.30f * alpha));
-        g.fillEllipse (cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f);
-        g.setColour (kPillBg.withAlpha (alpha));
-        g.fillEllipse (cx - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
-
-        // Pill label
-        const juce::Rectangle<float> pill (cx - pw2 * 0.5f, labelTop, pw2, labelH);
-        m_markerBoxes.push_back (pill.getUnion ({ cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f }));
-        g.setColour (kPillBg.withAlpha (alpha));
-        g.fillRoundedRectangle (pill, 3.0f);
-        g.setFont (pillFont);
-        g.setColour (kPillText.withAlpha (alpha));
-        g.drawText (mk.label, pill.toNearestInt(), juce::Justification::centred);
+        m_markerBoxes.push_back (drawMarker (g, mk, row));
     }
+}
+
+// One marker: its stem, its dot and its pill. Returns what it covers.
+juce::Rectangle<float> SpectrumView::drawMarker (juce::Graphics& g, const MarkerLayout& mk, int row) const
+{
+    constexpr float kRow1Extra = 16.0f;
+    const juce::Colour kPillBg   = m_style.postAverage;
+    const juce::Colour kPillText = m_style.well;   // the well's colour, cut out of the pill
+    const float labelH = kMarkerLabelH, stemLen = kMarkerStem, dotR = kMarkerDotR;
+    const float pw2      = mk.pillW;
+    const float alpha    = mk.alpha;
+    const float cx       = mk.x;
+    const float dotY     = mk.dotY;
+    const float extraLen = (row == 1) ? kRow1Extra : 0.0f;
+    const float labelTop = dotY - stemLen - extraLen - labelH;
+
+    // Stem — straight vertical from dot to label bottom
+    g.setColour (kPillBg.withAlpha (0.6f * alpha));
+    g.drawLine (cx, dotY - dotR, cx, labelTop + labelH, 1.0f);
+
+    // Dot — soft outer glow + bright core
+    g.setColour (kPillBg.withAlpha (0.30f * alpha));
+    g.fillEllipse (cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f);
+    g.setColour (kPillBg.withAlpha (alpha));
+    g.fillEllipse (cx - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
+
+    // Pill label
+    const juce::Rectangle<float> pill (cx - pw2 * 0.5f, labelTop, pw2, labelH);
+    const auto covers = pill.getUnion ({ cx - dotR * 2.0f, dotY - dotR * 2.0f, dotR * 4.0f, dotR * 4.0f });
+    g.setColour (kPillBg.withAlpha (alpha));
+    g.fillRoundedRectangle (pill, 3.0f);
+    g.setFont (m_style.legendFont);
+    g.setColour (kPillText.withAlpha (alpha));
+    g.drawText (mk.label, pill.toNearestInt(), juce::Justification::centred);
+    return covers;
 }
 
 // The legend, top right; drawn before the hairline so its tooltip is on top.
@@ -497,158 +509,187 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const scope:
     return legendRect;
 }
 
+namespace
+{
+// The hover tooltip's layout.
+constexpr float kTipPad     = 6.0f;
+constexpr float kTipLineH   = 12.0f;
+constexpr float kTipLineGap = 13.0f;
+constexpr float kPillPadX   = 8.0f;
+constexpr float kPillPadY   = 2.0f;
+}
+
 // The frequency hairline and its tooltip, drawn last so they're on top.
 void SpectrumView::drawHover (juce::Graphics& g, const scope::plot::Plot& plot, float binW, juce::Rectangle<float> legendRect)
 {
-    const float px = plot.rect().getX(), py = plot.rect().getY();
-    const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
-    auto xToFreq = [&] (float x) -> float { return (float) plot.xValueAt (x); };
-    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
+    const float px = plot.rect().getX(), pw = plot.rect().getWidth();
     const bool showHair = (m_mouseInPlot || m_mouseLocked)
                           && m_mouseX >= px && m_mouseX <= px + pw;
     if (! showHair) { m_hoverPill = {}; m_pillKey = {}; return; }   // the next hover starts afresh
 
     const float hx = m_mouseX;
-
-    // Hairline — teal glow. In a rounded well it keeps inside it: clipped,
-    // and centred on the last column at the right edge.
-    {
-        juce::Graphics::ScopedSaveState inWell (g);
-        plot.clipToWell (g);
-        const float lx = juce::jmin (hx, px + pw - 0.5f);
-        juce::Path hairLine;
-        hairLine.startNewSubPath (lx, py);
-        hairLine.lineTo          (lx, py + ph);
-        g.setColour (m_style.post.withAlpha (0.18f));
-        g.strokePath (hairLine, juce::PathStrokeType (5.0f));
-        g.setColour (m_style.post.withAlpha (0.55f));
-        g.strokePath (hairLine, juce::PathStrokeType (1.0f));
-    }
+    drawHairline (g, plot, hx);
 
     // Find magnitude at hairline for PRE and POST
-    const float hFreq = xToFreq (hx);
+    const float hFreq = (float) plot.xValueAt (hx);
     const int   hBin  = juce::jlimit (1,
                             PostProcessor::kNumSpecBins - 1,
                             juce::roundToInt (hFreq / binW));
-
     const auto  levels = hoverLevels (hBin);
-    const float preDb  = levels.preDb, postDb = levels.postDb;
 
     // Intersection dots on each curve
-    auto drawDot = [&] (float dotDb, juce::Colour colour)
-    {
-        const float cy = juce::jlimit (py, py + ph, keepIn (juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
-        g.setColour (colour.withAlpha (0.30f));
-        g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
-        g.setColour (colour);
-        g.fillEllipse (hx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
-    };
-    drawDot (postDb, m_style.post);
-    drawDot (preDb,  m_style.pre);
+    drawHoverDot (g, plot, hx, levels.postDb, m_style.post);
+    drawHoverDot (g, plot, hx, levels.preDb,  m_style.pre);
 
-    // Floating tooltip — freq + PRE + POST dB + delta pill
-    const juce::String freqStr = markerHz (hFreq);
+    readHoverPill (hBin, levels);
+    const auto text = hoverText (hFreq, levels);
+    drawHoverTip (g, plot, tipBox (plot, hx, text, legendRect), text);
+}
 
-    const bool postValid = (postDb > kValidFloorDb);
-    const bool preValid  = (preDb  > kValidFloorDb);
+// Hairline — teal glow. In a rounded well it keeps inside it: clipped,
+// and centred on the last column at the right edge.
+void SpectrumView::drawHairline (juce::Graphics& g, const scope::plot::Plot& plot, float hx) const
+{
+    const float px = plot.rect().getX(), py = plot.rect().getY();
+    const float pw = plot.rect().getWidth(), ph = plot.rect().getHeight();
+    juce::Graphics::ScopedSaveState inWell (g);
+    plot.clipToWell (g);
+    const float lx = juce::jmin (hx, px + pw - 0.5f);
+    juce::Path hairLine;
+    hairLine.startNewSubPath (lx, py);
+    hairLine.lineTo          (lx, py + ph);
+    g.setColour (m_style.post.withAlpha (0.18f));
+    g.strokePath (hairLine, juce::PathStrokeType (5.0f));
+    g.setColour (m_style.post.withAlpha (0.55f));
+    g.strokePath (hairLine, juce::PathStrokeType (1.0f));
+}
 
-    auto fmtDb = [] (float db, bool valid) -> juce::String {
-        if (!valid) return "---";
-        return ViewTheme::fmtDb (db);
-    };
+void SpectrumView::drawHoverDot (juce::Graphics& g, const scope::plot::Plot& plot, float hx, float dotDb, juce::Colour colour) const
+{
+    const float py = plot.rect().getY(), ph = plot.rect().getHeight();
+    const float cy = juce::jlimit (py, py + ph, keepInWell (plot, juce::jlimit (kMinDb, kMaxDb, dotDb), 10.0f));   // its glow whole too
+    g.setColour (colour.withAlpha (0.30f));
+    g.fillEllipse (hx - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+    g.setColour (colour);
+    g.fillEllipse (hx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
+}
 
-    const juce::Font ttFont  = m_style.cursorFont;
-    constexpr float ttPad    = 6.0f;
-    constexpr float lineH    = 12.0f;
-    constexpr float lineGap  = 13.0f;
-    constexpr float pillPadX = 8.0f;
-    constexpr float pillPadY = 2.0f;
-    const float pillH        = lineH + pillPadY * 2.0f;
-
-    auto strW = [&] (const juce::String& s) { return ViewTheme::textWidthExact (ttFont, s); };
-
-    // The change pill: up (Post's colour) or down (the gain-change colour).
-    // Held for this place in this signal; read again on a new frame only,
-    // so repaints between frames don't count as readings.
+// The change pill: up (Post's colour) or down (the gain-change colour).
+// Held for this place in this signal; read again on a new frame only,
+// so repaints between frames don't count as readings.
+void SpectrumView::readHoverPill (int hBin, const HoverLevels& levels)
+{
     if (const PillKey key { hBin, m_showAvg, m_lastChannelMode, m_resetGen }; ! (key == m_pillKey))
     {
         m_pillKey = key; m_presence = {}; m_pillFrame = -1;
     }
     if (m_pillFrame != m_frameGen)
     {
-        m_hoverPill = changePill (preDb, postDb, m_presence);
+        m_hoverPill = changePill (levels.preDb, levels.postDb, m_presence);
         m_pillFrame = m_frameGen;
     }
-    const auto         pill       = m_hoverPill;
-    const juce::String deltaStr   = pill.text;
-    const bool         showPill   = deltaStr.isNotEmpty();
-    const juce::Colour pillColour = pill.up ? m_style.post : m_style.gainChange;
-    const float        pillW      = showPill ? strW (deltaStr) + pillPadX * 2.0f : 0.0f;
+}
 
-    const juce::String postLine = "Post: " + fmtDb (postDb, postValid);
-    const juce::String preLine  = "Pre:  " + fmtDb (preDb,  preValid);
-    const float freqLineW  = strW (freqStr);
-    const float postLineW  = strW (postLine) + (showPill ? 6.0f + pillW : 0.0f);
-    const float preLineW   = strW (preLine);
-    const float contentW   = juce::jmax (freqLineW, postLineW, preLineW);
-    const float ttW        = contentW + ttPad * 2.0f;
-    const float ttH        = ttPad + lineH + lineGap + lineH + ttPad;
+// The tooltip's lines: the frequency, Post and Pre, and the change pill.
+SpectrumView::HoverText SpectrumView::hoverText (float hFreq, const HoverLevels& levels) const
+{
+    auto fmtDb = [] (float db, bool valid) -> juce::String {
+        if (!valid) return "---";
+        return ViewTheme::fmtDb (db);
+    };
+    const bool postValid = (levels.postDb > kValidFloorDb);
+    const bool preValid  = (levels.preDb  > kValidFloorDb);
+    const auto pill = m_hoverPill;
+    HoverText t;
+    t.freq  = markerHz (hFreq);
+    t.post  = "Post: " + fmtDb (levels.postDb, postValid);
+    t.pre   = "Pre:  " + fmtDb (levels.preDb,  preValid);
+    t.delta = pill.text;
+    t.pillColour = pill.up ? m_style.post : m_style.gainChange;
+    return t;
+}
 
-    // Position tooltip: try right of hairline, then left, then below legend
+float SpectrumView::tipTextWidth (const juce::String& s) const { return ViewTheme::textWidthExact (m_style.cursorFont, s); }
+
+float SpectrumView::pillWidth (const HoverText& t) const
+{
+    return t.delta.isNotEmpty() ? tipTextWidth (t.delta) + kPillPadX * 2.0f : 0.0f;
+}
+
+// The tooltip's box. Position tooltip: try right of hairline, then left,
+// then below legend.
+SpectrumView::TipBox SpectrumView::tipBox (const scope::plot::Plot& plot, float hx, const HoverText& t,
+                                           juce::Rectangle<float> legendRect) const
+{
+    const float px = plot.rect().getX(), py = plot.rect().getY(), pw = plot.rect().getWidth();
+    const bool showPill = t.delta.isNotEmpty();
+    const float freqLineW  = tipTextWidth (t.freq);
+    const float postLineW  = tipTextWidth (t.post) + (showPill ? 6.0f + pillWidth (t) : 0.0f);
+    const float preLineW   = tipTextWidth (t.pre);
+    TipBox b;
+    b.contentW = juce::jmax (freqLineW, postLineW, preLineW);
+    b.w        = b.contentW + kTipPad * 2.0f;
+    b.h        = kTipPad + kTipLineH + kTipLineGap + kTipLineH + kTipPad;
+
     const float tty0 = py + 6.0f;
     auto tooltipOverlapsLegend = [&] (float tx) {
-        return juce::Rectangle<float> (tx, tty0, ttW, ttH)
+        return juce::Rectangle<float> (tx, tty0, b.w, b.h)
                    .intersects (legendRect);
     };
-    float ttx = hx + 8.0f;
-    if (ttx + ttW > px + pw || tooltipOverlapsLegend (ttx))
-        ttx = hx - ttW - 8.0f;
-    float tty = tty0;
-    if (tooltipOverlapsLegend (ttx))
-        tty = legendRect.getBottom() + 4.0f;
+    b.x = hx + 8.0f;
+    if (b.x + b.w > px + pw || tooltipOverlapsLegend (b.x))
+        b.x = hx - b.w - 8.0f;
+    b.y = tty0;
+    if (tooltipOverlapsLegend (b.x))
+        b.y = legendRect.getBottom() + 4.0f;
+    return b;
+}
 
-    plot.drawFrostedPanel (g, { ttx, tty, ttW, ttH });
+// Floating tooltip — freq + PRE + POST dB + delta pill
+void SpectrumView::drawHoverTip (juce::Graphics& g, const scope::plot::Plot& plot, const TipBox& b, const HoverText& t) const
+{
+    plot.drawFrostedPanel (g, { b.x, b.y, b.w, b.h });
 
-    g.setFont (ttFont);
+    g.setFont (m_style.cursorFont);
+    auto line = [&] (const juce::String& s, float y)
+    {
+        g.drawText (s,
+                    juce::roundToInt (b.x + kTipPad), juce::roundToInt (y),
+                    juce::roundToInt (b.contentW), juce::roundToInt (kTipLineH),
+                    juce::Justification::centredLeft);
+    };
 
     // Frequency label
     g.setColour (m_style.cursorText);
-    g.drawText (freqStr,
-                juce::roundToInt (ttx + ttPad), juce::roundToInt (tty + ttPad),
-                juce::roundToInt (contentW), juce::roundToInt (lineH),
-                juce::Justification::centredLeft);
+    line (t.freq, b.y + kTipPad);
 
     // Post dB value
-    const float postLineY = tty + ttPad + lineGap;
+    const float postLineY = b.y + kTipPad + kTipLineGap;
     g.setColour (m_style.post);
-    g.drawText (postLine,
-                juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY),
-                juce::roundToInt (contentW), juce::roundToInt (lineH),
-                juce::Justification::centredLeft);
+    line (t.post, postLineY);
 
     // Delta pill — right of Post value, vertically centred on Post line
-    if (showPill)
-    {
-        const float postTextW = strW (postLine);
-        const float pillX     = ttx + ttPad + postTextW + 6.0f;
-        const float pillY     = postLineY + (lineH - pillH) * 0.5f;
-        const juce::Rectangle<float> pillRect (pillX, pillY, pillW, pillH);
-        const float pillRadius = pillH * 0.5f;
-
-        g.setColour (pillColour.withAlpha (0.20f));
-        g.fillRoundedRectangle (pillRect, pillRadius);
-        g.setColour (pillColour.withAlpha (0.70f));
-        g.drawRoundedRectangle (pillRect, pillRadius, 1.0f);
-        g.setColour (pillColour);
-        g.drawText (deltaStr, pillRect.toNearestInt(), juce::Justification::centred);
-    }
+    if (t.delta.isNotEmpty())
+        drawChangePill (g, t, b.x + kTipPad + tipTextWidth (t.post) + 6.0f, postLineY);
 
     // Pre dB value
     g.setColour (m_style.pre.withAlpha (0.9f));
-    g.drawText (preLine,
-                juce::roundToInt (ttx + ttPad), juce::roundToInt (postLineY + lineGap),
-                juce::roundToInt (contentW), juce::roundToInt (lineH),
-                juce::Justification::centredLeft);
+    line (t.pre, postLineY + kTipLineGap);
+}
+
+void SpectrumView::drawChangePill (juce::Graphics& g, const HoverText& t, float pillX, float postLineY) const
+{
+    const float pillH = kTipLineH + kPillPadY * 2.0f;
+    const float pillY = postLineY + (kTipLineH - pillH) * 0.5f;
+    const juce::Rectangle<float> pillRect (pillX, pillY, pillWidth (t), pillH);
+    const float pillRadius = pillH * 0.5f;
+
+    g.setColour (t.pillColour.withAlpha (0.20f));
+    g.fillRoundedRectangle (pillRect, pillRadius);
+    g.setColour (t.pillColour.withAlpha (0.70f));
+    g.drawRoundedRectangle (pillRect, pillRadius, 1.0f);
+    g.setColour (t.pillColour);
+    g.drawText (t.delta, pillRect.toNearestInt(), juce::Justification::centred);
 }
 
 ViewTheme::Summary SpectrumView::summary() const
