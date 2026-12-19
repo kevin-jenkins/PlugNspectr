@@ -16,7 +16,10 @@
 # - Only a published release (never a draft or prerelease), tagged on main, whose commit
 #   passed the batch check (packaging/require-batch-pass.sh).
 # - A version's files are uploaded once: the same file again (a re-run) is kept, a
-#   different one under the same name stops the job. Nothing is ever overwritten.
+#   different one under the same name stops the job. Nothing is overwritten, except the one
+#   file named by `replace` (with SHA256SUMS and latest.json, which list it): for a file
+#   fixed on the GitHub release after it was published, like a Windows zip whose VST3 was
+#   signed afterwards. The GitHub release is the source; this copies it again.
 # - latest.json never goes back to an older version.
 # - Only main's code ever holds the R2 key. A release event runs the workflow from the
 #   tag's commit, which could be any commit someone tagged, so that run ("start") has no
@@ -26,6 +29,8 @@
 #
 # By hand, for a tag made before this workflow existed (v2.0.0) or to finish a failed run:
 #   gh workflow run publish-downloads.yml --ref main -f version=2.0.0
+# After a file on the release was replaced (it is copied again, its old copy overwritten):
+#   gh workflow run publish-downloads.yml --ref main -f version=2.0.1 -f replace=BiltroyScope-2.0.1-Windows-x64.zip
 name: Publish downloads
 
 on:
@@ -36,6 +41,10 @@ on:
       version:
         description: "The published release to copy, like 2.0.0 (its tag is v2.0.0)"
         required: true
+      replace:
+        description: "Optional: one of its files fixed on the release since, to copy over the old one (its full name)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -95,6 +104,7 @@ jobs:
       - name: The release - published, tagged on main, batch-checked
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REPLACE: ${{ inputs.replace }}
         run: |
           set -euo pipefail
           [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::No R2 key in the release environment"; exit 1; }
@@ -115,7 +125,14 @@ jobs:
           case "$status" in identical|ahead) echo "$tag ($sha) is on main" ;;
             *) echo "::error::$tag ($sha) is not on main ($status)"; exit 1 ;; esac
           bash packaging/require-batch-pass.sh "$sha"
-          { echo "TAG=$tag"; echo "VERSION=$version"; echo "NOTES=$url"; } >> "$GITHUB_ENV"
+          # replace: empty, or exactly one of this version's three file names.
+          case "$INPUT_REPLACE" in
+            "") ;;
+            "BiltroyScope-$version-macOS.pkg"|"BiltroyScope-$version-macOS.zip"|"BiltroyScope-$version-Windows-x64.zip")
+              echo "Replacing $INPUT_REPLACE (and SHA256SUMS, latest.json) with the release's copy" ;;
+            *) echo "::error::replace '$INPUT_REPLACE' is not one of $version's three files"; exit 1 ;;
+          esac
+          { echo "TAG=$tag"; echo "VERSION=$version"; echo "NOTES=$url"; echo "REPLACE=$INPUT_REPLACE"; } >> "$GITHUB_ENV"
 
       - name: Feed tests (packaging/test_scope_feed.py)
         # Run as a file: "-m unittest packaging/..." would import the PyPI "packaging"
@@ -141,13 +158,24 @@ jobs:
             key="scope/$VERSION/$name"
             want=$(sha256sum "out/$name" | cut -d' ' -f1)
             # Uploaded once: the same file again is kept, another under the same name stops
-            # the job. Any object there counts, one with no checksum (put by hand) too.
+            # the job (any object there counts, one with no checksum too), except `replace`'s
+            # file and the SHA256SUMS that lists it, which are copied over the old ones.
             if r2 s3api head-object --bucket "$R2_BUCKET" --key "$key" >/dev/null 2>head.err; then
               have=$(r2 s3api head-object --bucket "$R2_BUCKET" --key "$key" --query 'Metadata.sha256' --output text)
-              [ "$have" = "$want" ] || { echo "::error::$key exists with another checksum ($have); a released file is never replaced."; exit 1; }
-              echo "$key: already uploaded"
+              if [ "$have" = "$want" ]; then
+                echo "$key: already uploaded"
+                replace_it=0
+              elif [ -n "$REPLACE" ] && { [ "$name" = "$REPLACE" ] || [ "$name" = SHA256SUMS ]; }; then
+                echo "$key: replacing ($have -> $want)"
+                replace_it=1
+              else
+                echo "::error::$key exists with another checksum ($have); a released file is never replaced."; exit 1
+              fi
             else
               grep -q "(404)" head.err || { cat head.err; echo "::error::could not ask R2 about $key"; exit 1; }
+              replace_it=1
+            fi
+            if [ "$replace_it" = 1 ]; then
               case "$name" in
                 *.zip) type=application/zip ;;
                 *.pkg) type=application/octet-stream ;;
@@ -168,8 +196,17 @@ jobs:
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS; then
             mkdir held
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D held -p SHA256SUMS
-            cmp -s held/SHA256SUMS out/SHA256SUMS || { echo "::error::$TAG has another SHA256SUMS; it is never replaced"; exit 1; }
-            echo "SHA256SUMS: already on $TAG"
+            if cmp -s held/SHA256SUMS out/SHA256SUMS; then
+              echo "SHA256SUMS: already on $TAG"
+            elif [ -n "$REPLACE" ]; then
+              # Only the replaced file's line may differ.
+              diff <(grep -v " $REPLACE\$" held/SHA256SUMS) <(grep -v " $REPLACE\$" out/SHA256SUMS) \
+                || { echo "::error::$TAG's SHA256SUMS differs in more than $REPLACE"; exit 1; }
+              gh release upload "$TAG" out/SHA256SUMS -R "$GITHUB_REPOSITORY" --clobber
+              echo "SHA256SUMS: replaced on $TAG ($REPLACE)"
+            else
+              echo "::error::$TAG has another SHA256SUMS; it is never replaced"; exit 1
+            fi
           else
             gh release upload "$TAG" out/SHA256SUMS -R "$GITHUB_REPOSITORY"
             echo "SHA256SUMS: added to $TAG"

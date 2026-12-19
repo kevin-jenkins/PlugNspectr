@@ -78,3 +78,12 @@ When a release is published, the **Publish downloads** workflow
 (`.github/workflows/publish-downloads.yml`) copies its files to download.biltroyaudio.com and
 updates the feed Scope's update check reads (`packaging/scope_feed.py`). The GitHub release stays
 as a mirror, with a `SHA256SUMS` file.
+
+A released file is never overwritten, with one exception: a file fixed on the GitHub release after
+it was published (for example, a Windows zip whose VST3 was signed afterwards). Run the workflow
+again with `replace` naming that file, and it copies the release's file over the old one and
+updates `SHA256SUMS` and the feed to match:
+
+```
+gh workflow run publish-downloads.yml --ref main -f version=2.0.1 -f replace=BiltroyScope-2.0.1-Windows-x64.zip
+```
