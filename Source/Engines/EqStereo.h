@@ -124,7 +124,6 @@ namespace scope
         // and sampleRate.
         void read (Result& out, bool midSide) const
         {
-            using C = std::complex<double>;
             {
                 juce::ScopedLock sl (m_lock);
                 m_snap             = m_mimo;
@@ -139,52 +138,14 @@ namespace scope
 
             for (int k = 0; k < bins; ++k)
             {
-                C sxx[2][2], syx[2][2], syy[2][2];
-                for (int a = 0; a < 2; ++a)
-                    for (int b = 0; b < 2; ++b)
-                    {
-                        sxx[a][b] = m_snap.sxx[a][b][(size_t) k];
-                        syx[a][b] = m_snap.syx[a][b][(size_t) k];
-                        syy[a][b] = m_snap.syy[a][b][(size_t) k];
-                    }
-
-                // Mid/Side basis: every spectral matrix becomes T·S·T (T real, symmetric).
+                Spectra s = spectraAt (m_snap, k);
                 if (midSide)
                 {
-                    auto toMs = [] (C s[2][2])
-                    {
-                        const C a = s[0][0], b = s[0][1], c = s[1][0], d = s[1][1];
-                        s[0][0] = 0.25 * (a + b + c + d);  s[0][1] = 0.25 * (a - b + c - d);
-                        s[1][0] = 0.25 * (a + b - c - d);  s[1][1] = 0.25 * (a - b - c + d);
-                    };
-                    toMs (sxx); toMs (syx); toMs (syy);
+                    toMidSide (s.sxx); toMidSide (s.syx); toMidSide (s.syy);
                 }
-
-                // H = Syx · Sxx⁻¹ (Sxx is Hermitian, so its determinant is real).
-                const double det = (sxx[0][0] * sxx[1][1] - sxx[0][1] * sxx[1][0]).real();
-                const double scale = sxx[0][0].real() * sxx[1][1].real();
                 C H[2][2] {};
-                const bool ok = scale > 1.0e-30 && det > 1.0e-9 * scale;   // both inputs driven, independently
-                if (ok)
-                    for (int i = 0; i < 2; ++i)
-                    {
-                        H[i][0] = ( syx[i][0] * sxx[1][1] - syx[i][1] * sxx[1][0]) / det;
-                        H[i][1] = (-syx[i][0] * sxx[0][1] + syx[i][1] * sxx[0][0]) / det;
-                    }
-
-                auto toDb = [] (C h) { return (float) (20.0 * std::log10 (juce::jmax (std::abs (h), 1.0e-9))); };
-                for (int i = 0; i < 2; ++i)
-                {
-                    out.magDb[i][(size_t) k] = ok ? toDb (H[i][i]) : -120.0f;
-                    out.phase[i][(size_t) k] = ok ? (float) std::arg (H[i][i]) : 0.0f;
-                    // Multiple coherence of output i: the share of its power the two
-                    // inputs explain, h·Sxx·hᴴ / Syy = Re Σ_j Syx[i][j]·conj(H[i][j]) / Syy.
-                    const double yy = syy[i][i].real();
-                    const double ex = (syx[i][0] * std::conj (H[i][0]) + syx[i][1] * std::conj (H[i][1])).real();
-                    out.coh[i][(size_t) k] = (ok && yy > 1.0e-30) ? (float) juce::jlimit (0.0, 1.0, ex / yy) : 0.0f;
-                }
-                out.xtalkDb[0][(size_t) k] = ok ? toDb (H[1][0]) : -120.0f;
-                out.xtalkDb[1][(size_t) k] = ok ? toDb (H[0][1]) : -120.0f;
+                const bool ok = solve (s, H);
+                writeBin (s, ok, H, k, out);
             }
         }
 
@@ -236,6 +197,66 @@ namespace scope
                     }
             }
         };
+
+        using C = std::complex<double>;
+
+        // One bin's spectral matrices, as read() works on them.
+        struct Spectra { C sxx[2][2], syx[2][2], syy[2][2]; };
+
+        static Spectra spectraAt (const Accum& a, int k)
+        {
+            Spectra s;
+            for (int i = 0; i < 2; ++i)
+                for (int j = 0; j < 2; ++j)
+                {
+                    s.sxx[i][j] = a.sxx[i][j][(size_t) k];
+                    s.syx[i][j] = a.syx[i][j][(size_t) k];
+                    s.syy[i][j] = a.syy[i][j][(size_t) k];
+                }
+            return s;
+        }
+
+        // Mid/Side basis: every spectral matrix becomes T·S·T (T real, symmetric).
+        static void toMidSide (C s[2][2])
+        {
+            const C a = s[0][0], b = s[0][1], c = s[1][0], d = s[1][1];
+            s[0][0] = 0.25 * (a + b + c + d);  s[0][1] = 0.25 * (a - b + c - d);
+            s[1][0] = 0.25 * (a + b - c - d);  s[1][1] = 0.25 * (a - b - c + d);
+        }
+
+        // H = Syx · Sxx⁻¹ (Sxx is Hermitian, so its determinant is real). False,
+        // and H left alone, unless both inputs are driven, independently.
+        static bool solve (const Spectra& s, C H[2][2])
+        {
+            const double det = (s.sxx[0][0] * s.sxx[1][1] - s.sxx[0][1] * s.sxx[1][0]).real();
+            const double scale = s.sxx[0][0].real() * s.sxx[1][1].real();
+            if (! (scale > 1.0e-30 && det > 1.0e-9 * scale)) return false;
+            for (int i = 0; i < 2; ++i)
+            {
+                H[i][0] = ( s.syx[i][0] * s.sxx[1][1] - s.syx[i][1] * s.sxx[1][0]) / det;
+                H[i][1] = (-s.syx[i][0] * s.sxx[0][1] + s.syx[i][1] * s.sxx[0][0]) / det;
+            }
+            return true;
+        }
+
+        static float dbOf (C h) { return (float) (20.0 * std::log10 (juce::jmax (std::abs (h), 1.0e-9))); }
+
+        // Bin k of the curves from its response H (ok: H was solved).
+        static void writeBin (const Spectra& s, bool ok, const C H[2][2], int k, Result& out)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                out.magDb[i][(size_t) k] = ok ? dbOf (H[i][i]) : -120.0f;
+                out.phase[i][(size_t) k] = ok ? (float) std::arg (H[i][i]) : 0.0f;
+                // Multiple coherence of output i: the share of its power the two
+                // inputs explain, h·Sxx·hᴴ / Syy = Re Σ_j Syx[i][j]·conj(H[i][j]) / Syy.
+                const double yy = s.syy[i][i].real();
+                const double ex = (s.syx[i][0] * std::conj (H[i][0]) + s.syx[i][1] * std::conj (H[i][1])).real();
+                out.coh[i][(size_t) k] = (ok && yy > 1.0e-30) ? (float) juce::jlimit (0.0, 1.0, ex / yy) : 0.0f;
+            }
+            out.xtalkDb[0][(size_t) k] = ok ? dbOf (H[1][0]) : -120.0f;
+            out.xtalkDb[1][(size_t) k] = ok ? dbOf (H[0][1]) : -120.0f;
+        }
 
         // One frame of Pre L/R and Post L/R into the spectral matrices: EQ worker
         // (or a test seam's caller), under the work lock.
