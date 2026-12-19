@@ -18,6 +18,15 @@ struct CaptureChunk
 };
 
 //==============================================================================
+// A label written "first|second": a title's plain name and its technical
+// term, or a readout row's name and value. Without a bar, all of it is first.
+struct BarSplit { juce::String first, second; };
+inline BarSplit splitAtBar (const juce::String& s)
+{
+    return { s.upToFirstOccurrenceOf ("|", false, false), s.fromFirstOccurrenceOf ("|", false, false) };
+}
+
+//==============================================================================
 // A view whose Measure plays its own test signal (EQ curve, Compression,
 // Attack/Rel, Distortion): Scope's dock starts and stops it through this.
 struct MeasureControl
