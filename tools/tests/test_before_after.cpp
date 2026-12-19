@@ -87,11 +87,13 @@ float maxAbs (const std::vector<float>& v, size_t from, size_t to)
     return m;
 }
 
+// Prepared with Match on (it starts off), as these tests are about the match.
 std::unique_ptr<P> monitoringProcessor()
 {
     auto p = std::make_unique<P>();
     p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
+    p->setLoudnessMatchOn (true);
     return p;
 }
 
@@ -400,7 +402,15 @@ TEST_CASE ("Before/after: host bypass and back fades in again")
     CHECK (std::abs (out[n - 600] - y[n - 600]) > 0.0f);   // it is back on Before
 }
 
-TEST_CASE ("Before/after: the match on/off is saved; old projects match")
+TEST_CASE ("Before/after: a new Scope starts with Match off, so the mix plays as it is")
+{
+    P fresh;
+    CHECK_FALSE (fresh.isLoudnessMatchOn());
+    fresh.prepareToPlay (scopetest::kSR, 512);
+    CHECK_FALSE (fresh.isLoudnessMatchOn());
+}
+
+TEST_CASE ("Before/after: the match on/off is saved; a project without it loads with Match off")
 {
     auto p = monitoringProcessor();
     p->setLoudnessMatchOn (false);
@@ -428,9 +438,17 @@ TEST_CASE ("Before/after: the match on/off is saved; old projects match")
     juce::MemoryBlock old;
     juce::AudioProcessor::copyXmlToBinary (*xml, old);
     auto r = monitoringProcessor();
-    r->setLoudnessMatchOn (false);
+    r->setLoudnessMatchOn (true);
     r->setStateInformation (old.getData(), (int) old.getSize());
-    CHECK (r->isLoudnessMatchOn());
+    CHECK_FALSE (r->isLoudnessMatchOn());
+
+    // Saved on: it stays on.
+    p->setLoudnessMatchOn (true);
+    juce::MemoryBlock on;
+    p->getStateInformation (on);
+    auto t = monitoringProcessor();
+    t->setStateInformation (on.getData(), (int) on.getSize());
+    CHECK (t->isLoudnessMatchOn());
 }
 
 namespace
@@ -558,6 +576,7 @@ TEST_CASE ("Before/after: a mono Post hears stereo Pre as its mid, and matches i
     auto p = std::make_unique<P>();
     p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
+    p->setLoudnessMatchOn (true);
     p->setBeforeAfterOn (true);
     p->setHearBefore (true);
     std::vector<float> out (n, 0.0f), mid (n);

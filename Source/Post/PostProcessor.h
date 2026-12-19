@@ -766,7 +766,7 @@ private:
     std::atomic<bool>                      m_nullListen { false };
     scope::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
-    std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { true };
+    std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { false };   // Match starts off: it changes what the mix plays
     struct BaReadout { float validDb, inForceDb; };   // NaN: none
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
