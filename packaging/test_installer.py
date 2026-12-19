@@ -321,6 +321,28 @@ class Script(unittest.TestCase):
 IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
+def elevated():
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+@unittest.skipUnless(ON_WINDOWS, "Windows only")
+class EndToEndScriptLoads(unittest.TestCase):
+    """installer_test.ps1 up to its elevation check: every definition in it runs (its
+    variables, functions and the loader it holds plugins with). Elevated, it would install
+    for real, so this runs only without elevation; CI runs the whole script elevated."""
+
+    def test_it_loads_with_every_switch_and_stops_for_elevation(self):
+        if elevated():
+            self.skipTest("elevated: the script would install for real")
+        with tempfile.TemporaryDirectory() as d:
+            setup = os.path.join(d, SETUP + ".exe")
+            open(setup, "wb").close()
+            r = powershell("-File", os.path.join(HERE, "installer_test.ps1"), "-Setup", setup, "-Aax", "-RequireSigned")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("Run this from an elevated PowerShell", r.stdout)
+
+
 @unittest.skipUnless(ON_WINDOWS and (find_iscc() or IN_CI), "Inno Setup is not installed")
 class RealCompile(Tree):
     """installer.iss through the real ISCC, with dummy bundles; the setup is never run.

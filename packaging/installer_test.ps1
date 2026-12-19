@@ -44,23 +44,19 @@ if ($leaf -notmatch '^BiltroyScope-(\d+\.\d+\.\d+)-Windows-x64-Setup\.exe$' -or 
     Write-Host "Not a BiltroyScope-<version>-Windows-x64-Setup.exe: $Setup"; exit 2
 }
 $version = $Matches[1]
-if (-not [Environment]::Is64BitProcess) { Write-Host "Run this from 64-bit PowerShell (it reads the 64-bit Common Files and registry)."; exit 2 }
-$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $admin) { Write-Host "Run this from an elevated PowerShell: the setup installs for all users."; exit 2 }
-
 $common   = [Environment]::GetFolderPath('CommonProgramFiles')
 $vst3Dir  = Join-Path $common 'VST3'
 $vst3     = Join-Path $vst3Dir 'Biltroy Scope.vst3'
 $aaxDir   = Join-Path $common 'Avid\Audio\Plug-Ins'
-$aax      = Join-Path $aaxDir 'Biltroy Scope.aaxplugin'
+$aaxBundle = Join-Path $aaxDir 'Biltroy Scope.aaxplugin'
 $vst3Dll  = Join-Path $vst3 'Contents\x86_64-win\Biltroy Scope.vst3'
-$aaxDll   = Get-AaxDll $aax
+$aaxDll   = Get-AaxDll $aaxBundle
 $appDir   = Join-Path $env:ProgramFiles 'Biltroy Scope'
 $uninstKey = 'Registry::HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B8E1D2DE-47ED-48AE-9AA0-03BBAB143900}_is1'
 $runId    = [Guid]::NewGuid().ToString('N')
 $work     = Join-Path ([IO.Path]::GetTempPath()) "scope-installer-test-$runId"
 $asideDir = Join-Path $common "Biltroy Scope installer test aside $runId"
+
 $script:asideOf = [ordered]@{}   # this machine's own bundle -> where it waits during the test
 $script:cleared = $false         # true once every own bundle is out of the way
 $script:failed = 0
@@ -108,7 +104,7 @@ function Test-Signed([string] $File) {
 # no host finds a second copy. A held bundle cannot be moved: the test stops there, before
 # anything is installed.
 function Move-Aside {
-    foreach ($b in $vst3, $aax) {
+    foreach ($b in $vst3, $aaxBundle) {
         if (Test-Path -LiteralPath $b) {
             $to = Join-Path $asideDir (Split-Path -Leaf $b)
             New-Item -ItemType Directory -Force $asideDir | Out-Null
@@ -125,7 +121,7 @@ function Move-Aside {
 # nothing else is ever deleted.
 function Remove-TestInstall {
     if (Test-Path -LiteralPath $uninstKey) { Invoke-Uninstall | Out-Null }
-    foreach ($b in $vst3, $aax) {
+    foreach ($b in $vst3, $aaxBundle) {
         if (Test-Path -LiteralPath $b) {
             try { Remove-Item -LiteralPath $b -Recurse -Force }
             catch { Write-Host "  FAIL  the test's $b could not be removed: $($_.Exception.Message)"; $script:failed++ }
@@ -158,16 +154,16 @@ function New-ZipInstall([string] $Bundle, [string] $BinaryRel) {
 function Step-FirstInstall {
     Write-Host "1. Over a copy installed from a zip, the defaults"
     New-ZipInstall $vst3 'Contents\x86_64-win\Biltroy Scope.vst3'
-    if ($Aax) { New-ZipInstall $aax 'Contents\x64\Biltroy Scope.aaxplugin' }
+    if ($Aax) { New-ZipInstall $aaxBundle 'Contents\x64\Biltroy Scope.aaxplugin' }
     Check ((Invoke-Setup @()) -eq 0) 'the setup succeeds'
     Check ((Get-Item -LiteralPath $vst3Dll).VersionInfo.FileVersion -eq $version) "the VST3 is $version"
     Check (-not (Test-Path -LiteralPath (Join-Path $vst3 'Contents\Resources\stale-from-an-older-build.txt'))) 'the VST3 lost the older build''s file'
     Check (Test-Path -LiteralPath (Join-Path $vst3 'Contents\Resources\moduleinfo.json')) 'the VST3 has its moduleinfo.json'
     if ($Aax) {
         Check ((Get-Item -LiteralPath $aaxDll).VersionInfo.FileVersion -eq $version) "the AAX is $version"
-        Check (-not (Test-Path -LiteralPath (Join-Path $aax 'Contents\Resources\stale-from-an-older-build.txt'))) 'the AAX lost the older build''s file'
+        Check (-not (Test-Path -LiteralPath (Join-Path $aaxBundle 'Contents\Resources\stale-from-an-older-build.txt'))) 'the AAX lost the older build''s file'
     } else {
-        Check (-not (Test-Path -LiteralPath $aax)) 'no AAX'
+        Check (-not (Test-Path -LiteralPath $aaxBundle)) 'no AAX'
     }
     $entry = Get-ItemProperty -LiteralPath $uninstKey -ErrorAction SilentlyContinue
     Check ($null -ne $entry) 'Apps lists it'
@@ -198,11 +194,11 @@ $LoadLibraryAsImageResource = 0x20
 # While a DAW holds $Dll (loaded, as above): $Action runs, and nothing in either bundle
 # changes.
 function Test-WhileHeld([string] $Dll, [scriptblock] $Action) {
-    $before = (Get-Hashes $vst3) + (Get-Hashes $aax)
+    $before = (Get-Hashes $vst3) + (Get-Hashes $aaxBundle)
     $held = [ScopeInstallerTest.Kernel32]::LoadLibraryExW($Dll, [IntPtr]::Zero, $LoadLibraryAsImageResource)
     if ($held -eq [IntPtr]::Zero) { throw "could not load $Dll to hold it (error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
     try { & $Action } finally { [ScopeInstallerTest.Kernel32]::FreeLibrary($held) | Out-Null }
-    Check (((Get-Hashes $vst3) + (Get-Hashes $aax)) -eq $before) 'nothing was touched'
+    Check (((Get-Hashes $vst3) + (Get-Hashes $aaxBundle)) -eq $before) 'nothing was touched'
 }
 
 function Step-HeldBinary {
@@ -217,10 +213,10 @@ function Step-HeldBinary {
 function Step-UntickAax {
     Write-Host "3. An upgrade with the AAX unticked, then one with no choice given, then ticked again"
     Check ((Invoke-Setup @('/COMPONENTS=vst3')) -eq 0) 'the setup succeeds (VST3 only)'
-    Check (-not (Test-Path -LiteralPath $aax)) 'the AAX is removed'
+    Check (-not (Test-Path -LiteralPath $aaxBundle)) 'the AAX is removed'
     Check (Test-Path -LiteralPath $vst3Dll) 'the VST3 stays'
     Check ((Invoke-Setup @()) -eq 0) 'the setup succeeds (no choice given)'
-    Check (-not (Test-Path -LiteralPath $aax)) 'the AAX stays unticked'
+    Check (-not (Test-Path -LiteralPath $aaxBundle)) 'the AAX stays unticked'
     Check ((Invoke-Setup @('/COMPONENTS=vst3,aax')) -eq 0) 'the setup succeeds (both)'
     Check ((Get-Item -LiteralPath $aaxDll).VersionInfo.FileVersion -eq $version) 'the AAX is back'
 }
@@ -232,7 +228,7 @@ function Step-Uninstall {
     try {
         Check ((Invoke-Uninstall) -eq 0) 'the uninstaller succeeds'
         Check (-not (Test-Path -LiteralPath $vst3)) 'the VST3 is gone'
-        Check (-not (Test-Path -LiteralPath $aax)) 'the AAX is gone'
+        Check (-not (Test-Path -LiteralPath $aaxBundle)) 'the AAX is gone'
         Check (-not (Test-Path -LiteralPath $uninstKey)) 'Apps no longer lists it'
         Check (-not (Test-Path -LiteralPath $appDir)) 'the setup''s folder is gone'
         Check (Test-Path -LiteralPath $other) 'another plugin in the VST3 folder stays'
@@ -240,6 +236,12 @@ function Step-Uninstall {
 }
 
 # --- Run -----------------------------------------------------------------------------------
+# Checked here, after every definition above has run: test_installer.py runs this script
+# without elevation, so a mistake anywhere above shows there.
+if (-not [Environment]::Is64BitProcess) { Write-Host "Run this from 64-bit PowerShell (it reads the 64-bit Common Files and registry)."; exit 2 }
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Write-Host "Run this from an elevated PowerShell: the setup installs for all users."; exit 2 }
 if (Test-Path -LiteralPath $uninstKey) { Write-Host "This setup is installed here already: uninstall it from Apps first."; exit 2 }
 New-Item -ItemType Directory -Force $work | Out-Null
 try {

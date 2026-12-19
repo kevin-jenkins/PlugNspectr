@@ -60,7 +60,7 @@ function Remove-TrustedCertificate {
         $s.Close()
     }
     # From My with its private key.
-    Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq $CertSubject | Remove-Item -DeleteKey
+    Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq $CertSubject | ForEach-Object { Remove-Item -LiteralPath $_.PSPath -DeleteKey }
 }
 
 # Signed with a timestamp; a public timestamp server can fail once, so three tries.
