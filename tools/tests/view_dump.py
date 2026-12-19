@@ -8,18 +8,25 @@ run to run.
 
   view_dump.py dump OUT                 build ScopeViewDump and write its pictures to OUT
   view_dump.py diff BEFORE AFTER        list every picture that differs (exit 1 if any)
-  view_dump.py prove [--base REF]       dump with Source/ as at REF (default origin/main),
+  view_dump.py prove [--base REF]       dump with the sources as at REF (default origin/main),
                                         then as in the working tree, and diff the two
+  view_dump.py restore                  put back what a stopped prove left swapped
 
-prove swaps the Source/ files that differ from REF for REF's, builds and dumps, puts the
-working tree's back (whatever happens), builds and dumps again. The dump itself is always
+prove sets the files under Source/, theme/ and Resources/ that differ from REF to REF's,
+builds and dumps, puts the working tree's back, builds and dumps again. Your copies are
+backed up on disk first (tools/render-harness/build/view-dump-backup) and each is put back
+on its own; a file you save during the base build is kept as saved. If a run is stopped
+partway, view_dump.py restore puts the backed-up files back. The dump itself is always
 the working tree's tools/tests/view_dump.cpp, so REF needs the test seams it calls.
 
 Pictures are compared in RGB. Pillow's getbbox() on an RGBA image looks only at alpha, so
 an RGBA comparison calls every change "identical".
 """
+from __future__ import annotations
+
 import argparse
 import dataclasses
+import json
 import os
 import shutil
 import subprocess
@@ -29,7 +36,8 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILD = os.path.join(REPO, "tools", "render-harness", "build")
 TARGET = "ScopeViewDump"
-SOURCE = "Source"
+# What prove sets to the base: the plugin's sources and what they build in (theme, art).
+SWAPPED = ("Source", "theme", "Resources")
 
 
 class DumpError(Exception):
@@ -79,6 +87,9 @@ def compare(before_path, after_path, name):
 
 def compare_folders(before, after):
     """Every picture that differs between two dump folders, by name."""
+    for d in (before, after):
+        if not os.path.isdir(d):
+            raise DumpError(f"{d} isn't a folder of pictures")
     names = sorted({n for d in (before, after) for n in os.listdir(d) if n.endswith(".png")})
     out = []
     for n in names:
@@ -101,6 +112,8 @@ def _cmake(explicit):
 
 def dump(out, cmake, config="Release"):
     """Build ScopeViewDump and write its pictures to out (emptied first)."""
+    if not os.path.isfile(os.path.join(BUILD, "CMakeCache.txt")):
+        raise DumpError(f"{BUILD} isn't configured: cmake -S tools/render-harness -B tools/render-harness/build")
     subprocess.run([cmake, "--build", BUILD, "--config", config, "--parallel", "--target", TARGET], check=True)
     exe = os.path.join(BUILD, f"{TARGET}_artefacts", config, TARGET + (".exe" if os.name == "nt" else ""))
     shutil.rmtree(out, ignore_errors=True)
@@ -111,25 +124,36 @@ def dump(out, cmake, config="Release"):
         raise DumpError(f"{TARGET} wrote no pictures to {out}")
 
 
-def _git(*args):
-    return subprocess.run(["git", "-C", REPO, *args], check=True, capture_output=True, text=True).stdout
+def _git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True).stdout
 
 
-def changed_sources(base):
-    """Source/ files that differ from base in the working tree, untracked ones included."""
-    tracked = _git("diff", "--name-only", base, "--", SOURCE).split()
-    untracked = _git("ls-files", "--others", "--exclude-standard", "--", SOURCE).split()
-    return sorted(set(tracked) | set(untracked))
+def changed_files(repo, base):
+    """Files under SWAPPED that differ from base in the working tree, untracked ones included.
+    No rename detection: a moved file is its old path and its new one."""
+    paths = ["--", *SWAPPED]
+    tracked = _git(repo, "diff", "-z", "--no-renames", "--name-only", base, *paths).split(b"\0")
+    untracked = _git(repo, "ls-files", "-z", "--others", "--exclude-standard", *paths).split(b"\0")
+    return sorted({p.decode() for p in tracked + untracked if p})
 
 
-def _at_base(base, path):
+def at_base(repo, base, path):
     """The file's bytes at base, or None when it isn't there."""
-    r = subprocess.run(["git", "-C", REPO, "show", f"{base}:{path}"], capture_output=True)
+    r = subprocess.run(["git", "-C", repo, "show", f"{base}:{path}"], capture_output=True)
     return r.stdout if r.returncode == 0 else None
 
 
-def _write(path, data):
-    full = os.path.join(REPO, path)
+def read(repo, path):
+    full = os.path.join(repo, path)
+    if not os.path.isfile(full):
+        return None
+    with open(full, "rb") as f:
+        return f.read()
+
+
+def write(repo, path, data):
+    """Put data at path, or remove the file when data is None."""
+    full = os.path.join(repo, path)
     if data is None:
         if os.path.exists(full):
             os.remove(full)
@@ -139,22 +163,102 @@ def _write(path, data):
         f.write(data)
 
 
-def prove(base, out, cmake):
-    """Dump with Source/ at base, then as it is; the differences between the two."""
-    files = changed_sources(base)
-    print(f"{len(files)} Source/ files differ from {base}")
-    mine = {}
-    for p in files:
-        full = os.path.join(REPO, p)
-        mine[p] = open(full, "rb").read() if os.path.isfile(full) else None
+@dataclasses.dataclass
+class Swap:
+    """The working tree's files set aside while the base's stand in for them. The working
+    copies are in `backup` on disk (MANIFEST lists them) until every one is back."""
+    repo: str
+    backup: str
+    mine: dict      # path -> the working tree's bytes, or None when it had no such file
+    theirs: dict    # path -> what was put there for the base build
+
+    MANIFEST = "manifest.json"
+
+
+def backup_dir(repo):
+    return os.path.join(repo, "tools", "render-harness", "build", "view-dump-backup")
+
+
+def swap_in_base(repo, base):
+    """Back up the working tree's changed files, then put the base's in their place."""
+    files = changed_files(repo, base)
+    backup = backup_dir(repo)
+    if os.path.exists(os.path.join(backup, Swap.MANIFEST)):
+        raise DumpError(f"an earlier run's backup is still in {backup}: run 'view_dump.py restore' first")
+    shutil.rmtree(backup, ignore_errors=True)
+    os.makedirs(backup)
+    mine = {p: read(repo, p) for p in files}
+    for n, p in enumerate(files):
+        if mine[p] is not None:
+            with open(os.path.join(backup, str(n)), "wb") as f:
+                f.write(mine[p])
+    with open(os.path.join(backup, Swap.MANIFEST), "w", encoding="utf-8") as f:
+        json.dump([[p, mine[p] is not None] for p in files], f)
+    swap = Swap(repo, backup, mine, {})
     try:
         for p in files:
-            _write(p, _at_base(base, p))
-        dump(os.path.join(out, "before"), cmake)
+            swap.theirs[p] = at_base(repo, base, p)
+            write(repo, p, swap.theirs[p])
+    except BaseException:
+        put_back(swap)
+        raise
+    return swap
+
+
+def put_back(swap):
+    """Every file back as the working tree had it. A file changed since the swap (saved
+    during the build) is left as it is and named. Each file is tried on its own; the backup
+    is removed only when all are back."""
+    failed, kept = [], []
+    for p, data in swap.mine.items():
+        try:
+            if p in swap.theirs and read(swap.repo, p) != swap.theirs[p]:
+                kept.append(p)
+                continue
+            write(swap.repo, p, data)
+        except OSError as e:
+            failed.append(f"{p}: {e}")
+    if failed:
+        raise DumpError(f"couldn't put back {len(failed)} files; your copies are in {swap.backup}:\n  "
+                        + "\n  ".join(failed) + "\nrun 'view_dump.py restore' once they're free")
+    shutil.rmtree(swap.backup, ignore_errors=True)
+    return kept
+
+
+def restore(repo):
+    """After a run that was stopped: every backed-up file back in the working tree."""
+    backup = backup_dir(repo)
+    manifest = os.path.join(backup, Swap.MANIFEST)
+    if not os.path.isfile(manifest):
+        return "nothing to restore"
+    with open(manifest, encoding="utf-8") as f:
+        entries = json.load(f)
+    mine = {}
+    for n, (p, existed) in enumerate(entries):
+        mine[p] = None
+        if existed:
+            with open(os.path.join(backup, str(n)), "rb") as f:
+                mine[p] = f.read()
+    put_back(Swap(repo, backup, mine, {}))
+    return f"restored {len(entries)} files"
+
+
+def prove(base, out, run_dump, repo=REPO):
+    """Dump with the swapped folders at base, then as they are; the differences, and the files
+    saved during the base build (left as saved)."""
+    if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", base + "^{commit}"],
+                      capture_output=True).returncode != 0:
+        raise DumpError(f"{base} isn't a commit")
+    swap = swap_in_base(repo, base)
+    print(f"{len(swap.mine)} files under {', '.join(SWAPPED)} differ from {base}; "
+          f"don't edit them or push until the base build is done (copies in {swap.backup})")
+    try:
+        run_dump(os.path.join(out, "before"))
     finally:
-        for p, data in mine.items():
-            _write(p, data)
-    dump(os.path.join(out, "after"), cmake)
+        kept = put_back(swap)
+    for p in kept:
+        print(f"warning: {p} changed during the base build; left as saved, not put back", file=sys.stderr)
+    run_dump(os.path.join(out, "after"))
     return compare_folders(os.path.join(out, "before"), os.path.join(out, "after"))
 
 
@@ -178,6 +282,7 @@ def main(argv=None):
     p = sub.add_parser("prove")
     p.add_argument("--base", default="origin/main")
     p.add_argument("--out", default=None, help="where the pictures go (default: a new temporary folder)")
+    sub.add_parser("restore", help="put back the files a stopped prove left swapped")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "dump":
@@ -185,11 +290,15 @@ def main(argv=None):
             return 0
         if a.cmd == "diff":
             return report(compare_folders(a.before, a.after), a.after)
+        if a.cmd == "restore":
+            print(restore(REPO))
+            return 0
+        cmake = _cmake(a.cmake)
         out = a.out or tempfile.mkdtemp(prefix="view-dump-")
-        diffs = prove(a.base, out, _cmake(a.cmake))
+        diffs = prove(a.base, out, lambda folder: dump(folder, cmake))
         print(f"pictures: {out}")
         return report(diffs, os.path.join(out, "after"))
-    except (DumpError, subprocess.CalledProcessError) as e:
+    except (DumpError, subprocess.CalledProcessError, OSError) as e:
         print(f"view_dump: {e}", file=sys.stderr)
         return 2
 

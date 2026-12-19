@@ -1,5 +1,6 @@
 """Tests for view_dump.py's comparison: python tools/tests/test_view_dump.py (needs Pillow)."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +80,113 @@ class Compare(unittest.TestCase):
             img.putpixel((0, 0), (21, 30, 40, 255))
             f.save_after(img)
             self.assertEqual(vd.main(["diff", f.before, f.after]), 1)
+
+
+class TempRepo:
+    """A git repository with one commit: Source/a.cpp, Source/b.cpp, theme/t.json."""
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "t")
+        self.git("config", "core.autocrlf", "false")
+        for p, text in (("Source/a.cpp", b"a base\r\n"), ("Source/b.cpp", b"b base\n"), ("theme/t.json", b"{}\n")):
+            self.put(p, text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.dir, *args], check=True, capture_output=True)
+
+    def put(self, path, data):
+        vd.write(self.dir, path, data)
+
+    def get(self, path):
+        return vd.read(self.dir, path)
+
+    def tree(self):
+        out = {}
+        for root, _, files in os.walk(self.dir):
+            if ".git" in root.split(os.sep) or "build" in root.split(os.sep):
+                continue
+            for f in files:
+                p = os.path.relpath(os.path.join(root, f), self.dir).replace(os.sep, "/")
+                out[p] = self.get(p)
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.tmp.cleanup()
+
+
+def edit(r):
+    """Uncommitted work: an edit, a new file, a deleted one, a rename, a theme change."""
+    r.put("Source/a.cpp", b"a mine\r\n")
+    r.put("Source/new.cpp", b"new\n")
+    r.git("mv", "Source/b.cpp", "Source/moved.cpp")
+    r.put("theme/t.json", b'{"x": 1}\n')
+
+
+class Prove(unittest.TestCase):
+    BASE = {"Source/a.cpp": b"a base\r\n", "Source/b.cpp": b"b base\n", "theme/t.json": b"{}\n"}
+
+    def test_the_base_build_sees_the_base_and_the_work_comes_back_byte_for_byte(self):
+        with TempRepo() as r:
+            edit(r)
+            mine = r.tree()
+            seen = {}
+            def dump(folder):
+                seen[os.path.basename(folder)] = r.tree()
+                os.makedirs(folder)
+            vd.prove("HEAD", os.path.join(r.dir, "out"), dump, repo=r.dir)
+            self.assertEqual({k: v for k, v in seen["before"].items() if not k.startswith("out/")}, self.BASE)
+            self.assertEqual({k: v for k, v in seen["after"].items() if not k.startswith("out/")}, mine)
+            self.assertEqual({k: v for k, v in r.tree().items() if not k.startswith("out/")}, mine)
+            self.assertFalse(os.path.exists(vd.backup_dir(r.dir)))
+
+    def test_a_failing_base_build_still_puts_the_work_back(self):
+        with TempRepo() as r:
+            edit(r)
+            mine = r.tree()
+            def dump(folder):
+                raise vd.DumpError("build failed")
+            with self.assertRaises(vd.DumpError):
+                vd.prove("HEAD", os.path.join(r.dir, "out"), dump, repo=r.dir)
+            self.assertEqual(r.tree(), mine)
+
+    def test_a_file_saved_during_the_base_build_is_kept_as_saved(self):
+        with TempRepo() as r:
+            edit(r)
+            def dump(folder):
+                if folder.endswith("before"):
+                    r.put("Source/a.cpp", b"saved while building\n")
+                os.makedirs(folder)
+            vd.prove("HEAD", os.path.join(r.dir, "out"), dump, repo=r.dir)
+            self.assertEqual(r.get("Source/a.cpp"), b"saved while building\n")
+            self.assertEqual(r.get("Source/new.cpp"), b"new\n")
+
+    def test_a_stopped_run_is_put_back_by_restore_and_blocks_the_next_prove(self):
+        with TempRepo() as r:
+            edit(r)
+            mine = r.tree()
+            vd.swap_in_base(r.dir, "HEAD")   # stopped here: the base is in the tree
+            self.assertEqual(r.get("Source/a.cpp"), b"a base\r\n")
+            with self.assertRaisesRegex(vd.DumpError, "restore"):
+                vd.prove("HEAD", os.path.join(r.dir, "out"), lambda f: None, repo=r.dir)
+            self.assertEqual(vd.restore(r.dir), "restored 5 files")
+            self.assertEqual(r.tree(), mine)
+            self.assertEqual(vd.restore(r.dir), "nothing to restore")
+
+    def test_a_base_that_isnt_a_commit_touches_nothing(self):
+        with TempRepo() as r:
+            edit(r)
+            mine = r.tree()
+            with self.assertRaisesRegex(vd.DumpError, "isn't a commit"):
+                vd.prove("no-such-ref", os.path.join(r.dir, "out"), lambda f: None, repo=r.dir)
+            self.assertEqual(r.tree(), mine)
 
 
 if __name__ == "__main__":

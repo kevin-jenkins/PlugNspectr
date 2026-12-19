@@ -57,11 +57,18 @@ One command proves the working tree against main:
 python tools/tests/view_dump.py prove --base origin/main
 ```
 
-`prove` swaps the `Source/` files that differ from the base for the base's, builds and dumps,
-puts yours back, builds and dumps again, and lists every picture that differs, with the changed
-region and the number of pixels. It exits 1 if any differ. It needs Pillow
-(`python -m pip install pillow`) and `cmake` on `PATH`, or `--cmake`. The dump is always your
-`tools/tests/view_dump.cpp`, so the base needs the test seams it calls.
+`prove` sets the files under `Source/`, `theme/` and `Resources/` that differ from the base to
+the base's, builds and dumps, puts yours back, builds and dumps again. Then it lists every picture
+that differs, with the changed region and the number of pixels, and exits 1 if any differ.
+Changes elsewhere (the CMake files, `tools/`) aren't set back, so they aren't part of the proof.
+It needs Pillow (`python -m pip install pillow`) and `cmake` on `PATH`, or `--cmake`. The dump is
+always your `tools/tests/view_dump.cpp`, so the base needs the test seams it calls.
+
+Your files are copied to `tools/render-harness/build/view-dump-backup` before anything is swapped,
+and each is put back on its own. While the base builds, don't edit those files or push: the
+pre-push hook builds in the same folder, from the base's sources. A file you save meanwhile is
+kept as saved and named in a warning. If a run is stopped partway, `view_dump.py restore` puts
+the backed-up files back, and `prove` won't start again until it has.
 
 What it reports, on this repository:
 
@@ -81,7 +88,10 @@ stereo_1000.png: 19965 pixels in (9, 20, 724, 590)
 `dump OUT` and `diff BEFORE AFTER` do the halves by hand. The comparison is in RGB: Pillow's
 `getbbox()` on an RGBA image looks only at alpha, so an RGBA comparison calls every change
 identical. `python tools/tests/test_view_dump.py` checks that a single one-step change in one
-channel of one pixel is found, with its place, and that a change in alpha alone isn't. When a new
+channel of one pixel is found, with its place, and that a change in alpha alone isn't. It also
+checks, on a scratch repository, that `prove`'s base build sees the base, and that the working
+tree comes back byte for byte: after renames and new files, after a failed build, and through
+`restore`. When a new
 view or state needs proving, add a case to `view_dump.cpp` that feeds it fixed data and saves
 it.
 
