@@ -6,6 +6,21 @@
 #include <cmath>
 #include <set>
 
+namespace
+{
+// Both of the tab's plots: solid lines, and labels 12 px high, flush with the
+// card's left edge, 4 px short of the well; 0 in the labels' own colour.
+scope::plot::PlotGeometry cardGeometry (float left, float right, float top, float bottom)
+{
+    scope::plot::PlotGeometry geo;
+    geo.marginL = left; geo.marginR = right; geo.marginT = top; geo.marginB = bottom;
+    geo.dottedGrid = false;
+    geo.yLabelInset = 0.0f; geo.yLabelPad = 4.0f; geo.yLabelH = 12.0f;
+    geo.zeroLabelBright = false;
+    return geo;
+}
+} // namespace
+
 //==============================================================================
 // DynamicsView
 //==============================================================================
@@ -137,7 +152,6 @@ juce::String DynamicsView::edgeLabel() const
 // Where the waveform card's plot sits, and how an amplitude maps to y.
 struct DynamicsView::WaveArea
 {
-    float left, marginL;     // the card's left edge, and the label column's width
     float px, py, pw, ph;    // the plot
     float midY, scale;       // the zero line; the smoothed auto-zoom, computed in update()
     float y (float a) const { return midY - juce::jlimit (-1.0f, 1.0f, a * scale) * ph * 0.5f; }
@@ -154,11 +168,9 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 
     const float midY = py + ph * 0.5f;
 
-    const WaveArea wa { area.getX(), kML, px, py, pw, ph, midY, m_scale.scale() };
+    const WaveArea wa { px, py, pw, ph, midY, m_scale.scale() };
 
-    scope::plot::PlotGeometry geo;
-    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-    const scope::plot::Plot plot (m_style, geo, area, scope::plot::Axis::linear (0.0, 1.0),
+    const scope::plot::Plot plot (m_style, cardGeometry (kML, kMR, kMT, kMB), area, scope::plot::Axis::linear (0.0, 1.0),
                                 scope::plot::Axis::linear (-1.0, 1.0));
 
     // ── Title ─────────────────────────────────────────────────────────────
@@ -175,37 +187,25 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
 // The clip lines, the center line and the edges' level labels.
 void DynamicsView::drawLevelGuides (juce::Graphics& g, const scope::plot::Plot& plot, const WaveArea& wa) const
 {
-    const float px = wa.px, py = wa.py, pw = wa.pw, ph = wa.ph, midY = wa.midY;
-    auto ampToY = [&] (float a) -> float { return wa.y (a); };
-
     // ── Clip lines ── only meaningful when not auto-zoomed (edges = ±1.0) ──
+    if (wa.scale < 1.05f)
     {
         juce::Graphics::ScopedSaveState inWell (g);
         plot.clipToWell (g);
-        if (wa.scale < 1.05f)
-        {
-            g.setColour (m_style.ceiling);
-            g.drawHorizontalLine (plot.lineRow (ampToY ( 1.0f)), px, px + pw);
-            g.drawHorizontalLine (plot.lineRow (ampToY (-1.0f)), px, px + pw);
-        }
-
-        // ── Center line ───────────────────────────────────────────────────
-        g.setColour (m_style.zeroLine);
-        g.drawHorizontalLine (juce::roundToInt (midY), px, px + pw);
+        g.setColour (m_style.ceiling);
+        g.drawHorizontalLine (plot.lineRow (wa.y ( 1.0f)), wa.px, wa.px + wa.pw);
+        g.drawHorizontalLine (plot.lineRow (wa.y (-1.0f)), wa.px, wa.px + wa.pw);
     }
 
-    // ── Y axis labels ─────────────────────────────────────────────────────
-    // The top/bottom edges represent amplitude 1/scale — show it in dBFS so the
-    // current auto-zoom level is legible (0 dB when not zoomed).
+    // The center line, and the labels: the edges represent amplitude 1/scale,
+    // shown in dBFS so the current auto-zoom level is legible (0 dB when not
+    // zoomed). The edges are labelled with no line, as on the Waveform tab.
+    plot.drawYGrid (g, { { 0.0, "0" } });
     const juce::String edgeLbl = edgeLabel();
-    g.setFont (m_style.tickFont);
-    g.setColour (m_style.tickLabel);
-    g.drawText (edgeLbl, juce::roundToInt (wa.left), juce::roundToInt (py) - 6,
-                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
-    g.drawText ("0",  juce::roundToInt (wa.left), juce::roundToInt (midY) - 6,
-                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
-    g.drawText (edgeLbl, juce::roundToInt (wa.left), juce::roundToInt (py + ph) - 6,
-                juce::roundToInt (wa.marginL) - 4, 12, juce::Justification::centredRight);
+    auto labelsOnly = m_style;
+    labelsOnly.grid = juce::Colours::transparentBlack;
+    const scope::plot::Plot edges (labelsOnly, plot.geometry(), plot.area(), plot.xAxis(), plot.yAxis());
+    edges.drawYGrid (g, { { 1.0, edgeLbl }, { -1.0, edgeLbl } });
 }
 
 // The envelope's columns across the plot. Sub-column scroll: shifted left
@@ -408,14 +408,12 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
     const GrArea ga { area.getX() + kML, area.getY() + kMT, area.getWidth() - kML - kMR, area.getHeight() - kMT - kMB, kMinGr };
     if (ga.pw <= 0 || ga.ph <= 0) return;
 
-    scope::plot::PlotGeometry geo;
-    geo.marginL = kML; geo.marginR = kMR; geo.marginT = kMT; geo.marginB = kMB;
-    const scope::plot::Plot plot (m_style, geo, area, scope::plot::Axis::linear (-3.0, 0.0),
+    const scope::plot::Plot plot (m_style, cardGeometry (kML, kMR, kMT, kMB), area, scope::plot::Axis::linear (-3.0, 0.0),
                                 scope::plot::Axis::linear (kMinGr, kMaxGr));
 
     plot.drawTitle (g, area.withHeight (16.0f), "HOW MUCH IT TURNS DOWN", "gain reduction, dB");
     plot.drawWell (g);
-    drawGrGrid (g, plot, ga, area.getX(), kML);
+    drawGrGrid (g, plot, ga);
 
     juce::Graphics::ScopedSaveState inWell (g);
     plot.clipToWell (g);
@@ -425,29 +423,17 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
 
 // The cut's grid (whole-dB steps: 1, 2, 3 or 6 dB) and labels, and the
 // time axis's ends.
-void DynamicsView::drawGrGrid (juce::Graphics& g, const scope::plot::Plot& plot, const GrArea& ga,
-                               float left, float marginL) const
+void DynamicsView::drawGrGrid (juce::Graphics& g, const scope::plot::Plot& plot, const GrArea& ga) const
 {
     const float px = ga.px, py = ga.py, pw = ga.pw, ph = ga.ph;
-    g.setFont (m_style.tickFont);
     const int divs = ga.minGr >= -6.0f ? 3 : 4;
+    std::vector<scope::plot::Tick> ticks;
     for (int i = 0; i <= divs; ++i)
     {
         const float gr = ga.minGr * (float) i / (float) divs;
-        const float gy = ga.y (gr);
-        {
-            juce::Graphics::ScopedSaveState inWell (g);
-            plot.clipToWell (g);
-            g.setColour (gr == 0.0f ? m_style.zeroLine : m_style.grid);
-            g.drawHorizontalLine (plot.lineRow (gy), px, px + pw);
-        }
-
-        const juce::String lbl (juce::roundToInt (gr));
-        g.setColour (m_style.tickLabel);
-        g.drawText (lbl, juce::roundToInt (left),
-                    juce::roundToInt (gy) - 6,
-                    juce::roundToInt (marginL) - 4, 12, juce::Justification::centredRight);
+        ticks.push_back ({ (double) gr, juce::String (juce::roundToInt (gr)) });
     }
+    plot.drawYGrid (g, ticks);
 
     g.setColour (m_style.tickLabel);
     g.drawText ("-3s", juce::roundToInt (px), juce::roundToInt (py + ph) + 2,

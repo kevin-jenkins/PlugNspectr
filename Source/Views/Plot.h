@@ -85,6 +85,7 @@ public:
 
     juce::Rectangle<float> rect() const noexcept { return m_rect; }
     juce::Rectangle<float> area() const noexcept { return m_area; }
+    const PlotGeometry&    geometry() const noexcept { return m_geo; }
     bool  isValid() const noexcept { return m_rect.getWidth() > 0.0f && m_rect.getHeight() > 0.0f; }
     float x (double v) const { return m_x.toPixel (v, m_rect.getX(), m_rect.getRight()); }
     float y (double v) const { return m_y.toPixel (v, m_rect.getBottom(), m_rect.getY()); }
