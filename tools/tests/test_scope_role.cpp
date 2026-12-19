@@ -744,7 +744,7 @@ struct AudioChain
     bool firstWrong = false, secondWrong = false;   // ever ready the wrong way round
     bool wasReady = false, dropped = false;         // ready both ways, and later not
 
-    explicit AudioChain (uint32_t seed) : x ((size_t) (48000 * 40))
+    explicit AudioChain (uint32_t seed) : x ((size_t) (48000 * 70))
     {
         std::memset ((void*) a.get(), 0, sizeof (*a));
         std::memset ((void*) b.get(), 0, sizeof (*b));
@@ -757,20 +757,22 @@ struct AudioChain
             v = level * (2.0f * u (rng) - 1.0f);
         }
     }
-    // One cycle, the host calling neither, one or both.
-    void cycle (bool skipFirst, bool skipSecond)
+    // One cycle of `n` samples (0: `block`), the host calling neither, one or both.
+    void cycle (bool skipFirst, bool skipSecond, int n = 0)
     {
-        std::vector<float> in1 (x.begin() + pos, x.begin() + pos + block), in2 ((size_t) block);
-        for (int i = 0; i < block; ++i) in2[(size_t) i] = pos + i >= latency ? x[(size_t) (pos + i - latency)] : 0.0f;
-        if (! skipFirst) first.onBlock (*a, *b, 22, { in1.data(), nullptr, block, 48000.0, pos });
-        if (! skipSecond) second.onBlock (*b, *a, 11, { in2.data(), nullptr, block, 48000.0, pos - latency });
+        if (n == 0) n = block;
+        std::vector<float> in1 (x.begin() + pos, x.begin() + pos + n), in2 ((size_t) n);
+        for (int i = 0; i < n; ++i) in2[(size_t) i] = pos + i >= latency ? x[(size_t) (pos + i - latency)] : 0.0f;
+        if (! skipFirst) first.onBlock (*a, *b, 22, { in1.data(), nullptr, n, 48000.0 });
+        if (! skipSecond) second.onBlock (*b, *a, 11, { in2.data(), nullptr, n, 48000.0 });
         firstWrong  |= first.ready()  < 0;
         secondWrong |= second.ready() > 0;
         const bool both = first.ready() == 1 && second.ready() == -1;
         dropped  |= wasReady && ! both;
         wasReady |= both;
-        pos += block;
+        pos += n;
     }
+    void run (double seconds) { for (int k = 0; k < (int) (seconds * 48000) / block; ++k) cycle (false, false); }
 };
 } // namespace
 
@@ -778,19 +780,25 @@ TEST_CASE ("Scope audio order: blocks the host skips on one Scope never lean the
 {
     // A Scope the host suspends for a while falls behind on its counter:
     // audio from before the gap, lined up by the counters after it, is off
-    // by the gap. Upstream, that is towards 0 and past it. Only audio since the gap counts, so no lean comes from
-    // it at all: a ready lean stays ready.
-    for (bool upstream : { true, false })
+    // by the gap. Upstream, that is towards 0 and past it. Only audio since
+    // the gap counts, so no lean comes from it at all: a ready lean stays
+    // ready. Both suspended, the upstream one longer (the plugin's tail
+    // keeps the downstream one going), is a gap too, wherever the timeline
+    // goes: a loop's jump back doesn't hide it.
+    enum Who { Upstream, Downstream, BothUpstreamLonger };
+    for (Who who : { Upstream, Downstream, BothUpstreamLonger })
     for (uint32_t seed : { 1u, 2u, 3u, 4u, 5u })
         for (int gapBlocks : { 10, 20, 40 })
         {
-            CAPTURE (upstream); CAPTURE (seed); CAPTURE (gapBlocks);
+            CAPTURE (who); CAPTURE (seed); CAPTURE (gapBlocks);
             AudioChain c (seed);
-            const int every = 48000 * 6 / c.block;
-            for (int k = 0; k < 48000 * 36 / c.block; ++k)
+            const int every = 48000 * 10 / c.block;
+            for (int k = 0; k < 48000 * 56 / c.block; ++k)
             {
-                const bool gap = k > every && k % every < gapBlocks;
-                c.cycle (gap && upstream, gap && ! upstream);
+                const int at = k > every ? k % every : every;
+                const bool gap = at < gapBlocks;
+                if (who == BothUpstreamLonger) c.cycle (at < gapBlocks + gapBlocks / 2, gap);
+                else c.cycle (gap && who == Upstream, gap && who == Downstream);
             }
             CHECK_FALSE (c.firstWrong);
             CHECK_FALSE (c.secondWrong);
@@ -798,4 +806,28 @@ TEST_CASE ("Scope audio order: blocks the host skips on one Scope never lean the
             CHECK (c.first.ready() == 1);
             CHECK (c.second.ready() == -1);
         }
+}
+
+TEST_CASE ("Scope audio order: a lean nothing bears out drops, however the match stalls")
+{
+    // The partner stops being called (suspended, or the host stopped with
+    // the order changed meanwhile): no match can start, and what was ready
+    // must not stand for good.
+    AudioChain c (1);
+    c.run (12.0);
+    REQUIRE (c.first.ready() == 1);
+    for (int k = 0; k < 48000 * 12 / c.block; ++k) c.cycle (false, true);
+    CHECK (c.first.ready() == 0);
+    CHECK_FALSE (c.first.downstreamAgreed());
+}
+
+TEST_CASE ("Scope audio order: one huge block doesn't keep the audio from deciding for good")
+{
+    // An offline render's or a bounce's block: past what the alignment can
+    // tell apart, so no match while it counts; it stops counting.
+    AudioChain c (2);
+    c.cycle (false, false, 24000);
+    c.run (16.0);
+    CHECK (c.first.ready() == 1);
+    CHECK (c.second.ready() == -1);
 }

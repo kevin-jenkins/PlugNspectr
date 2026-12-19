@@ -941,7 +941,7 @@ TEST_CASE ("Scope: a linear-phase EQ at its highest setting still locks the role
 TEST_CASE ("Scope: a Scope the host stops calling for a while never locks the roles the wrong way round")
 {
     // Cubase suspends a plugin whose input is silent: the later Scope misses
-    // 40 to 260 ms of blocks every 8 s, its timeline jumping on. A match
+    // 40 to 260 ms of blocks every 10 s, its timeline jumping on. A match
     // needs ~4 s without a gap (2 s compared, and the range).
     for (int gapBlocks : { 1, 3, 6 })
     {
@@ -951,7 +951,7 @@ TEST_CASE ("Scope: a Scope the host stops calling for a while never locks the ro
         LatentChain c;
         c.first = a.get(); c.second = b.get();
         c.sizes = { 2048 };
-        const int64_t every = 48000 * 8, gap = 2048 * gapBlocks;
+        const int64_t every = 48000 * 10, gap = 2048 * gapBlocks;
         c.secondSkipped = [=] (int64_t pos) { return pos % every < gap && pos > every; };
         for (int k = 0; k < 12; ++k)
         {
@@ -962,4 +962,24 @@ TEST_CASE ("Scope: a Scope the host stops calling for a while never locks the ro
         CHECK (a->activeRole() == Role::Pre);   // the stretches in between are long enough to decide
         CHECK (b->activeRole() == Role::Post);
     }
+}
+
+TEST_CASE ("Scope: a plugin's latency raised past a block, and the Scopes swapped, moves the timeline's lock")
+{
+    // The timeline locked the roles while the plugin had no latency; then
+    // it goes linear-phase (the timeline falls quiet) and the user moves the
+    // Scopes round it. Only the audio can tell, and it must be able to.
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    LatentChain c;
+    c.first = a.get(); c.second = b.get();
+    c.latency = 0;   // the timelines pair
+    c.run (10.0);
+    REQUIRE (a->activeRole() == Role::Pre);
+    REQUIRE (b->activeRole() == Role::Post);
+    c.first = b.get(); c.second = a.get();
+    c.latency = 10031;
+    c.run (16.0);
+    CHECK (b->activeRole() == Role::Pre);
+    CHECK (a->activeRole() == Role::Post);
 }

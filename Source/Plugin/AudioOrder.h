@@ -16,9 +16,11 @@
     order can't say whether the partner already ran this cycle, so that is
     known to within a block either way: the midpoint is within half the
     largest block seen. A Scope the host doesn't call for a while (Cubase
-    suspends a plugin whose input is silent) falls behind on its counter,
-    so only history since the last forward jump in its timeline counts, and
-    only while playing. About twice a second a Scope matches kWindowBins of
+    suspends a plugin whose input is silent) falls behind on its counter.
+    The partner's counter shows it: between two of this Scope's blocks it
+    moves by one block, and by more when this Scope missed some. Only
+    history from after such a gap counts, on both sides, and no match
+    starts while the partner isn't being called. About twice a second a Scope matches kWindowBins of
     its envelope against the partner's (Pearson) over lags up to
     kMaxLagSeconds past that uncertainty. A partner whose audio arrives later
     is downstream: this Scope leans Pre; earlier, Post.
@@ -36,7 +38,7 @@
     repeats could fall inside it the wrong side of 0, takes more than one
     such plugin and a beat that repeats no faster than the range.
     kLockEstimates leans in a row the same way make the lean "ready";
-    kStaleEstimates in a row with no lean drop it. ScopeRole.h decides what
+    kStaleSeconds of blocks with no lean, for whatever reason, drop it. ScopeRole.h decides what
     a ready lean may lock.
 
     Audio thread only, never allocating, locking or waiting: the match runs
@@ -88,7 +90,7 @@ public:
     static constexpr int    kSamplesPerLag  = 32;      // a block matches one lag per this many samples, at least the minimum
     static constexpr double kEverySeconds   = 0.5;
     static constexpr int    kLockEstimates  = 3;
-    static constexpr int    kStaleEstimates = 20;      // ~10 s with no lean: what was ready isn't any more
+    static constexpr double kStaleSeconds   = 10.0;    // no lean for this long: what was ready isn't any more
     static constexpr float  kMinMatch       = 0.7f;
     static constexpr float  kSharpMargin    = 0.05f;
     static constexpr float  kOtherSideMargin = 0.1f;   // a rival match this close: no lean
@@ -101,7 +103,6 @@ public:
         const float* r = nullptr;   // null: mono
         int    n = 0;
         double sampleRate = 0.0;
-        int64_t position = -1;      // the timeline while playing; -1 stopped, or none
     };
 
     // The lean from a match r[0 .. 2 * lr] (r[lr + t] at lag t: the partner
@@ -136,8 +137,8 @@ public:
         mine.epoch.fetch_add (1, std::memory_order_acq_rel);   // a reader mid-copy throws its copy away
         m_samples = m_bins = 0;
         m_contiguous = 1;
-        m_lastPos = -1; m_lastN = 0;
-        m_quiet = 0;
+        m_lastTheirs = -1; m_lastN = 0;
+        m_sinceLean = 0; m_periodSamples = 0;
         m_partnerReady = 0;
         m_acc = 0.0; m_accN = 0;
         m_blockMax.fill (0);
@@ -164,19 +165,8 @@ public:
         if (partnerId != m_partnerId || epoch != m_partnerEpoch)
         {
             m_partnerId = partnerId; m_partnerEpoch = epoch;
-            restartEstimates (mine);
+            forget (mine);
         }
-
-        // A gap in this Scope's own blocks (a forward jump in its timeline,
-        // or no timeline to tell by) and its counter no longer keeps time
-        // with the partner's: only bins after it count. A jump back (a loop)
-        // skips no block.
-        if (in.position < 0 || m_lastPos < 0 || in.position > m_lastPos + m_lastN)
-        {
-            m_contiguous = m_bins + 1;   // the bin under way straddles the gap
-            mine.contiguous.store ((uint64_t) m_contiguous, std::memory_order_release);
-        }
-        m_lastPos = in.position; m_lastN = in.n;
 
         // Before ours moves on: where the partner's counter stands against ours.
         const bool partner = partnerId != 0
@@ -184,12 +174,35 @@ public:
         m_partnerReady = partner ? other.ready.load (std::memory_order_acquire) : 0;
         const int64_t theirs = (int64_t) other.samples.load (std::memory_order_acquire);
         const double mid = (double) (theirs - m_samples) - 0.5 * in.n;
-        // The host called the partner since this Scope's last block. If not,
-        // it is suspended, and its counter no longer keeps time with ours;
-        // the gap shows in its history only once it runs again.
+        // Between two of my blocks the partner runs one: this one's, if it
+        // runs first, or my last one's. More, and the host skipped blocks of
+        // mine: my counter no longer keeps time with the partner's, and only
+        // bins after the gap count (the bin under way straddles it). None,
+        // and the partner is the one not being called: the gap shows in its
+        // history once it runs again.
         const bool partnerMoved = theirs != m_lastTheirs;
-        m_lastTheirs = theirs;
+        if (m_lastTheirs < 0 || theirs - m_lastTheirs > std::max (m_lastN, in.n))
+            markGap (mine);
+        m_lastTheirs = partner ? theirs : -1;
+        m_lastN = in.n;
+
+        // The largest block in each of the last kPeriods periods.
+        m_periodSamples += in.n;
+        if (m_periodSamples >= (int64_t) (kEverySeconds * in.sampleRate))
+        {
+            m_periodSamples = 0;
+            m_period = (m_period + 1) % kPeriods;
+            m_blockMax[m_period] = 0;
+        }
         m_blockMax[m_period] = std::max (m_blockMax[m_period], in.n);
+
+        // A lean nothing has borne out for a while no longer stands.
+        m_sinceLean += in.n;
+        if (m_agree > 0 && m_sinceLean > (int64_t) (kStaleSeconds * in.sampleRate))
+        {
+            m_agree = 0;
+            mine.ready.store (0, std::memory_order_release);
+        }
 
         writeEnvelope (mine, in);
         m_samples += in.n;
@@ -200,11 +213,7 @@ public:
         if (m_stage == Stage::Idle)
         {
             if (partnerMoved && m_since >= (int64_t) (kEverySeconds * in.sampleRate) && start (mine, other, mid))
-            {
                 m_since = 0;
-                m_period = (m_period + 1) % kPeriods;   // a block from more than kPeriods ago no longer counts
-                m_blockMax[m_period] = in.n;
-            }
         }
         else
             correlate (mine, std::max (kMinLagsPerBlock, in.n / kSamplesPerLag));
@@ -219,11 +228,20 @@ public:
 private:
     enum class Stage { Idle, Matching };
 
-    void restartEstimates (AudioOrderShared& mine)
+    // A new partner, or one starting over: what this Scope's audio said so
+    // far counts for nothing, and only audio from here on is compared.
+    void forget (AudioOrderShared& mine)
     {
         m_stage = Stage::Idle;
-        m_lean = 0; m_agree = 0; m_quiet = 0;
+        m_lean = 0; m_agree = 0; m_sinceLean = 0;
         mine.ready.store (0, std::memory_order_release);
+        markGap (mine);
+    }
+
+    void markGap (AudioOrderShared& mine)
+    {
+        m_contiguous = m_bins + 1;
+        mine.contiguous.store ((uint64_t) m_contiguous, std::memory_order_release);
     }
 
     void writeEnvelope (AudioOrderShared& mine, const Input& in)
@@ -313,17 +331,8 @@ private:
         if (m_next < lags) return;
         m_stage = Stage::Idle;
         const int lean = decide (m_r.data(), m_lr, m_guard);
-        if (lean == 0)
-        {
-            // No evidence either way: the streak stands, for a while.
-            if (++m_quiet >= kStaleEstimates && m_agree > 0)
-            {
-                m_agree = 0;
-                mine.ready.store (0, std::memory_order_release);
-            }
-            return;
-        }
-        m_quiet = 0;
+        if (lean == 0) return;   // no evidence either way: the streak stands, for kStaleSeconds
+        m_sinceLean = 0;
         m_agree = lean == m_lean ? std::min (m_agree + 1, kLockEstimates) : 1;
         m_lean = lean;
         mine.ready.store (ready(), std::memory_order_release);
@@ -335,18 +344,19 @@ private:
     static_assert (kMaxSpan < AudioOrderShared::kRingBins, "the ring holds a whole span to compare");
 
     int     m_binSamples = 0;
-    int64_t m_samples = 0, m_bins = 0, m_since = 0;
+    int64_t m_samples = 0, m_bins = 0, m_since = 0, m_sinceLean = 0, m_periodSamples = 0;
     double  m_acc = 0.0;
     int     m_accN = 0;
-    // The largest block in each of the last kPeriods estimate periods: the
-    // alignment's uncertainty over all the audio a match can reach.
+    // The largest block in each of the last kPeriods periods of
+    // kEverySeconds: the alignment's uncertainty over all the audio a match
+    // can reach.
     static constexpr int kPeriods = 8;
     std::array<int, kPeriods> m_blockMax {};
     int     m_period = 0;
     uint32_t m_partnerId = 0, m_partnerEpoch = 0;
     int     m_partnerReady = 0;
-    int64_t m_contiguous = 1, m_lastPos = -1, m_lastTheirs = -1;
-    int     m_lastN = 0, m_quiet = 0;
+    int64_t m_contiguous = 1, m_lastTheirs = -1;
+    int     m_lastN = 0;
     Stage   m_stage = Stage::Idle;
     int     m_guard = 0, m_lr = 0, m_next = 0;
     double  m_varA = 0.0;

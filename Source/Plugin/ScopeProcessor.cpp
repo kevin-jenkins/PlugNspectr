@@ -178,7 +178,6 @@ void BiltroyScopeProcessor::setBlockPositionForTest (uint32_t nowMs, const juce:
 // the host's play head says about this block.
 void BiltroyScopeProcessor::readPosition (const juce::AudioPlayHead::PositionInfo& pos, uint64_t& stamp, uint64_t& check)
 {
-    m_timeline = (pos.getIsPlaying() && pos.getTimeInSamples().hasValue()) ? *pos.getTimeInSamples() : -1;
     const auto samples = pos.getTimeInSamples();
     const auto hostNs  = pos.getHostTimeNs();
     stamp = scope::cycleStamp (pos.getIsPlaying(), samples.hasValue(), samples.orFallback (0),
@@ -193,7 +192,6 @@ scope::Role BiltroyScopeProcessor::onBlock (const juce::AudioBuffer<float>& in)
     uint32_t nowMs = juce::Time::getMillisecondCounter();
     uint64_t stamp = 0, check = 0;
     m_cycle = {};
-    m_timeline = -1;
     if (m_testClock)
     {
         nowMs = m_testNowMs;
@@ -217,7 +215,6 @@ scope::Role BiltroyScopeProcessor::onBlock (const juce::AudioBuffer<float>& in)
         audio.r = in.getNumChannels() > 1 ? in.getReadPointer (1) : nullptr;
         audio.n = in.getNumSamples();
         audio.sampleRate = m_post->getSampleRate();   // the rate prepareToPlay gave both roles
-        audio.position = m_timeline;
     }
     m_detect.onBlock (nowMs, stamp, check, audio);   // every block, whatever the setting, so the partner can tell
     return activeRole();
