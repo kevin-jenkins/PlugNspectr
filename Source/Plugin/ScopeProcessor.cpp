@@ -4,6 +4,7 @@
   ==============================================================================
 */
 
+#include "Post/ProjectChanged.h"
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
 #ifndef SCOPE_HEADLESS_TESTS
@@ -52,7 +53,7 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
     // view state (tab, size) is saved too, but changing it isn't an edit.
     m_post->references().onChanged = [this]
     {
-        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+        updateHostDisplay (scope::projectChanged (wrapperType));
     };
     const juce::ScopedLock sl (liveLock());
     liveInstances().add (this);

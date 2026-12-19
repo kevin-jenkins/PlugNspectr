@@ -54,7 +54,12 @@ public:
     int                getNumPrograms()                             override { return 1;  }
     int                getCurrentProgram()                          override { return 0;  }
     void               setCurrentProgram (int)                      override {}
-    const juce::String getProgramName    (int)                      override { return {}; }
+    // Named: on AU, each edit reports a program change (scope::projectChanged),
+    // and the AU wrapper then makes this the host's current preset, saved with
+    // the project. Empty, that would be a nameless preset; "Untitled" is the
+    // name JUCE's preset menu already gives it.
+    static constexpr const char* kProgramName = "Untitled";
+    const juce::String getProgramName    (int)                      override { return kProgramName; }
     void               changeProgramName (int, const juce::String&) override {}
 
     // <BiltroyScopeState version="1" role="auto|pre|post"> with the Pre and

@@ -7,6 +7,7 @@
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
 #include "Post/Names.h"   // Post's names, Scope's build
+#include "Post/ProjectChanged.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
 #include "waits.h"
@@ -217,4 +218,65 @@ TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme")
         const auto img = e.createComponentSnapshot (e.getLocalBounds());
         CHECK (img.getPixelAt (2, e.getHeight() - 3).getARGB() == tk::colour::surface::bar);
     }
+}
+
+// JUCE's AU wrapper ignores a change to state no parameter carries: only a
+// program change has it tell the host (Logic, GarageBand) the state changed.
+// VST3 acts on the non-parameter flag alone, and gets nothing more.
+TEST_CASE ("Scope: on AU a project change is also reported as a program change, and only on AU")
+{
+    using P = juce::AudioProcessor;
+    for (const auto w : { P::wrapperType_VST3, P::wrapperType_AAX, P::wrapperType_Standalone, P::wrapperType_Undefined })
+    {
+        CAPTURE ((int) w);
+        CHECK (scope::projectChanged (w).nonParameterStateChanged);
+        CHECK_FALSE (scope::projectChanged (w).programChanged);
+    }
+    CHECK (scope::projectChanged (P::wrapperType_AudioUnit).nonParameterStateChanged);
+    CHECK (scope::projectChanged (P::wrapperType_AudioUnit).programChanged);
+}
+
+// Loaded as an AU, choosing a role reaches the host as a program change.
+TEST_CASE ("Scope UI: loaded as an AU, choosing a role tells the host with a program change")
+{
+    struct Watch : juce::AudioProcessorListener
+    {
+        int changes = 0, programs = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+        {
+            if (d.nonParameterStateChanged) ++changes;
+            if (d.programChanged) ++programs;
+        }
+    } watch;
+    // As JUCE's createPluginFilterOfType makes the plugin for a wrapper.
+    struct LoadedAs
+    {
+        juce::AudioProcessor::WrapperType was = juce::PluginHostType::jucePlugInClientCurrentWrapperType;
+        explicit LoadedAs (juce::AudioProcessor::WrapperType w)
+        {
+            juce::PluginHostType::jucePlugInClientCurrentWrapperType = w;
+            juce::AudioProcessor::setTypeOfNextNewPlugin (w);
+        }
+        ~LoadedAs()
+        {
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+            juce::PluginHostType::jucePlugInClientCurrentWrapperType = was;
+        }
+    };
+    std::unique_ptr<ScopeRig> r;
+    {
+        const LoadedAs au (juce::AudioProcessor::wrapperType_AudioUnit);   // read as the processor is made
+        r = std::make_unique<ScopeRig>();
+    }
+    REQUIRE (r->p.wrapperType == juce::AudioProcessor::wrapperType_AudioUnit);
+    auto& e = r->open();
+    r->p.addListener (&watch);
+    e.roleBoxForTest().setSelectedId (2, juce::sendNotificationSync);   // Pre
+    CHECK (watch.changes == 1);
+    CHECK (watch.programs == 1);
+    // The AU wrapper then makes the current program the host's preset, saved
+    // with the project: it has a name, the one the preset menu shows.
+    CHECK (r->p.getProgramName (r->p.getCurrentProgram()) == "Untitled");
+    r->p.removeListener (&watch);
 }

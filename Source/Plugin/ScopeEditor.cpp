@@ -4,6 +4,7 @@
   ==============================================================================
 */
 
+#include "Post/ProjectChanged.h"
 #include "ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Theme/ScopeTheme.h"
@@ -37,7 +38,7 @@ BiltroyScopeEditor::BiltroyScopeEditor (BiltroyScopeProcessor& p)
         m_proc.setRoleSetting ((BiltroyScopeProcessor::RoleSetting) (id - 1));
         m_roleBoxSynced = id;
         // Saved with the project: a role chosen here is an edit.
-        m_proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
+        m_proc.updateHostDisplay (scope::projectChanged (m_proc.wrapperType));
         timerCallback();
     };
     m_roleBox.setColour (juce::ComboBox::backgroundColourId, colour (tk::colour::surface::control));
@@ -112,7 +113,7 @@ void BiltroyScopeEditor::show (Role role)
             m_frame->hostBypassed = [this] { return m_proc.isHostBypassing(); };
             m_frame->onProjectChanged = [this]
             {
-                m_proc.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
+                m_proc.updateHostDisplay (scope::projectChanged (m_proc.wrapperType));
             };
             addAndMakeVisible (*m_frame);
         }
