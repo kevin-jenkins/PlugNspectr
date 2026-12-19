@@ -6,7 +6,10 @@ name: Windows release
 #   1. packaging/make-release.ps1 checks every bundle's version and VST3
 #      class ID and makes the zip.
 #   2. pluginval (strictness 7) on each VST3.
-# The zip is uploaded as the run's artifact. Unsigned for now.
+#   3. packaging/make-installer.ps1 makes the installer from the same VST3, and
+#      packaging/installer_test.ps1 installs, upgrades and uninstalls it.
+# The zip and the installer are the run's artifact, unsigned (the signed
+# release files are made by the signing release).
 #
 # Runs on a version tag (v1.4.0), or by hand:
 #   gh workflow run "Windows release" --ref <branch> [-f version=1.4.0]
@@ -119,10 +122,28 @@ jobs:
             ./pluginval.exe --strictness-level 7 --validate "$b"
           done
 
-      - name: Upload the zip
+      - name: Inno Setup 6 (the installer's compiler)
+        shell: powershell
+        run: |
+          $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+
+      # The installer from the same VST3, unsigned (the release signs it), installed,
+      # upgraded and uninstalled in the runner's plugin folders.
+      - name: Make the installer and test it
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-installer.ps1 -Version $env:VERSION -OutDir "$env:GITHUB_WORKSPACE\dist"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer_test.ps1 -Setup "dist\BiltroyScope-$env:VERSION-Windows-x64-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload the zip and the installer
         uses: actions/upload-artifact@v4
         with:
           name: BiltroyScope-${{ env.VERSION }}-Windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*-Setup.exe
           if-no-files-found: error
           retention-days: 90   # attach it to the GitHub release before then

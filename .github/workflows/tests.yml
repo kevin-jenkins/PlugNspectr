@@ -18,7 +18,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     env:
       # Same JUCE as the release builds.
       JUCE_REF: "8.0.12"
@@ -41,6 +41,12 @@ jobs:
           ref: ${{ env.JUCE_REF }}
           path: JUCE
 
+      - name: Inno Setup 6 (the installer's compiler)
+        shell: powershell
+        run: |
+          $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+
       - name: Build and run tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
@@ -57,4 +63,16 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE" -Aax
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -NoProfile -ExecutionPolicy Bypass -File packaging/make-release.ps1 -Version $v -OutDir "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # The release's installer steps end to end (packaging/installer-rehearsal.ps1): the
+      # two compiles around the uninstaller's signature, an install, upgrade and uninstall
+      # in the runner's plugin folders with every installed binary signed, and the setup
+      # signed. A throwaway certificate stands in for the release's signing service, the
+      # one step this can't run.
+      - name: Rehearse the signed installer
+        shell: powershell
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(BiltroyScope VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/installer-rehearsal.ps1 -Version $v
           if ($LASTEXITCODE -ne 0) { exit 1 }

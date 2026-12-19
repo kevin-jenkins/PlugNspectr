@@ -78,7 +78,10 @@ the unsigned uninstaller there; sign that file in place and run the same command
 `-RequireSigned` refuses a VST3 that isn't signed yet. `packaging/installer_test.ps1` installs,
 upgrades and uninstalls a setup for real and checks each step; it puts back a Scope already
 installed on the machine. `packaging/test_installer.py` checks the script and the installer
-without installing anything, and runs with the other suites.
+without installing anything, and runs with the other suites. The batch check (`Unit tests`) runs
+`packaging/installer-rehearsal.ps1`: the signed release's installer steps end to end, with a
+throwaway certificate in place of the release's signing service. The `Windows release` workflow
+makes the unsigned installer beside the zip and runs `installer_test.ps1` on it.
 
 ## AAX
 
