@@ -232,7 +232,7 @@ TEST_CASE ("Scope UI: a Scope switched to Post at runtime opens at the project's
     ScopeRig r;
     r.p.setStateInformation (saved.getData(), (int) saved.getSize());
     auto& e = r.open();
-    REQUIRE (e.shownRoleForTest() == Role::Unknown);
+    REQUIRE (e.shownRoleForTest() == Role::Pre);   // alone: Pre for now
     e.roleBoxForTest().setSelectedId (3, juce::sendNotificationSync);   // Post
     REQUIRE (e.frameForTest() != nullptr);
     CHECK (e.getWidth()  == 960);

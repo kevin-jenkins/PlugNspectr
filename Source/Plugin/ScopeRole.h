@@ -8,6 +8,19 @@
     full interface). Nothing in the audio says which is which, but the order
     the host calls them in does.
 
+    Until that order is seen, each takes a role on arrival, so a Scope
+    shows a role at once: the first one to take a slot is Pre; the next
+    takes the opposite of what the first acts as (each slot says, and
+    where its role came from). A role set by hand outranks one the order
+    locked, which outranks a saved project's, which outranks arrival; a
+    Scope gives way to a partner of higher rank in the same role, and a
+    saved role is taken over a partner of lower rank (a copy of a Pre
+    takes Post). Once the
+    order below locks, it wins over all of that: a Scope added before the
+    plugin arrived as Post, and moves to Pre. Two that turn out to run
+    side by side (both lean Pre) act as neither until something locks:
+    they pass audio through, and the panel says why.
+
     Each block, an instance reads its partner's stamp from a small shared
     segment, then writes its own: the cycle it is processing (the host's
     timeline position while playing, else the host's time for the cycle).
@@ -70,10 +83,16 @@
     Scopes, where the audio can't lean at all. Elsewhere the timeline
     pairs at any latency, and alone decides.
 
-    Two slots. A third instance finds both taken and stays idle. A slot frees
-    at once when its instance goes away (release()), or after kSlotStaleMs of
-    silence (a crashed host), long enough that a pair the host pauses for a
-    while keeps its slots.
+    Two slots. Off the audio thread, before claiming, a Scope frees a
+    silent slot whose process has exited (a crashed host, on macOS where
+    the segment outlives it); a slot of its own process is never freed
+    that way. Then it takes an empty slot first, so one the host has
+    stopped calling (Cubase's suspend on a silent track) keeps its slot and
+    its role when the next Scope arrives. Only with both slots held does a
+    Scope take one silent for kSlotStaleMs (a closed or inactive project, a
+    crashed host), and then it doesn't count the other slot as there unless
+    that one still beats. Otherwise a third instance stays idle. A slot
+    frees at once when its instance goes away (release()).
 
     Header-only and clock-free (callers pass the time), so the logic is
     tested headless over plain memory.
@@ -96,8 +115,8 @@ enum class Role : int { Unknown = 0, Pre = 1, Post = 2, Idle = 3 };
 // Bump both together when the layout changes: on macOS the name outlives the
 // host (SharedRegion never unlinks it), so a new layout needs a new name, not just a new
 // magic, or it would find the old segment and give up until a reboot.
-inline constexpr uint32_t kRoleMagic = 0x42535234u;   // 'BSR4'
-inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole4";
+inline constexpr uint32_t kRoleMagic = 0x42535235u;   // 'BSR5'
+inline constexpr char     kRoleSegmentName[] = "BiltroyScopeRole5";
 static_assert (kRoleSegmentName[sizeof (kRoleSegmentName) - 2] == (char) (kRoleMagic & 0xffu),
                "the role segment name ends in the layout digit: bump both together");
 
@@ -113,6 +132,8 @@ struct RoleShared
         std::atomic<uint64_t> check;    // the host's time for that cycle while playing (0 = none)
         std::atomic<uint32_t> lean;     // its latest vote: a Role (Unknown = none yet)
         std::atomic<uint32_t> ready;    // a role backed by a full streak or a lock (Unknown = none)
+        std::atomic<uint32_t> pid;      // the process holding the slot
+        std::atomic<uint32_t> acting;   // the role it acts as: a Role (Unknown = none yet), | where it came from
         AudioOrderShared      audio;    // its input's envelope, and what the audio says (AudioOrder.h)
     };
     std::atomic<uint32_t> magic;
@@ -144,7 +165,7 @@ class RoleDetector
 public:
     static constexpr int      kLockBlocks  = 200;    // ~2 s at 512 samples / 48 kHz
     static constexpr uint32_t kAliveMs     = 500;    // a partner silent this long isn't there
-    static constexpr uint32_t kSlotStaleMs = 5000;   // a slot silent this long can be taken
+    static constexpr uint32_t kSlotStaleMs = 5000;   // with no slot empty, one silent this long can be taken
     static constexpr uint32_t kAudioAfterMs = 2000;  // the audio decides once the timeline is this quiet
 
     explicit RoleDetector (uint32_t instanceId) : m_id (instanceId == 0 ? 1u : instanceId) {}
@@ -153,6 +174,61 @@ public:
     // first block or on a later prepare once the segment opens. Null:
     // detection off.
     void attach (RoleShared* shared) { m_shared = shared; }
+
+    // Whether a process still runs (off the audio thread).
+    using ProcessAlive = bool (*) (uint32_t pid);
+
+    // Off the audio thread while no block runs (prepareToPlay): takes a slot
+    // at once, so the role is there before the host's first call (a host
+    // may not call a plugin on a silent track at all). `pid`: this process.
+    // First frees a slot silent for kSlotStaleMs whose process `alive` says
+    // has exited, so what a crashed host left doesn't count as a partner.
+    void claimNow (uint32_t nowMs, uint32_t pid, ProcessAlive alive)
+    {
+        m_pid = pid;   // first: a slot the audio thread claims later carries it too
+        if (m_shared == nullptr || m_slot >= 0) return;
+        for (auto& s : m_shared->slots)
+        {
+            uint32_t cur = s.id.load (std::memory_order_acquire);
+            const uint32_t owner = s.pid.load (std::memory_order_relaxed);
+            if (cur != 0u && owner != pid && silentFor (s, nowMs) >= kSlotStaleMs && ! alive (owner))
+                s.id.compare_exchange_strong (cur, 0u, std::memory_order_acq_rel);
+        }
+        m_idle.store (! claim (nowMs), std::memory_order_relaxed);
+    }
+
+    // Any thread: the role set by hand (Unknown: Auto). The partner reads
+    // it, so a Scope added next takes the other one. Back to Auto, a role
+    // from arrival is taken again against what the partner acts as now.
+    void setForcedRole (Role r) noexcept
+    {
+        m_forced.store (r, std::memory_order_relaxed);
+        const int slot = m_slot;
+        if (r == Role::Unknown && slot >= 0 && m_shared != nullptr && ! m_firm.load (std::memory_order_relaxed))
+            m_arrival.store (arrive (slot, 0u), std::memory_order_relaxed);
+        publishActing();
+    }
+
+    // The saved role it was given (Unknown: none), kept for a save made
+    // before it takes a slot.
+    Role     savedRole() const { return m_wanted.load (std::memory_order_relaxed); }
+
+    // Off the audio thread (a saved project): the role this Scope had. It
+    // takes it at its claim, or now if it holds a slot and the partner
+    // doesn't hold that role firmly or by a lock (a copy of a Pre takes
+    // Post). A partner there by arrival alone gives way.
+    void preferRole (Role r)
+    {
+        if (r != Role::Pre && r != Role::Post) return;
+        m_wanted.store (r, std::memory_order_relaxed);
+        const int slot = m_slot;
+        if (m_shared == nullptr || slot < 0) return;
+        const auto theirs = partnerSlot (slot, 0u);
+        if (theirs.held && theirs.role == r && theirs.rank >= kSaved) return;
+        m_arrival.store (r, std::memory_order_relaxed);
+        m_firm.store (true, std::memory_order_relaxed);
+        publishActing();
+    }
 
     // Off the audio thread, before blocks run: the host hands a later insert
     // the time of the audio it receives, behind the earlier insert's (Cubase,
@@ -175,12 +251,15 @@ public:
 
         const auto theirs = readPartner (other);   // the partner's, before ours is written
         const Role vote = partner ? voteOn (theirs, stamp, check) : Role::Unknown;
+        const bool theyMoved = theirs.stamp != m_theirLastStamp;   // it ran since this one last voted
+        if (vote != Role::Unknown) m_theirLastStamp = theirs.stamp;
         publishStamps (mine, stamp, check);
-        if (vote != Role::Unknown) recordVote (mine, vote, theirs.lean, nowMs);
-        publishReady (mine, theirs.ready);
+        if (vote != Role::Unknown) recordVote (mine, vote, theirs.lean, theyMoved, nowMs);
+        publishReady (mine, theirs.ready, partner);
         if (vote != Role::Unknown) updateLock (vote, theirs.ready);
         m_audio.onBlock (mine.audio, other.audio, partner ? other.id.load (std::memory_order_relaxed) : 0u, in);
         if (partner) lockFromAudio (nowMs, other);
+        publishActing();
         return m_locked.load (std::memory_order_relaxed);
     }
 
@@ -191,6 +270,7 @@ public:
         m_shared->slots[m_slot].lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
         m_shared->slots[m_slot].ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
         m_shared->slots[m_slot].audio.ready.store (0, std::memory_order_relaxed);
+        m_shared->slots[m_slot].acting.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
         uint32_t expected = m_id;
         m_shared->slots[m_slot].id.compare_exchange_strong (expected, 0u, std::memory_order_acq_rel);
         m_slot = -1;
@@ -200,6 +280,22 @@ public:
     Role     lockedRole()    const { return m_locked.load (std::memory_order_acquire); }
     bool     isIdle()        const { return m_idle.load (std::memory_order_relaxed); }
     bool     partnerAlive()  const { return m_partner.load (std::memory_order_relaxed); }
+    // What Auto acts as: the order the host runs the two in, once seen;
+    // neither while the two run side by side; else the arrival role.
+    Role     autoRole() const
+    {
+        const Role locked = m_locked.load (std::memory_order_acquire);
+        if (locked != Role::Unknown) return locked;
+        if (isConflicted()) return Role::Unknown;
+        return arrivalRole();
+    }
+    // The order the host runs them in put this one in the other role.
+    bool     movedByOrder() const
+    {
+        const Role locked = m_locked.load (std::memory_order_acquire);
+        const Role arrival = arrivalRole();
+        return locked != Role::Unknown && arrival != Role::Unknown && locked != arrival;
+    }
     // The two lean the same way (both Pre: they run in parallel, not in a chain).
     bool     isConflicted()  const { return m_conflict.load (std::memory_order_relaxed); }
     // When the last vote was cast (0: never). No votes with a partner there:
@@ -225,7 +321,7 @@ private:
     bool holdSlot (uint32_t nowMs)
     {
         if (m_slot >= 0 && m_shared->slots[m_slot].id.load (std::memory_order_acquire) != m_id)
-            m_slot = -1;   // silent long enough for another instance to take the slot
+            m_slot = -1;   // silent long enough, with no slot empty, for another to take it
         if (m_slot < 0 && ! claim (nowMs))
         {
             m_idle.store (true, std::memory_order_relaxed);
@@ -242,6 +338,10 @@ private:
         const bool partner = other.id.load (std::memory_order_acquire) != 0u
                           && (uint32_t) (nowMs - other.beatMs.load (std::memory_order_relaxed)) < kAliveMs;
         m_partner.store (partner, std::memory_order_relaxed);
+        // Two can only lean the same way while both run. A partner that
+        // stops leaves its last stamp behind, which reads as Pre votes
+        // for kAliveMs: that isn't a pair side by side.
+        if (! partner) m_conflict.store (false, std::memory_order_relaxed);
         return partner;
     }
 
@@ -292,7 +392,7 @@ private:
         if (check != 0) m_lastCheck = check;
     }
 
-    void recordVote (RoleShared::Slot& mine, Role vote, Role theyLean, uint32_t nowMs)
+    void recordVote (RoleShared::Slot& mine, Role vote, Role theyLean, bool theyMoved, uint32_t nowMs)
     {
         m_lastVoteMs.store (nowMs == 0 ? 1u : nowMs, std::memory_order_relaxed);
         mine.lean.store ((uint32_t) vote, std::memory_order_release);
@@ -300,19 +400,21 @@ private:
         // overflow however long the host plays.
         m_agree = (vote == m_vote) ? std::min (m_agree + 1, kLockBlocks) : 1;
         m_vote  = vote;
-        // Both leaning the same way: one of them can't be right.
-        m_conflict.store (theyLean == vote, std::memory_order_relaxed);
+        // Both leaning the same way: one of them can't be right. Not a
+        // partner that has stopped: its last stamp reads as a Pre vote, and
+        // its last lean is Pre too.
+        m_conflict.store (theyMoved && theyLean == vote, std::memory_order_relaxed);
     }
 
     // What this instance stands behind: a live full streak only. Not its
     // lock: a lock from before the order changed is stale evidence, and a
     // partner locking against it would hold the same role.
     // In a steady chain the streak never breaks, so a locked pair stays ready.
-    void publishReady (RoleShared::Slot& mine, Role theyReady)
+    void publishReady (RoleShared::Slot& mine, Role theyReady, bool partner)
     {
         const Role ready = (m_agree >= kLockBlocks) ? m_vote : Role::Unknown;
         mine.ready.store ((uint32_t) ready, std::memory_order_release);
-        if (ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
+        if (partner && ready != Role::Unknown && theyReady == ready) m_conflict.store (true, std::memory_order_relaxed);
     }
 
     // A full streak locks the role once the partner stands behind the other.
@@ -356,34 +458,126 @@ private:
         return Role::Unknown;
     }
 
+    // Takes an empty slot, else (both held) one silent for kSlotStaleMs.
     bool claim (uint32_t nowMs)
     {
-        for (int k = 0; k < 2; ++k)
-        {
-            auto& s = m_shared->slots[k];
-            uint32_t cur = s.id.load (std::memory_order_acquire);
-            const bool free = cur == 0u
-                           || (uint32_t) (nowMs - s.beatMs.load (std::memory_order_relaxed)) >= kSlotStaleMs;
-            if (free && s.id.compare_exchange_strong (cur, m_id, std::memory_order_acq_rel))
+        for (const bool displace : { false, true })
+            for (int k = 0; k < 2; ++k)
             {
-                s.beatMs.store (nowMs, std::memory_order_relaxed);
-                s.stamp.store (0, std::memory_order_relaxed);
-                s.check.store (0, std::memory_order_relaxed);
-                s.lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
-                s.ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
-                m_audio.reset (s.audio);
-                m_slot = k;
-                return true;
+                auto& s = m_shared->slots[k];
+                uint32_t cur = s.id.load (std::memory_order_acquire);
+                const bool free = displace ? cur != 0u && silentFor (s, nowMs) >= kSlotStaleMs
+                                           : cur == 0u;
+                if (free && s.id.compare_exchange_strong (cur, m_id, std::memory_order_acq_rel))
+                {
+                    s.beatMs.store (nowMs, std::memory_order_relaxed);
+                    s.stamp.store (0, std::memory_order_relaxed);
+                    s.check.store (0, std::memory_order_relaxed);
+                    s.lean .store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                    s.ready.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                    s.acting.store ((uint32_t) Role::Unknown, std::memory_order_relaxed);
+                    s.pid.store (m_pid, std::memory_order_relaxed);
+                    m_audio.reset (s.audio);
+                    const Role wanted = m_wanted.load (std::memory_order_relaxed);
+                    const Role role = arrive (k, displace ? nowMs : 0u);
+                    m_firm.store (wanted != Role::Unknown && role == wanted, std::memory_order_relaxed);
+                    m_arrival.store (role, std::memory_order_relaxed);
+                    m_displaced.store (displace, std::memory_order_relaxed);
+                    m_slot = k;
+                    publishActing();
+                    return true;
+                }
             }
-        }
         return false;
+    }
+
+    static uint32_t silentFor (const RoleShared::Slot& s, uint32_t nowMs)
+    {
+        return nowMs - s.beatMs.load (std::memory_order_relaxed);
+    }
+
+    // In `acting`, beside the role, where it came from: its rank. A Scope
+    // gives way to a partner of higher rank in the same role.
+    static constexpr uint32_t kArrived = 0, kSaved = 1, kLockedRank = 2, kByHand = 3;
+    static constexpr int      kRankShift = 8;
+
+    struct Other { bool held = false; uint32_t rank = kArrived; Role role = Role::Unknown; };
+
+    // The other slot as it stands. `displacedAt`: this one took a silent
+    // slot at that time (nonzero), so the other counts only if it beats.
+    Other partnerSlot (int mySlot, uint32_t displacedAt) const
+    {
+        const auto& s = m_shared->slots[1 - mySlot];
+        Other o;
+        o.held = s.id.load (std::memory_order_acquire) != 0u
+              && (displacedAt == 0u || silentFor (s, displacedAt) < kSlotStaleMs);
+        if (! o.held) return o;
+        const uint32_t a = s.acting.load (std::memory_order_acquire);
+        o.role = (Role) (a & 0xffu);
+        o.rank = a >> kRankShift;
+        return o;
+    }
+
+    // The role to take on arrival in slot `k`: Pre with nobody there; else
+    // the opposite of what the other acts as. A saved role wins unless the
+    // other holds it firmly. One there that hasn't said yet (it claimed in
+    // the same moment): slot 0 is Pre, so the two still split.
+    Role arrive (int k, uint32_t displacedAt) const
+    {
+        const Other o = partnerSlot (k, displacedAt);
+        const Role wanted = m_wanted.load (std::memory_order_relaxed);
+        if (wanted != Role::Unknown && ! (o.role == wanted && o.rank >= kSaved)) return wanted;
+        if (! o.held) return Role::Pre;
+        if (o.role == Role::Unknown) return k == 0 ? Role::Pre : Role::Post;
+        return o.role == Role::Post ? Role::Pre : Role::Post;
+    }
+
+    // The arrival role, given way to a partner of higher rank in it: by
+    // hand, saved when this one's isn't, or locked while this one isn't (a
+    // lock one side dropped). Not a lock while this one is locked too: the
+    // arrival then stays what it was, for movedByOrder. A Scope that took a
+    // silent slot counts the other only while it beats.
+    Role arrivalRole() const
+    {
+        const Role arrival = m_arrival.load (std::memory_order_relaxed);
+        const int slot = m_slot;
+        if (arrival == Role::Unknown || slot < 0 || m_shared == nullptr) return arrival;
+        const uint32_t mine = m_firm.load (std::memory_order_relaxed) ? kSaved : kArrived;
+        const uint32_t myBeat = m_shared->slots[slot].beatMs.load (std::memory_order_relaxed);
+        const Other o = partnerSlot (slot, m_displaced.load (std::memory_order_relaxed) ? (myBeat == 0u ? 1u : myBeat) : 0u);
+        const bool lockedHere = m_locked.load (std::memory_order_relaxed) != Role::Unknown;
+        if (o.held && o.role == arrival && o.rank > mine && (o.rank != kLockedRank || ! lockedHere))
+            return arrival == Role::Pre ? Role::Post : Role::Pre;
+        return arrival;
+    }
+
+    // The role this instance acts as, for the partner (and a Scope added
+    // next) to read: set by hand, else Auto's, with where it came from.
+    void publishActing()
+    {
+        const int slot = m_slot;
+        if (m_shared == nullptr || slot < 0) return;
+        const Role forced = m_forced.load (std::memory_order_relaxed);
+        const bool locked = m_locked.load (std::memory_order_relaxed) != Role::Unknown;
+        const Role role = forced != Role::Unknown ? forced : autoRole();
+        const uint32_t rank = forced != Role::Unknown ? kByHand
+                            : locked ? kLockedRank
+                            : m_firm.load (std::memory_order_relaxed) ? kSaved : kArrived;
+        m_shared->slots[slot].acting.store ((uint32_t) role | (rank << kRankShift), std::memory_order_release);
     }
 
     RoleShared*           m_shared = nullptr;
     const uint32_t        m_id;
-    int                   m_slot = -1;
+    std::atomic<int>      m_slot { -1 };   // audio thread, or off it while no block runs; read by publishActing
+    std::atomic<Role>     m_arrival { Role::Unknown };
+    std::atomic<Role>     m_wanted  { Role::Unknown };   // a saved project's role
+    std::atomic<Role>     m_forced  { Role::Unknown };   // the role set by hand
+    std::atomic<bool>     m_firm    { false };           // the arrival role came from a saved project
+    std::atomic<bool>     m_displaced { false };         // its slot was taken from a silent holder
     uint64_t              m_lastStamp = 0;
     uint64_t              m_lastCheck = 0;
+    uint64_t              m_theirLastStamp = 0;   // the partner's stamp at this one's last vote
+    uint32_t              m_pid = 0;
     Role                  m_vote  = Role::Unknown;
     int                   m_agree = 0;
     std::atomic<Role>     m_locked   { Role::Unknown };

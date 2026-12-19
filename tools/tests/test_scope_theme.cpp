@@ -350,7 +350,7 @@ TEST_CASE ("Theme lint: Scope's source takes every colour from the theme tokens"
     // The only matches that are allowed, each as many times as listed.
     const std::map<std::string, int> allowed {
         { "ScopeTheme.h: Colour (argb)", 1 },     // scope::theme::colour(), the one place a token becomes a juce::Colour
-        { "ScopeRole.h: 0x42535234u", 1 },   // kRoleMagic, 'BSR4'
+        { "ScopeRole.h: 0x42535235u", 1 },   // kRoleMagic, 'BSR5'
     };
     // Scope's own window: the wrapper, its frame and its theme.
     std::vector<std::string> literals;

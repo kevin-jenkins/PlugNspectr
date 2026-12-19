@@ -62,8 +62,10 @@ TEST_CASE ("Scope: two instances in a chain take Pre and Post through processBlo
     Shared sh;
     auto a = scopeOn (sh), b = scopeOn (sh);
     int block = 0; uint32_t ms = 5000;
+    CHECK (a->activeRole() == Role::Pre);       // in the order they were added
+    CHECK (b->activeRole() == Role::Post);
     runChain ({ a.get(), b.get() }, 20, block, ms);
-    CHECK (a->activeRole() == Role::Unknown);   // still deciding
+    CHECK (a->detectedRole() == Role::Unknown);   // the order not confirmed yet
     runChain ({ a.get(), b.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
     CHECK (a->activeRole() == Role::Pre);
     CHECK (b->activeRole() == Role::Post);
@@ -77,10 +79,11 @@ TEST_CASE ("Scope: two instances in a chain take Pre and Post through processBlo
     CHECK (c->activeRole() == Role::Post);
 }
 
-TEST_CASE ("Scope: until the role is known, audio passes through untouched, and nothing measures")
+TEST_CASE ("Scope: the first Scope takes Pre at once, passing audio through untouched")
 {
     Shared sh;
     auto a = scopeOn (sh);
+    CHECK (a->activeRole() == Role::Pre);   // before the host calls it, too
     juce::MidiBuffer midi;
     for (int k = 0; k < 50; ++k)
     {
@@ -91,8 +94,98 @@ TEST_CASE ("Scope: until the role is known, audio passes through untouched, and 
             for (int i = 0; i < kBlk; ++i)
                 REQUIRE (b.getSample (c, i) == in.getSample (c, i));
     }
-    CHECK (a->activeRole() == Role::Unknown);
+    CHECK (a->activeRole() == Role::Pre);
+    CHECK (a->detectedRole() == Role::Unknown);   // it never locks alone
     CHECK (a->postProcessor().getRms().postDb <= -90.0f);
+}
+
+TEST_CASE ("Scope: a saved project reopens with the roles it had, whatever order it loads in")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ b.get(), a.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    REQUIRE (b->activeRole() == Role::Pre);   // moved by the chain's order
+    REQUIRE (a->activeRole() == Role::Post);
+    juce::MemoryBlock savedA, savedB;
+    a->getStateInformation (savedA);
+    b->getStateInformation (savedB);
+
+    // Reopened: the host loads A, then B, as it added them.
+    Shared sh2;
+    BiltroyScopeProcessor a2, b2;
+    a2.attachRoleForTest (&sh2.s); b2.attachRoleForTest (&sh2.s);
+    a2.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b2.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    a2.prepareToPlay (scopetest::kSR, kBlk);
+    b2.prepareToPlay (scopetest::kSR, kBlk);
+    CHECK (a2.activeRole() == Role::Post);
+    CHECK (b2.activeRole() == Role::Pre);
+    CHECK (a2.roleSetting() == Setting::Auto);
+
+    // A host that prepares both before it restores them.
+    Shared sh3;
+    BiltroyScopeProcessor a3, b3;
+    a3.attachRoleForTest (&sh3.s); b3.attachRoleForTest (&sh3.s);
+    a3.prepareToPlay (scopetest::kSR, kBlk);
+    b3.prepareToPlay (scopetest::kSR, kBlk);
+    a3.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b3.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    CHECK (a3.activeRole() == Role::Post);
+    CHECK (b3.activeRole() == Role::Pre);
+
+    // Saved again by a host that never activated it: the role it was loaded
+    // with goes back out.
+    BiltroyScopeProcessor idle;
+    idle.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    juce::MemoryBlock again;
+    idle.getStateInformation (again);
+    Shared sh4;
+    BiltroyScopeProcessor a4;
+    a4.attachRoleForTest (&sh4.s);
+    a4.setStateInformation (again.getData(), (int) again.getSize());
+    a4.prepareToPlay (scopetest::kSR, kBlk);
+    CHECK (a4.activeRole() == Role::Post);   // alone, but its saved role
+}
+
+TEST_CASE ("Scope: a project saved with one Scope set by hand reopens with one of each once it's back on Auto")
+{
+    Shared sh;
+    auto a = scopeOn (sh), b = scopeOn (sh);   // A Pre, B Post
+    a->setRoleSetting (Setting::Post);
+    b->setRoleSetting (Setting::Pre);          // the user swaps them by hand...
+    b->setRoleSetting (Setting::Auto);         // ...and gives B back to Auto: it stays Pre
+    REQUIRE (b->activeRole() == Role::Pre);
+    juce::MemoryBlock savedA, savedB;
+    a->getStateInformation (savedA);
+    b->getStateInformation (savedB);
+
+    Shared sh2;
+    BiltroyScopeProcessor a2, b2;
+    a2.attachRoleForTest (&sh2.s); b2.attachRoleForTest (&sh2.s);
+    a2.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b2.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    a2.prepareToPlay (scopetest::kSR, kBlk);
+    b2.prepareToPlay (scopetest::kSR, kBlk);
+    REQUIRE (a2.activeRole() == Role::Post);   // by hand
+    CHECK (b2.activeRole() == Role::Pre);
+    a2.setRoleSetting (Setting::Auto);
+    CHECK (a2.activeRole() == Role::Post);     // not a second Pre
+    CHECK (b2.activeRole() == Role::Pre);
+}
+
+TEST_CASE ("Scope: a Scope added before the first one swaps the two once the order shows")
+{
+    Shared sh;
+    auto a = scopeOn (sh);
+    int block = 0; uint32_t ms = 5000;
+    runChain ({ a.get() }, 100, block, ms);
+    REQUIRE (a->activeRole() == Role::Pre);
+    auto b = scopeOn (sh);
+    CHECK (b->activeRole() == Role::Post);      // it sees the Pre there
+    runChain ({ b.get(), a.get() }, scope::RoleDetector::kLockBlocks + 5, block, ms);
+    CHECK (b->activeRole() == Role::Pre);
+    CHECK (a->activeRole() == Role::Post);
 }
 
 TEST_CASE ("Scope: the Post role runs Post's engines on the block")
@@ -125,10 +218,14 @@ TEST_CASE ("Scope: the manual role wins over detection, and Auto gives it back")
     b->setRoleSetting (Setting::Auto);
     CHECK (b->activeRole() == Role::Post);
 
-    // Set before anything is detected: it applies at once.
+    // Set before anything is detected: it applies at once, on a lone Scope
+    // too, and stays while it runs.
     Shared sh2;
     auto lone = scopeOn (sh2);
     lone->setRoleSetting (Setting::Post);
+    CHECK (lone->activeRole() == Role::Post);
+    int block2 = 0;
+    runChain ({ lone.get() }, 50, block2, ms);
     CHECK (lone->activeRole() == Role::Post);
 }
 
@@ -715,8 +812,8 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
     CubaseChain c;
     c.first = a.get(); c.second = b.get(); c.shiftedHost = false;
     c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * scope::cpu::Meter::kMinBlocks);
-    CHECK (a->activeRole() == Role::Unknown);
-    CHECK (b->activeRole() == Role::Unknown);
+    CHECK (a->detectedRole() == Role::Unknown);
+    CHECK (b->detectedRole() == Role::Unknown);
 }
 
 //==============================================================================
@@ -850,8 +947,8 @@ TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
         c.first = a.get(); c.second = b.get();
         std::fill (c.in.begin(), c.in.end(), 0.0f);
         c.run (10.0);
-        CHECK (a->activeRole() == Role::Unknown);
-        CHECK (b->activeRole() == Role::Unknown);
+        CHECK (a->detectedRole() == Role::Unknown);
+        CHECK (b->detectedRole() == Role::Unknown);
     }
     SUBCASE ("a plugin whose output shares nothing with its input")
     {
@@ -862,8 +959,8 @@ TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
         const auto other = burstyNoise (48000 * 30, 99);
         c.intoSecond = [&other] (int64_t t) { return other[(size_t) t]; };
         c.run (10.0);
-        CHECK (a->activeRole() == Role::Unknown);
-        CHECK (b->activeRole() == Role::Unknown);
+        CHECK (a->detectedRole() == Role::Unknown);
+        CHECK (b->detectedRole() == Role::Unknown);
     }
     SUBCASE ("a loop whose period is twice the latency: as late one way as the other")
     {
@@ -877,7 +974,7 @@ TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
         c.run (10.0);
         CHECK (a->activeRole() != Role::Post);   // never inverted
         CHECK (b->activeRole() != Role::Pre);
-        CHECK (a->activeRole() == Role::Unknown);
+        CHECK (a->detectedRole() == Role::Unknown);
     }
     SUBCASE ("latency under half a block: the timeline's to decide, not the audio's")
     {
@@ -889,8 +986,8 @@ TEST_CASE ("Scope: the audio never locks roles it can't tell apart")
         c.sizes = { 2048 };
         c.hostTimePerInsert = true;   // so the 2.0.1 timeline rule can't pair them either
         c.run (10.0);
-        CHECK (a->activeRole() == Role::Unknown);
-        CHECK (b->activeRole() == Role::Unknown);
+        CHECK (a->detectedRole() == Role::Unknown);
+        CHECK (b->detectedRole() == Role::Unknown);
     }
 }
 
@@ -999,6 +1096,6 @@ TEST_CASE ("Scope: in a host that doesn't shift later inserts back, the audio ne
     c.first = a.get(); c.second = b.get();
     c.latency = 10031; c.shifted = false; c.playing = false;
     c.run (14.0);
-    CHECK (a->activeRole() == Role::Unknown);
-    CHECK (b->activeRole() == Role::Unknown);
+    CHECK (a->detectedRole() == Role::Unknown);
+    CHECK (b->detectedRole() == Role::Unknown);
 }

@@ -31,6 +31,8 @@ struct PanelFacts
     // Pre: another pair runs (this one idles), linked to a Post, sending a
     // test signal, the shown input level (dBFS), and what Show did.
     bool preIdle = false, linked = false, sending = false;
+    // Auto moved it here from the role it arrived in: the host runs it first.
+    bool moved = false;
     float levelDb = -100.0f;
     juce::String hint;
     // Not placed yet: a partner beats, both lean the same way, the order
@@ -83,6 +85,8 @@ inline PanelText pre (const PanelFacts& f)
     t.sendingText = t.sending ? "Test signal" : "Your audio";
     t.levelValue  = levelText (f.levelDb);
     t.status      = f.hint;
+    if (t.status.isEmpty() && f.moved)
+        t.status = "Moved to Pre: the host runs this Scope before the other one.";
     return t;
 }
 

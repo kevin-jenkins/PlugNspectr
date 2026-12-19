@@ -44,6 +44,15 @@ TEST_CASE ("Scope panel text: a Pre, linked or not, and one that idles beside an
     CHECK (t.sendingText == "Your audio");
 }
 
+TEST_CASE ("Scope panel text: a Pre the order moved says so")
+{
+    auto f = shown (Role::Pre);
+    f.moved = true;
+    CHECK (panelText (f).status == "Moved to Pre: the host runs this Scope before the other one.");
+    f.hint = "Open the Scope after your plugin from your host: its window shows the results.";
+    CHECK (panelText (f).status == f.hint);   // what Show did, first
+}
+
 TEST_CASE ("Scope panel text: what a Pre sends, and its level")
 {
     auto f = shown (Role::Pre);

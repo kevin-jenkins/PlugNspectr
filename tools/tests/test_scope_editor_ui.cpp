@@ -54,14 +54,16 @@ TEST_CASE ("Scope UI: the Pre role shows the small Pre panel")
     CHECK (rendersSomething (e));
 }
 
-TEST_CASE ("Scope UI: a lone instance says what to do")
+TEST_CASE ("Scope UI: the first Scope shows the Pre panel at once, waiting for the Scope after the plugin")
 {
     ScopeRig r;
     auto& e = r.open();
-    CHECK (e.shownRoleForTest() == Role::Unknown);
+    CHECK (e.shownRoleForTest() == Role::Pre);
     CHECK (e.frameForTest() == nullptr);
-    CHECK (e.panelText().title.startsWith ("Finding its place"));
-    CHECK (e.panelText().status == "Only this Scope is running.");
+    CHECK (e.roleBoxForTest().getSelectedId() == 1);   // still Auto
+    e.setPreStatusForTest (false, false, 0.0f);
+    CHECK (e.panelText().bar == "BEFORE THE PLUGIN");
+    CHECK (e.panelText().title == "No Scope after your plugin yet");
     CHECK (rendersSomething (e));
 }
 
@@ -69,7 +71,7 @@ TEST_CASE ("Scope UI: the view follows the role switch, both ways")
 {
     ScopeRig r;
     auto& e = r.open();
-    REQUIRE (e.shownRoleForTest() == Role::Unknown);
+    REQUIRE (e.shownRoleForTest() == Role::Pre);   // alone: Pre for now
 
     e.roleBoxForTest().setSelectedId (3, juce::sendNotificationSync);   // Post
     CHECK (r.p.roleSetting() == Setting::Post);
@@ -166,29 +168,34 @@ TEST_CASE ("Scope UI: Post's interface names Biltroy Scope, not PlugNspectr")
     CHECK_FALSE (juce::String (Names::kNeedsBoth).contains ("PlugNspectr"));
 }
 
-TEST_CASE ("Scope UI: a partner but nothing to tell the order by says to press play")
+TEST_CASE ("Scope UI: the next Scope opens as Post, and a swap says why on the new Pre")
 {
-    // Two instances, the host calling both with a stamp that never moves
-    // (stopped, no host time): no votes, so the panel asks for play rather
-    // than claiming the order can't be told.
     scope::RoleShared shared;
     std::memset ((void*) &shared, 0, sizeof (shared));
     BiltroyScopeProcessor a, b;
     a.attachRoleForTest (&shared); b.attachRoleForTest (&shared);
     a.prepareToPlay (scopetest::kSR, 512); b.prepareToPlay (scopetest::kSR, 512);
+    {
+        std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
+        REQUIRE (e != nullptr);
+        CHECK (e->shownRoleForTest() == Role::Post);
+    }
+    // B was put before the plugin: the host runs it first.
     juce::MidiBuffer midi;
     const auto now = juce::Time::getMillisecondCounter();
-    for (int i = 0; i < 20; ++i)
-        for (auto* p : { &a, &b })
+    for (int k = 0; k < scope::RoleDetector::kLockBlocks + 5; ++k)
+        for (auto* p : { &b, &a })
         {
-            p->setBlockClockForTest (now, 0);
+            p->setBlockClockForTest (now + (uint32_t) k * 11u, scope::cycleStamp (true, true, (int64_t) k * 512, false, 0));
             juce::AudioBuffer<float> buf (2, 512);
             buf.clear();
             p->processBlock (buf, midi);
         }
     std::unique_ptr<BiltroyScopeEditor> e (dynamic_cast<BiltroyScopeEditor*> (b.createEditor()));
     REQUIRE (e != nullptr);
-    CHECK (e->panelText().detail.contains ("Press play"));
+    CHECK (e->shownRoleForTest() == Role::Pre);
+    CHECK (e->panelText().status == "Moved to Pre: the host runs this Scope before the other one.");
+    CHECK (a.activeRole() == Role::Post);
 }
 
 TEST_CASE ("Scope UI: Scope's own panel and frame wear the Biltroy theme")
