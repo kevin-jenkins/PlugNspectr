@@ -136,6 +136,25 @@ private:
                     const std::array<float, kBins>& pre,
                     const std::array<float, kBins>& post) const;
     void  drawGonio    (juce::Graphics& g, juce::Rectangle<float> area) const;
+    // drawLane's stages, over the lane's mapping.
+    struct LaneMap;
+    struct LanePoints { std::vector<juce::Point<float>> pre, post; };
+    float laneX (const LaneMap&, double hz) const;
+    void  drawLaneKey (juce::Graphics&, juce::Rectangle<float> area, juce::Rectangle<float> plot) const;
+    void  drawCautionZone (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
+    void  drawValueGrid (juce::Graphics&, const LaneMap&, const LaneSpec&, juce::Rectangle<float> area) const;
+    void  drawLaneTags (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
+    void  drawFreqGrid (juce::Graphics&, const LaneMap&) const;
+    LanePoints lanePoints (const LaneMap&, double binW, const std::array<float, kBins>& pre,
+                           const std::array<float, kBins>& post) const;
+    void  drawLaneCurves (juce::Graphics&, const LaneMap&, const LaneSpec&, const LanePoints&) const;
+    void  drawLaneCursor (juce::Graphics&, const LaneMap&, const LaneSpec&, double binW,
+                          const std::array<float, kBins>& pre, const std::array<float, kBins>& post) const;
+    // drawGonio's stages.
+    void  drawGonioGuides (juce::Graphics&, const scope::plot::Plot&, juce::Rectangle<float> sq) const;
+    void  drawGonioTrail (juce::Graphics&, juce::Rectangle<float> sq,
+                          const std::array<float, kGonioPoints>& xs, const std::array<float, kGonioPoints>& ys,
+                          juce::Colour, float thickness) const;
     void  drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) const;
 
     PostProcessor& m_proc;

@@ -229,6 +229,20 @@ private:
 
     void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const char* title,
                     Quantity q, float vMin, float vMax) const;
+    // drawPanel's stages.
+    static void drawPanelGrid (juce::Graphics&, const scope::plot::Plot&, Quantity, float vMin, float vMax);
+    static juce::Path panelPath (const scope::plot::Plot&, Quantity, double top, const std::vector<float>& v,
+                                 int N, const std::vector<float>* coh, double rate, float width);
+    static const std::vector<float>& valuesOf (const Curve&, Quantity);
+    struct RefPaths;
+    const RefPaths& storedPaths (const scope::plot::Plot&, Quantity, double top) const;
+    void drawPanelCurves (juce::Graphics&, const scope::plot::Plot&, Quantity) const;
+    // paint's stages after the panels.
+    void drawTitleNotes (juce::Graphics&, const Panels&) const;
+    void drawLevelOverlay (juce::Graphics&, const scope::plot::Plot& magP) const;
+    void drawCurveCursor (juce::Graphics&, const Panels&, const scope::plot::Plot& magP) const;
+    std::vector<scope::plot::Plot::CursorDot> cursorDots (const scope::plot::Plot&, Quantity, const CursorBins&) const;
+    void drawWellMessage (juce::Graphics&, const scope::plot::Plot& magP) const;
     scope::plot::Plot panelPlot (juce::Rectangle<float> r, float vMin, float vMax, int panel) const;
     bool cursorInPlot (juce::Point<float> p) const;
     double topHz() const;   // highest frequency the curve is drawn and judged to

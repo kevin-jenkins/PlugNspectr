@@ -125,7 +125,29 @@ private:
     void drawLevelGuides  (juce::Graphics&, const scope::plot::Plot&, const WaveArea&) const;
     void drawEnvelope     (juce::Graphics&, const scope::plot::Plot&, const WaveArea&) const;
     void drawReadoutChips (juce::Graphics&, const WaveArea&);   // lays out m_chipBounds
+
+    // drawEnvelope's parts.
+    using ColumnYs = std::array<float, kWaveCols>;
+    struct EnvelopeYs { ColumnYs preTop, preBot, postTop, postBot; };
+    struct Columns;
+    EnvelopeYs envelopeYs (const WaveArea&) const;
+    static juce::Path topEdgePath (const Columns&, const ColumnYs& topY);
+    static juce::Path closedPath  (const Columns&, const ColumnYs& topY, const ColumnYs& botY);
+    void drawCompressionFill (juce::Graphics&, const Columns&, const EnvelopeYs&) const;
+
+    // drawReadoutChips' parts.
+    struct Chip { const char* label; juce::String value; juce::Colour col; };
+    std::array<Chip, 4> readoutChips() const;
+    void drawChip (juce::Graphics&, juce::Rectangle<float>, const Chip&, bool flashing) const;
+    void drawReadoutNote (juce::Graphics&, juce::Rectangle<float> at) const;
+
+    // The gain-reduction lane, and its stages.
     void drawGrMeter  (juce::Graphics&, juce::Rectangle<float>);
+    struct GrArea;
+    float grFloorDb() const;
+    void drawGrGrid (juce::Graphics&, const scope::plot::Plot&, const GrArea&, float left, float marginL) const;
+    void drawGrHistory (juce::Graphics&, const scope::plot::Plot&, const GrArea&) const;
+    void drawNoPreOverlay (juce::Graphics&, const GrArea&) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicsView)
 };
