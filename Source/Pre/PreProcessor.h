@@ -134,12 +134,18 @@ private:
     // (toneShape), and the worker that makes its tables off the audio
     // thread: it looks every few ms while prepared.
     scope::TestWaveGenerator m_testWave;
+    // Normal priority, not low: releaseResources and the destructor wait for
+    // it to stop (the host deactivating or removing Scope), and a
+    // low-priority thread on a busy machine can go seconds without running.
+    // It mostly sleeps, and the audio threads outrank it either way.
+    static constexpr auto kWaveBuilderPriority = juce::Thread::Priority::normal;
     struct WaveBuilder : juce::Thread
     {
         explicit WaveBuilder (scope::TestWaveGenerator& g) : juce::Thread ("Scope test waves"), gen (g) {}
         // Every 5 ms while a wave plays; 50 times a second while none does.
         void run() override
         {
+            ranAt.store (static_cast<int> (getPriority()));
             while (! threadShouldExit())
             {
                 if (hookForTest) hookForTest();
@@ -148,10 +154,13 @@ private:
         }
         scope::TestWaveGenerator& gen;
         std::function<void()> hookForTest;   // set before prepareToPlay; read unguarded
+        std::atomic<int> ranAt { -1 };       // its priority, as it read it (JUCE reads the calling thread's on macOS)
     };
     WaveBuilder m_waveBuilder { m_testWave };
 public:
     int testWaveHarmonicsForTest() const { return m_testWave.playingHarmonics(); }
+    // Test seam: the priority the test-wave worker runs at; -1 until it has run.
+    int waveBuilderRanAtForTest() const { return m_waveBuilder.ranAt.load(); }
     // Test seam: run by the worker each time round, before it builds (set it
     // before prepareToPlay starts the worker).
     void setWaveBuilderHookForTest (std::function<void()> f)

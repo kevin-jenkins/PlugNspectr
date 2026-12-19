@@ -35,15 +35,15 @@ void PreProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/
     // start again, the ramp in its hold (the plugin may still be releasing).
     m_step.park();
     m_ramp.park();
-    if (! m_waveBuilder.isThreadRunning()) m_waveBuilder.startThread (juce::Thread::Priority::low);
+    if (! m_waveBuilder.isThreadRunning()) m_waveBuilder.startThread (kWaveBuilderPriority);
 }
 
 void PreProcessor::releaseResources()
 {
     // It looks every few ms and a table takes a moment, so it stops as soon as
     // it runs. Never on a timeout: past one JUCE kills the thread, which can
-    // leave the heap locked and the whole process stuck. On a busy machine a
-    // low-priority thread can wait more than a second to run.
+    // leave the heap locked and the whole process stuck. It runs at normal
+    // priority so that this wait stays short on a busy machine.
     m_waveBuilder.stopThread (-1);
     m_sending.store (false);   // stopped: nothing is being sent
     m_levelSum = 0.0;
