@@ -453,6 +453,57 @@ TEST_CASE ("Before/after: the match on/off is saved; a project without it loads 
 
 namespace
 {
+// `p`'s saved state, rewritten as an older build would have saved it.
+juce::MemoryBlock savedAsVersion (P& p, int version)
+{
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->setAttribute ("version", version);
+    juce::MemoryBlock out;
+    juce::AudioProcessor::copyXmlToBinary (*xml, out);
+    return out;
+}
+} // namespace
+
+TEST_CASE ("Before/after: a project from before Match started off opens with it off")
+{
+    // 2.0.x saved Match on unless you turned it off, so its saved value
+    // says nothing about a choice.
+    auto p = monitoringProcessor();
+    REQUIRE (p->isLoudnessMatchOn());
+    for (const int version : { 1, 2 })
+    {
+        CAPTURE (version);
+        const auto old = savedAsVersion (*p, version);
+        auto q = monitoringProcessor();
+        q->setStateInformation (old.getData(), (int) old.getSize());
+        CHECK_FALSE (q->isLoudnessMatchOn());
+    }
+}
+
+TEST_CASE ("Before/after: a project saved since keeps its Match, on or off")
+{
+    for (const bool on : { true, false })
+    {
+        CAPTURE (on);
+        auto p = monitoringProcessor();
+        p->setLoudnessMatchOn (on);
+        juce::MemoryBlock state;
+        p->getStateInformation (state);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+        REQUIRE (xml != nullptr);
+        CHECK (xml->getIntAttribute ("version") >= 3);
+        auto q = monitoringProcessor();
+        q->setLoudnessMatchOn (! on);
+        q->setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (q->isLoudnessMatchOn() == on);
+    }
+}
+
+namespace
+{
 // A sine Pre and the same sine 6 dB down through `lag`: Before and After
 // differ only in level, so any step beyond the sine's own is a click.
 struct SineCase

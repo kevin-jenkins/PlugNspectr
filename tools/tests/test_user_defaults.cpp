@@ -93,6 +93,26 @@ TEST_CASE ("Defaults: saved, a new Scope opens with them, without the stored cur
     CHECK (s.roleSetting() == BiltroyScopeProcessor::RoleSetting::Auto);
 }
 
+TEST_CASE ("Defaults: Match saved on in them since it started off comes back on; from before, off")
+{
+    OwnFile f;
+    auto mine_ = std::make_unique<PostProcessor>(); auto& mine = *mine_;
+    mine.setLoudnessMatchOn (true);
+    const auto state = stateOf (mine);
+
+    REQUIRE (UserSettings::saveDefaults (state));
+    CHECK (std::make_unique<BiltroyScopeProcessor>()->postProcessor().isLoudnessMatchOn());
+
+    // Saved by an older build, where Match was on unless turned off.
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    REQUIRE (xml != nullptr);
+    xml->setAttribute ("version", 2);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    REQUIRE (UserSettings::saveDefaults (old));
+    CHECK_FALSE (std::make_unique<BiltroyScopeProcessor>()->postProcessor().isLoudnessMatchOn());
+}
+
 TEST_CASE ("Defaults: a project's own state wins over them")
 {
     OwnFile f;
