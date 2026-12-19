@@ -131,10 +131,10 @@ float NullView::Mapping::x (double f) const { return zoomed ? well.x (f) : freqT
 
 // The trace and its cursor dot: half the stroke inside the well, so a
 // perfect null (at the floor) or a level past the top is drawn whole.
-float NullView::Mapping::inside (float yy, float r) const
+float NullView::Mapping::inside (float atY, float r) const
 {
     r = juce::jmin (r, 0.5f * plot.getHeight());
-    return juce::jlimit (plot.getY() + r, plot.getBottom() - r, yy);
+    return juce::jlimit (plot.getY() + r, plot.getBottom() - r, atY);
 }
 
 void NullView::paint (juce::Graphics& g)

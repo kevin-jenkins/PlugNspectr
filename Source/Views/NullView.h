@@ -106,7 +106,7 @@ private:
         bool zoomed;
         float y (float db) const;
         float x (double f) const;
-        float inside (float y, float r) const;
+        float inside (float atY, float r) const;
     };
     Mapping mapping() const;
     void drawFrame (juce::Graphics&, const Mapping&) const;
