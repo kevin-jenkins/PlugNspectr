@@ -159,6 +159,25 @@ private:
     scope::plot::Plot levelPlot() const;
     scope::plot::Plot gainPlot() const;
     void paintScope (juce::Graphics&);
+    // paintScope's stages, and what they share.
+    struct ScopePass
+    {
+        Range in;
+        scope::TransferFit fit;
+        std::vector<Series> series;
+        std::vector<Stored> stored;
+        std::vector<scope::plot::LegendItem> legend;
+    };
+    static std::vector<scope::plot::Tick> ticksFor (const Range&);
+    static std::vector<scope::plot::Tick> ticksOn (const scope::plot::Axis&, const Range&);
+    juce::Path curvePath (const scope::plot::Plot&, const std::array<float, kBins>& out,
+                          const std::array<bool, kBins>& valid, bool gain, const Range& in) const;
+    void drawPlot (juce::Graphics&, const scope::plot::Plot&, bool gain, const ScopePass&,
+                   const juce::String& title, const juce::String& tech) const;
+    void drawSharedLegend (juce::Graphics&, const scope::plot::Plot& gp, const std::vector<scope::plot::LegendItem>&) const;
+    void drawCursor (juce::Graphics&, const scope::plot::Plot& lp, const scope::plot::Plot& gp,
+                     const std::vector<Series>&) const;
+    void drawMeasurePrompt (juce::Graphics&) const;
 
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;

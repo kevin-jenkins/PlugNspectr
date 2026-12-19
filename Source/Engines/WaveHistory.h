@@ -166,20 +166,26 @@ private:
                 }
                 else
                 {
-                    // A contiguous range: one modulo to seed the ring index, then
-                    // increment-with-wrap in the hot loop.
-                    int idx    = (int) (a0 % kLen);
-                    int preIdx = (int) (((a0 - lag) % kLen + kLen) % kLen);
+                    // Contiguous ranges: one modulo to seed each ring index, then
+                    // increment-with-wrap in the hot loops. Pre, the delay back,
+                    // from before the oldest audio held is silence: its slots
+                    // hold the newest audio by now.
+                    int idx = (int) (a0 % kLen);
                     for (juce::int64 a = a0; a < a1; ++a)
                     {
-                        const float ps = m_pre [(size_t) preIdx];
                         const float qs = m_post[(size_t) idx];
-                        if (++preIdx == kLen) preIdx = 0;
-                        if (ps < preMin)  preMin  = ps;
-                        if (ps > preMax)  preMax  = ps;
                         if (qs < postMin) postMin = qs;
                         if (qs > postMax) postMax = qs;
                         if (++idx == kLen) idx = 0;
+                    }
+                    const juce::int64 p0 = juce::jmax (a0, oldestAvail + lag);
+                    int preIdx = (int) (((p0 - lag) % kLen + kLen) % kLen);
+                    for (juce::int64 a = p0; a < a1; ++a)
+                    {
+                        const float ps = m_pre[(size_t) preIdx];
+                        if (ps < preMin) preMin = ps;
+                        if (ps > preMax) preMax = ps;
+                        if (++preIdx == kLen) preIdx = 0;
                     }
                     m_scanned += juce::jmax ((juce::int64) 0, a1 - a0);
                     if (a1 > a0) anyData = true;

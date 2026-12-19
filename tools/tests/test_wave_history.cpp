@@ -248,3 +248,27 @@ TEST_CASE ("wave history: after a clear, the same bins hold the new audio")
     CHECK (h->envelope (kCols * 100, 0, env) == 0.1f);
     checkSameAsScanningAll (*h, kCols * 100, 0);
 }
+
+// With the history full and Pre read a delay back, the oldest columns' Pre
+// is from before the oldest audio held: silence, not the newest audio that
+// has taken its slots. Their peak feeds the waveform's auto-zoom too.
+TEST_CASE ("wave history: Pre from before the oldest audio held is silence, not the newest")
+{
+    auto h = history();
+    const int lag = 48000;                                 // 250 ms at 192 kHz
+    std::vector<float> quiet ((size_t) H::kLen, 0.01f), loud ((size_t) lag, 0.9f), post ((size_t) H::kLen, 0.01f);
+    h->push (quiet.data(), post.data(), H::kLen, H::kLen);
+    h->push (loud.data(), post.data(), lag, lag);         // Pre's newest: a loud burst
+    scope::WaveEnvelope env, all;
+    const float peak    = h->envelope (H::kLen, lag, env);
+    const float peakAll = h->envelopeScanningAllForTest (H::kLen, lag, all);
+    for (int col = 0; col < kCols; ++col)
+    {
+        CAPTURE (col);
+        // The burst is Pre's newest lag samples: read the delay back, no column shows it.
+        CHECK (env.preTop[(size_t) col] <= 0.01f);
+        CHECK (all.preTop[(size_t) col] == env.preTop[(size_t) col]);
+    }
+    CHECK (peak    <= 0.01f);
+    CHECK (peakAll <= 0.01f);
+}
