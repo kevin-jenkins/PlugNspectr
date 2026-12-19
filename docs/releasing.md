@@ -76,12 +76,16 @@ release builds are signed and lists the scripts and their settings.
 
 When a release is published, the **Publish downloads** workflow
 (`.github/workflows/publish-downloads.yml`) copies its files to download.biltroyaudio.com and
-updates the feed Scope's update check reads (`packaging/scope_feed.py`). The GitHub release stays
-as a mirror, with a `SHA256SUMS` file.
+updates the feed Scope's update check reads (`packaging/scope_feed.py`). The GitHub release gets a
+`SHA256SUMS` file too, and it is where the site's Windows download comes from: browsers block the
+Windows zip from download.biltroyaudio.com, so the site sends it from the release, and the feed's
+`url` for Windows names the release asset. The macOS files come from download.biltroyaudio.com.
 
 A released file is never overwritten, with one exception: a Windows zip whose binaries were
 Authenticode-signed after it was released. Once the release's copy has been replaced, run the
-workflow with `replace` naming that zip:
+workflow with `replace` naming that zip, straight away: Windows downloads come from the release,
+so from the moment its copy changes until the run finishes, the feed's checksum for it is the old
+one.
 
 ```
 gh workflow run publish-downloads.yml --ref main -f version=2.0.1 -f replace=BiltroyScope-2.0.1-Windows-x64.zip

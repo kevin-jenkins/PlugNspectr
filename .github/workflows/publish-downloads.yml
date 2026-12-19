@@ -10,7 +10,9 @@
 #   scope/latest.json                     written last (packaging/scope_feed.py)
 #
 # biltroyaudio.com's /scope buttons link to /dl/scope/latest/<platform>, which follows
-# latest.json. The GitHub release stays as the mirror and gets SHA256SUMS too.
+# latest.json. The Windows zip is sent from the GitHub release (browsers block it from
+# the download domain), the macOS files from here; latest.json's url says which. The
+# GitHub release gets SHA256SUMS too.
 #
 # Rules:
 # - Only a published release (never a draft or prerelease), tagged on main, whose commit
