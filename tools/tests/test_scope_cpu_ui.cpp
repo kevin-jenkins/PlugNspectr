@@ -369,10 +369,18 @@ TEST_CASE ("Scope UI: the CPU readout's words don't call the worst a ceiling, an
     r.typical = 0.10f; r.worst = 0.10f; r.peak = 0.75f;   // one spike: highest over the 99th percentile
     const auto t = scope::CpuReadout::textFor (r, true, true);
     CHECK_FALSE (t.value.containsIgnoreCase ("up to"));
-    CHECK (t.value.startsWith (scope::cpuText::kMostUnder));
+    CHECK (t.value.startsWith ("99% under 10.0%"));
+    // The words come from the meter's own numbers.
+    CHECK (scope::cpuWords::worstPercent() == juce::String (juce::roundToInt (100.0 * scope::cpu::Meter::kWorstQuantile)));
+    CHECK (t.value.startsWith (scope::cpuWords::mostUnder()));
+    CHECK (scope::cpuWords::tooltip().contains (juce::String (scope::cpu::Meter::kWindow)));
+    CHECK (scope::cpuWords::tooltip().contains (scope::cpuWords::worstPercent() + "%"));
+    CHECK (scope::cpuWords::tooltip().contains ("over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare)) + " times"));
     r.typical = r.worst = std::numeric_limits<float>::quiet_NaN();
     const auto n = scope::CpuReadout::textFor (r, true, true);
     REQUIRE (n.bar.has_value());
+    CHECK (n.lead == juce::String (scope::cpuText::kNoNumber) + scope::cpuText::kPercent);
+    CHECK (n.value.startsWith (scope::cpuWords::mostUnder() + scope::cpuText::kNoNumber));
     CHECK (n.bar->typical == 0.0f);
     CHECK (n.bar->worst == 0.0f);
 }

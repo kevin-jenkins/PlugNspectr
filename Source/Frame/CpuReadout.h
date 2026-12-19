@@ -29,20 +29,36 @@ namespace cpuText
 {
     inline constexpr const char* kTitle       = "Plugin CPU";
     inline constexpr const char* kPercent     = "%";
-    inline constexpr const char* kMostUnder   = "99% under ";
+    inline constexpr const char* kNoNumber    = "--";   // a share that isn't a number
     inline constexpr const char* kHighest     = "highest ";
     inline constexpr const char* kWaiting     = "measuring...";
     inline constexpr const char* kNoAudio     = "waiting for audio";
     inline constexpr const char* kNoPre       = "waiting for the first Scope";
-    inline constexpr const char* kTooltip     =
-        "How long your plugin takes per buffer, as a share of the time each buffer has: the time from the end "
-        "of the Scope before it to the start of the Scope after it. Anything else your host runs between the two "
-        "Scopes counts too (other plugins between them, other tracks if they sit on different tracks, a little "
-        "of the host's own work), and work your plugin does on its own background threads isn't counted. "
-        "The big number is the typical share, the median of the recent buffers (the last 1024 once that many "
-        "have run since Reset). The bar is full at the whole buffer, and its mark is where 99% of those buffers "
-        "finished under. Highest is the longest since Reset; a buffer that takes over four times its time "
-        "counts as a break in the chain, not a reading.";
+    inline constexpr const char* kPercentUnder = "% under ";
+}
+
+// The meter's own numbers, in words: the readout says what the meter does.
+namespace cpuWords
+{
+    using Meter = scope::cpu::Meter;
+
+    // "99": the share of buffers the mark is above.
+    inline juce::String worstPercent() { return juce::String (juce::roundToInt (100.0 * Meter::kWorstQuantile)); }
+
+    inline juce::String mostUnder() { return worstPercent() + cpuText::kPercentUnder; }
+
+    inline juce::String tooltip()
+    {
+        return "How long your plugin takes per buffer, as a share of the time each buffer has: the time from the end "
+               "of the Scope before it to the start of the Scope after it. Anything else your host runs between the two "
+               "Scopes counts too (other plugins between them, other tracks if they sit on different tracks, a little "
+               "of the host's own work), and work your plugin does on its own background threads isn't counted. "
+               "The big number is the typical share, the median of the recent buffers (the last "
+             + juce::String (Meter::kWindow) + " once that many have run since Reset). The bar is full at the whole "
+               "buffer, and its mark is where " + worstPercent() + "% of those buffers finished under. Highest is the "
+               "longest since Reset; a buffer that takes over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare))
+             + " times its time counts as a break in the chain, not a reading.";
+    }
 }
 
 // How loaded the plugin typically is: the bar's color.
@@ -111,6 +127,7 @@ public:
     // 100, whole above, so the line stays short.
     static juce::String percent (float share)
     {
+        if (! std::isfinite (share)) return cpuText::kNoNumber;
         const double p = 100.0 * (double) share;
         return p < 99.95 ? juce::String (p, 1) : juce::String (juce::roundToInt (p));
     }
@@ -142,7 +159,7 @@ public:
 
     explicit CpuReadout (scope::cpu::Meter& m) : m_meter (m)
     {
-        setTooltip (cpuText::kTooltip);
+        setTooltip (cpuWords::tooltip());
         m_reset.setTooltip ("Start the reading again");
         m_reset.setMouseClickGrabsKeyboardFocus (false);   // a click leaves Space and Enter to the host
         m_reset.onClick = [this] { m_meter.reset(); refresh(); };
@@ -193,7 +210,7 @@ public:
 private:
     static juce::String detail (const scope::cpu::Meter::Reading& r)
     {
-        return cpuText::kMostUnder + percent (r.worst) + cpuText::kPercent + theme::separatorDot()
+        return cpuWords::mostUnder() + percent (r.worst) + cpuText::kPercent + theme::separatorDot()
              + cpuText::kHighest + percent (r.peak) + cpuText::kPercent;
     }
 
