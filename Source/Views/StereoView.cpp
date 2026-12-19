@@ -70,13 +70,6 @@ void StereoView::update()
     m_pendingN = 0;
 }
 
-float StereoView::freqToX (double hz, juce::Rectangle<float> plot) const
-{
-    const double t = std::log (juce::jlimit ((double) kLoHz, (double) kHiHz, hz) / kLoHz)
-                   / std::log ((double) kHiHz / kLoHz);
-    return plot.getX() + plot.getWidth() * (float) t;
-}
-
 // One stacked lane: log-frequency X, linear value Y, Pre dim under Post bright.
 // Where a lane's low tag ("Mono", "Out of phase") is drawn, at its well's bottom left.
 juce::Rectangle<int> StereoView::lowTagBox (juce::Rectangle<float> well)
@@ -84,27 +77,21 @@ juce::Rectangle<int> StereoView::lowTagBox (juce::Rectangle<float> well)
     return { (int) well.getX() + 6, (int) well.getBottom() - 14, 140, 12 };
 }
 
-// The lane maps its own y (y, with an inset), and its x through the zoom
-// (laneX): the plot draws the well, title, traces and cursor.
+// The lane's plot maps both axes; it draws the well, title, grids, traces
+// and cursor.
 struct StereoView::LaneMap
 {
     scope::plot::Plot lane;
     juce::Rectangle<float> plot;   // the lane's well
     bool zoomed;
     float vMin, vMax;
-    // 2 px inset so a curve sitting exactly at vMin/vMax (a mono signal reads
-    // correlation 1.0 and width at the floor) is drawn just inside the frame
-    // instead of vanishing underneath it.
+    // A curve's y, kept 2 px inside the well so one sitting exactly at
+    // vMin/vMax (a mono signal reads correlation 1.0 and width at the floor)
+    // is drawn just inside the frame instead of vanishing underneath it.
     static constexpr float kInset = 2.0f;
-    float y (float v) const
-    {
-        const float t = juce::jlimit (0.0f, 1.0f, (v - vMin) / (vMax - vMin));
-        return (plot.getBottom() - kInset) - t * (plot.getHeight() - 2.0f * kInset);
-    }
+    float y (float v) const { return lane.yInWell (lane.y (v), 2.0f * kInset); }
     bool hasZero() const { return vMin < 0.0f && 0.0f < vMax; }
 };
-
-float StereoView::laneX (const LaneMap& m, double hz) const { return m.zoomed ? m.lane.x (hz) : freqToX (hz, m.plot); }
 
 void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const LaneSpec& spec,
                            const std::array<float, kBins>& pre,
@@ -123,7 +110,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     lane.drawWell (g);
     g.setFont (m_style.tickFont);
     drawCautionZone (g, m, spec);
-    drawValueGrid (g, m, spec, area);
+    drawValueGrid (g, m, spec);
     drawLaneTags (g, m, spec);
     drawFreqGrid (g, m);
 
@@ -176,33 +163,23 @@ void StereoView::drawCautionZone (juce::Graphics& g, const LaneMap& m, const Lan
 }
 
 // Horizontal gridlines + labels; `steps` chosen per lane so values are round.
-void StereoView::drawValueGrid (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec,
-                                juce::Rectangle<float> area) const
+void StereoView::drawValueGrid (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec) const
 {
-    constexpr float kML = 42.0f;
-    const auto& plot = m.plot;
     const juce::String unit (spec.unit);
+    const int decimals = (std::abs (m.vMax - m.vMin) <= 2.5f) ? 1 : 0;
+    std::vector<scope::plot::Tick> ticks;
     for (int i = 0; i <= spec.steps; ++i)
     {
-        const float v  = m.vMin + (m.vMax - m.vMin) * (float) i / (float) spec.steps;
-        const float gy = m.y (v);
-        {
-            juce::Graphics::ScopedSaveState inWell (g);
-            m.lane.clipToWell (g);   // the outer lines run into the rounded corners
-            g.setColour (m_style.grid);
-            g.drawHorizontalLine (juce::roundToInt (gy), plot.getX(), plot.getRight());
-        }
-        g.setColour (m_style.tickLabel);
-        g.drawText (juce::String (v, (std::abs (m.vMax - m.vMin) <= 2.5f) ? 1 : 0) + unit,
-                    (int) area.getX(), juce::roundToInt (gy) - 6, (int) kML - 5, 12,
-                    juce::Justification::centredRight);
+        const float v = m.vMin + (m.vMax - m.vMin) * (float) i / (float) spec.steps;
+        ticks.push_back ({ (double) v, juce::String (v, decimals) + unit });
     }
+    m.lane.drawYGrid (g, ticks);
     // Zero is the threshold that changes the meaning on both lanes, so it must not
     // look like every other gridline.
     if (m.hasZero())
     {
         g.setColour (m_style.threshold);
-        g.drawHorizontalLine (juce::roundToInt (m.y (0.0f)), plot.getX(), plot.getRight());
+        g.drawHorizontalLine (m.lane.lineRow (m.lane.y (0.0)), m.plot.getX(), m.plot.getRight());
     }
 }
 
@@ -227,26 +204,15 @@ void StereoView::drawLaneTags (juce::Graphics& g, const LaneMap& m, const LaneSp
     }
 }
 
-// Frequency gridlines; zoomed, round ones for the range shown. The labels
-// keep the font the tags set.
+// Frequency gridlines; zoomed, round ones for the range shown.
 void StereoView::drawFreqGrid (juce::Graphics& g, const LaneMap& m) const
 {
-    const auto& plot = m.plot;
     std::vector<scope::plot::Tick> gridHz;
     for (double f : { 50.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0 })
         gridHz.push_back ({ f, f >= 1000.0 ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     if (m.zoomed)
-        gridHz = scope::plot::frequencyTicks (m.lane.xAxis(), plot.getWidth(), 36.0f);
-    for (const auto& t : gridHz)
-    {
-        const float gx = laneX (m, t.value);
-        g.setColour (m_style.grid);
-        g.drawVerticalLine (juce::roundToInt (gx), plot.getY(), plot.getBottom());
-        g.setColour (m_style.tickLabel);
-        g.drawText (t.label,
-                    juce::roundToInt (gx) - 14, (int) plot.getBottom() + 2, 28, 11,
-                    juce::Justification::centred);
-    }
+        gridHz = scope::plot::frequencyTicks (m.lane.xAxis(), m.plot.getWidth(), 36.0f);
+    m.lane.drawXGrid (g, gridHz);
 }
 
 // The visible points, collected once: both the curves and the delta
@@ -263,7 +229,7 @@ StereoView::LanePoints StereoView::lanePoints (const LaneMap& m, double binW,
         if (! m_st.valid[(size_t) k]) continue;
         const double f = k * binW;
         if (f < kLoHz || f > kHiHz) continue;
-        const float x = laneX (m, f);
+        const float x = m.lane.x (f);
         pts.pre .push_back ({ x, m.y (pre [(size_t) k]) });
         pts.post.push_back ({ x, m.y (post[(size_t) k]) });
     }
@@ -322,8 +288,7 @@ void StereoView::drawLaneCursor (juce::Graphics& g, const LaneMap& m, const Lane
     const auto& plot = m.plot;
     const juce::String unit (spec.unit);
     const float cx = juce::jlimit (plot.getX(), plot.getRight(), m_cursor.x);
-    const double t = (double) (cx - plot.getX()) / plot.getWidth();
-    const double f = m.zoomed ? m.lane.xValueAt (cx) : (double) kLoHz * std::pow ((double) kHiHz / kLoHz, t);
+    const double f = m.lane.xValueAt (cx);
     const int k = juce::jlimit (1, kBins - 1, (int) std::lround (f / binW));
     if (! m_st.valid[(size_t) k]) return;
     juce::StringArray rows;
@@ -590,8 +555,14 @@ void StereoView::mouseDoubleClick (const juce::MouseEvent& e)
 // A lane's plot; the value range only matters to drawing (the zoom leaves it).
 scope::plot::Plot StereoView::lanePlot (juce::Rectangle<float> area, float vMin, float vMax) const
 {
+    // Solid lines; the labels 12 px high (y) and 11 px (x), 2 px under the well,
+    // to fit the lane's 16 px margin; 0 in the labels' own colour.
     scope::plot::PlotGeometry geo;
     geo.marginL = 42.0f; geo.marginR = 10.0f; geo.marginT = 16.0f; geo.marginB = 16.0f;
+    geo.dottedGrid = false;
+    geo.yLabelInset = 0.0f; geo.yLabelPad = 5.0f; geo.yLabelH = 12.0f;
+    geo.xLabelGap = 2.0f; geo.xLabelH = 11.0f;
+    geo.zeroLabelBright = false;
     return { m_style, geo, area, m_zoom.x (scope::plot::Axis::frequency()), scope::plot::Axis::linear (vMin, vMax) };
 }
 

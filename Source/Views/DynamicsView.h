@@ -145,7 +145,7 @@ private:
     void drawGrMeter  (juce::Graphics&, juce::Rectangle<float>);
     struct GrArea;
     float grFloorDb() const;
-    void drawGrGrid (juce::Graphics&, const scope::plot::Plot&, const GrArea&, float left, float marginL) const;
+    void drawGrGrid (juce::Graphics&, const scope::plot::Plot&, const GrArea&) const;
     void drawGrHistory (juce::Graphics&, const scope::plot::Plot&, const GrArea&) const;
     void drawNoPreOverlay (juce::Graphics&, const GrArea&) const;
 

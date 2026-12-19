@@ -659,6 +659,37 @@ TEST_CASE ("Tone in Scope: the 20 kHz gridline and the hairline at the right edg
     CHECK (beyond < 30);   // only the readout's dots, drawn whole
 }
 
+TEST_CASE ("Stereo in Scope: the lanes' value grid is the plot's, its ends on the well's edges")
+{
+    namespace we = welledge;
+    StereoRig r;
+    auto style = scope::theme::plotStyle();
+    const juce::Colour grid (0xFFFF00FFu);
+    style.grid = grid;
+    r.v->setPlotStyle (style);
+    r.v->setCursorForTest (-1);
+    const auto img = r.snap();
+    auto b = we::find (img, juce::Colour (tk::colour::surface::plotWell), { 0, 0, 740, 300 });
+    b.y0 = 24;   // the lane's top (the caution tint hides the well colour there)
+    REQUIRE (b.valid());
+    INFO ("well " << b.x0 << "," << b.y0 << " to " << b.x1 << "," << b.y1);
+    // The width lane runs 10 dB at the top to -40 dB at the bottom: the plot
+    // puts those ticks on the well's first and last rows (as every tab's
+    // grid), not a lane's own inset scale 2 px inside them.
+    auto gridAcross = [&] (int y)
+    {
+        int n = 0;
+        for (int x = b.x0; x <= b.x1; ++x) n += we::hue (grid) (img.getPixelAt (x, y)) ? 1 : 0;
+        return n;
+    };
+    // The well's colour ends a row short at the bottom when the tick covers its last row.
+    const int w = b.x1 - b.x0 + 1;
+    CHECK (gridAcross (b.y0) > w / 2);
+    CHECK (gridAcross (b.y1) + gridAcross (b.y1 + 1) > w / 2);
+    CHECK (gridAcross (b.y0 + 2) < w / 10);
+    CHECK (gridAcross (b.y1 - 2) < w / 10);
+}
+
 TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column, its dot whole")
 {
     namespace we = welledge;
@@ -678,7 +709,21 @@ TEST_CASE ("Stereo in Scope: a right-edge cursor sits on the lane's last column,
     r.v->setCursorForTest (5000);   // past the right edge: held on it
     const auto img = r.snap();
     CHECK (we::rowsIn (img, b.x1, b, rad, we::hue (line)) > h / 2);
-    CHECK (we::outside (img, b, style.wellRadius, we::hue (line)) == 0);
+    // Nothing of the line you can see where the well doesn't reach: no line
+    // pixel at an eighth's cover or more where, without the cursor, the view
+    // shows its background. Judged on the drawn corner, not an ideal arc: the
+    // rounded clip lets a trace (2% cover) through on the arc's last pixel,
+    // where the well's fill rounds to nothing.
+    const auto background = plain.getPixelAt (b.x1 + 3, (b.y0 + b.y1) / 2);
+    constexpr juce::uint8 kSeen = 32;
+    int past = 0;
+    for (int y = b.y0 - 3; y <= b.y1 + 3; ++y)
+        for (int x = b.x1 - rad; x <= b.x1 + 3; ++x)
+        {
+            const auto px = img.getPixelAt (x, y);
+            past += we::hue (line) (px) && px.getAlpha() >= kSeen && plain.getPixelAt (x, y) == background ? 1 : 0;
+        }
+    CHECK (past == 0);
     // Its dot is drawn whole, over the lane's edge, not cut by the curves' clip.
     int dot = 0;
     for (int y = b.y0; y <= b.y1; ++y)

@@ -115,7 +115,6 @@ private:
     std::array<float, kBins> m_dCorrPre  {}, m_dCorrPost  {};
     scope::OctaveSmoother<kBins> m_smooth { kSmoothOctaves };
 
-    float freqToX (double hz, juce::Rectangle<float> plot) const;
     // Everything that differs between the two lanes, so drawLane stays one
     // function and the call sites read as a description of each lane.
     struct LaneSpec
@@ -139,10 +138,9 @@ private:
     // drawLane's stages, over the lane's mapping.
     struct LaneMap;
     struct LanePoints { std::vector<juce::Point<float>> pre, post; };
-    float laneX (const LaneMap&, double hz) const;
     void  drawLaneKey (juce::Graphics&, juce::Rectangle<float> area, juce::Rectangle<float> plot) const;
     void  drawCautionZone (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
-    void  drawValueGrid (juce::Graphics&, const LaneMap&, const LaneSpec&, juce::Rectangle<float> area) const;
+    void  drawValueGrid (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
     void  drawLaneTags (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
     void  drawFreqGrid (juce::Graphics&, const LaneMap&) const;
     LanePoints lanePoints (const LaneMap&, double binW, const std::array<float, kBins>& pre,
