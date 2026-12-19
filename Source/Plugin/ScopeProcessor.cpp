@@ -7,19 +7,6 @@
 #include "Post/ProjectChanged.h"
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
-#if JUCE_WINDOWS
- #ifndef WIN32_LEAN_AND_MEAN
- #define WIN32_LEAN_AND_MEAN
- #endif
- #ifndef NOMINMAX
- #define NOMINMAX
- #endif
- #include <windows.h>
-#else
- #include <cerrno>
- #include <signal.h>
- #include <unistd.h>
-#endif
 #ifndef SCOPE_HEADLESS_TESTS
 #include "ScopeEditor.h"
 #endif
@@ -38,15 +25,6 @@ juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
         case BiltroyScopeProcessor::RoleSetting::Auto: break;
     }
     return "auto";
-}
-
-uint32_t thisProcess()
-{
-   #if JUCE_WINDOWS
-    return (uint32_t) ::GetCurrentProcessId();
-   #else
-    return (uint32_t) ::getpid();
-   #endif
 }
 } // namespace
 
@@ -138,7 +116,7 @@ void BiltroyScopeProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
             m_detect.attach (shared);
     // Takes a slot now: the role shows before the host's first call, and a
     // Scope added next sees this one there.
-    m_detect.claimNow (m_testClock ? m_testNowMs : juce::Time::getMillisecondCounter(), thisProcess(), &roleOwnerAlive);
+    m_detect.claimNow (m_testClock ? m_testNowMs : juce::Time::getMillisecondCounter());
 
     // Both roles stay ready, so a role found (or set) later starts at once.
     const int ins = getTotalNumInputChannels(), outs = getTotalNumOutputChannels();
@@ -180,29 +158,6 @@ scope::Role BiltroyScopeProcessor::activeRole() const
         case RoleSetting::Auto: break;
     }
     return m_detect.autoRole();
-}
-
-// Whether a role slot's owner still exists: an instance of this process
-// that hasn't gone away, or a process still running. Off the audio thread.
-bool BiltroyScopeProcessor::roleOwnerAlive (uint32_t pid, uint32_t id)
-{
-    if (pid == thisProcess())
-    {
-        const juce::ScopedLock sl (liveLock());
-        for (auto* p : liveInstances())
-            if (p->m_detect.id() == id) return true;
-        return false;
-    }
-   #if JUCE_WINDOWS
-    const HANDLE h = ::OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD) pid);
-    if (h == nullptr) return ::GetLastError() == ERROR_ACCESS_DENIED;   // there, but not ours to open
-    DWORD code = 0;
-    const bool running = ::GetExitCodeProcess (h, &code) && code == STILL_ACTIVE;
-    ::CloseHandle (h);
-    return running;
-   #else
-    return ::kill ((pid_t) pid, 0) == 0 || errno == EPERM;
-   #endif
 }
 
 void BiltroyScopeProcessor::setBlockClockForTest (uint32_t nowMs, uint64_t stamp)

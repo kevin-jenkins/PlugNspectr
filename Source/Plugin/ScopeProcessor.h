@@ -126,7 +126,6 @@ private:
     void        readPosition (const juce::AudioPlayHead::PositionInfo&, uint64_t& stamp, uint64_t& check);
     void        leaveRole (scope::Role now, juce::AudioBuffer<float>&);
     void        fadeOutPost (juce::AudioBuffer<float>&);
-    static bool roleOwnerAlive (uint32_t pid, uint32_t id);
     void        forwardContext (juce::AudioProcessor& inner);
 
     std::unique_ptr<PreProcessor>  m_pre;

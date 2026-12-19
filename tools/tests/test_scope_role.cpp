@@ -101,18 +101,12 @@ TEST_CASE ("Scope role: a lone instance doesn't decide")
     CHECK_FALSE (a.isIdle());
 }
 
-namespace
-{
-bool ownerAlive (uint32_t, uint32_t) { return true; }
-bool ownerGone  (uint32_t, uint32_t) { return false; }
-}
-
 TEST_CASE ("Scope role: the first Scope takes Pre at once, and never locks alone")
 {
     Host h;
     RoleDetector a (11);
     a.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
+    a.claimNow (h.nowMs);
     CHECK (a.autoRole() == Role::Pre);        // before the host calls it
     h.cycles (kLock * 5, { &a });
     CHECK (a.autoRole() == Role::Pre);
@@ -125,9 +119,9 @@ TEST_CASE ("Scope role: the next Scope sees the Pre and takes Post at once")
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
+    a.claimNow (h.nowMs);
     h.cycles (100, { &a });
-    b.claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs);
     CHECK (b.autoRole() == Role::Post);
     // In the chain that way round, nothing moves.
     for (int i = 0; i < kLock + 5; ++i)
@@ -153,8 +147,8 @@ TEST_CASE ("Scope role: the next Scope inserted before the plugin swaps the two 
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
-    b.claimNow (h.nowMs, 1, &ownerAlive);
+    a.claimNow (h.nowMs);
+    b.claimNow (h.nowMs);
     REQUIRE (a.autoRole() == Role::Pre);
     REQUIRE (b.autoRole() == Role::Post);
     h.cycles (kLock / 2, { &b, &a });
@@ -172,14 +166,14 @@ TEST_CASE ("Scope role: a Scope added beside a lone Post takes Pre")
     auto a = std::make_unique<RoleDetector> (11);
     RoleDetector b (22), c (33);
     a->attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
-    a->claimNow (h.nowMs, 1, &ownerAlive);
-    b.claimNow (h.nowMs, 1, &ownerAlive);
+    a->claimNow (h.nowMs);
+    b.claimNow (h.nowMs);
     h.cycles (5, { a.get(), &b });
     a->release();                             // the Pre removed
     a.reset();
     h.cycles (5, { &b });
     CHECK (b.autoRole() == Role::Post);       // stays as it was
-    c.claimNow (h.nowMs, 1, &ownerAlive);
+    c.claimNow (h.nowMs);
     CHECK (c.autoRole() == Role::Pre);
 }
 
@@ -188,9 +182,9 @@ TEST_CASE ("Scope role: a Scope added next takes the other role from one set by 
     Host h;
     RoleDetector a (11), b (22);
     a.attach (&h.shared); b.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
+    a.claimNow (h.nowMs);
     a.setForcedRole (Role::Post);
-    b.claimNow (h.nowMs, 1, &ownerAlive);
+    b.claimNow (h.nowMs);
     CHECK (b.autoRole() == Role::Pre);
 }
 
@@ -202,8 +196,8 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         RoleDetector pre (11), post (22);
         pre.attach (&h.shared); post.attach (&h.shared);
         pre.preferRole (Role::Pre); post.preferRole (Role::Post);
-        post.claimNow (h.nowMs, 1, &ownerAlive);   // the later one loads first
-        pre.claimNow (h.nowMs, 1, &ownerAlive);
+        post.claimNow (h.nowMs);   // the later one loads first
+        pre.claimNow (h.nowMs);
         CHECK (post.autoRole() == Role::Post);
         CHECK (pre.autoRole() == Role::Pre);
     }
@@ -213,63 +207,130 @@ TEST_CASE ("Scope role: a saved role is kept, unless the other Scope already hol
         RoleDetector a (11), b (22);
         a.attach (&h.shared); b.attach (&h.shared);
         a.preferRole (Role::Pre); b.preferRole (Role::Pre);
-        a.claimNow (h.nowMs, 1, &ownerAlive);
-        b.claimNow (h.nowMs, 1, &ownerAlive);
+        a.claimNow (h.nowMs);
+        b.claimNow (h.nowMs);
         CHECK (a.autoRole() == Role::Pre);
         CHECK (b.autoRole() == Role::Post);
+    }
+    SUBCASE ("restored after both took slots the other way round, the saved Post first")
+    {
+        Host h;
+        RoleDetector savedPost (11), savedPre (22);
+        savedPost.attach (&h.shared); savedPre.attach (&h.shared);
+        savedPost.claimNow (h.nowMs);              // Pre by arrival
+        savedPre.claimNow (h.nowMs);               // Post by arrival
+        savedPost.preferRole (Role::Post);
+        savedPre.preferRole (Role::Pre);
+        CHECK (savedPost.autoRole() == Role::Post);
+        CHECK (savedPre.autoRole() == Role::Pre);
+    }
+    SUBCASE ("a copy restored late into the role the first one took: the first gives way")
+    {
+        Host h;
+        RoleDetector a (11), b (22);
+        a.attach (&h.shared); b.attach (&h.shared);
+        a.claimNow (h.nowMs);                      // Pre, by arrival only
+        b.claimNow (h.nowMs);
+        b.preferRole (Role::Pre);                  // its saved role, restored now
+        CHECK (b.autoRole() == Role::Pre);
+        CHECK (a.autoRole() == Role::Post);        // not two Pre
+    }
+    SUBCASE ("not over a partner the order locked in that role")
+    {
+        Host h;
+        RoleDetector a (11), c (33);
+        auto b = std::make_unique<RoleDetector> (22);
+        a.attach (&h.shared); b->attach (&h.shared); c.attach (&h.shared);
+        h.cycles (kLock + 5, { &a, b.get() });
+        REQUIRE (a.lockedRole() == Role::Pre);
+        b->release();
+        b.reset();
+        c.preferRole (Role::Pre);                  // a Scope pasted in with a saved Pre
+        c.claimNow (h.nowMs);
+        CHECK (c.autoRole() == Role::Post);
     }
     SUBCASE ("restored after it took its slot")
     {
         Host h;
         RoleDetector a (11), b (22);
         a.attach (&h.shared); b.attach (&h.shared);
-        a.claimNow (h.nowMs, 1, &ownerAlive);
+        a.claimNow (h.nowMs);
         a.preferRole (Role::Post);
         CHECK (a.autoRole() == Role::Post);
-        b.claimNow (h.nowMs, 1, &ownerAlive);
+        b.claimNow (h.nowMs);
         b.preferRole (Role::Post);                 // a copy: a holds Post already
         CHECK (b.autoRole() == Role::Pre);
     }
 }
 
-TEST_CASE ("Scope role: a Pre the host stops calling keeps its slot from the next Scope")
+TEST_CASE ("Scope role: a Pre the host stops calling keeps its slot and its role when the next Scope arrives")
 {
     // Cubase stops calling a plugin whose input is silent, for as long as
     // it stays silent.
     Host h;
-    RoleDetector a (11), b (22), c (33);
-    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
-    b.claimNow (h.nowMs, 1, &ownerAlive);
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs);
+    h.cycles (5, { &a });
+    h.nowMs += 60000;                         // a minute uncalled
+    b.claimNow (h.nowMs);
+    CHECK_FALSE (b.isIdle());
+    CHECK (b.autoRole() == Role::Post);       // it sees the Pre there
     h.cycles (5, { &a, &b });
-    h.cycles (60000 / 11, { &b });            // a minute of only the Post
-    CHECK_FALSE (b.partnerAlive());           // silent a minute...
-    c.claimNow (h.nowMs, 1, &ownerAlive);
-    CHECK (c.isIdle());                       // ...but its owner is still there
-    h.cycles (5, { &c, &b });
-    CHECK (c.isIdle());                       // nor does the host's call take it
-    h.cycles (5, { &a, &b });
-    CHECK (a.autoRole() == Role::Pre);
     CHECK_FALSE (a.isIdle());
+    CHECK (a.autoRole() == Role::Pre);
 }
 
-TEST_CASE ("Scope role: a slot whose owner has gone is taken, once silent")
+TEST_CASE ("Scope role: with both slots silent, a new Scope takes one, and doesn't pair with the other")
 {
-    // A crashed host, on macOS, where the segment outlives it.
+    // A pair in a closed or inactive project: the slots don't stay taken
+    // for good.
     Host h;
-    RoleDetector a (11), b (22), c (33);
-    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared);
-    a.claimNow (h.nowMs, 1, &ownerAlive);
-    b.claimNow (h.nowMs, 1, &ownerAlive);
-    h.cycles (5, { &a, &b });
-    c.claimNow (h.nowMs, 2, &ownerGone);
-    CHECK (c.isIdle());                       // not while they still beat
+    RoleDetector a (11), b (22), c (33), d (44);
+    a.attach (&h.shared); b.attach (&h.shared); c.attach (&h.shared); d.attach (&h.shared);
+    a.claimNow (h.nowMs);
+    b.claimNow (h.nowMs);
+    h.cycles (kLock + 5, { &b, &a });         // the order puts slot 1 (b) as Pre
+    REQUIRE (b.autoRole() == Role::Pre);
+    c.claimNow (h.nowMs);
+    CHECK (c.isIdle());                       // not while they beat
     h.nowMs += RoleDetector::kSlotStaleMs + 1;
-    RoleDetector d (44);
-    d.attach (&h.shared);
-    d.claimNow (h.nowMs, 2, &ownerGone);
+    RoleDetector e (55);
+    e.attach (&h.shared);
+    e.claimNow (h.nowMs);                     // takes slot 0
+    CHECK_FALSE (e.isIdle());
+    CHECK (e.autoRole() == Role::Pre);        // the silent Pre left in slot 1 isn't a partner
+    d.claimNow (h.nowMs);
     CHECK_FALSE (d.isIdle());
-    CHECK (d.autoRole() == Role::Pre);        // both gone: nobody there to pair with
+    CHECK (d.autoRole() == Role::Post);       // the next pairs with it
+}
+
+TEST_CASE ("Scope role: back to Auto, a Scope takes the role its partner leaves")
+{
+    Host h;
+    RoleDetector a (11), b (22);
+    a.attach (&h.shared); b.attach (&h.shared);
+    a.claimNow (h.nowMs);                     // Pre
+    a.setForcedRole (Role::Post);
+    b.claimNow (h.nowMs);                     // so this one takes Pre
+    REQUIRE (b.autoRole() == Role::Pre);
+    a.setForcedRole (Role::Unknown);
+    CHECK (a.autoRole() == Role::Post);       // not a second Pre
+}
+
+TEST_CASE ("Scope role: two claiming in the same moment still split")
+{
+    // Another process took the other slot and hasn't said its role yet.
+    for (int mine = 0; mine < 2; ++mine)
+    {
+        Host h;
+        h.shared.slots[1 - mine].id.store (99);
+        h.shared.slots[1 - mine].beatMs.store (h.nowMs);
+        RoleDetector a (11);
+        a.attach (&h.shared);
+        a.claimNow (h.nowMs);
+        CHECK (a.autoRole() == (mine == 0 ? Role::Pre : Role::Post));
+    }
 }
 
 TEST_CASE ("Scope role: a partner the host stops calling for several seconds is still there")
@@ -438,6 +499,11 @@ TEST_CASE ("Scope role: two Scopes processed in parallel both lean Pre, and neit
     CHECK (b.lockedRole() == Role::Unknown);
     CHECK (a.isConflicted());
     CHECK (b.isConflicted());
+    CHECK (a.autoRole() == Role::Unknown);    // not a pair: neither role
+    CHECK (b.autoRole() == Role::Unknown);
+    // One stops being called, long past full streaks: no longer side by side.
+    h.cycles (1000 / 11, { &a });
+    CHECK_FALSE (a.isConflicted());
 }
 
 TEST_CASE ("Scope role: parallel Scopes with the odd sequential cycle never both lock")
@@ -635,7 +701,7 @@ TEST_CASE ("Scope role: no fixed order (two threads) never locks")
     CHECK (b.lockedRole() == Role::Unknown);
 }
 
-TEST_CASE ("Scope role: a removed instance's slot frees at once, and a silent one's never does")
+TEST_CASE ("Scope role: a removed instance's slot frees at once, or after it goes silent")
 {
     Host h;
     auto a = std::make_unique<RoleDetector> (11);
@@ -648,16 +714,15 @@ TEST_CASE ("Scope role: a removed instance's slot frees at once, and a silent on
     h.cycles (1, { &b, &c });
     CHECK_FALSE (c.isIdle());
 
-    // An instance that just stops keeps its slot: the host may only have
-    // stopped calling it (a silent track). Only a claim off the audio
-    // thread that finds its owner gone takes it (see below).
+    // With both slots held, one silent past kSlotStaleMs (a crashed host)
+    // can be taken.
     Host h2;
     RoleDetector d (44), e (55), f (66);
     d.attach (&h2.shared); e.attach (&h2.shared); f.attach (&h2.shared);
     h2.cycles (5, { &d, &e, &f });
     REQUIRE (f.isIdle());
     h2.cycles ((int) (RoleDetector::kSlotStaleMs / 11) + 2, { &e, &f });
-    CHECK (f.isIdle());
+    CHECK_FALSE (f.isIdle());
 }
 
 TEST_CASE ("Scope role: the cycle stamp")

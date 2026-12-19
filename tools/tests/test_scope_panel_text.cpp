@@ -44,13 +44,11 @@ TEST_CASE ("Scope panel text: a Pre, linked or not, and one that idles beside an
     CHECK (t.sendingText == "Your audio");
 }
 
-TEST_CASE ("Scope panel text: a Pre moved by the order, or beside a Scope that also runs first, says so")
+TEST_CASE ("Scope panel text: a Pre the order moved says so")
 {
     auto f = shown (Role::Pre);
     f.moved = true;
     CHECK (panelText (f).status == "Moved to Pre: the host runs this Scope before the other one.");
-    f.conflict = true;   // side by side wins: the move can't be trusted then
-    CHECK (panelText (f).status.startsWith ("Both Scopes look first in the chain"));
     f.hint = "Open the Scope after your plugin from your host: its window shows the results.";
     CHECK (panelText (f).status == f.hint);   // what Show did, first
 }

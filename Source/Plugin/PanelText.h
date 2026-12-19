@@ -85,9 +85,7 @@ inline PanelText pre (const PanelFacts& f)
     t.sendingText = t.sending ? "Test signal" : "Your audio";
     t.levelValue  = levelText (f.levelDb);
     t.status      = f.hint;
-    if (t.status.isEmpty() && f.conflict)
-        t.status = "Both Scopes look first in the chain: put both on one track around the plugin, or set the roles by hand.";
-    else if (t.status.isEmpty() && f.moved)
+    if (t.status.isEmpty() && f.moved)
         t.status = "Moved to Pre: the host runs this Scope before the other one.";
     return t;
 }

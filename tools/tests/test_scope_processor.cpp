@@ -122,6 +122,17 @@ TEST_CASE ("Scope: a saved project reopens with the roles it had, whatever order
     CHECK (a2.activeRole() == Role::Post);
     CHECK (b2.activeRole() == Role::Pre);
     CHECK (a2.roleSetting() == Setting::Auto);
+
+    // A host that prepares both before it restores them.
+    Shared sh3;
+    BiltroyScopeProcessor a3, b3;
+    a3.attachRoleForTest (&sh3.s); b3.attachRoleForTest (&sh3.s);
+    a3.prepareToPlay (scopetest::kSR, kBlk);
+    b3.prepareToPlay (scopetest::kSR, kBlk);
+    a3.setStateInformation (savedA.getData(), (int) savedA.getSize());
+    b3.setStateInformation (savedB.getData(), (int) savedB.getSize());
+    CHECK (a3.activeRole() == Role::Post);
+    CHECK (b3.activeRole() == Role::Pre);
 }
 
 TEST_CASE ("Scope: a Scope added before the first one swaps the two once the order shows")
