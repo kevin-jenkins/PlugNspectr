@@ -64,11 +64,14 @@ Changes elsewhere (the CMake files, `tools/`) aren't set back, so they aren't pa
 It needs Pillow (`python -m pip install pillow`) and `cmake` on `PATH`, or `--cmake`. The dump is
 always your `tools/tests/view_dump.cpp`, so the base needs the test seams it calls.
 
-Your files are copied to `tools/render-harness/build/view-dump-backup` before anything is swapped,
-and each is put back on its own. While the base builds, don't edit those files or push: the
-pre-push hook builds in the same folder, from the base's sources. A file you save meanwhile is
-kept as saved and named in a warning. If a run is stopped partway, `view_dump.py restore` puts
-the backed-up files back, and `prove` won't start again until it has.
+Your files are copied to `view-dump-backup` in the repository's git folder before anything is
+swapped (it survives deleting the build folder), each file is replaced in one step, and each is
+put back on its own. While the base builds, don't edit those files or push: the pre-push hook
+builds in the same folder, from the base's sources. A file you save meanwhile is kept as saved
+and named in a warning, and the backup is kept beside it (`view-dump-backup-kept-<time>`), so
+your version from before the run isn't lost. If a run is stopped partway, `view_dump.py restore`
+puts the backed-up files back, keeping any you have changed since, and `prove` won't start again
+until it has.
 
 What it reports, on this repository:
 
@@ -90,8 +93,8 @@ stereo_1000.png: 19965 pixels in (9, 20, 724, 590)
 identical. `python tools/tests/test_view_dump.py` checks that a single one-step change in one
 channel of one pixel is found, with its place, and that a change in alpha alone isn't. It also
 checks, on a scratch repository, that `prove`'s base build sees the base, and that the working
-tree comes back byte for byte: after renames and new files, after a failed build, and through
-`restore`. When a new
+tree comes back byte for byte: after renames and new files, after a failed build or a write cut
+off partway, and through `restore`, which keeps work redone since. When a new
 view or state needs proving, add a case to `view_dump.cpp` that feeds it fixed data and saves
 it.
 

@@ -167,6 +167,11 @@ class Prove(unittest.TestCase):
             vd.prove("HEAD", os.path.join(r.dir, "out"), dump, repo=r.dir)
             self.assertEqual(r.get("Source/a.cpp"), b"saved while building\n")
             self.assertEqual(r.get("Source/new.cpp"), b"new\n")
+            # The version from before the run isn't lost: the backup is kept aside.
+            [aside] = [d for d in os.listdir(os.path.dirname(vd.backup_dir(r.dir))) if d.startswith("view-dump-backup-kept-")]
+            swap = vd.load_backup(r.dir, os.path.join(os.path.dirname(vd.backup_dir(r.dir)), aside))
+            self.assertEqual(swap.mine["Source/a.cpp"], b"a mine\r\n")
+            self.assertFalse(os.path.exists(vd.backup_dir(r.dir)))   # the next prove can start
 
     def test_a_stopped_run_is_put_back_by_restore_and_blocks_the_next_prove(self):
         with TempRepo() as r:
@@ -179,6 +184,39 @@ class Prove(unittest.TestCase):
             self.assertEqual(vd.restore(r.dir), "restored 5 files")
             self.assertEqual(r.tree(), mine)
             self.assertEqual(vd.restore(r.dir), "nothing to restore")
+
+    def test_a_write_cut_off_during_the_swap_leaves_no_half_file_and_puts_all_back(self):
+        with TempRepo() as r:
+            edit(r)
+            mine = r.tree()
+            real, calls = os.replace, []
+            def failing(src, dst):
+                calls.append(dst)
+                if len(calls) == 2:
+                    raise KeyboardInterrupt
+                real(src, dst)
+            os.replace = failing
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    vd.swap_in_base(r.dir, "HEAD")
+            finally:
+                os.replace = real
+            self.assertEqual(r.tree(), mine)
+            self.assertFalse(os.path.exists(vd.backup_dir(r.dir)))
+
+    def test_restore_keeps_work_redone_after_a_stopped_run(self):
+        with TempRepo() as r:
+            edit(r)
+            vd.swap_in_base(r.dir, "HEAD")              # stopped here
+            r.put("Source/a.cpp", b"redone\n")          # the work done again over the base
+            self.assertEqual(vd.restore(r.dir), "restored 4 files, kept 1 changed since")
+            self.assertEqual(r.get("Source/a.cpp"), b"redone\n")
+            self.assertEqual(r.get("Source/new.cpp"), b"new\n")
+
+    def test_the_backup_is_in_the_git_folder_not_the_build_folder(self):
+        with TempRepo() as r:
+            real = lambda p: os.path.normcase(os.path.realpath(p))
+            self.assertEqual(real(os.path.dirname(vd.backup_dir(r.dir))), real(os.path.join(r.dir, ".git")))
 
     def test_a_base_that_isnt_a_commit_touches_nothing(self):
         with TempRepo() as r:

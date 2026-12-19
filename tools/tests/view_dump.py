@@ -14,8 +14,9 @@ run to run.
 
 prove sets the files under Source/, theme/ and Resources/ that differ from REF to REF's,
 builds and dumps, puts the working tree's back, builds and dumps again. Your copies are
-backed up on disk first (tools/render-harness/build/view-dump-backup) and each is put back
-on its own; a file you save during the base build is kept as saved. If a run is stopped
+backed up on disk first (view-dump-backup in the repository's git folder) and each is put
+back on its own; a file you save during the base build is kept as saved, and the backup is
+then kept beside it. If a run is stopped
 partway, view_dump.py restore puts the backed-up files back. The dump itself is always
 the working tree's tools/tests/view_dump.cpp, so REF needs the test seams it calls.
 
@@ -32,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILD = os.path.join(REPO, "tools", "render-harness", "build")
@@ -152,52 +154,92 @@ def read(repo, path):
 
 
 def write(repo, path, data):
-    """Put data at path, or remove the file when data is None."""
+    """Put data at path, or remove the file when data is None. The bytes go to a temporary
+    file beside it first and replace it in one step, so a cut-off write never leaves half a
+    file."""
     full = os.path.join(repo, path)
     if data is None:
         if os.path.exists(full):
             os.remove(full)
         return
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "wb") as f:
-        f.write(data)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".view-dump-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, full)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 @dataclasses.dataclass
 class Swap:
-    """The working tree's files set aside while the base's stand in for them. The working
-    copies are in `backup` on disk (MANIFEST lists them) until every one is back."""
+    """The working tree's files set aside while the base's stand in for them. On disk in
+    `backup` until every one is back: each file's working copy (n.mine) and what was put in
+    its place (n.base), listed in MANIFEST."""
     repo: str
     backup: str
+    files: list     # paths, in MANIFEST order
     mine: dict      # path -> the working tree's bytes, or None when it had no such file
-    theirs: dict    # path -> what was put there for the base build
+    theirs: dict    # path -> what the swap put there, or None when it removed the file
 
     MANIFEST = "manifest.json"
 
 
 def backup_dir(repo):
-    return os.path.join(repo, "tools", "render-harness", "build", "view-dump-backup")
+    """In the repository's git folder: never committed, and not lost with the build folder."""
+    git_dir = _git(repo, "rev-parse", "--absolute-git-dir").decode().strip()
+    return os.path.join(os.path.normpath(git_dir), "view-dump-backup")
+
+
+def _save(path, data):
+    if data is not None:
+        with open(path, "wb") as f:
+            f.write(data)
+
+
+def _load(path, present):
+    if not present:
+        return None
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def save_backup(swap):
+    os.makedirs(swap.backup, exist_ok=True)
+    entries = []
+    for n, p in enumerate(swap.files):
+        _save(os.path.join(swap.backup, f"{n}.mine"), swap.mine[p])
+        _save(os.path.join(swap.backup, f"{n}.base"), swap.theirs[p])
+        entries.append({"path": p, "mine": swap.mine[p] is not None, "base": swap.theirs[p] is not None})
+    with open(os.path.join(swap.backup, Swap.MANIFEST), "w", encoding="utf-8") as f:
+        json.dump(entries, f)
+
+
+def load_backup(repo, backup):
+    with open(os.path.join(backup, Swap.MANIFEST), encoding="utf-8") as f:
+        entries = json.load(f)
+    swap = Swap(repo, backup, [], {}, {})
+    for n, e in enumerate(entries):
+        swap.files.append(e["path"])
+        swap.mine[e["path"]] = _load(os.path.join(backup, f"{n}.mine"), e["mine"])
+        swap.theirs[e["path"]] = _load(os.path.join(backup, f"{n}.base"), e["base"])
+    return swap
 
 
 def swap_in_base(repo, base):
-    """Back up the working tree's changed files, then put the base's in their place."""
-    files = changed_files(repo, base)
+    """Back up the working tree's changed files and the base's, then put the base's in place."""
     backup = backup_dir(repo)
     if os.path.exists(os.path.join(backup, Swap.MANIFEST)):
         raise DumpError(f"an earlier run's backup is still in {backup}: run 'view_dump.py restore' first")
     shutil.rmtree(backup, ignore_errors=True)
-    os.makedirs(backup)
-    mine = {p: read(repo, p) for p in files}
-    for n, p in enumerate(files):
-        if mine[p] is not None:
-            with open(os.path.join(backup, str(n)), "wb") as f:
-                f.write(mine[p])
-    with open(os.path.join(backup, Swap.MANIFEST), "w", encoding="utf-8") as f:
-        json.dump([[p, mine[p] is not None] for p in files], f)
-    swap = Swap(repo, backup, mine, {})
+    files = changed_files(repo, base)
+    swap = Swap(repo, backup, files, {p: read(repo, p) for p in files}, {p: at_base(repo, base, p) for p in files})
+    save_backup(swap)
     try:
         for p in files:
-            swap.theirs[p] = at_base(repo, base, p)
             write(repo, p, swap.theirs[p])
     except BaseException:
         put_back(swap)
@@ -206,41 +248,48 @@ def swap_in_base(repo, base):
 
 
 def put_back(swap):
-    """Every file back as the working tree had it. A file changed since the swap (saved
-    during the build) is left as it is and named. Each file is tried on its own; the backup
-    is removed only when all are back."""
+    """Every file back as the working tree had it. A file that is neither the base's nor the
+    working tree's (saved during the build) is left as it is; the backup then moves aside,
+    to a folder of its own, so the version from before the swap isn't lost. Each file is
+    tried on its own; nothing is removed until all are back. The kept files, and where the
+    backup went (None when removed)."""
     failed, kept = [], []
-    for p, data in swap.mine.items():
+    for p in swap.files:
         try:
-            if p in swap.theirs and read(swap.repo, p) != swap.theirs[p]:
+            now = read(swap.repo, p)
+            if now not in (swap.theirs[p], swap.mine[p]):
                 kept.append(p)
                 continue
-            write(swap.repo, p, data)
+            write(swap.repo, p, swap.mine[p])
         except OSError as e:
             failed.append(f"{p}: {e}")
     if failed:
         raise DumpError(f"couldn't put back {len(failed)} files; your copies are in {swap.backup}:\n  "
                         + "\n  ".join(failed) + "\nrun 'view_dump.py restore' once they're free")
+    if kept:
+        aside = swap.backup + "-kept-" + time.strftime("%Y%m%d-%H%M%S")
+        os.replace(swap.backup, aside)
+        return kept, aside
     shutil.rmtree(swap.backup, ignore_errors=True)
-    return kept
+    return kept, None
+
+
+def warn_kept(kept, aside):
+    for p in kept:
+        print(f"warning: {p} changed while the base was in place; left as it is. "
+              f"Your version from before the run is in {aside}", file=sys.stderr)
 
 
 def restore(repo):
-    """After a run that was stopped: every backed-up file back in the working tree."""
+    """After a run that was stopped: every backed-up file back in the working tree, unless
+    it has changed since (then kept, as put_back does)."""
     backup = backup_dir(repo)
-    manifest = os.path.join(backup, Swap.MANIFEST)
-    if not os.path.isfile(manifest):
+    if not os.path.isfile(os.path.join(backup, Swap.MANIFEST)):
         return "nothing to restore"
-    with open(manifest, encoding="utf-8") as f:
-        entries = json.load(f)
-    mine = {}
-    for n, (p, existed) in enumerate(entries):
-        mine[p] = None
-        if existed:
-            with open(os.path.join(backup, str(n)), "rb") as f:
-                mine[p] = f.read()
-    put_back(Swap(repo, backup, mine, {}))
-    return f"restored {len(entries)} files"
+    swap = load_backup(repo, backup)
+    kept, aside = put_back(swap)
+    warn_kept(kept, aside)
+    return f"restored {len(swap.files) - len(kept)} files" + (f", kept {len(kept)} changed since" if kept else "")
 
 
 def prove(base, out, run_dump, repo=REPO):
@@ -255,9 +304,8 @@ def prove(base, out, run_dump, repo=REPO):
     try:
         run_dump(os.path.join(out, "before"))
     finally:
-        kept = put_back(swap)
-    for p in kept:
-        print(f"warning: {p} changed during the base build; left as saved, not put back", file=sys.stderr)
+        kept, aside = put_back(swap)
+        warn_kept(kept, aside)
     run_dump(os.path.join(out, "after"))
     return compare_folders(os.path.join(out, "before"), os.path.join(out, "after"))
 
