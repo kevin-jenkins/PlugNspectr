@@ -138,9 +138,7 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
         for (uint32_t shape : kWaves)
         {
             CAPTURE (sr); CAPTURE (waveName (shape));
-            std::atomic<int> passes { 0 };   // the worker's, each begun before it builds; outlives it
             PreProcessor pre;
-            pre.setWaveBuilderHookForTest ([&passes] { ++passes; });
             pre.setRateAndBufferSizeDetails (sr, 512);
             pre.prepareToPlay (sr, 512);
             scope::CmdBlock cmd {};
@@ -151,14 +149,9 @@ TEST_CASE ("Test waves: Pre plays the wave the command asks for, at its tone and
             juce::AudioBuffer<float> buf (2, 512);
             juce::MidiBuffer midi;
             // Its worker makes the table off the audio thread: silence until
-            // it's in, then the whole wave from the next block. After each
-            // block, a worker pass begun after it has built what it asked for.
-            scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; }, [&]
-            {
-                pre.processBlock (buf, midi);
-                const int seen = passes.load();
-                scopetest::waitUntil ([&] { return passes.load() >= seen + 2; });
-            });
+            // it's in, then the whole wave from the next block.
+            scopetest::waitUntil ([&] { return pre.testWaveHarmonicsForTest() > 0; },
+                             [&] { pre.processBlock (buf, midi); juce::Thread::sleep (2); });
             using G = scope::TestWaveGenerator;
             REQUIRE (pre.testWaveHarmonicsForTest() == G::tableHarmonics (G::harmonicsBelowNyquist (cmd.testToneFrequency, sr)));
             while ((int) x.size() < kN)
