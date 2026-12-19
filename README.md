@@ -74,8 +74,9 @@ Both Scopes must be on the same track or bus.
 - **Setup guidance.** If Post hears no heartbeat from Pre within 500 ms, it shows what to check
   instead of a graph.
 - **Update check.** Once a day, while a Scope window is open, Scope fetches a small version file
-  from download.biltroyaudio.com to see whether a newer release is out. It sends nothing else, and
-  **Don't check** in the About box turns it off.
+  from download.biltroyaudio.com to see whether a newer release is out. It sends no ID and
+  nothing about your music; the [privacy page](https://www.biltroyaudio.com/privacy) lists what
+  the request carries. **Don't check** in the About box turns it off.
 
 [docs/measurements.md](docs/measurements.md) describes each tab's measurement in detail: the
 stimulus, the FFT sizes and windows, the thresholds and what each readout means.
